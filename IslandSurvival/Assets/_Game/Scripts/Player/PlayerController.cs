@@ -1,0 +1,85 @@
+using UnityEngine;
+using UnityEngine.InputSystem;
+
+namespace IslandSurvival.Player
+{
+    [RequireComponent(typeof(CharacterController))]
+    public sealed class PlayerController : MonoBehaviour
+    {
+        [SerializeField] private Transform view;
+        [SerializeField] private float walkSpeed = 4.5f;
+        [SerializeField] private float sprintSpeed = 7f;
+        [SerializeField] private float jumpHeight = 1.2f;
+        [SerializeField] private float gravity = -20f;
+        [SerializeField] private float sensitivity = .12f;
+        private CharacterController motor;
+        private float vertical, pitch;
+        private Vector2 mobileMove, mobileLook;
+        private bool mobileSprint, mobileJump;
+
+        private void Awake()
+        {
+            motor = GetComponent<CharacterController>();
+            if (!view && GetComponentInChildren<Camera>())
+                view = GetComponentInChildren<Camera>().transform;
+        }
+
+        private void Start()
+        {
+            if (!Application.isMobilePlatform) LockCursor();
+        }
+
+        public void SetMove(Vector2 value) => mobileMove = Vector2.ClampMagnitude(value, 1f);
+        public void AddLook(Vector2 delta) => mobileLook += delta;
+        public void SetSprint(bool value) => mobileSprint = value;
+        public void Jump() => mobileJump = true;
+
+        private static void LockCursor()
+        {
+            Cursor.lockState = CursorLockMode.Locked;
+            Cursor.visible = false;
+        }
+
+        private void Update()
+        {
+            var keyboard = Keyboard.current;
+            var mouse = Mouse.current;
+            Vector2 move = mobileMove, look = mobileLook;
+            mobileLook = Vector2.zero;
+            bool sprint = mobileSprint, jump = mobileJump;
+            mobileJump = false;
+            if (!Application.isMobilePlatform)
+            {
+                if (keyboard != null)
+                {
+                    move += new Vector2(
+                        (keyboard.dKey.isPressed ? 1 : 0) - (keyboard.aKey.isPressed ? 1 : 0),
+                        (keyboard.wKey.isPressed ? 1 : 0) - (keyboard.sKey.isPressed ? 1 : 0));
+                    sprint |= keyboard.leftShiftKey.isPressed;
+                    jump |= keyboard.spaceKey.wasPressedThisFrame;
+                    if (keyboard.escapeKey.wasPressedThisFrame)
+                    {
+                        Cursor.lockState = CursorLockMode.None;
+                        Cursor.visible = true;
+                    }
+                }
+                if (mouse != null)
+                {
+                    if (mouse.leftButton.wasPressedThisFrame) LockCursor();
+                    if (Cursor.lockState == CursorLockMode.Locked) look += mouse.delta.ReadValue();
+                }
+            }
+            transform.Rotate(0, look.x * sensitivity, 0);
+            pitch = Mathf.Clamp(pitch - look.y * sensitivity, -85f, 85f);
+            if (view) view.localRotation = Quaternion.Euler(pitch, 0, 0);
+            move = Vector2.ClampMagnitude(move, 1f);
+            if (motor.isGrounded && vertical < 0) vertical = -2f;
+            if (motor.isGrounded && jump) vertical = Mathf.Sqrt(jumpHeight * -2f * gravity);
+            vertical += gravity * Time.deltaTime;
+            Vector3 velocity = (transform.right * move.x + transform.forward * move.y)
+                * (sprint ? sprintSpeed : walkSpeed);
+            velocity.y = vertical;
+            motor.Move(velocity * Time.deltaTime);
+        }
+    }
+}
