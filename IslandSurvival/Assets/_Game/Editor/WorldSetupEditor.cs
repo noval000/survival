@@ -1,0 +1,86 @@
+using UnityEngine;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine.SceneManagement;
+
+namespace IslandSurvival.Editor
+{
+    public static class WorldSetupEditor
+    {
+        private const string Root = "Assets/_Game/Generated";
+        private const int Seed = 42017;
+        private const int Resolution = 513;
+        private const float Size = 2000f;
+        private const float Height = 180f;
+        private const float Sea = 22f;
+
+        [MenuItem("Island Survival/Generate World")]
+        public static void Generate()
+        {
+            if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
+            if (!AssetDatabase.IsValidFolder(Root))
+                AssetDatabase.CreateFolder("Assets/_Game", "Generated");
+            var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            var data = new TerrainData { heightmapResolution = Resolution, size = new Vector3(Size, Height, Size) };
+            var random = new System.Random(Seed);
+            float ox = random.Next(100, 10000), oz = random.Next(100, 10000);
+            var heights = new float[Resolution, Resolution];
+            for (int z = 0; z < Resolution; z++)
+            for (int x = 0; x < Resolution; x++)
+            {
+                float u = x / (float)(Resolution - 1), v = z / (float)(Resolution - 1);
+                float r = new Vector2(u - .5f, v - .5f).magnitude * 2f;
+                float mask = 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(.35f, .98f, r));
+                float noise = Mathf.PerlinNoise(ox + u * 5f, oz + v * 5f) * .55f
+                    + Mathf.PerlinNoise(ox + u * 14f, oz + v * 14f) * .25f
+                    + Mathf.PerlinNoise(ox + u * 40f, oz + v * 40f) * .08f;
+                heights[z, x] = Mathf.Clamp01(.025f + mask * (.16f + noise * .7f));
+            }
+            data.SetHeights(0, 0, heights);
+            AssetDatabase.CreateAsset(data, AssetDatabase.GenerateUniqueAssetPath(Root + "/Terrain.asset"));
+            var layer = new TerrainLayer { tileSize = new Vector2(15, 15) };
+            var texture = new Texture2D(2, 2);
+            texture.SetPixels(new[] { new Color(.24f,.36f,.16f), new Color(.26f,.38f,.18f), new Color(.26f,.38f,.18f), new Color(.24f,.36f,.16f) });
+            texture.Apply();
+            AssetDatabase.CreateAsset(texture, AssetDatabase.GenerateUniqueAssetPath(Root + "/Grass.asset"));
+            layer.diffuseTexture = texture;
+            AssetDatabase.CreateAsset(layer, AssetDatabase.GenerateUniqueAssetPath(Root + "/GrassLayer.terrainlayer"));
+            data.terrainLayers = new[] { layer };
+            var terrain = Terrain.CreateTerrainGameObject(data).GetComponent<Terrain>();
+            terrain.name = "Island";
+            terrain.heightmapPixelError = 8;
+            var ocean = GameObject.CreatePrimitive(PrimitiveType.Plane);
+            ocean.name = "Ocean";
+            ocean.transform.position = new Vector3(Size / 2, Sea, Size / 2);
+            ocean.transform.localScale = new Vector3(600, 1, 600);
+            Object.DestroyImmediate(ocean.GetComponent<Collider>());
+            var shader = Shader.Find("Universal Render Pipeline/Lit");
+            var water = new Material(shader) { color = new Color(.035f,.25f,.37f) };
+            water.SetFloat("_Smoothness", .85f);
+            AssetDatabase.CreateAsset(water, AssetDatabase.GenerateUniqueAssetPath(Root + "/Ocean.mat"));
+            ocean.GetComponent<Renderer>().sharedMaterial = water;
+            var sun = new GameObject("Sun").AddComponent<Light>();
+            sun.type = LightType.Directional;
+            sun.intensity = 1.2f;
+            sun.shadows = LightShadows.Soft;
+            sun.transform.rotation = Quaternion.Euler(45, -35, 0);
+            RenderSettings.sun = sun;
+            RenderSettings.ambientLight = new Color(.5f,.55f,.65f);
+            var spawn = new GameObject("PlayerSpawn");
+            spawn.transform.position = new Vector3(Size / 2, data.GetInterpolatedHeight(.5f,.5f) + 2, Size / 2);
+            var camera = new GameObject("Main Camera").AddComponent<Camera>();
+            camera.tag = "MainCamera";
+            camera.gameObject.AddComponent<AudioListener>();
+            camera.transform.position = new Vector3(Size / 2, 420, -300);
+            camera.transform.LookAt(spawn.transform.position);
+            camera.farClipPlane = 4500;
+            camera.clearFlags = CameraClearFlags.SolidColor;
+            camera.backgroundColor = new Color(.55f,.72f,.85f);
+            AssetDatabase.SaveAssets();
+            string path = AssetDatabase.GenerateUniqueAssetPath(Root + "/Island.unity");
+            EditorSceneManager.SaveScene(scene, path);
+            Selection.activeGameObject = terrain.gameObject;
+            Debug.Log("Island generated: " + path);
+        }
+    }
+}
