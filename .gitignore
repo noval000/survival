@@ -6,3 +6,29 @@ dist/
 .env.*
 !.env.example
 .DS_Store
+
+# Unity
+/IslandSurvival/Library/
+/IslandSurvival/Temp/
+/IslandSurvival/Obj/
+/IslandSurvival/Logs/
+/IslandSurvival/UserSettings/
+/IslandSurvival/Build/
+/IslandSurvival/Builds/
+/IslandSurvival/MemoryCaptures/
+/IslandSurvival/Recordings/
+
+# IDE
+/IslandSurvival/.vs/
+/IslandSurvival/.vscode/
+/IslandSurvival/.idea/
+/IslandSurvival/*.csproj
+/IslandSurvival/*.sln
+/IslandSurvival/*.slnx
+/IslandSurvival/*.user
+/IslandSurvival/*.userprefs
+
+# Mobile builds
+*.apk
+*.aab
+*.ipa

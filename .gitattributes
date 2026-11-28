@@ -1,1 +1,7 @@
 *.glb filter=lfs diff=lfs merge=lfs -text
+
+# Unity serialized files
+IslandSurvival/**/*.meta whitespace=-blank-at-eol
+IslandSurvival/**/*.asset whitespace=-blank-at-eol
+IslandSurvival/**/*.unity whitespace=-blank-at-eol
+IslandSurvival/**/*.prefab whitespace=-blank-at-eol
