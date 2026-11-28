@@ -50,6 +50,7 @@ namespace IslandSurvival.Editor
             var terrain = Terrain.CreateTerrainGameObject(data).GetComponent<Terrain>();
             terrain.name = "Island";
             terrain.heightmapPixelError = 8;
+            IslandEnvironment.Generate(terrain, Sea, Seed, Root);
             var ocean = GameObject.CreatePrimitive(PrimitiveType.Plane);
             ocean.name = "Ocean";
             ocean.transform.position = new Vector3(Size / 2, Sea, Size / 2);
