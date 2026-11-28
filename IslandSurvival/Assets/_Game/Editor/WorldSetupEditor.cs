@@ -79,6 +79,7 @@ namespace IslandSurvival.Editor
             camera.transform.SetParent(player.transform, false);
             camera.transform.localPosition = new Vector3(0, 1.65f, 0);
             player.AddComponent<PlayerController>();
+            player.AddComponent<MobileControls>();
             camera.tag = "MainCamera";
             camera.gameObject.AddComponent<AudioListener>();
             camera.farClipPlane = 4500;
