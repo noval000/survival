@@ -1,4 +1,5 @@
 using UnityEngine;
+using IslandSurvival.Player;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine.SceneManagement;
@@ -68,11 +69,18 @@ namespace IslandSurvival.Editor
             RenderSettings.ambientLight = new Color(.5f,.55f,.65f);
             var spawn = new GameObject("PlayerSpawn");
             spawn.transform.position = new Vector3(Size / 2, data.GetInterpolatedHeight(.5f,.5f) + 2, Size / 2);
+            var player = new GameObject("Player");
+            player.transform.position = spawn.transform.position;
+            var motor = player.AddComponent<CharacterController>();
+            motor.height = 1.8f;
+            motor.radius = .35f;
+            motor.center = new Vector3(0, .9f, 0);
             var camera = new GameObject("Main Camera").AddComponent<Camera>();
+            camera.transform.SetParent(player.transform, false);
+            camera.transform.localPosition = new Vector3(0, 1.65f, 0);
+            player.AddComponent<PlayerController>();
             camera.tag = "MainCamera";
             camera.gameObject.AddComponent<AudioListener>();
-            camera.transform.position = new Vector3(Size / 2, 420, -300);
-            camera.transform.LookAt(spawn.transform.position);
             camera.farClipPlane = 4500;
             camera.clearFlags = CameraClearFlags.SolidColor;
             camera.backgroundColor = new Color(.55f,.72f,.85f);
