@@ -49,11 +49,12 @@ namespace IslandSurvival.Player
             selected = index;
             if (preview) { Destroy(preview); preview = null; }
         }
+        public void Interact() { if (view && Physics.Raycast(view.transform.position, view.transform.forward, out var hit, 4f)) { var door = hit.collider.GetComponentInParent<WoodDoor>(); if (door) door.Toggle(); } }
         public bool HandleTouch(Vector2 p)
         {
             p.y = Screen.height - p.y;
             if (ToggleRect.Contains(p)) { Toggle(); return true; }
-            if (!Active) return false;
+            if (!Active) { if (Application.isMobilePlatform && RotateRect.Contains(p)) { Interact(); return true; } return false; }
             for (int i=0;i<5;i++) if (Button(i).Contains(p)) { Select(i); return true; }
             if (PlaceRect.Contains(p)) { Place(); return true; }
             if (RotateRect.Contains(p)) { rotation = (rotation+1)%4; return true; }
@@ -66,6 +67,7 @@ namespace IslandSurvival.Player
             if (k != null && !inventory.IsOpen && k.bKey.wasPressedThisFrame) Toggle();
             if (!Active || inventory.IsOpen)
             {
+                if (!inventory.IsOpen && k != null && k.fKey.wasPressedThisFrame) Interact();
                 if (preview) preview.SetActive(false);
                 return;
             }
@@ -186,7 +188,7 @@ namespace IslandSurvival.Player
         {
             if(!inventory || inventory.IsOpen) return;
             GUI.Box(ToggleRect,Active?"Exit build [B]":"Build [B]");
-            if(!Active) return;
+            if(!Active) { if(Application.isMobilePlatform) GUI.Box(RotateRect,"DOOR"); return; }
             for(int i=0;i<5;i++)
             {
                 var old=GUI.color;
@@ -201,18 +203,22 @@ namespace IslandSurvival.Player
         private void OnDestroy()
         {
             if(preview) Destroy(preview);
+            Destroy(ghost);
         }
     }
 
     public sealed class WoodDoor : MonoBehaviour
     {
         private Quaternion closed;
+        private Vector3 closedPosition;
         private bool open;
-        private void Start() { closed=transform.rotation; }
+        private void Start() { closed=transform.rotation; closedPosition=transform.position; }
         public void Toggle()
         {
             open=!open;
+            var hinge = closedPosition + closed * Vector3.left * .6f;
             transform.rotation=closed*Quaternion.Euler(0,open?90:0,0);
+            transform.position=hinge + transform.rotation * Vector3.right * .6f;
         }
     }
 }
