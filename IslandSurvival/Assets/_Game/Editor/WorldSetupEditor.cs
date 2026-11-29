@@ -81,6 +81,13 @@ namespace IslandSurvival.Editor
             camera.transform.localPosition = new Vector3(0, 1.65f, 0);
             player.AddComponent<PlayerController>();
             player.AddComponent<MobileControls>();
+            var toolView = player.AddComponent<ToolView>();
+            var serializedTools = new SerializedObject(toolView);
+            serializedTools.FindProperty("axeModel").objectReferenceValue =
+                AssetDatabase.LoadAssetAtPath<GameObject>("Assets/_Game/Models/Tools/stone_axe.glb");
+            serializedTools.FindProperty("pickaxeModel").objectReferenceValue =
+                AssetDatabase.LoadAssetAtPath<GameObject>("Assets/_Game/Models/Tools/stone_pickaxe.glb");
+            serializedTools.ApplyModifiedPropertiesWithoutUndo();
             player.AddComponent<ResourceGatherer>();
             camera.tag = "MainCamera";
             camera.gameObject.AddComponent<AudioListener>();
