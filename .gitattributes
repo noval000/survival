@@ -24,3 +24,6 @@ IslandSurvival/Assets/**/*.mp3 filter=lfs diff=lfs merge=lfs -text
 IslandSurvival/Assets/**/*.ogg filter=lfs diff=lfs merge=lfs -text
 IslandSurvival/Assets/**/*.mp4 filter=lfs diff=lfs merge=lfs -text
 IslandSurvival/Assets/**/*.mov filter=lfs diff=lfs merge=lfs -text
+
+# Keep existing Unity tutorial icon in regular Git
+IslandSurvival/Assets/TutorialInfo/Icons/URP.png -filter -diff -merge -text
