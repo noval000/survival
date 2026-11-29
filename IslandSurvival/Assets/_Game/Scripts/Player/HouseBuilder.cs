@@ -112,7 +112,8 @@ namespace IslandSurvival.Player
                 var terrain=Terrain.activeTerrain;
                 if(!terrain) { preview.SetActive(false); return; }
                 position=aim;
-                float nearest=1.6f;
+                float nearest=2.1f;
+                Placed snapped=null;
                 foreach(var p in placed)
                 {
                     if(p.Kind!=Piece.Foundation) continue;
@@ -120,7 +121,7 @@ namespace IslandSurvival.Player
                     {
                         var candidate=p.Position+Quaternion.Euler(0,side*90,0)*Vector3.forward*3;
                         float d=Vector2.Distance(new Vector2(candidate.x,candidate.z),new Vector2(aim.x,aim.z));
-                        if(d<nearest) { nearest=d; position=candidate; }
+                        if(d<nearest) { nearest=d; position=candidate; snapped=p; }
                     }
                 }
                 var local=position-terrain.transform.position;
@@ -132,8 +133,10 @@ namespace IslandSurvival.Player
                     float h=terrain.SampleHeight(position+new Vector3(x*1.45f,0,z*1.45f))+terrain.transform.position.y;
                     high=Mathf.Max(high,h); low=Mathf.Min(low,h);
                 }
-                position.y=high-.1f;
-                if(high-low>1.5f) { valid=false; reason="Ground too steep"; }
+                position.y=snapped!=null?snapped.Position.y:high-.1f;
+                if(snapped!=null) angle=snapped.Rotation;
+                if(high>position.y+.23f) { valid=false; reason="Ground blocks foundation"; }
+                if(position.y-low>1.5f) { valid=false; reason="Ground too steep"; }
                 foreach(var p in placed)
                     if(p.Kind==Piece.Foundation && Mathf.Abs(p.Position.x-position.x)<2.95f && Mathf.Abs(p.Position.z-position.z)<2.95f)
                     { valid=false; reason="Foundation overlaps"; }
@@ -201,6 +204,7 @@ namespace IslandSurvival.Player
             {
                 for(int i=0;i<10;i++) Beam(new Vector3(-1.35f+i*.3f,kind==Piece.Foundation?.32f:0,0),new Vector3(.29f,.16f,3));
                 for(int i=-1;i<=1;i++) Beam(new Vector3(0,kind==Piece.Foundation?.12f:-.16f,i*1.3f),new Vector3(3,.24f,.18f),true);
+                if(kind==Piece.Foundation) for(int x=-1;x<=1;x+=2) for(int z=-1;z<=1;z+=2) Beam(new Vector3(x*1.3f,-.65f,z*1.3f),new Vector3(.22f,1.6f,.22f),true);
             }
             else if(kind==Piece.Wall || kind==Piece.Doorway)
             {
