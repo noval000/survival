@@ -2,7 +2,7 @@ using UnityEngine;
 
 namespace IslandSurvival.Player
 {
-    public enum ResourceKind { Wood, Stone }
+    public enum ResourceKind { Wood, Stone, StoneAxe, StonePickaxe }
 
     public sealed class ResourceNode : MonoBehaviour
     {
