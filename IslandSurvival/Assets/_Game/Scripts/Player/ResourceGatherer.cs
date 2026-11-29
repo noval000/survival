@@ -3,14 +3,14 @@ using UnityEngine.InputSystem;
 
 namespace IslandSurvival.Player
 {
+    [RequireComponent(typeof(PlayerInventory))]
     public sealed class ResourceGatherer : MonoBehaviour
     {
         private Camera view;
         private ResourceNode target;
         private float nextGather;
-        public int Wood { get; private set; }
-        public int Stone { get; private set; }
-        private void Awake() => view = GetComponentInChildren<Camera>();
+        private PlayerInventory inventory;
+        private void Awake() { view = GetComponentInChildren<Camera>(); inventory = GetComponent<PlayerInventory>(); }
         private void Update()
         {
             target = FindTarget();
@@ -30,15 +30,15 @@ namespace IslandSurvival.Player
             if (Time.time < nextGather) return;
             var node = FindTarget();
             if (!node || node.Remaining <= 0) return;
-            int amount = node.Harvest(10);
-            if (node.Kind == ResourceKind.Wood) Wood += amount;
-            else Stone += amount;
+            int capacity = inventory.FreeFor(node.Kind);
+            if (capacity == 0) return;
+            int amount = node.Harvest(Mathf.Min(10, capacity));
+            inventory.Add(node.Kind, amount);
             nextGather = Time.time + .5f;
             target = FindTarget();
         }
         private void OnGUI()
         {
-            GUI.Box(new Rect(16, 16, 220, 48), $"Wood: {Wood}   Stone: {Stone}");
             if (!Application.isMobilePlatform)
                 GUI.Label(new Rect(Screen.width / 2f - 5, Screen.height / 2f - 10, 20, 20), "+");
             if (target && target.Remaining > 0)
