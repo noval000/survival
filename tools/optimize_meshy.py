@@ -1,6 +1,7 @@
 """Run with Blender --background --factory-startup --python-exit-code 1 --python tools/optimize_meshy.py."""
 from pathlib import Path
 import bpy
+import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = Path.home() / "Projects/survival-assets/originals"
@@ -33,20 +34,34 @@ def run(source, output, budget, resolution):
             mod.ratio = max(0.001, budget / before)
             bpy.ops.object.modifier_apply(modifier=mod.name)
         obj.select_set(False)
-    for img in bpy.data.images:
-        if img.source != "FILE" or not img.has_data:
-            continue
+    # Imported GLB images may be packed or generated. Replace their encoded
+    # payload explicitly, rather than relying on scale() followed by pack().
+    for index, img in enumerate(list(bpy.data.images)):
         w, h = img.size
-        if max(w, h) > resolution:
-            factor = resolution / max(w, h)
-            img.scale(max(1, round(w * factor)), max(1, round(h * factor)))
-            img.pack()
+        if not w or not h:
+            continue
+        factor = min(1.0, resolution / max(w, h))
+        nw, nh = max(1, round(w * factor)), max(1, round(h * factor))
+        if (nw, nh) != (w, h):
+            img.scale(nw, nh)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / f"texture_{index}.png"
+            img.file_format = "PNG"
+            img.filepath_raw = str(path)
+            img.save()
+            replacement = bpy.data.images.load(str(path), check_existing=False)
+            replacement.colorspace_settings.name = img.colorspace_settings.name
+            replacement.alpha_mode = img.alpha_mode
+            replacement.pack()
+            img.user_remap(replacement)
+            bpy.data.images.remove(img)
+        print(f"TEXTURE {index}: {w}x{h} -> {nw}x{nh}", flush=True)
     output.parent.mkdir(parents=True, exist_ok=True)
     bpy.ops.object.select_all(action="DESELECT")
     for obj in meshes:
         obj.select_set(True)
     bpy.ops.export_scene.gltf(filepath=str(output), export_format="GLB",
-                              use_selection=True, export_animations=False)
+                              use_selection=True, export_animations=False, export_image_format="AUTO")
     after = sum(triangles(o) for o in meshes)
     print(f"RESULT {output.name}: {before} -> {after} triangles; {output.stat().st_size / 1048576:.2f} MiB", flush=True)
 
