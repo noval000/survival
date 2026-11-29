@@ -30,6 +30,7 @@ namespace IslandSurvival.Editor
             var rng=new System.Random(seed+17);
             var parent=new GameObject("Environment").transform;
             var shader=Shader.Find("Universal Render Pipeline/Lit");
+            var pine = CreatePinePrefab(root);
             var bark=Material("Bark",new Color(.25f,.15f,.08f),shader,root);
             var leaves=Material("Leaves",new Color(.12f,.29f,.12f),shader,root);
             var stoneMat=Material("Stone",new Color(.42f,.43f,.41f),shader,root);
@@ -45,6 +46,15 @@ namespace IslandSurvival.Editor
                 if(tree)
                 {
                     float s=.8f+(float)rng.NextDouble()*.7f;
+                    if (pine != null)
+                    {
+                        var instance = (GameObject)PrefabUtility.InstantiatePrefab(pine);
+                        instance.transform.SetParent(parent, false);
+                        instance.transform.position = p;
+                        instance.transform.rotation = Quaternion.Euler(0, rng.Next(360), 0);
+                        instance.transform.localScale = Vector3.one * s;
+                        continue;
+                    }
                     var trunk=Primitive(PrimitiveType.Cylinder,"Tree trunk",p+Vector3.up*2*s,new Vector3(.45f,2,.45f)*s,bark,parent);
                     Primitive(PrimitiveType.Sphere,"Tree crown",p+Vector3.up*4.5f*s,new Vector3(3,4,3)*s,leaves,trunk.transform.parent,false);
                 }
@@ -56,6 +66,57 @@ namespace IslandSurvival.Editor
                 }
             }
             EditorUtility.SetDirty(data);
+        }
+
+        private static GameObject CreatePinePrefab(string root)
+        {
+            const string folder = "Assets/_Game/Models/Vegetation/Pine/";
+            var models = new GameObject[3];
+            for (int i = 0; i < 3; i++)
+            {
+                models[i] = AssetDatabase.LoadAssetAtPath<GameObject>(folder + $"pine_mobile_lod{i}.glb");
+                if (!models[i])
+                {
+                    Debug.LogWarning("Pine LOD assets missing; using prototype trees.");
+                    return null;
+                }
+            }
+            var tree = new GameObject("Pine_01");
+            try
+            {
+                var lods = new LOD[3];
+                float[] thresholds = { .12f, .035f, .008f };
+                for (int i = 0; i < 3; i++)
+                {
+                    var model = Object.Instantiate(models[i], tree.transform, false);
+                    model.name = $"LOD{i}";
+                    var renderers = model.GetComponentsInChildren<Renderer>();
+                    if (renderers.Length == 0) return null;
+                    foreach (var collider in model.GetComponentsInChildren<Collider>())
+                        Object.DestroyImmediate(collider);
+                    lods[i] = new LOD(thresholds[i], renderers);
+                }
+                var bounds = lods[0].renderers[0].bounds;
+                foreach (var renderer in lods[0].renderers) bounds.Encapsulate(renderer.bounds);
+                if (bounds.size.y < .001f) return null;
+                var visual = new GameObject("Visual").transform;
+                visual.SetParent(tree.transform, false);
+                for (int i = 0; i < 3; i++)
+                    tree.transform.Find($"LOD{i}").SetParent(visual, false);
+                float scale = 7f / bounds.size.y;
+                visual.localScale = Vector3.one * scale;
+                visual.localPosition = -new Vector3(bounds.center.x, bounds.min.y, bounds.center.z) * scale;
+                var group = tree.AddComponent<LODGroup>();
+                group.SetLODs(lods);
+                group.RecalculateBounds();
+                var trunk = tree.AddComponent<CapsuleCollider>();
+                trunk.radius = .23f;
+                trunk.height = 3f;
+                trunk.center = Vector3.up * 1.5f;
+                return PrefabUtility.SaveAsPrefabAsset(tree,
+                    AssetDatabase.GenerateUniqueAssetPath(root + "/Pine_01.prefab"));
+            }
+            finally { Object.DestroyImmediate(tree); }
         }
 
         private static GameObject Primitive(PrimitiveType type,string name,Vector3 position,Vector3 scale,Material mat,Transform parent,bool collider=true)
