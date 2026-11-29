@@ -51,7 +51,7 @@ namespace IslandSurvival.Player
             if (ToggleRect.Contains(point)) { Toggle(); return true; }
             for (int i = 0; i < HotbarSize; i++)
                 if (SlotRect(i, false).Contains(point)) { selected = i; return true; }
-            if (expanded) { for (int i = 0; i < 2; i++) if (CraftRect(i).Contains(point)) { Craft(i == 0 ? ResourceKind.StoneAxe : ResourceKind.StonePickaxe); return true; } }
+            if (expanded) { for (int i = 0; i < Capacity; i++) if (SlotRect(i, true).Contains(point)) { if (i < HotbarSize) selected = i; else { (kinds[i], kinds[selected]) = (kinds[selected], kinds[i]); (counts[i], counts[selected]) = (counts[selected], counts[i]); } return true; } for (int i = 0; i < 2; i++) if (CraftRect(i).Contains(point)) { Craft(i == 0 ? ResourceKind.StoneAxe : ResourceKind.StonePickaxe); return true; } }
             return expanded;
         }
         private void Update()
@@ -77,7 +77,7 @@ namespace IslandSurvival.Player
         private void OnGUI()
         {
             GUI.Box(ToggleRect, "Inventory [Tab]");
-            if (expanded) { GUI.Box(PanelRect, ""); GUI.Box(CraftRect(0), "Axe [F1]\n30 Wood / 20 Stone".Replace("\n", "\n")); GUI.Box(CraftRect(1), "Pickaxe [F2]\n20 Wood / 30 Stone".Replace("\n", "\n")); }
+            if (expanded) { GUI.Box(PanelRect, ""); GUI.Box(CraftRect(0), "Axe [F1]\n30 Wood / 20 Stone"); GUI.Box(CraftRect(1), "Pickaxe [F2]\n20 Wood / 30 Stone"); }
             for (int i = 0; i < (expanded ? Capacity : HotbarSize); i++)
                 DrawSlot(i, expanded);
             if (expanded)
