@@ -10,11 +10,24 @@ namespace IslandSurvival.Player
         private readonly int[] counts = new int[Capacity];
         private int selected;
         private bool expanded;
+        public bool IsOpen => expanded;
+        public ResourceKind? Equipped => counts[selected] > 0 ? kinds[selected] : (ResourceKind?)null;
+        private static int Limit(ResourceKind kind) => kind == ResourceKind.StoneAxe || kind == ResourceKind.StonePickaxe ? 1 : StackLimit;
+        public int Count(ResourceKind kind) { int total = 0; for (int i = 0; i < Capacity; i++) if (kinds[i] == kind) total += counts[i]; return total; }
+        private void Remove(ResourceKind kind, int amount) { for (int i = Capacity - 1; i >= 0 && amount > 0; i--) { if (kinds[i] != kind) continue; int n = Mathf.Min(counts[i], amount); counts[i] -= n; amount -= n; } }
+        public bool Craft(ResourceKind kind)
+        {
+            if (kind != ResourceKind.StoneAxe && kind != ResourceKind.StonePickaxe) return false;
+            int wood = kind == ResourceKind.StoneAxe ? 30 : 20, stone = kind == ResourceKind.StoneAxe ? 20 : 30;
+            if (Count(ResourceKind.Wood) < wood || Count(ResourceKind.Stone) < stone || FreeFor(kind) < 1) return false;
+            Remove(ResourceKind.Wood, wood); Remove(ResourceKind.Stone, stone); Add(kind, 1); return true;
+        }
+        private Rect CraftRect(int i) => new Rect(PanelRect.xMax + 8, PanelRect.y + i * Cell, Cell * 2.6f, Cell - 4);
         public int FreeFor(ResourceKind kind)
         {
             int free = 0;
             for (int i = 0; i < Capacity; i++)
-                if (counts[i] == 0 || kinds[i] == kind) free += StackLimit - counts[i];
+                if (counts[i] == 0 || kinds[i] == kind) free += Limit(kind) - counts[i];
             return free;
         }
         public int Add(ResourceKind kind, int amount)
@@ -24,7 +37,7 @@ namespace IslandSurvival.Player
                 for (int i = 0; i < Capacity && left > 0; i++)
                 {
                     if (pass == 0 ? counts[i] == 0 || kinds[i] != kind : counts[i] != 0) continue;
-                    int n = Mathf.Min(left, StackLimit - counts[i]);
+                    int n = Mathf.Min(left, Limit(kind) - counts[i]);
                     kinds[i] = kind;
                     counts[i] += n;
                     left -= n;
@@ -38,13 +51,16 @@ namespace IslandSurvival.Player
             if (ToggleRect.Contains(point)) { Toggle(); return true; }
             for (int i = 0; i < HotbarSize; i++)
                 if (SlotRect(i, false).Contains(point)) { selected = i; return true; }
-            return expanded && PanelRect.Contains(point);
+            if (expanded) { for (int i = 0; i < 2; i++) if (CraftRect(i).Contains(point)) { Craft(i == 0 ? ResourceKind.StoneAxe : ResourceKind.StonePickaxe); return true; } }
+            return expanded;
         }
         private void Update()
         {
             var keyboard = Keyboard.current;
             if (keyboard == null) return;
             if (keyboard.tabKey.wasPressedThisFrame) Toggle();
+            if (expanded && keyboard.f1Key.wasPressedThisFrame) Craft(ResourceKind.StoneAxe);
+            if (expanded && keyboard.f2Key.wasPressedThisFrame) Craft(ResourceKind.StonePickaxe);
             Key[] keys = { Key.Digit1, Key.Digit2, Key.Digit3, Key.Digit4, Key.Digit5, Key.Digit6 };
             for (int i = 0; i < HotbarSize; i++)
                 if (keyboard[keys[i]].wasPressedThisFrame) selected = i;
@@ -61,7 +77,7 @@ namespace IslandSurvival.Player
         private void OnGUI()
         {
             GUI.Box(ToggleRect, "Inventory [Tab]");
-            if (expanded) GUI.Box(PanelRect, "");
+            if (expanded) { GUI.Box(PanelRect, ""); GUI.Box(CraftRect(0), "Axe [F1]\n30 Wood / 20 Stone".Replace("\n", "\n")); GUI.Box(CraftRect(1), "Pickaxe [F2]\n20 Wood / 30 Stone".Replace("\n", "\n")); }
             for (int i = 0; i < (expanded ? Capacity : HotbarSize); i++)
                 DrawSlot(i, expanded);
             if (expanded)
