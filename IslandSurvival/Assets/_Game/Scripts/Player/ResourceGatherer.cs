@@ -51,7 +51,8 @@ namespace IslandSurvival.Player
             int capacity = inventory.FreeFor(node.Kind);
             if (capacity == 0) return;
             bool matching = (node.Kind == ResourceKind.Wood && inventory.Equipped == ResourceKind.StoneAxe) || (node.Kind == ResourceKind.Stone && inventory.Equipped == ResourceKind.StonePickaxe);
-            int amount = node.Harvest(Mathf.Min(matching ? 25 : 10, capacity));
+            int yield = matching ? 25 : node.Kind == ResourceKind.Stone && attackItem == ResourceKind.StoneAxe ? 15 : 10;
+            int amount = node.Harvest(Mathf.Min(yield, capacity));
             inventory.Add(node.Kind, amount);
             if (amount > 0 && attackItem.HasValue && PlayerInventory.IsTool(attackItem.Value)) inventory.WearTool();
             target = FindTarget();
