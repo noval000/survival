@@ -11,6 +11,11 @@ namespace IslandSurvival.Player
         private GameObject axe, pick, fist;
         private Material wood, stone, rope, skin;
         private float start = -10f, duration = .55f;
+        private Vector3 previousPosition;
+        private float bobPhase, movementBlend;
+        private bool positionReady;
+        private float equipAt = -10f;
+        private ResourceKind? previousItem;
         private void Start()
         {
             inventory = GetComponent<PlayerInventory>();
@@ -93,14 +98,27 @@ namespace IslandSurvival.Player
         {
             if (!pivot || !inventory) return;
             var item = inventory.Equipped;
+            if (item != previousItem) { previousItem = item; equipAt = Time.time; }
+            float dt = Mathf.Max(Time.deltaTime,.001f);
+            var displacement = transform.position - previousPosition;
+            displacement.y = 0;
+            float speed = positionReady ? Mathf.Min(displacement.magnitude/dt,8f) : 0f;
+            previousPosition = transform.position; positionReady = true;
+            movementBlend = Mathf.Lerp(movementBlend,Mathf.Clamp01(speed/4f),1-Mathf.Exp(-dt*10f));
+            bobPhase += dt*(5f+speed*1.4f);
             axe.SetActive(item == ResourceKind.StoneAxe);
             pick.SetActive(item == ResourceKind.StonePickaxe);
             fist.SetActive(!axe.activeSelf && !pick.activeSelf);
             pivot.gameObject.SetActive(!inventory.IsOpen);
             float t = Mathf.Clamp01((Time.time-start)/duration);
-            float swing = Mathf.Sin(t*Mathf.PI);
-            pivot.localPosition = new Vector3(.27f,-.27f,.55f + .16f*swing);
-            pivot.localRotation = Quaternion.Euler(15+65*swing,-12-25*swing,-18);
+            float windup = t < .18f ? Mathf.SmoothStep(0,1,t/.18f) : 0f;
+            float strike = t < .18f ? 0f : t < .30f ? Mathf.SmoothStep(0,1,(t-.18f)/.12f) : 1-Mathf.SmoothStep(0,1,(t-.30f)/.70f);
+            float equip = 1-Mathf.SmoothStep(0,1,Mathf.Clamp01((Time.time-equipAt)/.28f));
+            float bobX = Mathf.Sin(bobPhase)*.018f*movementBlend;
+            float bobY = Mathf.Cos(bobPhase*2f)*.016f*movementBlend;
+            float idle = Mathf.Sin(Time.time*1.8f)*.004f;
+            pivot.localPosition = new Vector3(.27f+bobX-.06f*strike,-.27f+bobY+idle-.22f*equip,.55f+.16f*strike-.08f*windup);
+            pivot.localRotation = Quaternion.Euler(15-32*windup+72*strike+35*equip,-12-25*strike,-18+Mathf.Sin(bobPhase)*2f*movementBlend);
         }
         private void OnDestroy()
         {
