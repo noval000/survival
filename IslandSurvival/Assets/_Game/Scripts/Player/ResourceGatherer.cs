@@ -27,14 +27,15 @@ namespace IslandSurvival.Player
         }
         public void Gather()
         {
-            if (Time.time < nextGather) return;
+            if (inventory.IsOpen || Time.time < nextGather) return;
             var node = FindTarget();
             if (!node || node.Remaining <= 0) return;
             int capacity = inventory.FreeFor(node.Kind);
             if (capacity == 0) return;
-            int amount = node.Harvest(Mathf.Min(10, capacity));
+            bool matching = (node.Kind == ResourceKind.Wood && inventory.Equipped == ResourceKind.StoneAxe) || (node.Kind == ResourceKind.Stone && inventory.Equipped == ResourceKind.StonePickaxe);
+            int amount = node.Harvest(Mathf.Min(matching ? 25 : 10, capacity));
             inventory.Add(node.Kind, amount);
-            nextGather = Time.time + .5f;
+            nextGather = Time.time + (matching ? .35f : .5f);
             target = FindTarget();
         }
         private void OnGUI()
