@@ -12,7 +12,7 @@ namespace IslandSurvival.Player
         private ResourceGatherer gatherer;
         private PlayerInventory inventory;
         private Rect GatherRect => new Rect(Screen.width * .86f, Screen.height * .39f, Radius, Radius);
-        private int moveId = -1, lookId = -1, sprintId = -1;
+        private int moveId = -1, lookId = -1, sprintId = -1, attackId = -1;
         private Vector2 origin, movement;
         private bool active;
         private float Radius => Screen.height * .09f;
@@ -42,7 +42,7 @@ namespace IslandSurvival.Player
 
         private void ResetInput()
         {
-            moveId = lookId = sprintId = -1;
+            moveId = lookId = sprintId = attackId = -1;
             movement = Vector2.zero;
             if (player) { player.SetMove(Vector2.zero); player.SetSprint(false); }
         }
@@ -53,7 +53,7 @@ namespace IslandSurvival.Player
             if (!inventory) inventory = GetComponent<PlayerInventory>();
             if (!gatherer) gatherer = GetComponent<ResourceGatherer>();
             if (inventory && inventory.IsOpen) ResetInput();
-            bool moveSeen = false, lookSeen = false, sprintSeen = false;
+            bool moveSeen = false, lookSeen = false, sprintSeen = false, attackSeen = false;
             foreach (var touch in Touch.activeTouches)
             {
                 int id = touch.touchId;
@@ -63,7 +63,7 @@ namespace IslandSurvival.Player
                 if (touch.phase == UnityEngine.InputSystem.TouchPhase.Began)
                 {
                     if (inventory && inventory.HandleTouch(p)) continue;
-                    if (GatherRect.Contains(p)) { if (gatherer) gatherer.Gather(); }
+                    if (GatherRect.Contains(p)) { if (attackId < 0) attackId = id; }
                     else if (JumpRect.Contains(p)) player.Jump();
                     else if (SprintRect.Contains(p) && sprintId < 0) sprintId = id;
                     else if (p.x < Screen.width * .45f && moveId < 0)
@@ -81,17 +81,19 @@ namespace IslandSurvival.Player
                     player.AddLook(touch.delta * (1080f / Screen.height));
                 }
                 if (id == sprintId) sprintSeen = true;
+                if (id == attackId) { attackSeen = true; if (gatherer) gatherer.Gather(); }
             }
             if (!moveSeen) { moveId = -1; movement = Vector2.zero; }
             if (!lookSeen) lookId = -1;
             if (!sprintSeen) sprintId = -1;
+            if (!attackSeen) attackId = -1;
             player.SetMove(movement);
             player.SetSprint(sprintSeen);
         }
 
         private void OnGUI()
         {
-            if (!active) return;
+            if (!active || (inventory && inventory.IsOpen)) return;
             var previous = GUI.color;
             GUI.color = new Color(1, 1, 1, .55f);
             Vector2 center = moveId >= 0 ? origin : Home;
@@ -99,7 +101,7 @@ namespace IslandSurvival.Player
             Vector2 knob = center + movement * Radius * .65f;
             Draw(new Rect(knob.x - Radius * .35f, knob.y - Radius * .35f, Radius * .7f, Radius * .7f), "");
             Draw(JumpRect, "JUMP");
-            Draw(GatherRect, "USE");
+            Draw(GatherRect, "HIT");
             Draw(SprintRect, "RUN");
             GUI.color = Color.white;
             GUI.Label(new Rect(Screen.width / 2f - 5, Screen.height / 2f - 10, 20, 20), "+");
