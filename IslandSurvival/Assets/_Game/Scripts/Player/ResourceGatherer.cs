@@ -8,14 +8,18 @@ namespace IslandSurvival.Player
     {
         private Camera view;
         private ResourceNode target;
-        private float nextGather;
+        private float nextGather, impactAt;
+        private ResourceNode pending;
+        private ResourceKind? attackItem;
+        private ToolView toolView;
+        private bool swinging;
         private PlayerInventory inventory;
-        private void Awake() { view = GetComponentInChildren<Camera>(); inventory = GetComponent<PlayerInventory>(); }
+        private void Awake() { view = GetComponentInChildren<Camera>(); inventory = GetComponent<PlayerInventory>(); toolView = gameObject.AddComponent<ToolView>(); }
         private void Update()
         {
             target = FindTarget();
-            if (Keyboard.current != null && Keyboard.current.eKey.wasPressedThisFrame)
-                Gather();
+            if (swinging && Time.time >= impactAt) Impact();
+            if (!Application.isMobilePlatform && ((Keyboard.current != null && Keyboard.current.eKey.isPressed) || (Mouse.current != null && Mouse.current.leftButton.isPressed && Cursor.lockState == CursorLockMode.Locked))) Gather();
         }
         private ResourceNode FindTarget()
         {
@@ -27,7 +31,15 @@ namespace IslandSurvival.Player
         }
         public void Gather()
         {
-            if (inventory.IsOpen || Time.time < nextGather) return;
+            if (inventory.IsOpen || swinging || Time.time < nextGather) return;
+            pending = FindTarget(); attackItem = inventory.Equipped;
+            swinging = true; impactAt = Time.time + .16f; nextGather = Time.time + .55f;
+            toolView.Swing(.55f);
+        }
+        private void Impact()
+        {
+            swinging = false;
+            if (inventory.IsOpen || inventory.Equipped != attackItem || !pending || pending != FindTarget()) return;
             var node = FindTarget();
             if (!node || node.Remaining <= 0) return;
             int capacity = inventory.FreeFor(node.Kind);
@@ -35,7 +47,7 @@ namespace IslandSurvival.Player
             bool matching = (node.Kind == ResourceKind.Wood && inventory.Equipped == ResourceKind.StoneAxe) || (node.Kind == ResourceKind.Stone && inventory.Equipped == ResourceKind.StonePickaxe);
             int amount = node.Harvest(Mathf.Min(matching ? 25 : 10, capacity));
             inventory.Add(node.Kind, amount);
-            nextGather = Time.time + (matching ? .35f : .5f);
+            if (amount > 0 && attackItem.HasValue && PlayerInventory.IsTool(attackItem.Value)) inventory.WearTool();
             target = FindTarget();
         }
         private void OnGUI()
