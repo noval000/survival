@@ -1,5 +1,6 @@
 using UnityEngine;
 using UnityEditor;
+using IslandSurvival.Player;
 
 namespace IslandSurvival.Editor
 {
@@ -53,16 +54,20 @@ namespace IslandSurvival.Editor
                         instance.transform.position = p;
                         instance.transform.rotation = Quaternion.Euler(0, rng.Next(360), 0);
                         instance.transform.localScale = Vector3.one * s;
+                        instance.AddComponent<ResourceNode>().Configure(ResourceKind.Wood, 100);
                         continue;
                     }
                     var trunk=Primitive(PrimitiveType.Cylinder,"Tree trunk",p+Vector3.up*2*s,new Vector3(.45f,2,.45f)*s,bark,parent);
-                    Primitive(PrimitiveType.Sphere,"Tree crown",p+Vector3.up*4.5f*s,new Vector3(3,4,3)*s,leaves,trunk.transform.parent,false);
+                    var crown = Primitive(PrimitiveType.Sphere,"Tree crown",p+Vector3.up*4.5f*s,new Vector3(3,4,3)*s,leaves,trunk.transform.parent,false);
+                    crown.transform.SetParent(trunk.transform, true);
+                    trunk.AddComponent<ResourceNode>().Configure(ResourceKind.Wood, 100);
                 }
                 else
                 {
                     float s=.5f+(float)rng.NextDouble()*1.8f;
                     var obj=Primitive(PrimitiveType.Sphere,"Rock",p+Vector3.up*s*.2f,new Vector3(s,s*.7f,s*1.2f),stoneMat,parent);
                     obj.transform.rotation=Quaternion.Euler(0,rng.Next(360),0);
+                    obj.AddComponent<ResourceNode>().Configure(ResourceKind.Stone, 60);
                 }
             }
             EditorUtility.SetDirty(data);
