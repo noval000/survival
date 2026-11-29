@@ -42,6 +42,14 @@ namespace IslandSurvival.Player
 
         private void Update()
         {
+            if (!motor || !motor.enabled || !motor.gameObject.activeInHierarchy)
+            {
+                vertical = 0f;
+                mobileLook = Vector2.zero;
+                mobileJump = false;
+                return;
+            }
+
             var keyboard = Keyboard.current;
             var mouse = Mouse.current;
             Vector2 move = mobileMove, look = mobileLook;
