@@ -17,6 +17,7 @@ namespace IslandSurvival.Player
         public ResourceKind? Equipped => counts[selected] > 0 ? kinds[selected] : (ResourceKind?)null;
         private static int Limit(ResourceKind kind) => kind == ResourceKind.StoneAxe || kind == ResourceKind.StonePickaxe ? 1 : StackLimit;
         public int Count(ResourceKind kind) { int total = 0; for (int i = 0; i < Capacity; i++) if (kinds[i] == kind) total += counts[i]; return total; }
+        public bool SpendWood(int amount) { if (amount <= 0 || Count(ResourceKind.Wood) < amount) return false; Remove(ResourceKind.Wood, amount); return true; }
         private void Remove(ResourceKind kind, int amount) { for (int i = Capacity - 1; i >= 0 && amount > 0; i--) { if (kinds[i] != kind) continue; int n = Mathf.Min(counts[i], amount); counts[i] -= n; amount -= n; } }
         public bool Craft(ResourceKind kind)
         {
