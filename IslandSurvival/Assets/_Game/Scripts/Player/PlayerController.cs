@@ -77,7 +77,11 @@ namespace IslandSurvival.Player
                     if (Cursor.lockState == CursorLockMode.Locked) look += mouse.delta.ReadValue();
                 }
             }
-            transform.Rotate(0, look.x * sensitivity, 0);
+            if (Mathf.Abs(look.x) > 0.0001f)
+            {
+                transform.Rotate(0, look.x * sensitivity, 0);
+                Physics.SyncTransforms();
+            }
             pitch = Mathf.Clamp(pitch - look.y * sensitivity, -85f, 85f);
             if (view) view.localRotation = Quaternion.Euler(pitch, 0, 0);
             move = Vector2.ClampMagnitude(move, 1f);
