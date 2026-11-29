@@ -35,6 +35,7 @@ namespace IslandSurvival.Editor
             var bark=Material("Bark",new Color(.25f,.15f,.08f),shader,root);
             var leaves=Material("Leaves",new Color(.12f,.29f,.12f),shader,root);
             var stoneMat=Material("Stone",new Color(.42f,.43f,.41f),shader,root);
+            var importedRock = CreateRockPrefab(root);
             var rockMeshes=new Mesh[6];
             for(int i=0;i<rockMeshes.Length;i++) rockMeshes[i]=RockModels.Create(seed+i,root);
             for(int i=0;i<2400;i++)
@@ -67,6 +68,16 @@ namespace IslandSurvival.Editor
                 else
                 {
                     float s=.5f+(float)rng.NextDouble()*1.8f;
+                    if (importedRock)
+                    {
+                        var instance = (GameObject)PrefabUtility.InstantiatePrefab(importedRock);
+                        instance.transform.SetParent(parent,false);
+                        instance.transform.position=p;
+                        instance.transform.rotation=Quaternion.Euler(0,rng.Next(360),0);
+                        instance.transform.localScale=Vector3.one*s;
+                        instance.AddComponent<ResourceNode>().Configure(ResourceKind.Stone,60);
+                        continue;
+                    }
                     var obj=new GameObject("Stone deposit");
                     obj.transform.SetParent(parent,false);
                     obj.transform.position=p+Vector3.up*s*.25f;
@@ -81,6 +92,47 @@ namespace IslandSurvival.Editor
                 }
             }
             EditorUtility.SetDirty(data);
+        }
+
+        private static GameObject CreateRockPrefab(string root)
+        {
+            var rock = new GameObject("Stone deposit");
+            try
+            {
+                var visual = new GameObject("Visual").transform;
+                visual.SetParent(rock.transform,false);
+                var lods = new LOD[3];
+                float[] thresholds = { .15f, .045f, .006f };
+                for (int i=0;i<3;i++)
+                {
+                    var asset = AssetDatabase.LoadAssetAtPath<GameObject>(
+                        $"Assets/_Game/Models/Resources/stone_rock_lod{i}.glb");
+                    if (!asset) return null;
+                    var model = Object.Instantiate(asset,visual,false);
+                    model.name = $"LOD{i}";
+                    foreach (var collider in model.GetComponentsInChildren<Collider>())
+                        Object.DestroyImmediate(collider);
+                    var renderers = model.GetComponentsInChildren<Renderer>();
+                    if (renderers.Length == 0) return null;
+                    lods[i] = new LOD(thresholds[i],renderers);
+                }
+                var bounds = lods[0].renderers[0].bounds;
+                foreach (var renderer in lods[0].renderers) bounds.Encapsulate(renderer.bounds);
+                float extent = Mathf.Max(bounds.size.x,bounds.size.y,bounds.size.z);
+                if (extent < .001f) return null;
+                float scale = 1.5f / extent;
+                visual.localScale = Vector3.one * scale;
+                visual.localPosition = -new Vector3(bounds.center.x,bounds.min.y,bounds.center.z)*scale;
+                var group = rock.AddComponent<LODGroup>();
+                group.SetLODs(lods);
+                group.RecalculateBounds();
+                var colliderBox = rock.AddComponent<BoxCollider>();
+                colliderBox.size = bounds.size*scale;
+                colliderBox.center = Vector3.up*bounds.size.y*scale*.5f;
+                return PrefabUtility.SaveAsPrefabAsset(rock,
+                    AssetDatabase.GenerateUniqueAssetPath(root+"/StoneDeposit.prefab"));
+            }
+            finally { Object.DestroyImmediate(rock); }
         }
 
         private static GameObject CreatePinePrefab(string root)
