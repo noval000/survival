@@ -63,6 +63,8 @@ namespace IslandSurvival.Player
                 if (touch.phase == UnityEngine.InputSystem.TouchPhase.Began)
                 {
                     if (inventory && inventory.HandleTouch(p)) continue;
+                    var builder = GetComponent<HouseBuilder>();
+                    if (builder && builder.HandleTouch(p)) continue;
                     if (GatherRect.Contains(p)) { if (attackId < 0) attackId = id; }
                     else if (JumpRect.Contains(p)) player.Jump();
                     else if (SprintRect.Contains(p) && sprintId < 0) sprintId = id;
