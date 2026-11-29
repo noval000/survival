@@ -13,6 +13,7 @@ namespace IslandSurvival.Player
         [SerializeField] private float gravity = -20f;
         [SerializeField] private float sensitivity = .12f;
         private CharacterController motor;
+        private PlayerInventory inventory;
         private float vertical, pitch;
         private Vector2 mobileMove, mobileLook;
         private bool mobileSprint, mobileJump;
@@ -50,13 +51,15 @@ namespace IslandSurvival.Player
                 return;
             }
 
+            if (!inventory) inventory = GetComponent<PlayerInventory>();
+            bool menu = inventory && inventory.IsOpen;
             var keyboard = Keyboard.current;
             var mouse = Mouse.current;
             Vector2 move = mobileMove, look = mobileLook;
             mobileLook = Vector2.zero;
             bool sprint = mobileSprint, jump = mobileJump;
             mobileJump = false;
-            if (!Application.isMobilePlatform)
+            if (!Application.isMobilePlatform && !menu)
             {
                 if (keyboard != null)
                 {
@@ -77,10 +80,10 @@ namespace IslandSurvival.Player
                     if (Cursor.lockState == CursorLockMode.Locked) look += mouse.delta.ReadValue();
                 }
             }
+            if (menu) { move = look = Vector2.zero; jump = sprint = false; }
             if (Mathf.Abs(look.x) > 0.0001f)
             {
                 transform.Rotate(0, look.x * sensitivity, 0);
-                Physics.SyncTransforms();
             }
             pitch = Mathf.Clamp(pitch - look.y * sensitivity, -85f, 85f);
             if (view) view.localRotation = Quaternion.Euler(pitch, 0, 0);
