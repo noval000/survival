@@ -5,3 +5,22 @@ IslandSurvival/**/*.meta whitespace=-blank-at-eol
 IslandSurvival/**/*.asset whitespace=-blank-at-eol
 IslandSurvival/**/*.unity whitespace=-blank-at-eol
 IslandSurvival/**/*.prefab whitespace=-blank-at-eol
+
+# Unity binary art and audio assets
+IslandSurvival/Assets/**/*.fbx filter=lfs diff=lfs merge=lfs -text
+IslandSurvival/Assets/**/*.obj filter=lfs diff=lfs merge=lfs -text
+IslandSurvival/Assets/**/*.blend filter=lfs diff=lfs merge=lfs -text
+IslandSurvival/Assets/**/*.gltf filter=lfs diff=lfs merge=lfs -text
+IslandSurvival/Assets/**/*.bin filter=lfs diff=lfs merge=lfs -text
+IslandSurvival/Assets/**/*.png filter=lfs diff=lfs merge=lfs -text
+IslandSurvival/Assets/**/*.jpg filter=lfs diff=lfs merge=lfs -text
+IslandSurvival/Assets/**/*.jpeg filter=lfs diff=lfs merge=lfs -text
+IslandSurvival/Assets/**/*.tga filter=lfs diff=lfs merge=lfs -text
+IslandSurvival/Assets/**/*.psd filter=lfs diff=lfs merge=lfs -text
+IslandSurvival/Assets/**/*.exr filter=lfs diff=lfs merge=lfs -text
+IslandSurvival/Assets/**/*.hdr filter=lfs diff=lfs merge=lfs -text
+IslandSurvival/Assets/**/*.wav filter=lfs diff=lfs merge=lfs -text
+IslandSurvival/Assets/**/*.mp3 filter=lfs diff=lfs merge=lfs -text
+IslandSurvival/Assets/**/*.ogg filter=lfs diff=lfs merge=lfs -text
+IslandSurvival/Assets/**/*.mp4 filter=lfs diff=lfs merge=lfs -text
+IslandSurvival/Assets/**/*.mov filter=lfs diff=lfs merge=lfs -text
