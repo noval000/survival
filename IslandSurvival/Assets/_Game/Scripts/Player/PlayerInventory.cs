@@ -59,8 +59,8 @@ namespace IslandSurvival.Player
             var keyboard = Keyboard.current;
             if (keyboard == null) return;
             if (keyboard.tabKey.wasPressedThisFrame) Toggle();
-            if (expanded && keyboard.f1Key.wasPressedThisFrame) Craft(ResourceKind.StoneAxe);
-            if (expanded && keyboard.f2Key.wasPressedThisFrame) Craft(ResourceKind.StonePickaxe);
+            if (expanded && keyboard.zKey.wasPressedThisFrame) Craft(ResourceKind.StoneAxe);
+            if (expanded && keyboard.xKey.wasPressedThisFrame) Craft(ResourceKind.StonePickaxe);
             Key[] keys = { Key.Digit1, Key.Digit2, Key.Digit3, Key.Digit4, Key.Digit5, Key.Digit6 };
             for (int i = 0; i < HotbarSize; i++)
                 if (keyboard[keys[i]].wasPressedThisFrame) selected = i;
@@ -77,7 +77,7 @@ namespace IslandSurvival.Player
         private void OnGUI()
         {
             GUI.Box(ToggleRect, "Inventory [Tab]");
-            if (expanded) { GUI.Box(PanelRect, ""); GUI.Box(CraftRect(0), "Axe [F1]\n30 Wood / 20 Stone"); GUI.Box(CraftRect(1), "Pickaxe [F2]\n20 Wood / 30 Stone"); }
+            if (expanded) { GUI.Box(PanelRect, ""); GUI.Box(CraftRect(0), "Axe [Z]\n30 Wood / 20 Stone"); GUI.Box(CraftRect(1), "Pickaxe [X]\n20 Wood / 30 Stone"); }
             for (int i = 0; i < (expanded ? Capacity : HotbarSize); i++)
                 DrawSlot(i, expanded);
             if (expanded)
