@@ -4,6 +4,8 @@ namespace IslandSurvival.Player
 {
     public sealed class ToolView : MonoBehaviour
     {
+        [SerializeField] private GameObject axeModel;
+        [SerializeField] private GameObject pickaxeModel;
         private PlayerInventory inventory;
         private Transform pivot;
         private GameObject axe, pick, fist;
@@ -20,10 +22,51 @@ namespace IslandSurvival.Player
             stone = Make(new Color(.36f,.39f,.41f));
             rope = Make(new Color(.58f,.46f,.28f));
             skin = Make(new Color(.65f,.43f,.30f));
-            axe = Build("Stone axe", false);
-            pick = Build("Stone pickaxe", true);
+            axe = BuildImported(axeModel, "Stone axe") ?? Build("Stone axe", false);
+            pick = BuildImported(pickaxeModel, "Stone pickaxe") ?? Build("Stone pickaxe", true);
             fist = new GameObject("Fist"); fist.transform.SetParent(pivot,false);
             Part(fist.transform, PrimitiveType.Sphere, skin, Vector3.zero, new Vector3(.15f,.13f,.19f), 0);
+        }
+        private GameObject BuildImported(GameObject asset, string label)
+        {
+            if (!asset) return null;
+            var root = new GameObject(label);
+            root.transform.SetParent(pivot,false);
+            var model = Instantiate(asset,root.transform,false);
+            var renderers = model.GetComponentsInChildren<Renderer>();
+            if (renderers.Length == 0) { Destroy(root); return null; }
+            var bounds = renderers[0].bounds;
+            foreach (var renderer in renderers)
+            {
+                bounds.Encapsulate(renderer.bounds);
+                renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            }
+            foreach (var collider in model.GetComponentsInChildren<Collider>())
+                collider.enabled = false;
+            // Measure in the model root coordinate system, independent of camera rotation.
+            var localBounds = new Bounds();
+            bool first = true;
+            foreach (var filter in model.GetComponentsInChildren<MeshFilter>())
+            {
+                if (!filter.sharedMesh) continue;
+                var b = filter.sharedMesh.bounds;
+                for (int i=0;i<8;i++)
+                {
+                    var corner = b.center + Vector3.Scale(b.extents,new Vector3(
+                        (i&1)==0?-1:1,(i&2)==0?-1:1,(i&4)==0?-1:1));
+                    var p = root.transform.InverseTransformPoint(filter.transform.TransformPoint(corner));
+                    if (first) { localBounds = new Bounds(p,Vector3.zero); first=false; }
+                    else localBounds.Encapsulate(p);
+                }
+            }
+            float extent = Mathf.Max(localBounds.size.x,localBounds.size.y,localBounds.size.z);
+            if (first || extent < .001f) { Destroy(root); return null; }
+            float scale = .48f/extent;
+            model.transform.localScale *= scale;
+            model.transform.localPosition = model.transform.localPosition*scale -
+                new Vector3(localBounds.center.x,localBounds.min.y,localBounds.center.z)*scale;
+            Part(root.transform,PrimitiveType.Sphere,skin,new Vector3(0,-.04f,0),new Vector3(.14f,.13f,.17f),0);
+            return root;
         }
         private static Material Make(Color color) => new Material(Shader.Find("Universal Render Pipeline/Lit")) { color = color };
         private GameObject Build(string label, bool pickaxe)
