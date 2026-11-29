@@ -9,6 +9,8 @@ namespace IslandSurvival.Player
     {
         [SerializeField] private bool showInEditor;
         private PlayerController player;
+        private ResourceGatherer gatherer;
+        private Rect GatherRect => new Rect(Screen.width * .86f, Screen.height * .39f, Radius, Radius);
         private int moveId = -1, lookId = -1, sprintId = -1;
         private Vector2 origin, movement;
         private bool active;
@@ -20,6 +22,7 @@ namespace IslandSurvival.Player
         private void OnEnable()
         {
             player = GetComponent<PlayerController>();
+            gatherer = GetComponent<ResourceGatherer>();
             active = Application.isMobilePlatform || showInEditor;
             if (active) EnhancedTouchSupport.Enable();
         }
@@ -54,7 +57,8 @@ namespace IslandSurvival.Player
                     touch.phase == UnityEngine.InputSystem.TouchPhase.Canceled) continue;
                 if (touch.phase == UnityEngine.InputSystem.TouchPhase.Began)
                 {
-                    if (JumpRect.Contains(p)) player.Jump();
+                    if (GatherRect.Contains(p)) { if (gatherer) gatherer.Gather(); }
+                    else if (JumpRect.Contains(p)) player.Jump();
                     else if (SprintRect.Contains(p) && sprintId < 0) sprintId = id;
                     else if (p.x < Screen.width * .45f && moveId < 0)
                     { moveId = id; origin = p; }
@@ -89,6 +93,7 @@ namespace IslandSurvival.Player
             Vector2 knob = center + movement * Radius * .65f;
             Draw(new Rect(knob.x - Radius * .35f, knob.y - Radius * .35f, Radius * .7f, Radius * .7f), "");
             Draw(JumpRect, "JUMP");
+            Draw(GatherRect, "USE");
             Draw(SprintRect, "RUN");
             GUI.color = Color.white;
             GUI.Label(new Rect(Screen.width / 2f - 5, Screen.height / 2f - 10, 20, 20), "+");
