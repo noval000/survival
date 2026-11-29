@@ -14,7 +14,7 @@ namespace IslandSurvival.Player
         private ToolView toolView;
         private bool swinging;
         private PlayerInventory inventory;
-        private void Awake() { view = GetComponentInChildren<Camera>(); inventory = GetComponent<PlayerInventory>(); toolView = gameObject.AddComponent<ToolView>(); gameObject.AddComponent<HouseBuilder>(); }
+        private void Awake() { view = GetComponentInChildren<Camera>(); inventory = GetComponent<PlayerInventory>(); toolView = GetComponent<ToolView>(); if (!toolView) toolView = gameObject.AddComponent<ToolView>(); gameObject.AddComponent<HouseBuilder>(); }
         private void Update()
         {
             target = FindTarget();
