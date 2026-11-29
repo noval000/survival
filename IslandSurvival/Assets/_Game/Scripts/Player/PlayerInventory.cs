@@ -8,7 +8,10 @@ namespace IslandSurvival.Player
         private const int Capacity = 24, StackLimit = 100, HotbarSize = 6;
         private readonly ResourceKind[] kinds = new ResourceKind[Capacity];
         private readonly int[] counts = new int[Capacity];
+        private readonly int[] durability = new int[Capacity];
         private int selected;
+        public static bool IsTool(ResourceKind kind) => kind == ResourceKind.StoneAxe || kind == ResourceKind.StonePickaxe;
+        public void WearTool() { if (Equipped is ResourceKind kind && IsTool(kind) && --durability[selected] <= 0) { counts[selected] = 0; durability[selected] = 0; } }
         private bool expanded;
         public bool IsOpen => expanded;
         public ResourceKind? Equipped => counts[selected] > 0 ? kinds[selected] : (ResourceKind?)null;
@@ -40,22 +43,24 @@ namespace IslandSurvival.Player
                     int n = Mathf.Min(left, Limit(kind) - counts[i]);
                     kinds[i] = kind;
                     counts[i] += n;
+                    if (n > 0 && IsTool(kind)) durability[i] = 60;
                     left -= n;
                 }
             return Mathf.Max(0, amount) - left;
         }
-        public void Toggle() => expanded = !expanded;
+        public void Toggle() { expanded = !expanded; if (!Application.isMobilePlatform) { Cursor.lockState = expanded ? CursorLockMode.None : CursorLockMode.Locked; Cursor.visible = expanded; } }
         public bool HandleTouch(Vector2 point)
         {
             point.y = Screen.height - point.y;
             if (ToggleRect.Contains(point)) { Toggle(); return true; }
             for (int i = 0; i < HotbarSize; i++)
                 if (SlotRect(i, false).Contains(point)) { selected = i; return true; }
-            if (expanded) { for (int i = 0; i < Capacity; i++) if (SlotRect(i, true).Contains(point)) { if (i < HotbarSize) selected = i; else { (kinds[i], kinds[selected]) = (kinds[selected], kinds[i]); (counts[i], counts[selected]) = (counts[selected], counts[i]); } return true; } for (int i = 0; i < 2; i++) if (CraftRect(i).Contains(point)) { Craft(i == 0 ? ResourceKind.StoneAxe : ResourceKind.StonePickaxe); return true; } }
+            if (expanded) { for (int i = 0; i < Capacity; i++) if (SlotRect(i, true).Contains(point)) { if (i < HotbarSize) selected = i; else { (kinds[i], kinds[selected]) = (kinds[selected], kinds[i]); (counts[i], counts[selected]) = (counts[selected], counts[i]); (durability[i], durability[selected]) = (durability[selected], durability[i]); } return true; } for (int i = 0; i < 2; i++) if (CraftRect(i).Contains(point)) { Craft(i == 0 ? ResourceKind.StoneAxe : ResourceKind.StonePickaxe); return true; } }
             return expanded;
         }
         private void Update()
         {
+            if (!Application.isMobilePlatform && Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame && expanded) HandleTouch(Mouse.current.position.ReadValue());
             var keyboard = Keyboard.current;
             if (keyboard == null) return;
             if (keyboard.tabKey.wasPressedThisFrame) Toggle();
@@ -87,7 +92,7 @@ namespace IslandSurvival.Player
         {
             var old = GUI.color;
             if (i == selected) GUI.color = new Color(1f, .85f, .45f);
-            GUI.Box(SlotRect(i, grid), counts[i] > 0 ? $"{kinds[i]}\n{counts[i]}" : (i < HotbarSize ? (i + 1).ToString() : ""));
+            GUI.Box(SlotRect(i, grid), counts[i] > 0 ? (IsTool(kinds[i]) ? $"{(kinds[i] == ResourceKind.StoneAxe ? "Axe" : "Pickaxe")}\n{durability[i]}/60" : $"{kinds[i]}\n{counts[i]}") : (i < HotbarSize ? (i + 1).ToString() : ""));
             GUI.color = old;
         }
     }
