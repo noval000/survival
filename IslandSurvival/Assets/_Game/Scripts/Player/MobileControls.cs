@@ -50,6 +50,9 @@ namespace IslandSurvival.Player
         private void Update()
         {
             if (!active) return;
+            if (!inventory) inventory = GetComponent<PlayerInventory>();
+            if (!gatherer) gatherer = GetComponent<ResourceGatherer>();
+            if (inventory && inventory.IsOpen) ResetInput();
             bool moveSeen = false, lookSeen = false, sprintSeen = false;
             foreach (var touch in Touch.activeTouches)
             {
