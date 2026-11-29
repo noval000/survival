@@ -10,6 +10,7 @@ namespace IslandSurvival.Player
         [SerializeField] private bool showInEditor;
         private PlayerController player;
         private ResourceGatherer gatherer;
+        private PlayerInventory inventory;
         private Rect GatherRect => new Rect(Screen.width * .86f, Screen.height * .39f, Radius, Radius);
         private int moveId = -1, lookId = -1, sprintId = -1;
         private Vector2 origin, movement;
@@ -23,6 +24,7 @@ namespace IslandSurvival.Player
         {
             player = GetComponent<PlayerController>();
             gatherer = GetComponent<ResourceGatherer>();
+            inventory = GetComponent<PlayerInventory>();
             active = Application.isMobilePlatform || showInEditor;
             if (active) EnhancedTouchSupport.Enable();
         }
@@ -57,6 +59,7 @@ namespace IslandSurvival.Player
                     touch.phase == UnityEngine.InputSystem.TouchPhase.Canceled) continue;
                 if (touch.phase == UnityEngine.InputSystem.TouchPhase.Began)
                 {
+                    if (inventory && inventory.HandleTouch(p)) continue;
                     if (GatherRect.Contains(p)) { if (gatherer) gatherer.Gather(); }
                     else if (JumpRect.Contains(p)) player.Jump();
                     else if (SprintRect.Contains(p) && sprintId < 0) sprintId = id;
