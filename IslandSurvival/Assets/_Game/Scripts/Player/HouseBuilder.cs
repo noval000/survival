@@ -22,7 +22,9 @@ namespace IslandSurvival.Player
         private Material timber, trim, ghost;
         private GameObject preview;
         private int selected, rotation;
-        private bool valid;
+        private bool valid, menu;
+        private string reason;
+        private readonly Key[] keys = { Key.Digit1, Key.Digit2, Key.Digit3, Key.Digit4, Key.Digit5 };
         private Vector3 position;
         public bool Active { get; private set; }
         private Rect Button(int i) => new Rect(12 + i * (Screen.width * .125f), Screen.height * .13f, Screen.width * .12f, Screen.height * .085f);
@@ -41,8 +43,10 @@ namespace IslandSurvival.Player
         private void Toggle()
         {
             Active = !Active;
+            CloseMenu();
             if (!Active && preview) { Destroy(preview); preview = null; }
         }
+        private void CloseMenu() { if (!menu) return; menu=false; Cursor.lockState=CursorLockMode.Locked; Cursor.visible=false; }
         private void Select(int index)
         {
             if (selected == index) return;
@@ -73,10 +77,13 @@ namespace IslandSurvival.Player
             }
             if (k != null)
             {
+                if (!Application.isMobilePlatform && k.gKey.wasPressedThisFrame) { if(menu) CloseMenu(); else { menu=true; Cursor.lockState=CursorLockMode.None; Cursor.visible=true; } }
+                for(int i=0;i<keys.Length;i++) if(k[keys[i]].wasPressedThisFrame) Select(i);
                 if (k.qKey.wasPressedThisFrame) Select((selected+4)%5);
                 if (k.tKey.wasPressedThisFrame) Select((selected+1)%5);
                 if (k.rKey.wasPressedThisFrame) rotation = (rotation+1)%4;
             }
+            if(menu) { if(preview) preview.SetActive(false); return; }
             Refresh();
             if (k != null && k.eKey.wasPressedThisFrame) Place();
             if (!Application.isMobilePlatform && Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame && Cursor.lockState == CursorLockMode.Locked) Place();
@@ -86,60 +93,92 @@ namespace IslandSurvival.Player
             if (!preview) preview = Model((Piece)selected, true);
             preview.SetActive(true);
             valid = false;
+            reason = "Aim at ground";
             var ray = new Ray(view.transform.position, view.transform.forward);
-            if (!Physics.Raycast(ray, out var hit, 9f, ~0, QueryTriggerInteraction.Ignore)) { preview.SetActive(false); return; }
             var kind = (Piece)selected;
             int angle = rotation;
-            if (kind == Piece.Foundation)
+            var hits = Physics.RaycastAll(ray, 25f, ~0, QueryTriggerInteraction.Ignore);
+            System.Array.Sort(hits, (a,b) => a.distance.CompareTo(b.distance));
+            Vector3 aim = ray.GetPoint(6f);
+            bool found = false;
+            foreach(var hit in hits)
             {
-                position = new Vector3(Mathf.Round(hit.point.x/3)*3,hit.point.y,Mathf.Round(hit.point.z/3)*3);
-                var terrain = Terrain.activeTerrain;
-                if (terrain)
+                if(hit.collider.transform.IsChildOf(transform)) continue;
+                if(kind==Piece.Foundation && !(hit.collider is TerrainCollider)) continue;
+                aim=hit.point; found=true; break;
+            }
+            if(kind==Piece.Foundation)
+            {
+                var terrain=Terrain.activeTerrain;
+                if(!terrain) { preview.SetActive(false); return; }
+                position=aim;
+                float nearest=1.6f;
+                foreach(var p in placed)
                 {
-                    position.y = terrain.SampleHeight(position)+terrain.transform.position.y;
-                    valid = true;
-                    for(int x=-1;x<=1;x+=2) for(int z=-1;z<=1;z+=2)
+                    if(p.Kind!=Piece.Foundation) continue;
+                    for(int side=0;side<4;side++)
                     {
-                        var corner = position + new Vector3(x*1.4f,0,z*1.4f);
-                        if (Mathf.Abs(terrain.SampleHeight(corner)+terrain.transform.position.y-position.y) > .65f) valid=false;
+                        var candidate=p.Position+Quaternion.Euler(0,side*90,0)*Vector3.forward*3;
+                        float d=Vector2.Distance(new Vector2(candidate.x,candidate.z),new Vector2(aim.x,aim.z));
+                        if(d<nearest) { nearest=d; position=candidate; }
                     }
                 }
-                foreach(var p in placed) if(p.Kind==Piece.Foundation && Vector2.Distance(new Vector2(p.Position.x,p.Position.z),new Vector2(position.x,position.z))<2.9f) valid=false;
-                if (Physics.CheckBox(position+Vector3.up*.35f,new Vector3(1.35f,.25f,1.35f),Quaternion.identity,~0,QueryTriggerInteraction.Ignore)) valid=false;
+                var local=position-terrain.transform.position;
+                valid=local.x>=1.5f && local.z>=1.5f && local.x<=terrain.terrainData.size.x-1.5f && local.z<=terrain.terrainData.size.z-1.5f;
+                position.y=terrain.SampleHeight(position)+terrain.transform.position.y;
+                float high=position.y, low=position.y;
+                for(int x=-1;x<=1;x+=2) for(int z=-1;z<=1;z+=2)
+                {
+                    float h=terrain.SampleHeight(position+new Vector3(x*1.45f,0,z*1.45f))+terrain.transform.position.y;
+                    high=Mathf.Max(high,h); low=Mathf.Min(low,h);
+                }
+                position.y=high-.1f;
+                if(high-low>1.5f) { valid=false; reason="Ground too steep"; }
+                foreach(var p in placed)
+                    if(p.Kind==Piece.Foundation && Mathf.Abs(p.Position.x-position.x)<2.95f && Mathf.Abs(p.Position.z-position.z)<2.95f)
+                    { valid=false; reason="Foundation overlaps"; }
+                foreach(var c in Physics.OverlapBox(position+Vector3.up*.5f,new Vector3(1.42f,.35f,1.42f),Quaternion.identity,~0,QueryTriggerInteraction.Ignore))
+                {
+                    if(c is TerrainCollider) continue;
+                    valid=false; reason="Space occupied"; break;
+                }
             }
             else
             {
-                Placed nearest = null;
-                float distance = 4.5f;
+                Placed best=null;
+                float distance=5f;
+                Vector3 bestPosition=aim;
                 foreach(var p in placed)
                 {
-                    if (p.Kind != (kind==Piece.Door ? Piece.Doorway : Piece.Foundation)) continue;
-                    float d = Vector3.Distance(hit.point,p.Position);
-                    if(d<distance) { nearest=p; distance=d; }
-                }
-                if(nearest!=null)
-                {
-                    valid=true;
-                    position=nearest.Position;
-                    if(kind==Piece.Door) angle=nearest.Rotation;
-                    else if(kind==Piece.Roof) position.y+=3.1f;
-                    else position+=Quaternion.Euler(0,angle*90,0)*new Vector3(0,.4f,1.5f);
-                    foreach(var p in placed)
+                    if(p.Kind!=(kind==Piece.Door?Piece.Doorway:Piece.Foundation)) continue;
+                    int sides=(kind==Piece.Wall || kind==Piece.Doorway)?4:1;
+                    for(int side=0;side<sides;side++)
                     {
-                        if(Vector3.Distance(p.Position,position)>.12f) continue;
-                        if(p.Kind==kind || ((kind==Piece.Wall || kind==Piece.Doorway) && (p.Kind==Piece.Wall || p.Kind==Piece.Doorway))) valid=false;
+                        var candidate=p.Position;
+                        int candidateAngle=kind==Piece.Door?p.Rotation:rotation;
+                        if(kind==Piece.Roof) candidate.y+=3.1f;
+                        else if(sides==4) { candidateAngle=(side+rotation)%4; candidate+=Quaternion.Euler(0,candidateAngle*90,0)*new Vector3(0,.4f,1.5f); }
+                        float d=Vector3.Distance(aim,candidate+(sides==4?Vector3.up:Vector3.zero));
+                        if(d<distance) { distance=d; best=p; bestPosition=candidate; angle=candidateAngle; }
                     }
                 }
-                else position=hit.point;
+                position=bestPosition;
+                valid=best!=null;
+                reason=kind==Piece.Door?"Aim at doorway":"Aim at foundation";
+                foreach(var p in placed)
+                {
+                    if(Vector3.Distance(p.Position,position)>.15f) continue;
+                    if(p.Kind==kind || ((kind==Piece.Wall || kind==Piece.Doorway) && (p.Kind==Piece.Wall || p.Kind==Piece.Doorway))) { valid=false; reason="Slot occupied"; }
+                }
             }
-            valid &= inventory.Count(ResourceKind.Wood)>=Costs[selected];
-            valid &= Vector3.Distance(transform.position,position)>1.1f;
+            if(inventory.Count(ResourceKind.Wood)<Costs[selected]) { valid=false; reason="Not enough wood"; }
+            if(valid) reason="Ready to build";
             preview.transform.SetPositionAndRotation(position,Quaternion.Euler(0,angle*90,0));
             ghost.color=valid?new Color(.25f,.8f,.45f):new Color(.85f,.22f,.2f);
         }
         private void Place()
         {
-            if (!Active || inventory.IsOpen) return;
+            if (menu || !Active || inventory.IsOpen) return;
             Refresh();
             if (!valid || !preview.activeSelf || !inventory.SpendWood(Costs[selected])) return;
             var root=Model((Piece)selected,false);
@@ -193,12 +232,12 @@ namespace IslandSurvival.Player
             {
                 var old=GUI.color;
                 if(i==selected) GUI.color=Color.yellow;
-                GUI.Box(Button(i),Names[i]+" / "+Costs[i]);
+                if(menu) { if(GUI.Button(Button(i),(i+1)+": "+Names[i]+" / "+Costs[i])) { Select(i); CloseMenu(); } } else GUI.Box(Button(i),(i+1)+": "+Names[i]+" / "+Costs[i]);
                 GUI.color=old;
             }
-            GUI.Box(new Rect(Screen.width*.3f,Screen.height*.23f,Screen.width*.4f,30),"Wood: "+inventory.Count(ResourceKind.Wood)+" | Q/T select | R rotate");
+            GUI.Box(new Rect(Screen.width*.3f,Screen.height*.23f,Screen.width*.4f,30),"Wood: "+inventory.Count(ResourceKind.Wood)+" | "+reason);
             if(Application.isMobilePlatform) { GUI.Box(PlaceRect,"PLACE"); GUI.Box(RotateRect,"ROTATE"); }
-            else GUI.Label(new Rect(Screen.width*.35f,Screen.height*.29f,Screen.width*.5f,30),"E / Click: place");
+            else GUI.Label(new Rect(Screen.width*.35f,Screen.height*.29f,Screen.width*.5f,30),"1-5 select | G menu | E place | R rotate");
         }
         private void OnDestroy()
         {
