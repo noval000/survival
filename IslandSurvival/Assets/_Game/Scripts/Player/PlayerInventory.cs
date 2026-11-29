@@ -13,6 +13,8 @@ namespace IslandSurvival.Player
         public static bool IsTool(ResourceKind kind) => kind == ResourceKind.StoneAxe || kind == ResourceKind.StonePickaxe;
         public void WearTool() { if (Equipped is ResourceKind kind && IsTool(kind) && --durability[selected] <= 0) { counts[selected] = 0; durability[selected] = 0; } }
         private bool expanded;
+        private void Awake() => GrantStarterTool();
+        public void GrantStarterTool() { if (Count(ResourceKind.StoneAxe) == 0) Add(ResourceKind.StoneAxe, 1); }
         public bool IsOpen => expanded;
         public ResourceKind? Equipped => counts[selected] > 0 ? kinds[selected] : (ResourceKind?)null;
         private static int Limit(ResourceKind kind) => kind == ResourceKind.StoneAxe || kind == ResourceKind.StonePickaxe ? 1 : StackLimit;
@@ -22,7 +24,7 @@ namespace IslandSurvival.Player
         public bool Craft(ResourceKind kind)
         {
             if (kind != ResourceKind.StoneAxe && kind != ResourceKind.StonePickaxe) return false;
-            int wood = kind == ResourceKind.StoneAxe ? 30 : 20, stone = kind == ResourceKind.StoneAxe ? 20 : 30;
+            int wood = kind == ResourceKind.StoneAxe ? 30 : 20, stone = kind == ResourceKind.StoneAxe ? 0 : 30;
             if (Count(ResourceKind.Wood) < wood || Count(ResourceKind.Stone) < stone || FreeFor(kind) < 1) return false;
             Remove(ResourceKind.Wood, wood); Remove(ResourceKind.Stone, stone); Add(kind, 1); return true;
         }
@@ -83,7 +85,7 @@ namespace IslandSurvival.Player
         private void OnGUI()
         {
             GUI.Box(ToggleRect, "Inventory [Tab]");
-            if (expanded) { GUI.Box(PanelRect, ""); GUI.Box(CraftRect(0), "Axe [Z]\n30 Wood / 20 Stone"); GUI.Box(CraftRect(1), "Pickaxe [X]\n20 Wood / 30 Stone"); }
+            if (expanded) { GUI.Box(PanelRect, ""); GUI.Box(CraftRect(0), "Axe [Z]\n30 Wood"); GUI.Box(CraftRect(1), "Pickaxe [X]\n20 Wood / 30 Stone"); }
             for (int i = 0; i < (expanded ? Capacity : HotbarSize); i++)
                 DrawSlot(i, expanded);
             if (expanded)
