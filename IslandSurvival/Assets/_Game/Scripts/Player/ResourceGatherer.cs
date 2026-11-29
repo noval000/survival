@@ -14,7 +14,7 @@ namespace IslandSurvival.Player
         private ToolView toolView;
         private bool swinging;
         private PlayerInventory inventory;
-        private void Awake() { view = GetComponentInChildren<Camera>(); inventory = GetComponent<PlayerInventory>(); toolView = gameObject.AddComponent<ToolView>(); }
+        private void Awake() { view = GetComponentInChildren<Camera>(); inventory = GetComponent<PlayerInventory>(); toolView = gameObject.AddComponent<ToolView>(); gameObject.AddComponent<HouseBuilder>(); }
         private void Update()
         {
             target = FindTarget();
@@ -25,13 +25,19 @@ namespace IslandSurvival.Player
         {
             if (!view) return null;
             var ray = new Ray(view.transform.position, view.transform.forward);
-            if (!Physics.Raycast(ray, out var hit, 3.5f, ~0, QueryTriggerInteraction.Ignore))
-                return null;
-            return hit.collider.GetComponentInParent<ResourceNode>();
+            if (Physics.Raycast(ray, out var hit, 4.5f, ~0, QueryTriggerInteraction.Ignore))
+            {
+                var node = hit.collider.GetComponentInParent<ResourceNode>();
+                if (node) return node;
+                if (!(hit.collider is TerrainCollider)) return null;
+            }
+            if (Physics.SphereCast(ray, .22f, out hit, 4.5f, ~0, QueryTriggerInteraction.Ignore))
+                return hit.collider.GetComponentInParent<ResourceNode>();
+            return null;
         }
         public void Gather()
         {
-            if (inventory.IsOpen || swinging || Time.time < nextGather) return;
+            if (GetComponent<HouseBuilder>().Active || inventory.IsOpen || swinging || Time.time < nextGather) return;
             pending = FindTarget(); attackItem = inventory.Equipped;
             swinging = true; impactAt = Time.time + .16f; nextGather = Time.time + .55f;
             toolView.Swing(.55f);
@@ -39,8 +45,8 @@ namespace IslandSurvival.Player
         private void Impact()
         {
             swinging = false;
-            if (inventory.IsOpen || inventory.Equipped != attackItem || !pending || pending != FindTarget()) return;
-            var node = FindTarget();
+            if (inventory.IsOpen || inventory.Equipped != attackItem || !pending || !pending.gameObject.activeInHierarchy || Vector3.Distance(view.transform.position, pending.transform.position) > 6f) return;
+            var node = pending;
             if (!node || node.Remaining <= 0) return;
             int capacity = inventory.FreeFor(node.Kind);
             if (capacity == 0) return;
