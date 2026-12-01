@@ -27,7 +27,7 @@ namespace IslandSurvival.Player
             public string scene;
         }
 
-        private void InitializeSave()
+        private void InitializeLocalSave()
         {
             if (File.Exists(SavePath) || File.Exists(SavePath + ".bak"))
             {
@@ -110,11 +110,18 @@ namespace IslandSurvival.Player
             craftRemaining = jobs.Count == 0 ? 0 : Mathf.Clamp(data.remaining, 0, jobs.Peek().Seconds);
         }
 
+        private void InitializeSave()
+        {
+            if (useDatabase) StartCoroutine(LoadDatabase());
+            else InitializeLocalSave();
+        }
+
         private void TickSave()
         {
             if (Time.unscaledTime < nextSave) return;
             nextSave = Time.unscaledTime + 5f;
             SaveNow();
+            if (useDatabase && databaseReady && !databaseBusy) StartCoroutine(PushDatabase());
         }
 
         private void SaveNow()
