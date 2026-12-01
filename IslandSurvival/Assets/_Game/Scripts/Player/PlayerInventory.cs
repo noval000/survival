@@ -33,41 +33,47 @@ namespace IslandSurvival.Player
             if (!camera || !Physics.Raycast(camera.transform.position, camera.transform.forward, out var hit, 4f, ~0, QueryTriggerInteraction.Ignore)) return;
             if (hit.normal.y < .8f) return;
             var position = hit.point;
-            if (Physics.CheckBox(position + Vector3.up * .55f, new Vector3(.65f,.45f,.45f), Quaternion.identity, ~0, QueryTriggerInteraction.Ignore)) return;
+            var delta = position - transform.position;
+            delta.y = 0;
+            if (delta.sqrMagnitude < 2.25f) { inventoryMessage = "Отойдите от места установки"; return; }
             var kind = Equipped.Value;
+            var model = kind == ResourceKind.ResearchTable ? researchTableModel : weaponForgeModel;
+#if UNITY_EDITOR
+            if (!model)
+            {
+                string file = kind == ResourceKind.ResearchTable ? "research_table_lod0" : "weapon_forge_lod0";
+                model = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/_Game/Models/Stations/" + file + ".glb");
+            }
+#endif
+            if (!model) { Debug.LogWarning("Не назначена модель станции"); return; }
             var root = new GameObject(ItemCatalog.Get(kind).Name);
             root.transform.position = position;
-            var model = kind == ResourceKind.ResearchTable ? researchTableModel : weaponForgeModel;
-            if (model)
+            var visual = Instantiate(model, root.transform);
+            foreach (var collider in visual.GetComponentsInChildren<Collider>()) collider.enabled = false;
+            var renderers = visual.GetComponentsInChildren<Renderer>();
+            if (renderers.Length == 0) { Destroy(root); return; }
+            var bounds = renderers[0].bounds;
+            foreach (var renderer in renderers) bounds.Encapsulate(renderer.bounds);
+            float size = Mathf.Max(bounds.size.x, bounds.size.y, bounds.size.z);
+            if (size < .001f) { Destroy(root); return; }
+            visual.transform.localScale *= 1.3f / size;
+            bounds = renderers[0].bounds;
+            foreach (var renderer in renderers) bounds.Encapsulate(renderer.bounds);
+            visual.transform.position += position - new Vector3(bounds.center.x, bounds.min.y, bounds.center.z);
+            bounds = renderers[0].bounds;
+            foreach (var renderer in renderers) bounds.Encapsulate(renderer.bounds);
+            var half = bounds.extents + Vector3.one * .12f;
+            half.y = Mathf.Max(.02f, bounds.extents.y - .04f);
+            Physics.SyncTransforms();
+            if (Physics.CheckBox(bounds.center + Vector3.up * .05f, half, Quaternion.identity, ~0, QueryTriggerInteraction.Ignore))
             {
-                var visual = Instantiate(model, root.transform);
-                foreach (var collider in visual.GetComponentsInChildren<Collider>()) collider.enabled = false;
-                var renderers = visual.GetComponentsInChildren<Renderer>();
-                if (renderers.Length > 0)
-                {
-                    var bounds = renderers[0].bounds;
-                    foreach (var renderer in renderers) bounds.Encapsulate(renderer.bounds);
-                    float size = Mathf.Max(bounds.size.x, bounds.size.y, bounds.size.z);
-                    if (size > .001f)
-                    {
-                        visual.transform.localScale *= 1.3f / size;
-                        bounds = renderers[0].bounds;
-                        foreach (var renderer in renderers) bounds.Encapsulate(renderer.bounds);
-                        visual.transform.position += position - new Vector3(bounds.center.x, bounds.min.y, bounds.center.z);
-                    }
-                }
-            }
-            else
-            {
-                var visual = GameObject.CreatePrimitive(PrimitiveType.Cube);
-                visual.transform.SetParent(root.transform, false);
-                visual.transform.localPosition = Vector3.up * .5f;
-                visual.transform.localScale = new Vector3(1.3f,1f,.9f);
-                visual.GetComponent<Collider>().enabled = false;
+                Destroy(root);
+                inventoryMessage = "Место занято";
+                return;
             }
             var box = root.AddComponent<BoxCollider>();
-            box.center = Vector3.up * .5f;
-            box.size = new Vector3(1.3f,1f,.9f);
+            box.center = bounds.center - position;
+            box.size = bounds.size;
             counts[selected]--;
         }
         private int craftPage;
