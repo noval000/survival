@@ -8,7 +8,7 @@ namespace IslandSurvival.Player
     {
         private enum Piece { Foundation, Wall, Doorway, Door, Roof }
         private static readonly int[] Costs = { 50, 30, 35, 25, 40 };
-        private static readonly string[] Names = { "Foundation", "Wall", "Doorway", "Door", "Roof" };
+        private static readonly string[] Names = { "Фундамент", "Стена", "Проём", "Дверь", "Крыша" };
         private sealed class Placed
         {
             public Piece Kind;
@@ -93,7 +93,7 @@ namespace IslandSurvival.Player
             if (!preview) preview = Model((Piece)selected, true);
             preview.SetActive(true);
             valid = false;
-            reason = "Aim at ground";
+            reason = "Наведитесь на землю";
             var ray = new Ray(view.transform.position, view.transform.forward);
             var kind = (Piece)selected;
             int angle = rotation;
@@ -135,15 +135,15 @@ namespace IslandSurvival.Player
                 }
                 position.y=snapped!=null?snapped.Position.y:high-.1f;
                 if(snapped!=null) angle=snapped.Rotation;
-                if(high>position.y+.23f) { valid=false; reason="Ground blocks foundation"; }
-                if(position.y-low>1.5f) { valid=false; reason="Ground too steep"; }
+                if(high>position.y+.23f) { valid=false; reason="Мешает грунт"; }
+                if(position.y-low>1.5f) { valid=false; reason="Слишком крутой склон"; }
                 foreach(var p in placed)
                     if(p.Kind==Piece.Foundation && Mathf.Abs(p.Position.x-position.x)<2.95f && Mathf.Abs(p.Position.z-position.z)<2.95f)
-                    { valid=false; reason="Foundation overlaps"; }
+                    { valid=false; reason="Фундамент пересекается"; }
                 foreach(var c in Physics.OverlapBox(position+Vector3.up*.5f,new Vector3(1.42f,.35f,1.42f),Quaternion.identity,~0,QueryTriggerInteraction.Ignore))
                 {
                     if(c is TerrainCollider) continue;
-                    valid=false; reason="Space occupied"; break;
+                    valid=false; reason="Место занято"; break;
                 }
             }
             else
@@ -167,15 +167,15 @@ namespace IslandSurvival.Player
                 }
                 position=bestPosition;
                 valid=best!=null;
-                reason=kind==Piece.Door?"Aim at doorway":"Aim at foundation";
+                reason=kind==Piece.Door?"Наведитесь на проём":"Наведитесь на фундамент";
                 foreach(var p in placed)
                 {
                     if(Vector3.Distance(p.Position,position)>.15f) continue;
-                    if(p.Kind==kind || ((kind==Piece.Wall || kind==Piece.Doorway) && (p.Kind==Piece.Wall || p.Kind==Piece.Doorway))) { valid=false; reason="Slot occupied"; }
+                    if(p.Kind==kind || ((kind==Piece.Wall || kind==Piece.Doorway) && (p.Kind==Piece.Wall || p.Kind==Piece.Doorway))) { valid=false; reason="Место занято"; }
                 }
             }
-            if(inventory.Count(ResourceKind.Wood)<Costs[selected]) { valid=false; reason="Not enough wood"; }
-            if(valid) reason="Ready to build";
+            if(inventory.Count(ResourceKind.Wood)<Costs[selected]) { valid=false; reason="Недостаточно дерева"; }
+            if(valid) reason="Можно строить";
             preview.transform.SetPositionAndRotation(position,Quaternion.Euler(0,angle*90,0));
             ghost.color=valid?new Color(.25f,.8f,.45f):new Color(.85f,.22f,.2f);
         }
@@ -230,8 +230,8 @@ namespace IslandSurvival.Player
         private void OnGUI()
         {
             if(!inventory || inventory.IsOpen) return;
-            GUI.Box(ToggleRect,Active?"Exit build [B]":"Build [B]");
-            if(!Active) { if(Application.isMobilePlatform) GUI.Box(RotateRect,"DOOR"); return; }
+            GUI.Box(ToggleRect,Active?"Выйти [B]":"Строить [B]");
+            if(!Active) { if(Application.isMobilePlatform) GUI.Box(RotateRect,"ДВЕРЬ"); return; }
             for(int i=0;i<5;i++)
             {
                 var old=GUI.color;
@@ -239,9 +239,9 @@ namespace IslandSurvival.Player
                 if(menu) { if(GUI.Button(Button(i),(i+1)+": "+Names[i]+" / "+Costs[i])) { Select(i); CloseMenu(); } } else GUI.Box(Button(i),(i+1)+": "+Names[i]+" / "+Costs[i]);
                 GUI.color=old;
             }
-            GUI.Box(new Rect(Screen.width*.3f,Screen.height*.23f,Screen.width*.4f,30),"Wood: "+inventory.Count(ResourceKind.Wood)+" | "+reason);
-            if(Application.isMobilePlatform) { GUI.Box(PlaceRect,"PLACE"); GUI.Box(RotateRect,"ROTATE"); }
-            else GUI.Label(new Rect(Screen.width*.35f,Screen.height*.29f,Screen.width*.5f,30),"1-5 select | G menu | E place | R rotate");
+            GUI.Box(new Rect(Screen.width*.3f,Screen.height*.23f,Screen.width*.4f,30),"Дерево: "+inventory.Count(ResourceKind.Wood)+" | "+reason);
+            if(Application.isMobilePlatform) { GUI.Box(PlaceRect,"ПОСТАВИТЬ"); GUI.Box(RotateRect,"ПОВЕРНУТЬ"); }
+            else GUI.Label(new Rect(Screen.width*.35f,Screen.height*.29f,Screen.width*.5f,30),"1-5 выбор | G меню | E поставить | R поворот");
         }
         private void OnDestroy()
         {
