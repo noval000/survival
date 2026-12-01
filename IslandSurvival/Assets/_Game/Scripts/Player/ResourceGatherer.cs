@@ -63,7 +63,7 @@ namespace IslandSurvival.Player
                 GUI.Label(new Rect(Screen.width / 2f - 5, Screen.height / 2f - 10, 20, 20), "+");
             if (target && target.Remaining > 0)
                 GUI.Box(new Rect(Screen.width / 2f - 110, Screen.height / 2f + 30, 220, 40),
-                    $"{target.Kind}: {target.Remaining} | Gather");
+                    $"{ItemCatalog.Get(target.Kind).Name}: {target.Remaining} | Добывать");
         }
     }
 }
