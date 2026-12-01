@@ -38,21 +38,28 @@ namespace IslandSurvival.Player
                     {
                         Restore(JsonUtility.FromJson<SaveData>(File.ReadAllText(path)));
                         saveReady = true;
+                        EnsureTestSupplies();
+                        SaveNow();
                         return;
                     }
                     catch (Exception e) { Debug.LogWarning("Cannot restore " + path + ": " + e.Message); }
                 }
-                Debug.LogError("Player save invalid. Saving disabled to protect existing data.");
+                Debug.LogError("Сохранение повреждено. Запись отключена для защиты данных.");
+                EnsureTestSupplies();
                 return;
             }
             GrantStarterTool();
-            if (testStarterResources)
-            {
-                Add(ResourceKind.Wood, 1000);
-                Add(ResourceKind.Stone, 1000);
-            }
+            EnsureTestSupplies();
             saveReady = true;
             SaveNow();
+        }
+
+        private void EnsureTestSupplies()
+        {
+            if (!testStarterResources) return;
+            GrantStarterTool();
+            Add(ResourceKind.Wood, Mathf.Max(0, 1000 - Count(ResourceKind.Wood)));
+            Add(ResourceKind.Stone, Mathf.Max(0, 1000 - Count(ResourceKind.Stone)));
         }
 
         private void Restore(SaveData data)
