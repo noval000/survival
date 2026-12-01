@@ -21,6 +21,10 @@ namespace IslandSurvival.Player
             public int selected;
             public ResourceKind[] queue;
             public float remaining;
+            public bool hasPosition;
+            public Vector3 position;
+            public float yaw;
+            public string scene;
         }
 
         private void InitializeSave()
@@ -80,6 +84,16 @@ namespace IslandSurvival.Player
                     (data.durability[i] < 1 || data.durability[i] > ItemCatalog.Get(data.kinds[i]).Durability))
                     throw new InvalidDataException("Invalid durability");
             }
+            if (data.hasPosition && data.scene == gameObject.scene.name &&
+                !float.IsNaN(data.position.sqrMagnitude) && !float.IsInfinity(data.position.sqrMagnitude) &&
+                !float.IsNaN(data.yaw) && !float.IsInfinity(data.yaw))
+            {
+                var motor = GetComponent<CharacterController>();
+                bool enabledBefore = motor && motor.enabled;
+                if (enabledBefore) motor.enabled = false;
+                transform.SetPositionAndRotation(data.position, Quaternion.Euler(0, data.yaw, 0));
+                if (enabledBefore) motor.enabled = true;
+            }
             Array.Copy(data.kinds, kinds, Capacity);
             Array.Copy(data.counts, counts, Capacity);
             Array.Copy(data.durability, durability, Capacity);
@@ -106,7 +120,9 @@ namespace IslandSurvival.Player
                 var data = new SaveData
                 {
                     kinds = kinds, counts = counts, durability = durability,
-                    selected = selected, queue = queue.ToArray(), remaining = craftRemaining
+                    selected = selected, queue = queue.ToArray(), remaining = craftRemaining,
+                    hasPosition = true, position = transform.position,
+                    yaw = transform.eulerAngles.y, scene = gameObject.scene.name
                 };
                 Directory.CreateDirectory(Application.persistentDataPath);
                 string temp = SavePath + ".tmp";
