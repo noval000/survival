@@ -2,6 +2,7 @@
 from pathlib import Path
 import bpy
 import tempfile
+import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = Path.home() / "Projects/survival-assets/originals"
@@ -13,6 +14,20 @@ JOBS = [
     ("stone_rock", "Resources/stone_rock_lod1", 800, 512),
     ("stone_rock", "Resources/stone_rock_lod2", 200, 256),
 ]
+
+STATION_JOBS = [
+    ("research_table", "Stations/research_table_lod0", 4000, 1024),
+    ("research_table", "Stations/research_table_lod1", 1200, 512),
+    ("research_table", "Stations/research_table_lod2", 300, 256),
+    ("weapon_forge", "Stations/weapon_forge_lod0", 5000, 1024),
+    ("weapon_forge", "Stations/weapon_forge_lod1", 1500, 512),
+    ("weapon_forge", "Stations/weapon_forge_lod2", 400, 256),
+]
+args = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+if args == ["stations"]:
+    JOBS = STATION_JOBS
+elif args:
+    raise ValueError("Expected no arguments or -- stations")
 
 def triangles(obj):
     obj.data.calc_loop_triangles()
