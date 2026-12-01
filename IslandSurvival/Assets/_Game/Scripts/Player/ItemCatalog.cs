@@ -25,10 +25,10 @@ namespace IslandSurvival.Player
                 default: throw new ArgumentOutOfRangeException(nameof(kind));
             }
         }
-        private static readonly ItemDefinition Wood = new ItemDefinition("wood", "Wood", 1000);
-        private static readonly ItemDefinition Stone = new ItemDefinition("stone", "Stone", 1000);
-        private static readonly ItemDefinition Axe = new ItemDefinition("stone_axe", "Axe", 1, 60);
-        private static readonly ItemDefinition Pickaxe = new ItemDefinition("stone_pickaxe", "Pickaxe", 1, 60);
+        private static readonly ItemDefinition Wood = new ItemDefinition("wood", "Дерево", 1000);
+        private static readonly ItemDefinition Stone = new ItemDefinition("stone", "Камень", 1000);
+        private static readonly ItemDefinition Axe = new ItemDefinition("stone_axe", "Топор", 1, 60);
+        private static readonly ItemDefinition Pickaxe = new ItemDefinition("stone_pickaxe", "Кирка", 1, 60);
     }
 
     public sealed class CraftRecipe
