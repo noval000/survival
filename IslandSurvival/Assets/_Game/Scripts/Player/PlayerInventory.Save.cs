@@ -1,0 +1,124 @@
+using System;
+using System.IO;
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace IslandSurvival.Player
+{
+    public sealed partial class PlayerInventory
+    {
+        [SerializeField] private bool testStarterResources = true;
+        private float nextSave;
+        private bool saveReady;
+        private string SavePath => Path.Combine(Application.persistentDataPath, "player-v1.json");
+
+        [Serializable]
+        private sealed class SaveData
+        {
+            public int version = 1;
+            public ResourceKind[] kinds;
+            public int[] counts, durability;
+            public int selected;
+            public ResourceKind[] queue;
+            public float remaining;
+        }
+
+        private void InitializeSave()
+        {
+            if (File.Exists(SavePath) || File.Exists(SavePath + ".bak"))
+            {
+                foreach (string path in new[] { SavePath, SavePath + ".bak" })
+                {
+                    if (!File.Exists(path)) continue;
+                    try
+                    {
+                        Restore(JsonUtility.FromJson<SaveData>(File.ReadAllText(path)));
+                        saveReady = true;
+                        return;
+                    }
+                    catch (Exception e) { Debug.LogWarning("Cannot restore " + path + ": " + e.Message); }
+                }
+                Debug.LogError("Player save invalid. Saving disabled to protect existing data.");
+                return;
+            }
+            GrantStarterTool();
+            if (testStarterResources)
+            {
+                Add(ResourceKind.Wood, 1000);
+                Add(ResourceKind.Stone, 1000);
+            }
+            saveReady = true;
+            SaveNow();
+        }
+
+        private void Restore(SaveData data)
+        {
+            if (data == null || data.version != 1 || data.kinds == null ||
+                data.counts == null || data.durability == null ||
+                data.kinds.Length != Capacity || data.counts.Length != Capacity ||
+                data.durability.Length != Capacity)
+                throw new InvalidDataException("Invalid inventory format");
+            var restoredJobs = new List<CraftRecipe>();
+            if (data.queue != null)
+            {
+                if (data.queue.Length > QueueLimit) throw new InvalidDataException("Invalid queue");
+                foreach (var kind in data.queue)
+                {
+                    var recipe = RecipeCatalog.Get(kind);
+                    if (recipe == null) throw new InvalidDataException("Unknown recipe");
+                    restoredJobs.Add(recipe);
+                }
+            }
+            if (float.IsNaN(data.remaining) || float.IsInfinity(data.remaining))
+                throw new InvalidDataException("Invalid craft timer");
+            for (int i = 0; i < Capacity; i++)
+            {
+                if (!Enum.IsDefined(typeof(ResourceKind), data.kinds[i]) ||
+                    data.counts[i] < 0 || data.counts[i] > Limit(data.kinds[i]))
+                    throw new InvalidDataException("Invalid slot");
+                if (data.counts[i] > 0 && IsTool(data.kinds[i]) &&
+                    (data.durability[i] < 1 || data.durability[i] > ItemCatalog.Get(data.kinds[i]).Durability))
+                    throw new InvalidDataException("Invalid durability");
+            }
+            Array.Copy(data.kinds, kinds, Capacity);
+            Array.Copy(data.counts, counts, Capacity);
+            Array.Copy(data.durability, durability, Capacity);
+            selected = Mathf.Clamp(data.selected, 0, HotbarSize - 1);
+            jobs.Clear();
+            foreach (var recipe in restoredJobs) jobs.Enqueue(recipe);
+            craftRemaining = jobs.Count == 0 ? 0 : Mathf.Clamp(data.remaining, 0, jobs.Peek().Seconds);
+        }
+
+        private void TickSave()
+        {
+            if (Time.unscaledTime < nextSave) return;
+            nextSave = Time.unscaledTime + 5f;
+            SaveNow();
+        }
+
+        private void SaveNow()
+        {
+            if (!saveReady) return;
+            try
+            {
+                var queue = new List<ResourceKind>();
+                foreach (var recipe in jobs) queue.Add(recipe.Output);
+                var data = new SaveData
+                {
+                    kinds = kinds, counts = counts, durability = durability,
+                    selected = selected, queue = queue.ToArray(), remaining = craftRemaining
+                };
+                Directory.CreateDirectory(Application.persistentDataPath);
+                string temp = SavePath + ".tmp";
+                File.WriteAllText(temp, JsonUtility.ToJson(data));
+                if (File.Exists(SavePath))
+                    File.Replace(temp, SavePath, SavePath + ".bak");
+                else File.Move(temp, SavePath);
+            }
+            catch (Exception e) { Debug.LogWarning("Player save failed: " + e.Message); }
+        }
+
+        private void OnApplicationPause(bool paused) { if (paused) SaveNow(); }
+        private void OnApplicationQuit() => SaveNow();
+    }
+}
