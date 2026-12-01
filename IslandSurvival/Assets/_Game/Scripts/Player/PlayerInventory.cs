@@ -4,7 +4,7 @@ using UnityEngine.InputSystem;
 
 namespace IslandSurvival.Player
 {
-    public sealed class PlayerInventory : MonoBehaviour
+    public sealed partial class PlayerInventory : MonoBehaviour
     {
         private const int Capacity = 30, HotbarSize = 6;
         private readonly ResourceKind[] kinds = new ResourceKind[Capacity];
@@ -21,7 +21,7 @@ namespace IslandSurvival.Player
         public static bool IsTool(ResourceKind kind) => ItemCatalog.Get(kind).Durability > 0;
         public void WearTool() { if (Equipped is ResourceKind kind && IsTool(kind) && --durability[selected] <= 0) { counts[selected] = 0; durability[selected] = 0; } }
         private bool expanded;
-        private void Awake() => GrantStarterTool();
+        private void Awake() => InitializeSave();
         public void GrantStarterTool() { if (Count(ResourceKind.StoneAxe) == 0) Add(ResourceKind.StoneAxe, 1); }
         public bool IsOpen => expanded;
         public ResourceKind? Equipped => counts[selected] > 0 ? kinds[selected] : (ResourceKind?)null;
@@ -173,6 +173,7 @@ namespace IslandSurvival.Player
         private void Update()
         {
             TickCraft();
+            TickSave();
             if (!Application.isMobilePlatform && Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame && expanded) HandleTouch(Mouse.current.position.ReadValue());
             var keyboard = Keyboard.current;
             if (keyboard == null) return;
