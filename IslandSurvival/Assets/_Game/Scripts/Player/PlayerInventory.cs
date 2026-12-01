@@ -21,6 +21,34 @@ namespace IslandSurvival.Player
         public static bool IsTool(ResourceKind kind) => ItemCatalog.Get(kind).Durability > 0;
         public void WearTool() { if (Equipped is ResourceKind kind && IsTool(kind) && --durability[selected] <= 0) { counts[selected] = 0; durability[selected] = 0; } }
         private bool expanded;
+        private int craftPage;
+        private static readonly ResourceKind[] CraftItems = {
+            ResourceKind.StoneAxe, ResourceKind.StonePickaxe,
+            ResourceKind.ResearchTable, ResourceKind.WeaponForge,
+            ResourceKind.BuildingHammer, ResourceKind.WoodenStorage,
+            ResourceKind.WoodenSpear
+        };
+        private int CraftPages => (CraftItems.Length + 1) / 2;
+        private void CraftVisible(int row)
+        {
+            int index = craftPage * 2 + row;
+            if (index >= CraftItems.Length) return;
+            var recipe = RecipeCatalog.Get(CraftItems[index]);
+            if (recipe.RequiresResearch) { inventoryMessage = "Сначала изучите рецепт"; return; }
+            if (recipe.Station == CraftStation.Forge) { inventoryMessage = "Требуется кузница"; return; }
+            inventoryMessage = Craft(recipe.Output) ? "Добавлено в очередь" :
+                jobs.Count >= QueueLimit ? "Очередь заполнена" : "Недостаточно ресурсов";
+        }
+        private string CraftLabel(int row)
+        {
+            int index = craftPage * 2 + row;
+            if (index >= CraftItems.Length) return "";
+            var recipe = RecipeCatalog.Get(CraftItems[index]);
+            string requirement = recipe.RequiresResearch ? "\nНе изучено" : "";
+            if (recipe.Station == CraftStation.Forge) requirement += "\nКузница";
+            return $"{ItemCatalog.Get(recipe.Output).Name}\nД: {recipe.Wood} / К: {recipe.Stone}\n{recipe.Seconds:F0} сек.{requirement}";
+        }
+        private Rect CraftPageRect => new Rect(CraftRect(0).x, CraftRect(0).y - Cell * .55f, CraftRect(0).width, Cell * .5f);
         private void Awake() => InitializeSave();
         public void GrantStarterTool() { if (Count(ResourceKind.StoneAxe) == 0) Add(ResourceKind.StoneAxe, 1); }
         public bool IsOpen => expanded;
@@ -163,8 +191,9 @@ namespace IslandSurvival.Player
                 if (SplitRect.Contains(point)) { SplitSelected(); return true; }
                 for (int i = HotbarSize; i < Capacity; i++)
                     if (SlotRect(i, true).Contains(point)) { SelectSlot(i); return true; }
+                if (CraftPageRect.Contains(point)) { craftPage = (craftPage + 1) % CraftPages; return true; }
                 for (int i = 0; i < 2; i++)
-                    if (CraftRect(i).Contains(point)) { Craft(i == 0 ? ResourceKind.StoneAxe : ResourceKind.StonePickaxe); return true; }
+                    if (CraftRect(i).Contains(point)) { CraftVisible(i); return true; }
                 if (CraftRect(3).Contains(point)) { CancelCraft(); return true; }
             }
             if (!expanded && PickupRect.Contains(point)) { var item = FindDropped(); if (item) { item.Take(this); return true; } }
@@ -201,7 +230,7 @@ namespace IslandSurvival.Player
         {
             GUI.Box(ToggleRect, "Инвентарь [Tab]");
             if (!expanded) { var item = FindDropped(); if (item) GUI.Box(PickupRect, $"{ItemCatalog.Get(item.Kind).Name} x{item.Count}\nПоднять [F]"); }
-            if (expanded) { GUI.Box(PanelRect, ""); for (int i = 0; i < EquipmentNames.Length; i++) GUI.Box(EquipmentRect(i), EquipmentNames[i] + "\nЗакрыто"); GUI.Box(SplitRect, "Разделить [H]"); GUI.Box(DropRect, "Выбросить [Del]"); GUI.Label(new Rect(PanelRect.x, PanelRect.y - Cell * .5f, Cell * 6, Cell * .5f), inventoryMessage); GUI.Box(CraftRect(0), "Топор [Z]\n30 дерева"); GUI.Box(CraftRect(1), "Кирка [X]\n20 дерева / 30 камня"); if (jobs.Count > 0) { GUI.Box(CraftRect(2), outputBlocked ? "Инвентарь заполнен" : $"{ItemCatalog.Get(jobs.Peek().Output).Name}: {craftRemaining:F0}s\nОчередь: {jobs.Count}/{QueueLimit}"); GUI.Box(CraftRect(3), "Отменить"); } }
+            if (expanded) { GUI.Box(PanelRect, ""); for (int i = 0; i < EquipmentNames.Length; i++) GUI.Box(EquipmentRect(i), EquipmentNames[i] + "\nЗакрыто"); GUI.Box(SplitRect, "Разделить [H]"); GUI.Box(DropRect, "Выбросить [Del]"); GUI.Label(new Rect(PanelRect.x, PanelRect.y - Cell * .5f, Cell * 6, Cell * .5f), inventoryMessage); GUI.Box(CraftPageRect, $"Крафт {craftPage + 1}/{CraftPages} >"); for (int row = 0; row < 2; row++) GUI.Box(CraftRect(row), CraftLabel(row)); if (jobs.Count > 0) { GUI.Box(CraftRect(2), outputBlocked ? "Инвентарь заполнен" : $"{ItemCatalog.Get(jobs.Peek().Output).Name}: {craftRemaining:F0} сек.\nОчередь: {jobs.Count}/{QueueLimit}"); GUI.Box(CraftRect(3), "Отменить"); } }
             for (int i = expanded ? HotbarSize : 0; i < (expanded ? Capacity : HotbarSize); i++)
                 DrawSlot(i, expanded);
             if (expanded)
