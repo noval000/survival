@@ -145,6 +145,7 @@ namespace IslandSurvival.Player
             var box = root.AddComponent<BoxCollider>();
             box.center = ghostLocalBounds.center;
             box.size = ghostLocalBounds.size;
+            (Equipped.Value == ResourceKind.ResearchTable ? researchStations : forgeStations).Add(root);
             counts[selected]--;
             ClearStationGhost();
             SaveNow();
@@ -153,6 +154,31 @@ namespace IslandSurvival.Player
         {
             ClearStationGhost();
             if (stationGhostMaterial) Destroy(stationGhostMaterial);
+        }
+        private readonly HashSet<ResourceKind> learnedRecipes = new HashSet<ResourceKind>();
+        private readonly List<GameObject> researchStations = new List<GameObject>();
+        private readonly List<GameObject> forgeStations = new List<GameObject>();
+        private bool NearStation(List<GameObject> stations)
+        {
+            foreach (var station in stations)
+                if (station && (station.transform.position - transform.position).sqrMagnitude <= 9f) return true;
+            return false;
+        }
+        private bool IsLearned(CraftRecipe recipe) => !recipe.RequiresResearch || learnedRecipes.Contains(recipe.Output);
+        private bool CanUseForge => NearStation(forgeStations);
+        private bool Research(CraftRecipe recipe)
+        {
+            if (!NearStation(researchStations)) { inventoryMessage = "Подойдите к исследовательскому столу"; return false; }
+            if (IsLearned(recipe)) return true;
+            const int wood = 50, stone = 25;
+            if (Count(ResourceKind.Wood) < wood || Count(ResourceKind.Stone) < stone)
+            { inventoryMessage = "Для исследования нужно 50 дерева и 25 камня"; return false; }
+            Remove(ResourceKind.Wood, wood);
+            Remove(ResourceKind.Stone, stone);
+            learnedRecipes.Add(recipe.Output);
+            inventoryMessage = "Рецепт изучен";
+            SaveNow();
+            return true;
         }
         private int craftPage;
         private static readonly ResourceKind[] CraftItems = {
@@ -167,8 +193,8 @@ namespace IslandSurvival.Player
             int index = craftPage * 2 + row;
             if (index >= CraftItems.Length) return;
             var recipe = RecipeCatalog.Get(CraftItems[index]);
-            if (recipe.RequiresResearch) { inventoryMessage = "Сначала изучите рецепт"; return; }
-            if (recipe.Station == CraftStation.Forge) { inventoryMessage = "Требуется кузница"; return; }
+            if (!IsLearned(recipe)) { Research(recipe); return; }
+            if (recipe.Station == CraftStation.Forge && !CanUseForge) { inventoryMessage = "Подойдите к кузнице"; return; }
             inventoryMessage = Craft(recipe.Output) ? "Добавлено в очередь" :
                 jobs.Count >= QueueLimit ? "Очередь заполнена" : "Недостаточно ресурсов";
         }
@@ -177,7 +203,7 @@ namespace IslandSurvival.Player
             int index = craftPage * 2 + row;
             if (index >= CraftItems.Length) return "";
             var recipe = RecipeCatalog.Get(CraftItems[index]);
-            string requirement = recipe.RequiresResearch ? "\nНе изучено" : "";
+            string requirement = !IsLearned(recipe) ? "\nИзучить: 50 Д / 25 К" : "";
             if (recipe.Station == CraftStation.Forge) requirement += "\nКузница";
             return $"{ItemCatalog.Get(recipe.Output).Name}\nД: {recipe.Wood} / К: {recipe.Stone}\n{recipe.Seconds:F0} сек.{requirement}";
         }
@@ -193,7 +219,7 @@ namespace IslandSurvival.Player
         public bool Craft(ResourceKind kind)
         {
             var recipe = RecipeCatalog.Get(kind);
-            if (recipe == null || recipe.Station != CraftStation.Hand || recipe.RequiresResearch) return false;
+            if (recipe == null || !IsLearned(recipe) || (recipe.Station == CraftStation.Forge && !CanUseForge)) return false;
             int wood = recipe.Wood, stone = recipe.Stone;
             if (jobs.Count >= QueueLimit || Count(ResourceKind.Wood) < wood || Count(ResourceKind.Stone) < stone) return false;
             Remove(ResourceKind.Wood, wood); Remove(ResourceKind.Stone, stone);
