@@ -12,6 +12,8 @@ namespace IslandSurvival.Player
         private readonly int[] durability = new int[Capacity];
         private int selected;
         private int moveFrom = -1;
+        private string inventoryMessage = "";
+        private static readonly string[] EquipmentNames = { "Head", "Face", "Torso", "Hands", "Legs", "Feet", "Backpack", "Accessory" };
         private readonly Queue<CraftRecipe> jobs = new Queue<CraftRecipe>();
         private float craftRemaining;
         private bool outputBlocked;
@@ -34,7 +36,7 @@ namespace IslandSurvival.Player
             int wood = recipe.Wood, stone = recipe.Stone;
             if (jobs.Count >= QueueLimit || Count(ResourceKind.Wood) < wood || Count(ResourceKind.Stone) < stone) return false;
             Remove(ResourceKind.Wood, wood); Remove(ResourceKind.Stone, stone);
-            if (jobs.Count == 0) craftRemaining = recipe.Seconds;
+            if (jobs.Count == 0) { craftRemaining = recipe.Seconds; outputBlocked = false; }
             jobs.Enqueue(recipe); return true;
         }
         private void TickCraft()
@@ -83,6 +85,24 @@ namespace IslandSurvival.Player
             (counts[i], counts[from]) = (counts[from], counts[i]);
             (durability[i], durability[from]) = (durability[from], durability[i]);
         }
+        public bool SplitSelected()
+        {
+            if (moveFrom < 0 || counts[moveFrom] < 2) return false;
+            for (int i = HotbarSize; i < Capacity; i++)
+            {
+                if (counts[i] != 0) continue;
+                int amount = counts[moveFrom] / 2;
+                kinds[i] = kinds[moveFrom]; counts[i] = amount; durability[i] = 0;
+                counts[moveFrom] -= amount;
+                moveFrom = i;
+                inventoryMessage = "Stack split";
+                return true;
+            }
+            inventoryMessage = "No empty backpack slot";
+            return false;
+        }
+        private Rect EquipmentRect(int i) => new Rect(PanelRect.xMin - Cell * 2 - 8 + (i % 2) * Cell, PanelRect.y + (i / 2) * Cell, Cell - 3, Cell - 3);
+        private Rect SplitRect => new Rect(PanelRect.x, PanelRect.yMax + 4, Cell * 3, Cell * .65f);
         private Rect CraftRect(int i) => new Rect(PanelRect.xMax + 8, PanelRect.y + i * Cell, Cell * 2.6f, Cell - 4);
         public int FreeFor(ResourceKind kind)
         {
@@ -115,6 +135,7 @@ namespace IslandSurvival.Player
                 if (SlotRect(i, false).Contains(point)) { SelectSlot(i); return true; }
             if (expanded)
             {
+                if (SplitRect.Contains(point)) { SplitSelected(); return true; }
                 for (int i = HotbarSize; i < Capacity; i++)
                     if (SlotRect(i, true).Contains(point)) { SelectSlot(i); return true; }
                 for (int i = 0; i < 2; i++)
@@ -130,13 +151,14 @@ namespace IslandSurvival.Player
             var keyboard = Keyboard.current;
             if (keyboard == null) return;
             if (keyboard.tabKey.wasPressedThisFrame) Toggle();
+            if (expanded && keyboard.hKey.wasPressedThisFrame) SplitSelected();
             if (expanded && keyboard.zKey.wasPressedThisFrame) Craft(ResourceKind.StoneAxe);
             if (expanded && keyboard.xKey.wasPressedThisFrame) Craft(ResourceKind.StonePickaxe);
             Key[] keys = { Key.Digit1, Key.Digit2, Key.Digit3, Key.Digit4, Key.Digit5, Key.Digit6 };
             for (int i = 0; i < HotbarSize; i++)
                 if (keyboard[keys[i]].wasPressedThisFrame) selected = i;
         }
-        private float Cell => Mathf.Min(Screen.height * .105f, Screen.width / 12f);
+        private float Cell => Mathf.Min(Screen.height * .105f, Screen.width / 13f);
         private Rect ToggleRect => new Rect(16, 16, Cell * 2, Cell * .65f);
         private Rect PanelRect => new Rect(Screen.width / 2f - Cell * 3 - 8, Screen.height / 2f - Cell * 2 - 8, Cell * 6 + 16, Cell * 4 + 16);
         private Rect SlotRect(int i, bool grid)
@@ -149,7 +171,7 @@ namespace IslandSurvival.Player
         private void OnGUI()
         {
             GUI.Box(ToggleRect, "Inventory [Tab]");
-            if (expanded) { GUI.Box(PanelRect, ""); GUI.Box(CraftRect(0), "Axe [Z]\n30 Wood"); GUI.Box(CraftRect(1), "Pickaxe [X]\n20 Wood / 30 Stone"); if (jobs.Count > 0) { GUI.Box(CraftRect(2), outputBlocked ? "Inventory full" : $"{ItemCatalog.Get(jobs.Peek().Output).Name}: {craftRemaining:F0}s\nQueue: {jobs.Count}/{QueueLimit}"); GUI.Box(CraftRect(3), "Cancel current"); } }
+            if (expanded) { GUI.Box(PanelRect, ""); for (int i = 0; i < EquipmentNames.Length; i++) GUI.Box(EquipmentRect(i), EquipmentNames[i] + "\nLocked"); GUI.Box(SplitRect, "Split half [H]"); GUI.Label(new Rect(SplitRect.xMax + 4, SplitRect.y, Cell * 4, Cell), inventoryMessage); GUI.Box(CraftRect(0), "Axe [Z]\n30 Wood"); GUI.Box(CraftRect(1), "Pickaxe [X]\n20 Wood / 30 Stone"); if (jobs.Count > 0) { GUI.Box(CraftRect(2), outputBlocked ? "Inventory full" : $"{ItemCatalog.Get(jobs.Peek().Output).Name}: {craftRemaining:F0}s\nQueue: {jobs.Count}/{QueueLimit}"); GUI.Box(CraftRect(3), "Cancel current"); } }
             for (int i = expanded ? HotbarSize : 0; i < (expanded ? Capacity : HotbarSize); i++)
                 DrawSlot(i, expanded);
             if (expanded)
