@@ -22,9 +22,19 @@ namespace IslandSurvival.Player
                 case ResourceKind.Stone: return Stone;
                 case ResourceKind.StoneAxe: return Axe;
                 case ResourceKind.StonePickaxe: return Pickaxe;
+                case ResourceKind.ResearchTable: return ResearchTable;
+                case ResourceKind.WeaponForge: return WeaponForge;
+                case ResourceKind.BuildingHammer: return BuildingHammer;
+                case ResourceKind.WoodenSpear: return WoodenSpear;
+                case ResourceKind.WoodenStorage: return WoodenStorage;
                 default: throw new ArgumentOutOfRangeException(nameof(kind));
             }
         }
+        private static readonly ItemDefinition ResearchTable = new ItemDefinition("research_table", "Исследовательский стол", 5, 0);
+        private static readonly ItemDefinition WeaponForge = new ItemDefinition("weapon_forge", "Кузница", 5, 0);
+        private static readonly ItemDefinition BuildingHammer = new ItemDefinition("building_hammer", "Молоток", 1, 100);
+        private static readonly ItemDefinition WoodenSpear = new ItemDefinition("wooden_spear", "Копьё", 1, 80);
+        private static readonly ItemDefinition WoodenStorage = new ItemDefinition("wooden_storage", "Деревянный ящик", 5, 0);
         private static readonly ItemDefinition Wood = new ItemDefinition("wood", "Дерево", 1000);
         private static readonly ItemDefinition Stone = new ItemDefinition("stone", "Камень", 1000);
         private static readonly ItemDefinition Axe = new ItemDefinition("stone_axe", "Топор", 1, 60);
@@ -46,12 +56,22 @@ namespace IslandSurvival.Player
     {
         private static readonly CraftRecipe Axe = new CraftRecipe(ResourceKind.StoneAxe, 30, 0);
         private static readonly CraftRecipe Pickaxe = new CraftRecipe(ResourceKind.StonePickaxe, 20, 30, seconds: 15f);
+        private static readonly CraftRecipe ResearchTable = new CraftRecipe(ResourceKind.ResearchTable, 150, 100, CraftStation.Hand, false, 30f);
+        private static readonly CraftRecipe WeaponForge = new CraftRecipe(ResourceKind.WeaponForge, 200, 300, CraftStation.Hand, false, 60f);
+        private static readonly CraftRecipe BuildingHammer = new CraftRecipe(ResourceKind.BuildingHammer, 50, 20, CraftStation.Hand, true, 10f);
+        private static readonly CraftRecipe WoodenSpear = new CraftRecipe(ResourceKind.WoodenSpear, 80, 20, CraftStation.Forge, true, 20f);
+        private static readonly CraftRecipe WoodenStorage = new CraftRecipe(ResourceKind.WoodenStorage, 100, 0, CraftStation.Hand, true, 15f);
         public static CraftRecipe Get(ResourceKind kind)
         {
             switch (kind)
             {
                 case ResourceKind.StoneAxe: return Axe;
                 case ResourceKind.StonePickaxe: return Pickaxe;
+                case ResourceKind.ResearchTable: return ResearchTable;
+                case ResourceKind.WeaponForge: return WeaponForge;
+                case ResourceKind.BuildingHammer: return BuildingHammer;
+                case ResourceKind.WoodenSpear: return WoodenSpear;
+                case ResourceKind.WoodenStorage: return WoodenStorage;
                 default: return null;
             }
         }
