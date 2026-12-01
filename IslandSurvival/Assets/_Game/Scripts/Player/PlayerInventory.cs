@@ -24,19 +24,15 @@ namespace IslandSurvival.Player
         [SerializeField] private GameObject researchTableModel, weaponForgeModel;
         private bool StationSelected => Equipped == ResourceKind.ResearchTable || Equipped == ResourceKind.WeaponForge;
         private Rect StationRect => new Rect(Screen.width * .68f, Screen.height * .57f, Cell * 2.2f, Cell * .7f);
-        private void PlaceStation()
+        private GameObject stationGhost;
+        private Material stationGhostMaterial;
+        private ResourceKind ghostKind;
+        private Bounds ghostLocalBounds;
+        private bool stationValid;
+        private string stationStatus = "";
+        private float stationYaw;
+        private GameObject StationModel(ResourceKind kind)
         {
-            if (expanded || !StationSelected) return;
-            var builder = GetComponent<HouseBuilder>();
-            if (builder && builder.Active) return;
-            var camera = GetComponentInChildren<Camera>();
-            if (!camera || !Physics.Raycast(camera.transform.position, camera.transform.forward, out var hit, 4f, ~0, QueryTriggerInteraction.Ignore)) return;
-            if (hit.normal.y < .8f) return;
-            var position = hit.point;
-            var delta = position - transform.position;
-            delta.y = 0;
-            if (delta.sqrMagnitude < 2.25f) { inventoryMessage = "Отойдите от места установки"; return; }
-            var kind = Equipped.Value;
             var model = kind == ResourceKind.ResearchTable ? researchTableModel : weaponForgeModel;
 #if UNITY_EDITOR
             if (!model)
@@ -45,36 +41,118 @@ namespace IslandSurvival.Player
                 model = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/_Game/Models/Stations/" + file + ".glb");
             }
 #endif
-            if (!model) { Debug.LogWarning("Не назначена модель станции"); return; }
+            return model;
+        }
+        private GameObject CreateStationVisual(ResourceKind kind)
+        {
+            var model = StationModel(kind);
+            if (!model) return null;
             var root = new GameObject(ItemCatalog.Get(kind).Name);
-            root.transform.position = position;
             var visual = Instantiate(model, root.transform);
-            foreach (var collider in visual.GetComponentsInChildren<Collider>()) collider.enabled = false;
+            foreach (var collider in visual.GetComponentsInChildren<Collider>(true)) collider.enabled = false;
             var renderers = visual.GetComponentsInChildren<Renderer>();
-            if (renderers.Length == 0) { Destroy(root); return; }
+            if (renderers.Length == 0) { Destroy(root); return null; }
             var bounds = renderers[0].bounds;
             foreach (var renderer in renderers) bounds.Encapsulate(renderer.bounds);
             float size = Mathf.Max(bounds.size.x, bounds.size.y, bounds.size.z);
-            if (size < .001f) { Destroy(root); return; }
+            if (size < .001f) { Destroy(root); return null; }
             visual.transform.localScale *= 1.3f / size;
             bounds = renderers[0].bounds;
             foreach (var renderer in renderers) bounds.Encapsulate(renderer.bounds);
-            visual.transform.position += position - new Vector3(bounds.center.x, bounds.min.y, bounds.center.z);
-            bounds = renderers[0].bounds;
-            foreach (var renderer in renderers) bounds.Encapsulate(renderer.bounds);
-            var half = bounds.extents + Vector3.one * .12f;
-            half.y = Mathf.Max(.02f, bounds.extents.y - .04f);
-            Physics.SyncTransforms();
-            if (Physics.CheckBox(bounds.center + Vector3.up * .05f, half, Quaternion.identity, ~0, QueryTriggerInteraction.Ignore))
+            visual.transform.position -= new Vector3(bounds.center.x, bounds.min.y, bounds.center.z);
+            return root;
+        }
+        private void ClearStationGhost()
+        {
+            if (stationGhost) { stationGhost.SetActive(false); Destroy(stationGhost); }
+            stationGhost = null;
+            stationValid = false;
+        }
+        private void RefreshStationGhost()
+        {
+            var builder = GetComponent<HouseBuilder>();
+            if (expanded || !StationSelected || (builder && builder.Active))
+            { ClearStationGhost(); return; }
+            var kind = Equipped.Value;
+            if (!stationGhost || ghostKind != kind)
             {
-                Destroy(root);
-                inventoryMessage = "Место занято";
-                return;
+                ClearStationGhost();
+                stationGhost = CreateStationVisual(kind);
+                ghostKind = kind;
+                if (!stationGhost) { stationStatus = "Модель не найдена"; return; }
+                var renderers = stationGhost.GetComponentsInChildren<Renderer>();
+                ghostLocalBounds = renderers[0].bounds;
+                foreach (var renderer in renderers) ghostLocalBounds.Encapsulate(renderer.bounds);
+                if (!stationGhostMaterial)
+                {
+                    stationGhostMaterial = new Material(Shader.Find("Universal Render Pipeline/Unlit"));
+                    stationGhostMaterial.SetFloat("_Surface", 1);
+                    stationGhostMaterial.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha);
+                    stationGhostMaterial.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+                    stationGhostMaterial.SetFloat("_ZWrite", 0);
+                    stationGhostMaterial.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+                    stationGhostMaterial.renderQueue = 3000;
+                }
+                foreach (var renderer in renderers)
+                {
+                    var materials = renderer.sharedMaterials;
+                    for (int i = 0; i < materials.Length; i++) materials[i] = stationGhostMaterial;
+                    renderer.sharedMaterials = materials;
+                    renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                }
             }
+            var camera = GetComponentInChildren<Camera>();
+            stationValid = false;
+            if (!camera) { stationGhost.SetActive(false); return; }
+            var ray = new Ray(camera.transform.position, camera.transform.forward);
+            var hits = Physics.RaycastAll(ray, 5f, ~0, QueryTriggerInteraction.Ignore);
+            System.Array.Sort(hits, (x,y) => x.distance.CompareTo(y.distance));
+            RaycastHit hit = default;
+            bool found = false;
+            foreach (var candidate in hits)
+            {
+                if (candidate.collider.transform.IsChildOf(transform)) continue;
+                hit = candidate; found = true; break;
+            }
+            stationGhost.SetActive(true);
+            var position = found ? hit.point : ray.GetPoint(3f);
+            var rotation = Quaternion.Euler(0, stationYaw, 0);
+            stationGhost.transform.SetPositionAndRotation(position, rotation);
+            var delta = position - transform.position; delta.y = 0;
+            stationStatus = !found ? "Наведитесь на землю" : hit.normal.y < .8f ? "Неровная поверхность" :
+                delta.sqrMagnitude < 2.25f ? "Слишком близко" : "";
+            if (stationStatus == "")
+            {
+                var half = ghostLocalBounds.extents;
+                half.x += .08f; half.z += .08f;
+                half.y = Mathf.Max(.01f, half.y - .06f);
+                var center = position + rotation * ghostLocalBounds.center + Vector3.up * .06f;
+                Physics.SyncTransforms();
+                if (Physics.CheckBox(center, half, rotation, ~0, QueryTriggerInteraction.Ignore))
+                    stationStatus = "Место занято";
+            }
+            stationValid = stationStatus == "";
+            if (stationValid) stationStatus = "Можно установить";
+            stationGhostMaterial.SetColor("_BaseColor", stationValid ? new Color(.15f,1f,.2f,.45f) : new Color(1f,.15f,.1f,.45f));
+        }
+        private void PlaceStation()
+        {
+            RefreshStationGhost();
+            if (!stationValid || !stationGhost) return;
+            var root = CreateStationVisual(Equipped.Value);
+            if (!root) return;
+            root.transform.SetPositionAndRotation(stationGhost.transform.position, stationGhost.transform.rotation);
             var box = root.AddComponent<BoxCollider>();
-            box.center = bounds.center - position;
-            box.size = bounds.size;
+            box.center = ghostLocalBounds.center;
+            box.size = ghostLocalBounds.size;
             counts[selected]--;
+            ClearStationGhost();
+            SaveNow();
+        }
+        private void OnDestroy()
+        {
+            ClearStationGhost();
+            if (stationGhostMaterial) Destroy(stationGhostMaterial);
         }
         private int craftPage;
         private static readonly ResourceKind[] CraftItems = {
@@ -257,12 +335,14 @@ namespace IslandSurvival.Player
         }
         private void Update()
         {
+            RefreshStationGhost();
             TickCraft();
             TickSave();
             if (!Application.isMobilePlatform && Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame && expanded) HandleTouch(Mouse.current.position.ReadValue());
             var keyboard = Keyboard.current;
             if (keyboard == null) return;
             if (keyboard.tabKey.wasPressedThisFrame) Toggle();
+            if (!expanded && StationSelected && keyboard.rKey.wasPressedThisFrame) stationYaw = (stationYaw + 90f) % 360f;
             if (!expanded && keyboard.pKey.wasPressedThisFrame) PlaceStation();
             if (!expanded && keyboard.fKey.wasPressedThisFrame) { var item = FindDropped(); if (item) item.Take(this); }
             if (expanded && keyboard.deleteKey.wasPressedThisFrame) DropSelected();
@@ -286,7 +366,7 @@ namespace IslandSurvival.Player
         private void OnGUI()
         {
             GUI.Box(ToggleRect, "Инвентарь [Tab]");
-            if (!expanded && StationSelected) GUI.Box(StationRect, "Установить [P]");
+            if (!expanded && StationSelected) GUI.Box(StationRect, "Установить [P]\n" + stationStatus);
             if (!expanded) { var item = FindDropped(); if (item) GUI.Box(PickupRect, $"{ItemCatalog.Get(item.Kind).Name} x{item.Count}\nПоднять [F]"); }
             if (expanded) { GUI.Box(PanelRect, ""); for (int i = 0; i < EquipmentNames.Length; i++) GUI.Box(EquipmentRect(i), EquipmentNames[i] + "\nЗакрыто"); GUI.Box(SplitRect, "Разделить [H]"); GUI.Box(DropRect, "Выбросить [Del]"); GUI.Label(new Rect(PanelRect.x, PanelRect.y - Cell * .5f, Cell * 6, Cell * .5f), inventoryMessage); GUI.Box(CraftPageRect, $"Крафт {craftPage + 1}/{CraftPages} >"); for (int row = 0; row < 2; row++) GUI.Box(CraftRect(row), CraftLabel(row)); if (jobs.Count > 0) { GUI.Box(CraftRect(2), outputBlocked ? "Инвентарь заполнен" : $"{ItemCatalog.Get(jobs.Peek().Output).Name}: {craftRemaining:F0} сек.\nОчередь: {jobs.Count}/{QueueLimit}"); GUI.Box(CraftRect(3), "Отменить"); } }
             for (int i = expanded ? HotbarSize : 0; i < (expanded ? Capacity : HotbarSize); i++)
