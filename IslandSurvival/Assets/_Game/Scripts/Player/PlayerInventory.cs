@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
@@ -10,6 +11,11 @@ namespace IslandSurvival.Player
         private readonly int[] counts = new int[Capacity];
         private readonly int[] durability = new int[Capacity];
         private int selected;
+        private int moveFrom = -1;
+        private readonly Queue<CraftRecipe> jobs = new Queue<CraftRecipe>();
+        private float craftRemaining;
+        private bool outputBlocked;
+        private const int QueueLimit = 5;
         public static bool IsTool(ResourceKind kind) => ItemCatalog.Get(kind).Durability > 0;
         public void WearTool() { if (Equipped is ResourceKind kind && IsTool(kind) && --durability[selected] <= 0) { counts[selected] = 0; durability[selected] = 0; } }
         private bool expanded;
@@ -26,8 +32,56 @@ namespace IslandSurvival.Player
             var recipe = RecipeCatalog.Get(kind);
             if (recipe == null || recipe.Station != CraftStation.Hand || recipe.RequiresResearch) return false;
             int wood = recipe.Wood, stone = recipe.Stone;
-            if (Count(ResourceKind.Wood) < wood || Count(ResourceKind.Stone) < stone || FreeFor(kind) < 1) return false;
-            Remove(ResourceKind.Wood, wood); Remove(ResourceKind.Stone, stone); Add(kind, 1); return true;
+            if (jobs.Count >= QueueLimit || Count(ResourceKind.Wood) < wood || Count(ResourceKind.Stone) < stone) return false;
+            Remove(ResourceKind.Wood, wood); Remove(ResourceKind.Stone, stone);
+            if (jobs.Count == 0) craftRemaining = recipe.Seconds;
+            jobs.Enqueue(recipe); return true;
+        }
+        private void TickCraft()
+        {
+            if (jobs.Count == 0) return;
+            craftRemaining = Mathf.Max(0, craftRemaining - Time.deltaTime);
+            if (craftRemaining > 0) return;
+            var recipe = jobs.Peek();
+            outputBlocked = FreeFor(recipe.Output) < 1;
+            if (outputBlocked) return;
+            Add(recipe.Output, 1);
+            jobs.Dequeue();
+            craftRemaining = jobs.Count > 0 ? jobs.Peek().Seconds : 0;
+        }
+        public bool CancelCraft()
+        {
+            if (jobs.Count == 0) return false;
+            var recipe = jobs.Peek();
+            int slots = 0, woodSpace = 0, stoneSpace = 0;
+            for (int i = 0; i < Capacity; i++)
+            {
+                if (counts[i] == 0) slots++;
+                else if (kinds[i] == ResourceKind.Wood) woodSpace += Limit(ResourceKind.Wood) - counts[i];
+                else if (kinds[i] == ResourceKind.Stone) stoneSpace += Limit(ResourceKind.Stone) - counts[i];
+            }
+            int needed = Mathf.CeilToInt(Mathf.Max(0, recipe.Wood - woodSpace) / (float)Limit(ResourceKind.Wood))
+                       + Mathf.CeilToInt(Mathf.Max(0, recipe.Stone - stoneSpace) / (float)Limit(ResourceKind.Stone));
+            if (needed > slots) return false;
+            Add(ResourceKind.Wood, recipe.Wood); Add(ResourceKind.Stone, recipe.Stone);
+            jobs.Dequeue(); outputBlocked = false;
+            craftRemaining = jobs.Count > 0 ? jobs.Peek().Seconds : 0;
+            return true;
+        }
+        private void SelectSlot(int i)
+        {
+            if (!expanded) { if (i < HotbarSize) selected = i; return; }
+            if (moveFrom < 0) { if (counts[i] > 0) moveFrom = i; if (i < HotbarSize) selected = i; return; }
+            int from = moveFrom; moveFrom = -1;
+            if (from == i) return;
+            if (counts[i] > 0 && kinds[i] == kinds[from] && !IsTool(kinds[from]))
+            {
+                int n = Mathf.Min(counts[from], Limit(kinds[i]) - counts[i]);
+                counts[i] += n; counts[from] -= n; return;
+            }
+            (kinds[i], kinds[from]) = (kinds[from], kinds[i]);
+            (counts[i], counts[from]) = (counts[from], counts[i]);
+            (durability[i], durability[from]) = (durability[from], durability[i]);
         }
         private Rect CraftRect(int i) => new Rect(PanelRect.xMax + 8, PanelRect.y + i * Cell, Cell * 2.6f, Cell - 4);
         public int FreeFor(ResourceKind kind)
@@ -52,18 +106,26 @@ namespace IslandSurvival.Player
                 }
             return Mathf.Max(0, amount) - left;
         }
-        public void Toggle() { expanded = !expanded; if (!Application.isMobilePlatform) { Cursor.lockState = expanded ? CursorLockMode.None : CursorLockMode.Locked; Cursor.visible = expanded; } }
+        public void Toggle() { expanded = !expanded; moveFrom = -1; if (!Application.isMobilePlatform) { Cursor.lockState = expanded ? CursorLockMode.None : CursorLockMode.Locked; Cursor.visible = expanded; } }
         public bool HandleTouch(Vector2 point)
         {
             point.y = Screen.height - point.y;
             if (ToggleRect.Contains(point)) { Toggle(); return true; }
             for (int i = 0; i < HotbarSize; i++)
-                if (SlotRect(i, false).Contains(point)) { selected = i; return true; }
-            if (expanded) { for (int i = HotbarSize; i < Capacity; i++) if (SlotRect(i, true).Contains(point)) { if (i < HotbarSize) selected = i; else { (kinds[i], kinds[selected]) = (kinds[selected], kinds[i]); (counts[i], counts[selected]) = (counts[selected], counts[i]); (durability[i], durability[selected]) = (durability[selected], durability[i]); } return true; } for (int i = 0; i < 2; i++) if (CraftRect(i).Contains(point)) { Craft(i == 0 ? ResourceKind.StoneAxe : ResourceKind.StonePickaxe); return true; } }
+                if (SlotRect(i, false).Contains(point)) { SelectSlot(i); return true; }
+            if (expanded)
+            {
+                for (int i = HotbarSize; i < Capacity; i++)
+                    if (SlotRect(i, true).Contains(point)) { SelectSlot(i); return true; }
+                for (int i = 0; i < 2; i++)
+                    if (CraftRect(i).Contains(point)) { Craft(i == 0 ? ResourceKind.StoneAxe : ResourceKind.StonePickaxe); return true; }
+                if (CraftRect(3).Contains(point)) { CancelCraft(); return true; }
+            }
             return expanded;
         }
         private void Update()
         {
+            TickCraft();
             if (!Application.isMobilePlatform && Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame && expanded) HandleTouch(Mouse.current.position.ReadValue());
             var keyboard = Keyboard.current;
             if (keyboard == null) return;
@@ -87,7 +149,7 @@ namespace IslandSurvival.Player
         private void OnGUI()
         {
             GUI.Box(ToggleRect, "Inventory [Tab]");
-            if (expanded) { GUI.Box(PanelRect, ""); GUI.Box(CraftRect(0), "Axe [Z]\n30 Wood"); GUI.Box(CraftRect(1), "Pickaxe [X]\n20 Wood / 30 Stone"); }
+            if (expanded) { GUI.Box(PanelRect, ""); GUI.Box(CraftRect(0), "Axe [Z]\n30 Wood"); GUI.Box(CraftRect(1), "Pickaxe [X]\n20 Wood / 30 Stone"); if (jobs.Count > 0) { GUI.Box(CraftRect(2), outputBlocked ? "Inventory full" : $"{ItemCatalog.Get(jobs.Peek().Output).Name}: {craftRemaining:F0}s\nQueue: {jobs.Count}/{QueueLimit}"); GUI.Box(CraftRect(3), "Cancel current"); } }
             for (int i = expanded ? HotbarSize : 0; i < (expanded ? Capacity : HotbarSize); i++)
                 DrawSlot(i, expanded);
             if (expanded)
@@ -96,7 +158,8 @@ namespace IslandSurvival.Player
         private void DrawSlot(int i, bool grid)
         {
             var old = GUI.color;
-            if (i == selected) GUI.color = new Color(1f, .85f, .45f);
+            if (i == moveFrom) GUI.color = Color.green;
+            else if (i == selected) GUI.color = new Color(1f, .85f, .45f);
             GUI.Box(SlotRect(i, grid), counts[i] > 0 ? (IsTool(kinds[i]) ? $"{(kinds[i] == ResourceKind.StoneAxe ? "Axe" : "Pickaxe")}\n{durability[i]}/{ItemCatalog.Get(kinds[i]).Durability}" : $"{kinds[i]}\n{counts[i]}") : (i < HotbarSize ? (i + 1).ToString() : ""));
             GUI.color = old;
         }
