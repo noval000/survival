@@ -1,0 +1,26 @@
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: survival
+      POSTGRES_USER: survival
+      POSTGRES_PASSWORD: local-dev-only
+    volumes:
+      - survival_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U survival -d survival"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  api:
+    build: .
+    environment:
+      DATABASE_URL: postgresql://survival:local-dev-only@db:5432/survival
+      DEV_TOKEN: local-survival-test
+    ports:
+      - "127.0.0.1:8010:8010"
+    depends_on:
+      db:
+        condition: service_healthy
+volumes:
+  survival_data:
