@@ -102,9 +102,9 @@ namespace IslandSurvival.Player
             Draw(new Rect(center.x - Radius, center.y - Radius, Radius * 2, Radius * 2), "");
             Vector2 knob = center + movement * Radius * .65f;
             Draw(new Rect(knob.x - Radius * .35f, knob.y - Radius * .35f, Radius * .7f, Radius * .7f), "");
-            Draw(JumpRect, "JUMP");
-            Draw(GatherRect, "HIT");
-            Draw(SprintRect, "RUN");
+            Draw(JumpRect, "ПРЫЖОК");
+            Draw(GatherRect, "УДАР");
+            Draw(SprintRect, "БЕГ");
             GUI.color = Color.white;
             GUI.Label(new Rect(Screen.width / 2f - 5, Screen.height / 2f - 10, 20, 20), "+");
             GUI.color = previous;
