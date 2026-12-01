@@ -39,6 +39,7 @@ namespace IslandSurvival.Player
             timber = new Material(shader) { color = new Color(.48f,.29f,.13f) };
             trim = new Material(shader) { color = new Color(.27f,.15f,.07f) };
             ghost = new Material(shader);
+            LoadBuildings();
         }
         private void Toggle()
         {
@@ -53,7 +54,7 @@ namespace IslandSurvival.Player
             selected = index;
             if (preview) { Destroy(preview); preview = null; }
         }
-        public void Interact() { if (view && Physics.Raycast(view.transform.position, view.transform.forward, out var hit, 4f)) { var door = hit.collider.GetComponentInParent<WoodDoor>(); if (door) door.Toggle(); } }
+        public void Interact() { if (view && Physics.Raycast(view.transform.position, view.transform.forward, out var hit, 4f)) { var door = hit.collider.GetComponentInParent<WoodDoor>(); if (door) { door.Toggle(); SaveBuildings(); } } }
         public bool HandleTouch(Vector2 p)
         {
             p.y = Screen.height - p.y;
@@ -188,6 +189,7 @@ namespace IslandSurvival.Player
             root.transform.SetPositionAndRotation(preview.transform.position,preview.transform.rotation);
             placed.Add(new Placed { Kind=(Piece)selected, Position=root.transform.position, Rotation=Mathf.RoundToInt(root.transform.eulerAngles.y/90)%4, Root=root.transform });
             valid=false;
+            SaveBuildings();
         }
         private GameObject Model(Piece kind,bool isPreview)
         {
@@ -243,6 +245,73 @@ namespace IslandSurvival.Player
             if(Application.isMobilePlatform) { GUI.Box(PlaceRect,"ПОСТАВИТЬ"); GUI.Box(RotateRect,"ПОВЕРНУТЬ"); }
             else GUI.Label(new Rect(Screen.width*.35f,Screen.height*.29f,Screen.width*.5f,30),"1-5 выбор | G меню | E поставить | R поворот");
         }
+        [System.Serializable]
+        private sealed class BuildingRecord
+        {
+            public int kind, rotation;
+            public Vector3 position;
+            public bool open;
+        }
+        [System.Serializable]
+        private sealed class BuildingSave
+        {
+            public int version = 1;
+            public List<BuildingRecord> pieces = new List<BuildingRecord>();
+        }
+        private bool buildingsReady;
+        private string BuildingPath => System.IO.Path.Combine(Application.persistentDataPath,
+            "buildings-" + gameObject.scene.name + ".json");
+        private void LoadBuildings()
+        {
+            try
+            {
+                if (System.IO.File.Exists(BuildingPath))
+                {
+                    var data = JsonUtility.FromJson<BuildingSave>(System.IO.File.ReadAllText(BuildingPath));
+                    if (data == null || data.version != 1 || data.pieces == null)
+                        throw new System.IO.InvalidDataException("Invalid buildings save");
+                    foreach (var record in data.pieces)
+                        if (record == null || record.kind < 0 || record.kind >= Costs.Length ||
+                            record.rotation < 0 || record.rotation > 3 ||
+                            float.IsNaN(record.position.sqrMagnitude) || float.IsInfinity(record.position.sqrMagnitude))
+                            throw new System.IO.InvalidDataException("Invalid building record");
+                    foreach (var record in data.pieces)
+                    {
+                        var root = Model((Piece)record.kind, false);
+                        root.transform.SetPositionAndRotation(record.position, Quaternion.Euler(0, record.rotation * 90, 0));
+                        var door = root.GetComponent<WoodDoor>();
+                        if (door) door.Initialize(record.open);
+                        placed.Add(new Placed { Kind = (Piece)record.kind, Position = record.position,
+                            Rotation = record.rotation, Root = root.transform });
+                    }
+                }
+                buildingsReady = true;
+            }
+            catch (System.Exception e) { Debug.LogError("Ошибка загрузки построек: " + e.Message); }
+        }
+        private void SaveBuildings()
+        {
+            if (!buildingsReady) return;
+            try
+            {
+                var data = new BuildingSave();
+                foreach (var p in placed)
+                {
+                    if (!p.Root) continue;
+                    var door = p.Root.GetComponent<WoodDoor>();
+                    data.pieces.Add(new BuildingRecord { kind = (int)p.Kind, position = p.Position,
+                        rotation = p.Rotation, open = door && door.IsOpen });
+                }
+                string temp = BuildingPath + ".tmp";
+                System.IO.File.WriteAllText(temp, JsonUtility.ToJson(data));
+                if (System.IO.File.Exists(BuildingPath))
+                    System.IO.File.Replace(temp, BuildingPath, BuildingPath + ".bak");
+                else System.IO.File.Move(temp, BuildingPath);
+            }
+            catch (System.Exception e) { Debug.LogWarning("Ошибка сохранения построек: " + e.Message); }
+        }
+        private void OnApplicationPause(bool paused) { if (paused) SaveBuildings(); }
+        private void OnApplicationQuit() => SaveBuildings();
         private void OnDestroy()
         {
             if(preview) Destroy(preview);
@@ -255,7 +324,10 @@ namespace IslandSurvival.Player
         private Quaternion closed;
         private Vector3 closedPosition;
         private bool open;
-        private void Start() { closed=transform.rotation; closedPosition=transform.position; }
+        private bool initialized;
+        public bool IsOpen => open;
+        private void Start() { if (!initialized) Initialize(false); }
+        public void Initialize(bool opened) { closed=transform.rotation; closedPosition=transform.position; initialized=true; open=false; if (opened) Toggle(); }
         public void Toggle()
         {
             open=!open;
