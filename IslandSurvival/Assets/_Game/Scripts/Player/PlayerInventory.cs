@@ -13,7 +13,7 @@ namespace IslandSurvival.Player
         private int selected;
         private int moveFrom = -1;
         private string inventoryMessage = "";
-        private static readonly string[] EquipmentNames = { "Head", "Face", "Torso", "Hands", "Legs", "Feet", "Backpack", "Accessory" };
+        private static readonly string[] EquipmentNames = { "Голова", "Лицо", "Тело", "Руки", "Ноги", "Ступни", "Рюкзак", "Аксессуар" };
         private readonly Queue<CraftRecipe> jobs = new Queue<CraftRecipe>();
         private float craftRemaining;
         private bool outputBlocked;
@@ -95,10 +95,10 @@ namespace IslandSurvival.Player
                 kinds[i] = kinds[moveFrom]; counts[i] = amount; durability[i] = 0;
                 counts[moveFrom] -= amount;
                 moveFrom = i;
-                inventoryMessage = "Stack split";
+                inventoryMessage = "Стопка разделена";
                 return true;
             }
-            inventoryMessage = "No empty backpack slot";
+            inventoryMessage = "Нет свободного места";
             return false;
         }
         public bool DropSelected()
@@ -112,7 +112,7 @@ namespace IslandSurvival.Player
                 position = hit.point + hit.normal * .2f;
             DroppedItem.Spawn(position, kinds[slot], counts[slot], durability[slot]);
             counts[slot] = 0; durability[slot] = 0; moveFrom = -1;
-            inventoryMessage = "Item dropped";
+            inventoryMessage = "Предмет выброшен";
             return true;
         }
         private DroppedItem FindDropped()
@@ -199,9 +199,9 @@ namespace IslandSurvival.Player
         }
         private void OnGUI()
         {
-            GUI.Box(ToggleRect, "Inventory [Tab]");
-            if (!expanded) { var item = FindDropped(); if (item) GUI.Box(PickupRect, $"{ItemCatalog.Get(item.Kind).Name} x{item.Count}\nTake [F]"); }
-            if (expanded) { GUI.Box(PanelRect, ""); for (int i = 0; i < EquipmentNames.Length; i++) GUI.Box(EquipmentRect(i), EquipmentNames[i] + "\nLocked"); GUI.Box(SplitRect, "Split half [H]"); GUI.Box(DropRect, "Drop [Del]"); GUI.Label(new Rect(PanelRect.x, PanelRect.y - Cell * .5f, Cell * 6, Cell * .5f), inventoryMessage); GUI.Box(CraftRect(0), "Axe [Z]\n30 Wood"); GUI.Box(CraftRect(1), "Pickaxe [X]\n20 Wood / 30 Stone"); if (jobs.Count > 0) { GUI.Box(CraftRect(2), outputBlocked ? "Inventory full" : $"{ItemCatalog.Get(jobs.Peek().Output).Name}: {craftRemaining:F0}s\nQueue: {jobs.Count}/{QueueLimit}"); GUI.Box(CraftRect(3), "Cancel current"); } }
+            GUI.Box(ToggleRect, "Инвентарь [Tab]");
+            if (!expanded) { var item = FindDropped(); if (item) GUI.Box(PickupRect, $"{ItemCatalog.Get(item.Kind).Name} x{item.Count}\nПоднять [F]"); }
+            if (expanded) { GUI.Box(PanelRect, ""); for (int i = 0; i < EquipmentNames.Length; i++) GUI.Box(EquipmentRect(i), EquipmentNames[i] + "\nЗакрыто"); GUI.Box(SplitRect, "Разделить [H]"); GUI.Box(DropRect, "Выбросить [Del]"); GUI.Label(new Rect(PanelRect.x, PanelRect.y - Cell * .5f, Cell * 6, Cell * .5f), inventoryMessage); GUI.Box(CraftRect(0), "Топор [Z]\n30 дерева"); GUI.Box(CraftRect(1), "Кирка [X]\n20 дерева / 30 камня"); if (jobs.Count > 0) { GUI.Box(CraftRect(2), outputBlocked ? "Инвентарь заполнен" : $"{ItemCatalog.Get(jobs.Peek().Output).Name}: {craftRemaining:F0}s\nОчередь: {jobs.Count}/{QueueLimit}"); GUI.Box(CraftRect(3), "Отменить"); } }
             for (int i = expanded ? HotbarSize : 0; i < (expanded ? Capacity : HotbarSize); i++)
                 DrawSlot(i, expanded);
             if (expanded)
@@ -212,7 +212,7 @@ namespace IslandSurvival.Player
             var old = GUI.color;
             if (i == moveFrom) GUI.color = Color.green;
             else if (i == selected) GUI.color = new Color(1f, .85f, .45f);
-            GUI.Box(SlotRect(i, grid), counts[i] > 0 ? (IsTool(kinds[i]) ? $"{(kinds[i] == ResourceKind.StoneAxe ? "Axe" : "Pickaxe")}\n{durability[i]}/{ItemCatalog.Get(kinds[i]).Durability}" : $"{kinds[i]}\n{counts[i]}") : (i < HotbarSize ? (i + 1).ToString() : ""));
+            GUI.Box(SlotRect(i, grid), counts[i] > 0 ? (IsTool(kinds[i]) ? $"{ItemCatalog.Get(kinds[i]).Name}\n{durability[i]}/{ItemCatalog.Get(kinds[i]).Durability}" : $"{ItemCatalog.Get(kinds[i]).Name}\n{counts[i]}") : (i < HotbarSize ? (i + 1).ToString() : ""));
             GUI.color = old;
         }
     }
