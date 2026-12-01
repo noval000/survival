@@ -35,16 +35,17 @@ namespace IslandSurvival.Player
     {
         public readonly ResourceKind Output;
         public readonly int Wood, Stone;
+        public readonly float Seconds;
         public readonly CraftStation Station;
         public readonly bool RequiresResearch;
-        public CraftRecipe(ResourceKind output, int wood, int stone, CraftStation station = CraftStation.Hand, bool requiresResearch = false)
-        { Output = output; Wood = wood; Stone = stone; Station = station; RequiresResearch = requiresResearch; }
+        public CraftRecipe(ResourceKind output, int wood, int stone, CraftStation station = CraftStation.Hand, bool requiresResearch = false, float seconds = 10f)
+        { Output = output; Wood = wood; Stone = stone; Station = station; RequiresResearch = requiresResearch; Seconds = seconds; }
     }
 
     public static class RecipeCatalog
     {
         private static readonly CraftRecipe Axe = new CraftRecipe(ResourceKind.StoneAxe, 30, 0);
-        private static readonly CraftRecipe Pickaxe = new CraftRecipe(ResourceKind.StonePickaxe, 20, 30);
+        private static readonly CraftRecipe Pickaxe = new CraftRecipe(ResourceKind.StonePickaxe, 20, 30, seconds: 15f);
         public static CraftRecipe Get(ResourceKind kind)
         {
             switch (kind)
