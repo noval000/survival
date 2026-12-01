@@ -21,6 +21,55 @@ namespace IslandSurvival.Player
         public static bool IsTool(ResourceKind kind) => ItemCatalog.Get(kind).Durability > 0;
         public void WearTool() { if (Equipped is ResourceKind kind && IsTool(kind) && --durability[selected] <= 0) { counts[selected] = 0; durability[selected] = 0; } }
         private bool expanded;
+        [SerializeField] private GameObject researchTableModel, weaponForgeModel;
+        private bool StationSelected => Equipped == ResourceKind.ResearchTable || Equipped == ResourceKind.WeaponForge;
+        private Rect StationRect => new Rect(Screen.width * .68f, Screen.height * .57f, Cell * 2.2f, Cell * .7f);
+        private void PlaceStation()
+        {
+            if (expanded || !StationSelected) return;
+            var builder = GetComponent<HouseBuilder>();
+            if (builder && builder.Active) return;
+            var camera = GetComponentInChildren<Camera>();
+            if (!camera || !Physics.Raycast(camera.transform.position, camera.transform.forward, out var hit, 4f, ~0, QueryTriggerInteraction.Ignore)) return;
+            if (hit.normal.y < .8f) return;
+            var position = hit.point;
+            if (Physics.CheckBox(position + Vector3.up * .55f, new Vector3(.65f,.45f,.45f), Quaternion.identity, ~0, QueryTriggerInteraction.Ignore)) return;
+            var kind = Equipped.Value;
+            var root = new GameObject(ItemCatalog.Get(kind).Name);
+            root.transform.position = position;
+            var model = kind == ResourceKind.ResearchTable ? researchTableModel : weaponForgeModel;
+            if (model)
+            {
+                var visual = Instantiate(model, root.transform);
+                foreach (var collider in visual.GetComponentsInChildren<Collider>()) collider.enabled = false;
+                var renderers = visual.GetComponentsInChildren<Renderer>();
+                if (renderers.Length > 0)
+                {
+                    var bounds = renderers[0].bounds;
+                    foreach (var renderer in renderers) bounds.Encapsulate(renderer.bounds);
+                    float size = Mathf.Max(bounds.size.x, bounds.size.y, bounds.size.z);
+                    if (size > .001f)
+                    {
+                        visual.transform.localScale *= 1.3f / size;
+                        bounds = renderers[0].bounds;
+                        foreach (var renderer in renderers) bounds.Encapsulate(renderer.bounds);
+                        visual.transform.position += position - new Vector3(bounds.center.x, bounds.min.y, bounds.center.z);
+                    }
+                }
+            }
+            else
+            {
+                var visual = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                visual.transform.SetParent(root.transform, false);
+                visual.transform.localPosition = Vector3.up * .5f;
+                visual.transform.localScale = new Vector3(1.3f,1f,.9f);
+                visual.GetComponent<Collider>().enabled = false;
+            }
+            var box = root.AddComponent<BoxCollider>();
+            box.center = Vector3.up * .5f;
+            box.size = new Vector3(1.3f,1f,.9f);
+            counts[selected]--;
+        }
         private int craftPage;
         private static readonly ResourceKind[] CraftItems = {
             ResourceKind.StoneAxe, ResourceKind.StonePickaxe,
@@ -196,6 +245,7 @@ namespace IslandSurvival.Player
                     if (CraftRect(i).Contains(point)) { CraftVisible(i); return true; }
                 if (CraftRect(3).Contains(point)) { CancelCraft(); return true; }
             }
+            if (!expanded && StationSelected && StationRect.Contains(point)) { PlaceStation(); return true; }
             if (!expanded && PickupRect.Contains(point)) { var item = FindDropped(); if (item) { item.Take(this); return true; } }
             return expanded;
         }
@@ -207,6 +257,7 @@ namespace IslandSurvival.Player
             var keyboard = Keyboard.current;
             if (keyboard == null) return;
             if (keyboard.tabKey.wasPressedThisFrame) Toggle();
+            if (!expanded && keyboard.pKey.wasPressedThisFrame) PlaceStation();
             if (!expanded && keyboard.fKey.wasPressedThisFrame) { var item = FindDropped(); if (item) item.Take(this); }
             if (expanded && keyboard.deleteKey.wasPressedThisFrame) DropSelected();
             if (expanded && keyboard.hKey.wasPressedThisFrame) SplitSelected();
@@ -229,6 +280,7 @@ namespace IslandSurvival.Player
         private void OnGUI()
         {
             GUI.Box(ToggleRect, "Инвентарь [Tab]");
+            if (!expanded && StationSelected) GUI.Box(StationRect, "Установить [P]");
             if (!expanded) { var item = FindDropped(); if (item) GUI.Box(PickupRect, $"{ItemCatalog.Get(item.Kind).Name} x{item.Count}\nПоднять [F]"); }
             if (expanded) { GUI.Box(PanelRect, ""); for (int i = 0; i < EquipmentNames.Length; i++) GUI.Box(EquipmentRect(i), EquipmentNames[i] + "\nЗакрыто"); GUI.Box(SplitRect, "Разделить [H]"); GUI.Box(DropRect, "Выбросить [Del]"); GUI.Label(new Rect(PanelRect.x, PanelRect.y - Cell * .5f, Cell * 6, Cell * .5f), inventoryMessage); GUI.Box(CraftPageRect, $"Крафт {craftPage + 1}/{CraftPages} >"); for (int row = 0; row < 2; row++) GUI.Box(CraftRect(row), CraftLabel(row)); if (jobs.Count > 0) { GUI.Box(CraftRect(2), outputBlocked ? "Инвентарь заполнен" : $"{ItemCatalog.Get(jobs.Peek().Output).Name}: {craftRemaining:F0} сек.\nОчередь: {jobs.Count}/{QueueLimit}"); GUI.Box(CraftRect(3), "Отменить"); } }
             for (int i = expanded ? HotbarSize : 0; i < (expanded ? Capacity : HotbarSize); i++)
