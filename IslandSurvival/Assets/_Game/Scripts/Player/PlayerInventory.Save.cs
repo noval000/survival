@@ -20,6 +20,7 @@ namespace IslandSurvival.Player
             public int[] counts, durability;
             public int selected;
             public ResourceKind[] queue;
+            public ResourceKind[] learned;
             public float remaining;
             public bool hasPosition;
             public Vector3 position;
@@ -105,6 +106,10 @@ namespace IslandSurvival.Player
             Array.Copy(data.counts, counts, Capacity);
             Array.Copy(data.durability, durability, Capacity);
             selected = Mathf.Clamp(data.selected, 0, HotbarSize - 1);
+            learnedRecipes.Clear();
+            if (data.learned != null)
+                foreach (var kind in data.learned)
+                    if (Enum.IsDefined(typeof(ResourceKind), kind) && RecipeCatalog.Get(kind) != null) learnedRecipes.Add(kind);
             jobs.Clear();
             foreach (var recipe in restoredJobs) jobs.Enqueue(recipe);
             craftRemaining = jobs.Count == 0 ? 0 : Mathf.Clamp(data.remaining, 0, jobs.Peek().Seconds);
@@ -134,6 +139,7 @@ namespace IslandSurvival.Player
                 var data = new SaveData
                 {
                     kinds = kinds, counts = counts, durability = durability,
+                    learned = new List<ResourceKind>(learnedRecipes).ToArray(),
                     selected = selected, queue = queue.ToArray(), remaining = craftRemaining,
                     hasPosition = true, position = transform.position,
                     yaw = transform.eulerAngles.y, scene = gameObject.scene.name
