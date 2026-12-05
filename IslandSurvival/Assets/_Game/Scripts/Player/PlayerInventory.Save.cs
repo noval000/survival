@@ -37,6 +37,7 @@ namespace IslandSurvival.Player
             public float yaw;
             public StorageData storage;
             public int claimHp;
+            public ClaimAccess access;
             public ClaimStock claimStock;
         }
 
@@ -46,7 +47,7 @@ namespace IslandSurvival.Player
             CaptureStationList(researchStations, ResourceKind.ResearchTable, records);
             CaptureStationList(forgeStations, ResourceKind.WeaponForge, records);
             foreach (var core in claimCores)
-                if (core) records.Add(new StationRecord { kind = ResourceKind.ClaimCore, position = core.transform.position, yaw = core.transform.eulerAngles.y, claimHp = claimHealth[core], claimStock = claimStocks[core], storage = claimContainers[core] });
+                if (core) records.Add(new StationRecord { kind = ResourceKind.ClaimCore, position = core.transform.position, yaw = core.transform.eulerAngles.y, claimHp = claimHealth[core], access = claimAccess[core], claimStock = claimStocks[core], storage = claimContainers[core] });
             foreach (var pair in storages)
                 if (pair.Key) records.Add(new StationRecord { kind = ResourceKind.WoodenStorage, position = pair.Key.transform.position, yaw = pair.Key.transform.eulerAngles.y, storage = pair.Value });
             return records.ToArray();
@@ -67,6 +68,7 @@ namespace IslandSurvival.Player
             var tables = new List<GameObject>();
             var forges = new List<GameObject>();
             var cores = new List<GameObject>();
+            var restoredAccess = new Dictionary<GameObject, ClaimAccess>();
             var restoredHealth = new Dictionary<GameObject, int>();
             var restoredContainers = new Dictionary<GameObject, StorageData>();
             var restoredStocks = new Dictionary<GameObject, ClaimStock>();
@@ -109,6 +111,9 @@ namespace IslandSurvival.Player
                     else if (record.kind == ResourceKind.ClaimCore)
                     {
                         cores.Add(root);
+                        var access = record.access ?? new ClaimAccess { owner = databasePlayer };
+                        if (string.IsNullOrWhiteSpace(access.owner)) throw new InvalidDataException("Некорректный владелец");
+                        restoredAccess.Add(root, access);
                         restoredHealth.Add(root, record.claimHp == 0 ? 250 : Mathf.Clamp(record.claimHp, 1, 250));
                         var stock = record.claimStock ?? new ClaimStock();
                         if (float.IsNaN(stock.wood) || float.IsInfinity(stock.wood) || float.IsNaN(stock.stone) || float.IsInfinity(stock.stone))
@@ -165,6 +170,8 @@ namespace IslandSurvival.Player
             foreach (var pair in restoredContainers) claimContainers.Add(pair.Key, pair.Value);
             claimStocks.Clear();
             foreach (var pair in restoredStocks) claimStocks.Add(pair.Key, pair.Value);
+            claimAccess.Clear();
+            foreach (var pair in restoredAccess) claimAccess.Add(pair.Key, pair.Value);
             claimHealth.Clear();
             foreach (var pair in restoredHealth) claimHealth.Add(pair.Key, pair.Value);
             researchStations.Clear();
