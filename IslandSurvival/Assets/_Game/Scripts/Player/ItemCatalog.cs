@@ -18,6 +18,7 @@ namespace IslandSurvival.Player
         {
             switch (kind)
             {
+                case ResourceKind.Lockpick: return Lockpick;
                 case ResourceKind.Wood: return Wood;
                 case ResourceKind.Stone: return Stone;
                 case ResourceKind.StoneAxe: return Axe;
@@ -31,6 +32,7 @@ namespace IslandSurvival.Player
                 default: throw new ArgumentOutOfRangeException(nameof(kind));
             }
         }
+        private static readonly ItemDefinition Lockpick = new ItemDefinition("lockpick", "Отмычка", 5);
         private static readonly ItemDefinition ClaimCore = new ItemDefinition("claim_core", "Сердце убежища", 1);
         private static readonly ItemDefinition ResearchTable = new ItemDefinition("research_table", "Исследовательский стол", 5, 0);
         private static readonly ItemDefinition WeaponForge = new ItemDefinition("weapon_forge", "Кузница", 5, 0);
@@ -56,6 +58,7 @@ namespace IslandSurvival.Player
 
     public static class RecipeCatalog
     {
+        private static readonly CraftRecipe Lockpick = new CraftRecipe(ResourceKind.Lockpick, 20, 20, seconds: 1800f);
         private static readonly CraftRecipe ClaimCore = new CraftRecipe(ResourceKind.ClaimCore, 150, 30, seconds: 30f);
         private static readonly CraftRecipe Axe = new CraftRecipe(ResourceKind.StoneAxe, 30, 0);
         private static readonly CraftRecipe Pickaxe = new CraftRecipe(ResourceKind.StonePickaxe, 20, 30, seconds: 15f);
@@ -68,6 +71,7 @@ namespace IslandSurvival.Player
         {
             switch (kind)
             {
+                case ResourceKind.Lockpick: return Lockpick;
                 case ResourceKind.StoneAxe: return Axe;
                 case ResourceKind.StonePickaxe: return Pickaxe;
                 case ResourceKind.ResearchTable: return ResearchTable;
