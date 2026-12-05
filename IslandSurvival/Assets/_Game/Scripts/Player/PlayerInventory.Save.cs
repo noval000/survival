@@ -35,6 +35,7 @@ namespace IslandSurvival.Player
             public ResourceKind kind;
             public Vector3 position;
             public float yaw;
+            public StorageData storage;
         }
 
         private StationRecord[] CaptureStations()
@@ -42,6 +43,8 @@ namespace IslandSurvival.Player
             var records = new List<StationRecord>();
             CaptureStationList(researchStations, ResourceKind.ResearchTable, records);
             CaptureStationList(forgeStations, ResourceKind.WeaponForge, records);
+            foreach (var pair in storages)
+                if (pair.Key) records.Add(new StationRecord { kind = ResourceKind.WoodenStorage, position = pair.Key.transform.position, yaw = pair.Key.transform.eulerAngles.y, storage = pair.Value });
             return records.ToArray();
         }
 
@@ -59,11 +62,12 @@ namespace IslandSurvival.Player
             var created = new List<GameObject>();
             var tables = new List<GameObject>();
             var forges = new List<GameObject>();
+            var boxes = new Dictionary<GameObject, StorageData>();
             try
             {
                 foreach (var record in records)
                 {
-                    if (record == null || (record.kind != ResourceKind.ResearchTable && record.kind != ResourceKind.WeaponForge) ||
+                    if (record == null || (record.kind != ResourceKind.ResearchTable && record.kind != ResourceKind.WeaponForge && record.kind != ResourceKind.WoodenStorage) ||
                         float.IsNaN(record.position.sqrMagnitude) || float.IsInfinity(record.position.sqrMagnitude) ||
                         float.IsNaN(record.yaw) || float.IsInfinity(record.yaw))
                         throw new InvalidDataException("Некорректная станция");
@@ -77,7 +81,24 @@ namespace IslandSurvival.Player
                     box.center = bounds.center;
                     box.size = bounds.size;
                     root.transform.SetPositionAndRotation(record.position, Quaternion.Euler(0, record.yaw, 0));
-                    (record.kind == ResourceKind.ResearchTable ? tables : forges).Add(root);
+                    if (record.kind == ResourceKind.WoodenStorage)
+                    {
+                        var storage = record.storage;
+                        if (storage == null || storage.kinds == null || storage.counts == null || storage.durability == null ||
+                            storage.kinds.Length != 12 || storage.counts.Length != 12 || storage.durability.Length != 12)
+                            throw new InvalidDataException("Некорректный ящик");
+                        for (int i = 0; i < 12; i++)
+                        {
+                            if (!Enum.IsDefined(typeof(ResourceKind), storage.kinds[i]) || storage.counts[i] < 0 ||
+                                storage.counts[i] > Limit(storage.kinds[i]))
+                                throw new InvalidDataException("Некорректный слот ящика");
+                            if (storage.counts[i] > 0 && IsTool(storage.kinds[i]) &&
+                                (storage.durability[i] < 1 || storage.durability[i] > ItemCatalog.Get(storage.kinds[i]).Durability))
+                                throw new InvalidDataException("Некорректная прочность");
+                        }
+                        boxes.Add(root, storage);
+                    }
+                    else (record.kind == ResourceKind.ResearchTable ? tables : forges).Add(root);
                 }
             }
             catch
@@ -87,6 +108,10 @@ namespace IslandSurvival.Player
             }
             foreach (var root in researchStations) if (root) { root.SetActive(false); Destroy(root); }
             foreach (var root in forgeStations) if (root) { root.SetActive(false); Destroy(root); }
+            foreach (var root in storages.Keys) if (root) { root.SetActive(false); Destroy(root); }
+            storages.Clear();
+            foreach (var pair in boxes) storages.Add(pair.Key, pair.Value);
+            activeStorage = null;
             researchStations.Clear();
             forgeStations.Clear();
             researchStations.AddRange(tables);
