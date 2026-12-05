@@ -37,6 +37,7 @@ namespace IslandSurvival.Player
             public float yaw;
             public StorageData storage;
             public int claimHp;
+            public ClaimStock claimStock;
         }
 
         private StationRecord[] CaptureStations()
@@ -45,7 +46,7 @@ namespace IslandSurvival.Player
             CaptureStationList(researchStations, ResourceKind.ResearchTable, records);
             CaptureStationList(forgeStations, ResourceKind.WeaponForge, records);
             foreach (var core in claimCores)
-                if (core) records.Add(new StationRecord { kind = ResourceKind.ClaimCore, position = core.transform.position, yaw = core.transform.eulerAngles.y, claimHp = claimHealth[core] });
+                if (core) records.Add(new StationRecord { kind = ResourceKind.ClaimCore, position = core.transform.position, yaw = core.transform.eulerAngles.y, claimHp = claimHealth[core], claimStock = claimStocks[core] });
             foreach (var pair in storages)
                 if (pair.Key) records.Add(new StationRecord { kind = ResourceKind.WoodenStorage, position = pair.Key.transform.position, yaw = pair.Key.transform.eulerAngles.y, storage = pair.Value });
             return records.ToArray();
@@ -67,6 +68,7 @@ namespace IslandSurvival.Player
             var forges = new List<GameObject>();
             var cores = new List<GameObject>();
             var restoredHealth = new Dictionary<GameObject, int>();
+            var restoredStocks = new Dictionary<GameObject, ClaimStock>();
             var boxes = new Dictionary<GameObject, StorageData>();
             try
             {
@@ -103,7 +105,7 @@ namespace IslandSurvival.Player
                         }
                         boxes.Add(root, storage);
                     }
-                    else if (record.kind == ResourceKind.ClaimCore) { cores.Add(root); restoredHealth.Add(root, record.claimHp == 0 ? 250 : Mathf.Clamp(record.claimHp, 1, 250)); }
+                    else if (record.kind == ResourceKind.ClaimCore) { cores.Add(root); restoredHealth.Add(root, record.claimHp == 0 ? 250 : Mathf.Clamp(record.claimHp, 1, 250)); var stock = record.claimStock ?? new ClaimStock(); if (float.IsNaN(stock.wood) || float.IsInfinity(stock.wood) || float.IsNaN(stock.stone) || float.IsInfinity(stock.stone)) throw new InvalidDataException("Некорректные запасы"); stock.wood = Mathf.Clamp(stock.wood, 0, 3000); stock.stone = Mathf.Clamp(stock.stone, 0, 3000); restoredStocks.Add(root, stock); }
                     else (record.kind == ResourceKind.ResearchTable ? tables : forges).Add(root);
                 }
             }
@@ -121,6 +123,8 @@ namespace IslandSurvival.Player
             foreach (var root in claimCores) if (root) { root.SetActive(false); Destroy(root); }
             claimCores.Clear();
             claimCores.AddRange(cores);
+            claimStocks.Clear();
+            foreach (var pair in restoredStocks) claimStocks.Add(pair.Key, pair.Value);
             claimHealth.Clear();
             foreach (var pair in restoredHealth) claimHealth.Add(pair.Key, pair.Value);
             researchStations.Clear();
