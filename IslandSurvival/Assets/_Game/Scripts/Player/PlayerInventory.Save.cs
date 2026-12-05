@@ -37,6 +37,7 @@ namespace IslandSurvival.Player
             public float yaw;
             public StorageData storage;
             public int claimHp;
+            public LockData lockData;
             public ClaimAccess access;
             public ClaimStock claimStock;
         }
@@ -47,9 +48,9 @@ namespace IslandSurvival.Player
             CaptureStationList(researchStations, ResourceKind.ResearchTable, records);
             CaptureStationList(forgeStations, ResourceKind.WeaponForge, records);
             foreach (var core in claimCores)
-                if (core) records.Add(new StationRecord { kind = ResourceKind.ClaimCore, position = core.transform.position, yaw = core.transform.eulerAngles.y, claimHp = claimHealth[core], access = claimAccess[core], claimStock = claimStocks[core], storage = claimContainers[core] });
+                if (core) records.Add(new StationRecord { kind = ResourceKind.ClaimCore, position = core.transform.position, yaw = core.transform.eulerAngles.y, claimHp = claimHealth[core], access = claimAccess[core], claimStock = claimStocks[core], storage = claimContainers[core], lockData = GetLock(core) });
             foreach (var pair in storages)
-                if (pair.Key) records.Add(new StationRecord { kind = ResourceKind.WoodenStorage, position = pair.Key.transform.position, yaw = pair.Key.transform.eulerAngles.y, storage = pair.Value });
+                if (pair.Key) records.Add(new StationRecord { kind = ResourceKind.WoodenStorage, position = pair.Key.transform.position, yaw = pair.Key.transform.eulerAngles.y, storage = pair.Value, lockData = GetLock(pair.Key) });
             return records.ToArray();
         }
 
@@ -68,6 +69,7 @@ namespace IslandSurvival.Player
             var tables = new List<GameObject>();
             var forges = new List<GameObject>();
             var cores = new List<GameObject>();
+            var restoredLocks = new Dictionary<GameObject, LockData>();
             var restoredAccess = new Dictionary<GameObject, ClaimAccess>();
             var restoredHealth = new Dictionary<GameObject, int>();
             var restoredContainers = new Dictionary<GameObject, StorageData>();
@@ -107,10 +109,12 @@ namespace IslandSurvival.Player
                                 throw new InvalidDataException("Некорректная прочность");
                         }
                         boxes.Add(root, storage);
+                        restoredLocks.Add(root, record.lockData);
                     }
                     else if (record.kind == ResourceKind.ClaimCore)
                     {
                         cores.Add(root);
+                        restoredLocks.Add(root, record.lockData);
                         var access = record.access ?? new ClaimAccess { owner = databasePlayer };
                         if (string.IsNullOrWhiteSpace(access.owner)) throw new InvalidDataException("Некорректный владелец");
                         restoredAccess.Add(root, access);
@@ -159,11 +163,11 @@ namespace IslandSurvival.Player
             }
             foreach (var root in researchStations) if (root) { root.SetActive(false); Destroy(root); }
             foreach (var root in forgeStations) if (root) { root.SetActive(false); Destroy(root); }
-            foreach (var root in storages.Keys) if (root) { root.SetActive(false); Destroy(root); }
+            foreach (var root in storages.Keys) if (root) { ForgetLock(root); root.SetActive(false); Destroy(root); }
             storages.Clear();
             foreach (var pair in boxes) storages.Add(pair.Key, pair.Value);
             activeStorage = null;
-            foreach (var root in claimCores) if (root) { root.SetActive(false); Destroy(root); }
+            foreach (var root in claimCores) if (root) { ForgetLock(root); root.SetActive(false); Destroy(root); }
             claimCores.Clear();
             claimCores.AddRange(cores);
             claimContainers.Clear();
@@ -172,6 +176,7 @@ namespace IslandSurvival.Player
             foreach (var pair in restoredStocks) claimStocks.Add(pair.Key, pair.Value);
             claimAccess.Clear();
             foreach (var pair in restoredAccess) claimAccess.Add(pair.Key, pair.Value);
+            foreach (var pair in restoredLocks) RestoreLock(pair.Key, pair.Value);
             claimHealth.Clear();
             foreach (var pair in restoredHealth) claimHealth.Add(pair.Key, pair.Value);
             researchStations.Clear();
