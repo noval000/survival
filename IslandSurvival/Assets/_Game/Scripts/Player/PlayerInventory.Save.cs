@@ -21,11 +21,76 @@ namespace IslandSurvival.Player
             public int selected;
             public ResourceKind[] queue;
             public ResourceKind[] learned;
+            public StationRecord[] stations;
             public float remaining;
             public bool hasPosition;
             public Vector3 position;
             public float yaw;
             public string scene;
+        }
+
+        [Serializable]
+        private sealed class StationRecord
+        {
+            public ResourceKind kind;
+            public Vector3 position;
+            public float yaw;
+        }
+
+        private StationRecord[] CaptureStations()
+        {
+            var records = new List<StationRecord>();
+            CaptureStationList(researchStations, ResourceKind.ResearchTable, records);
+            CaptureStationList(forgeStations, ResourceKind.WeaponForge, records);
+            return records.ToArray();
+        }
+
+        private static void CaptureStationList(List<GameObject> stations, ResourceKind kind, List<StationRecord> records)
+        {
+            foreach (var station in stations)
+                if (station) records.Add(new StationRecord {
+                    kind = kind, position = station.transform.position, yaw = station.transform.eulerAngles.y
+                });
+        }
+
+        private void RestoreStations(StationRecord[] records)
+        {
+            if (records == null) return;
+            var created = new List<GameObject>();
+            var tables = new List<GameObject>();
+            var forges = new List<GameObject>();
+            try
+            {
+                foreach (var record in records)
+                {
+                    if (record == null || (record.kind != ResourceKind.ResearchTable && record.kind != ResourceKind.WeaponForge) ||
+                        float.IsNaN(record.position.sqrMagnitude) || float.IsInfinity(record.position.sqrMagnitude) ||
+                        float.IsNaN(record.yaw) || float.IsInfinity(record.yaw))
+                        throw new InvalidDataException("Некорректная станция");
+                    var root = CreateStationVisual(record.kind);
+                    if (!root) throw new InvalidDataException("Модель станции не найдена");
+                    created.Add(root);
+                    var renderers = root.GetComponentsInChildren<Renderer>();
+                    var bounds = renderers[0].bounds;
+                    foreach (var renderer in renderers) bounds.Encapsulate(renderer.bounds);
+                    var box = root.AddComponent<BoxCollider>();
+                    box.center = bounds.center;
+                    box.size = bounds.size;
+                    root.transform.SetPositionAndRotation(record.position, Quaternion.Euler(0, record.yaw, 0));
+                    (record.kind == ResourceKind.ResearchTable ? tables : forges).Add(root);
+                }
+            }
+            catch
+            {
+                foreach (var root in created) { root.SetActive(false); Destroy(root); }
+                throw;
+            }
+            foreach (var root in researchStations) if (root) { root.SetActive(false); Destroy(root); }
+            foreach (var root in forgeStations) if (root) { root.SetActive(false); Destroy(root); }
+            researchStations.Clear();
+            forgeStations.Clear();
+            researchStations.AddRange(tables);
+            forgeStations.AddRange(forges);
         }
 
         private void InitializeLocalSave()
@@ -92,6 +157,7 @@ namespace IslandSurvival.Player
                     (data.durability[i] < 1 || data.durability[i] > ItemCatalog.Get(data.kinds[i]).Durability))
                     throw new InvalidDataException("Invalid durability");
             }
+            if (data.scene == gameObject.scene.name) RestoreStations(data.stations);
             if (data.hasPosition && data.scene == gameObject.scene.name &&
                 !float.IsNaN(data.position.sqrMagnitude) && !float.IsInfinity(data.position.sqrMagnitude) &&
                 !float.IsNaN(data.yaw) && !float.IsInfinity(data.yaw))
@@ -140,6 +206,7 @@ namespace IslandSurvival.Player
                 {
                     kinds = kinds, counts = counts, durability = durability,
                     learned = new List<ResourceKind>(learnedRecipes).ToArray(),
+                    stations = CaptureStations(),
                     selected = selected, queue = queue.ToArray(), remaining = craftRemaining,
                     hasPosition = true, position = transform.position,
                     yaw = transform.eulerAngles.y, scene = gameObject.scene.name
