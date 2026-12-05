@@ -42,12 +42,14 @@ namespace IslandSurvival.Player
         private void OpenStorage(GameObject root)
         {
             if (!root || !storages.ContainsKey(root) && !claimContainers.ContainsKey(root)) return;
+            if (claimContainers.ContainsKey(root) && !CanAccessClaim(root)) { inventoryMessage = "Нет доступа к сердцу"; return; }
             if (!expanded) Toggle();
             activeStorage = root;
         }
         private bool StorageTouch(Vector2 point)
         {
             if (!activeStorage || !TryContainer(activeStorage, out var storage)) return false;
+            if (claimContainers.ContainsKey(activeStorage) && !CanAccessClaim(activeStorage)) return false;
             for (int i = 0; i < storage.counts.Length; i++)
             {
                 if (!StorageSlotRect(i).Contains(point)) continue;
