@@ -43,6 +43,7 @@ namespace IslandSurvival.Player
             var records = new List<StationRecord>();
             CaptureStationList(researchStations, ResourceKind.ResearchTable, records);
             CaptureStationList(forgeStations, ResourceKind.WeaponForge, records);
+            CaptureStationList(claimCores, ResourceKind.ClaimCore, records);
             foreach (var pair in storages)
                 if (pair.Key) records.Add(new StationRecord { kind = ResourceKind.WoodenStorage, position = pair.Key.transform.position, yaw = pair.Key.transform.eulerAngles.y, storage = pair.Value });
             return records.ToArray();
@@ -62,12 +63,13 @@ namespace IslandSurvival.Player
             var created = new List<GameObject>();
             var tables = new List<GameObject>();
             var forges = new List<GameObject>();
+            var cores = new List<GameObject>();
             var boxes = new Dictionary<GameObject, StorageData>();
             try
             {
                 foreach (var record in records)
                 {
-                    if (record == null || (record.kind != ResourceKind.ResearchTable && record.kind != ResourceKind.WeaponForge && record.kind != ResourceKind.WoodenStorage) ||
+                    if (record == null || (record.kind != ResourceKind.ResearchTable && record.kind != ResourceKind.WeaponForge && record.kind != ResourceKind.WoodenStorage && record.kind != ResourceKind.ClaimCore) ||
                         float.IsNaN(record.position.sqrMagnitude) || float.IsInfinity(record.position.sqrMagnitude) ||
                         float.IsNaN(record.yaw) || float.IsInfinity(record.yaw))
                         throw new InvalidDataException("Некорректная станция");
@@ -98,6 +100,7 @@ namespace IslandSurvival.Player
                         }
                         boxes.Add(root, storage);
                     }
+                    else if (record.kind == ResourceKind.ClaimCore) cores.Add(root);
                     else (record.kind == ResourceKind.ResearchTable ? tables : forges).Add(root);
                 }
             }
@@ -112,6 +115,9 @@ namespace IslandSurvival.Player
             storages.Clear();
             foreach (var pair in boxes) storages.Add(pair.Key, pair.Value);
             activeStorage = null;
+            foreach (var root in claimCores) if (root) { root.SetActive(false); Destroy(root); }
+            claimCores.Clear();
+            claimCores.AddRange(cores);
             researchStations.Clear();
             forgeStations.Clear();
             researchStations.AddRange(tables);
