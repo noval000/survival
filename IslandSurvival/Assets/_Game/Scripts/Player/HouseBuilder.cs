@@ -29,7 +29,7 @@ namespace IslandSurvival.Player
         private float demolitionUntil;
         private Placed HammerTarget()
         {
-            if (!HammerSelected || Active || inventory.IsOpen || !view) return null;
+            if (!inventory || Active || inventory.IsOpen || !view) return null;
             var hits = Physics.RaycastAll(view.transform.position, view.transform.forward, 4f, ~0, QueryTriggerInteraction.Ignore);
             System.Array.Sort(hits, (a,b) => a.distance.CompareTo(b.distance));
             foreach (var hit in hits)
@@ -49,6 +49,7 @@ namespace IslandSurvival.Player
         }
         private void HammerAction(int action)
         {
+            if (!HammerSelected) return;
             var p = HammerTarget();
             if (p == null) return;
             if (action == 0)
@@ -77,14 +78,67 @@ namespace IslandSurvival.Player
                 if (demolitionTarget != p || Time.unscaledTime > demolitionUntil)
                 { demolitionTarget = p; demolitionUntil = Time.unscaledTime + 3f; return; }
                 demolitionTarget = null;
-                // Do not remove supporting pieces until structural stability is implemented.
-                if (p.Kind == Piece.Foundation || p.Kind == Piece.Doorway) return;
-                placed.Remove(p);
-                p.Root.gameObject.SetActive(false);
-                Destroy(p.Root.gameObject);
+                RemovePiece(p);
+                CollapseUnsupported();
             }
             inventory.WearTool();
             SaveBuildings();
+        }
+        private void RemovePiece(Placed p)
+        {
+            placed.Remove(p);
+            if (p.Root) { p.Root.gameObject.SetActive(false); Destroy(p.Root.gameObject); }
+        }
+        private bool Supported(Placed p)
+        {
+            if (p.Kind == Piece.Foundation) return true;
+            foreach (var support in placed)
+            {
+                if (support == p || !support.Root) continue;
+                if (p.Kind == Piece.Door)
+                {
+                    if (support.Kind == Piece.Doorway && Vector3.Distance(p.Position, support.Position) < .15f && p.Rotation == support.Rotation) return true;
+                    continue;
+                }
+                if (support.Kind != Piece.Foundation) continue;
+                var delta = p.Position - support.Position;
+                if (p.Kind == Piece.Roof)
+                {
+                    if (Mathf.Abs(delta.y - 3.1f) < .15f && Mathf.Abs(delta.x) < .15f && Mathf.Abs(delta.z) < .15f) return true;
+                }
+                else if (Mathf.Abs(delta.y - .4f) < .15f &&
+                    ((Mathf.Abs(Mathf.Abs(delta.x) - 1.5f) < .15f && Mathf.Abs(delta.z) < .15f) ||
+                     (Mathf.Abs(Mathf.Abs(delta.z) - 1.5f) < .15f && Mathf.Abs(delta.x) < .15f))) return true;
+            }
+            return false;
+        }
+        private void CollapseUnsupported()
+        {
+            bool changed;
+            do
+            {
+                changed = false;
+                for (int i = placed.Count - 1; i >= 0; i--)
+                    if (!Supported(placed[i])) { RemovePiece(placed[i]); changed = true; }
+            } while (changed);
+        }
+        public bool TryDamageTarget(ResourceKind? tool)
+        {
+            if (!tool.HasValue) return false;
+            var p = HammerTarget();
+            if (p == null) return false;
+            int damage;
+            switch (tool.Value)
+            {
+                case ResourceKind.StoneAxe: damage = p.Tier == 2 ? 1 : 12; break;
+                case ResourceKind.StonePickaxe: damage = p.Tier == 2 ? 8 : 5; break;
+                case ResourceKind.WoodenSpear: damage = p.Tier == 2 ? 1 : 4; break;
+                default: return false;
+            }
+            p.Health = Mathf.Max(0, p.Health - damage);
+            if (p.Health == 0) { RemovePiece(p); CollapseUnsupported(); }
+            SaveBuildings();
+            return true;
         }
         private readonly List<Placed> placed = new List<Placed>();
         private PlayerInventory inventory;
@@ -310,7 +364,7 @@ namespace IslandSurvival.Player
             if(!inventory || inventory.IsOpen) return;
             GUI.Box(ToggleRect,Active?"Выйти [B]":"Строить [B]");
             if (!Active && HammerSelected) { var p = HammerTarget(); if (p != null) { GUI.Box(new Rect(Screen.width*.35f, Screen.height*.16f, Screen.width*.30f, 35), TierNames[p.Tier] + " | " + p.Health + "/" + MaxHealth[p.Tier]); GUI.Box(UpgradeRect, "Улучшить [U]"); GUI.Box(RepairRect, "Ремонт [J]"); GUI.Box(DemolishRect, demolitionTarget == p && Time.unscaledTime <= demolitionUntil ? "Подтвердить [K]" : "Демонтаж [K]"); } }
-            if(!Active) { if(Application.isMobilePlatform) GUI.Box(RotateRect,"ДВЕРЬ"); return; }
+            if(!Active) { if (!HammerSelected) { var p = HammerTarget(); if (p != null) GUI.Box(new Rect(Screen.width*.35f, Screen.height*.16f, Screen.width*.30f, 35), TierNames[p.Tier] + " | " + p.Health + "/" + MaxHealth[p.Tier]); } if(Application.isMobilePlatform) GUI.Box(RotateRect,"ДВЕРЬ"); return; }
             for(int i=0;i<5;i++)
             {
                 var old=GUI.color;
