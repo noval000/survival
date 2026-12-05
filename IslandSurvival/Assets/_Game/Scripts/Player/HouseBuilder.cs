@@ -84,6 +84,37 @@ namespace IslandSurvival.Player
             inventory.WearTool();
             SaveBuildings();
         }
+        public bool TryGetClaimFoundation(Vector3 point, out Vector3 foundation)
+        {
+            foreach (var p in placed)
+            {
+                if (p.Kind != Piece.Foundation || !p.Root) continue;
+                var d = point - p.Position;
+                if (Mathf.Abs(d.x) <= 1.25f && Mathf.Abs(d.z) <= 1.25f && Mathf.Abs(d.y - .4f) <= .15f)
+                { foundation = p.Position; return true; }
+            }
+            foundation = default;
+            return false;
+        }
+        public bool ConnectedFoundations(Vector3 first, Vector3 second)
+        {
+            var queue = new Queue<Vector3>();
+            var visited = new HashSet<Vector3>();
+            queue.Enqueue(first); visited.Add(first);
+            while (queue.Count > 0)
+            {
+                var current = queue.Dequeue();
+                if (Vector3.Distance(current, second) < .15f) return true;
+                foreach (var p in placed)
+                {
+                    if (p.Kind != Piece.Foundation || !p.Root || visited.Contains(p.Position)) continue;
+                    var d = p.Position - current;
+                    if (Mathf.Abs(d.y) < .15f && ((Mathf.Abs(Mathf.Abs(d.x)-3f)<.15f && Mathf.Abs(d.z)<.15f) || (Mathf.Abs(Mathf.Abs(d.z)-3f)<.15f && Mathf.Abs(d.x)<.15f)))
+                    { visited.Add(p.Position); queue.Enqueue(p.Position); }
+                }
+            }
+            return false;
+        }
         private void RemovePiece(Placed p)
         {
             placed.Remove(p);
