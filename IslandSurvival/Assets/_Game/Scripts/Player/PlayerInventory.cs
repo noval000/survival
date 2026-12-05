@@ -177,8 +177,8 @@ namespace IslandSurvival.Player
             var data = GetLock(root);
             if (data == null)
             {
-                if (!CanBuildAt(root.transform.position) || Count(ResourceKind.Wood) < 30) return;
-                Remove(ResourceKind.Wood, 30);
+                if (!CanBuildAt(root.transform.position) || Count(ResourceKind.Metal) < 30) return;
+                Remove(ResourceKind.Metal, 30);
                 locks.Add(root, new LockData { owner = databasePlayer });
             }
             else
@@ -189,6 +189,20 @@ namespace IslandSurvival.Player
             builder.SaveBuildings();
             SaveNow();
         }
+        private Rect LockUpgradeRect => new Rect(LockRect.x, LockRect.yMax+32, LockRect.width, LockRect.height);
+        private void UpgradeLock()
+        {
+            if (pickingTarget || expanded) return;
+            var root=FindLockTarget();
+            var data=GetLock(root);
+            if (data==null || data.owner!=databasePlayer || data.tier>=3 || !CanBuildAt(root.transform.position)) return;
+            int cost=data.tier==1?45:75;
+            if (Count(ResourceKind.Metal)<cost) return;
+            Remove(ResourceKind.Metal,cost);
+            data.tier++;
+            GetComponent<HouseBuilder>().SaveBuildings();
+            SaveNow();
+        }
         private void DrawLock()
         {
             var builder = GetComponent<HouseBuilder>();
@@ -196,9 +210,11 @@ namespace IslandSurvival.Player
             var root = FindLockTarget();
             if (!root) return;
             var data = GetLock(root);
-            GUI.Box(LockRect, data == null ? "Замок: 30 дерева [L]" :
+            GUI.Box(LockRect, data == null ? "Замок: 30 металла [L]" :
                 data.owner == databasePlayer ? (data.locked ? "Отпереть [L]" : "Запереть [L]") :
                 data.locked ? "Взломать [L]" : "Открыто");
+            if (data!=null && data.owner==databasePlayer && data.tier<3 && !pickingTarget)
+                GUI.Box(LockUpgradeRect,$"Улучшить до {data.tier+1} [I]: {(data.tier==1?45:75)} металла");
             if (!string.IsNullOrEmpty(pickingMessage)) GUI.Label(new Rect(LockRect.x, LockRect.yMax, LockRect.width, 30), pickingMessage);
         }
         private readonly List<GameObject> claimCores = new List<GameObject>();
@@ -581,7 +597,7 @@ namespace IslandSurvival.Player
             var recipe = RecipeCatalog.Get(CraftItems[index]);
             string requirement = !IsLearned(recipe) ? "\nИзучить: 50 Д / 25 К" : "";
             if (recipe.Station == CraftStation.Forge) requirement += "\nКузница";
-            return $"{ItemCatalog.Get(recipe.Output).Name}\nД: {recipe.Wood} / К: {recipe.Stone}\n{recipe.Seconds:F0} сек.{requirement}";
+            return $"{ItemCatalog.Get(recipe.Output).Name}\nД: {recipe.Wood} / К: {recipe.Stone} / М: {recipe.Metal}\n{recipe.Seconds:F0} сек.{requirement}";
         }
         private Rect CraftPageRect => new Rect(CraftRect(0).x, CraftRect(0).y - Cell * .55f, CraftRect(0).width, Cell * .5f);
         private void Awake() => InitializeSave();
@@ -604,8 +620,8 @@ namespace IslandSurvival.Player
             var recipe = RecipeCatalog.Get(kind);
             if (recipe == null || !IsLearned(recipe) || (recipe.Station == CraftStation.Forge && !CanUseForge)) return false;
             int wood = recipe.Wood, stone = recipe.Stone;
-            if (jobs.Count >= QueueLimit || Count(ResourceKind.Wood) < wood || Count(ResourceKind.Stone) < stone) return false;
-            Remove(ResourceKind.Wood, wood); Remove(ResourceKind.Stone, stone);
+            if (jobs.Count >= QueueLimit || Count(ResourceKind.Wood) < wood || Count(ResourceKind.Stone) < stone || Count(ResourceKind.Metal) < recipe.Metal) return false;
+            Remove(ResourceKind.Wood, wood); Remove(ResourceKind.Stone, stone); Remove(ResourceKind.Metal, recipe.Metal);
             if (jobs.Count == 0) { craftRemaining = recipe.Seconds; outputBlocked = false; }
             jobs.Enqueue(recipe); return true;
         }
@@ -625,17 +641,18 @@ namespace IslandSurvival.Player
         {
             if (jobs.Count == 0) return false;
             var recipe = jobs.Peek();
-            int slots = 0, woodSpace = 0, stoneSpace = 0;
+            int slots = 0, woodSpace = 0, stoneSpace = 0, metalSpace = 0;
             for (int i = 0; i < Capacity; i++)
             {
                 if (counts[i] == 0) slots++;
                 else if (kinds[i] == ResourceKind.Wood) woodSpace += Limit(ResourceKind.Wood) - counts[i];
                 else if (kinds[i] == ResourceKind.Stone) stoneSpace += Limit(ResourceKind.Stone) - counts[i];
+                else if (kinds[i] == ResourceKind.Metal) metalSpace += Limit(ResourceKind.Metal) - counts[i];
             }
             int needed = Mathf.CeilToInt(Mathf.Max(0, recipe.Wood - woodSpace) / (float)Limit(ResourceKind.Wood))
-                       + Mathf.CeilToInt(Mathf.Max(0, recipe.Stone - stoneSpace) / (float)Limit(ResourceKind.Stone));
+                       + Mathf.CeilToInt(Mathf.Max(0, recipe.Stone - stoneSpace) / (float)Limit(ResourceKind.Stone)) + Mathf.CeilToInt(Mathf.Max(0, recipe.Metal-metalSpace)/(float)Limit(ResourceKind.Metal));
             if (needed > slots) return false;
-            Add(ResourceKind.Wood, recipe.Wood); Add(ResourceKind.Stone, recipe.Stone);
+            Add(ResourceKind.Wood, recipe.Wood); Add(ResourceKind.Stone, recipe.Stone); Add(ResourceKind.Metal, recipe.Metal);
             jobs.Dequeue(); outputBlocked = false;
             craftRemaining = jobs.Count > 0 ? jobs.Peek().Seconds : 0;
             return true;
@@ -728,6 +745,7 @@ namespace IslandSurvival.Player
             for (int i = 0; i < HotbarSize; i++)
                 if (SlotRect(i, false).Contains(point)) { SelectSlot(i); return true; }
             if (pickingTarget && PickRect.Contains(point)) { PickAction(); return true; }
+            if (!expanded && LockUpgradeRect.Contains(point) && FindLockTarget() && GetLock(FindLockTarget())?.owner == databasePlayer) { UpgradeLock(); return true; }
             if (!expanded && LockRect.Contains(point) && FindLockTarget()) { LockAction(); return true; }
             if (!expanded && StorageOpenRect.Contains(point)) { var storage = FindStorage(); if (storage) { OpenStorage(storage); return true; } }
             if (expanded)
@@ -758,6 +776,7 @@ namespace IslandSurvival.Player
             if (!Application.isMobilePlatform && Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame && expanded) HandleTouch(Mouse.current.position.ReadValue());
             var keyboard = Keyboard.current;
             if (keyboard == null) return;
+            if (!expanded && keyboard.iKey.wasPressedThisFrame) UpgradeLock();
             if (!expanded && keyboard.lKey.wasPressedThisFrame) LockAction();
             if (!expanded && keyboard.yKey.wasPressedThisFrame) StartSmelt();
             if (keyboard.tabKey.wasPressedThisFrame) Toggle();
