@@ -46,7 +46,7 @@ namespace IslandSurvival.Player
             CaptureStationList(researchStations, ResourceKind.ResearchTable, records);
             CaptureStationList(forgeStations, ResourceKind.WeaponForge, records);
             foreach (var core in claimCores)
-                if (core) records.Add(new StationRecord { kind = ResourceKind.ClaimCore, position = core.transform.position, yaw = core.transform.eulerAngles.y, claimHp = claimHealth[core], claimStock = claimStocks[core] });
+                if (core) records.Add(new StationRecord { kind = ResourceKind.ClaimCore, position = core.transform.position, yaw = core.transform.eulerAngles.y, claimHp = claimHealth[core], claimStock = claimStocks[core], storage = claimContainers[core] });
             foreach (var pair in storages)
                 if (pair.Key) records.Add(new StationRecord { kind = ResourceKind.WoodenStorage, position = pair.Key.transform.position, yaw = pair.Key.transform.eulerAngles.y, storage = pair.Value });
             return records.ToArray();
@@ -68,6 +68,7 @@ namespace IslandSurvival.Player
             var forges = new List<GameObject>();
             var cores = new List<GameObject>();
             var restoredHealth = new Dictionary<GameObject, int>();
+            var restoredContainers = new Dictionary<GameObject, StorageData>();
             var restoredStocks = new Dictionary<GameObject, ClaimStock>();
             var boxes = new Dictionary<GameObject, StorageData>();
             try
@@ -105,7 +106,44 @@ namespace IslandSurvival.Player
                         }
                         boxes.Add(root, storage);
                     }
-                    else if (record.kind == ResourceKind.ClaimCore) { cores.Add(root); restoredHealth.Add(root, record.claimHp == 0 ? 250 : Mathf.Clamp(record.claimHp, 1, 250)); var stock = record.claimStock ?? new ClaimStock(); if (float.IsNaN(stock.wood) || float.IsInfinity(stock.wood) || float.IsNaN(stock.stone) || float.IsInfinity(stock.stone)) throw new InvalidDataException("Некорректные запасы"); stock.wood = Mathf.Clamp(stock.wood, 0, 3000); stock.stone = Mathf.Clamp(stock.stone, 0, 3000); restoredStocks.Add(root, stock); }
+                    else if (record.kind == ResourceKind.ClaimCore)
+                    {
+                        cores.Add(root);
+                        restoredHealth.Add(root, record.claimHp == 0 ? 250 : Mathf.Clamp(record.claimHp, 1, 250));
+                        var stock = record.claimStock ?? new ClaimStock();
+                        if (float.IsNaN(stock.wood) || float.IsInfinity(stock.wood) || float.IsNaN(stock.stone) || float.IsInfinity(stock.stone))
+                            throw new InvalidDataException("Некорректные запасы");
+                        var container = record.storage ?? new StorageData(20);
+                        if (record.storage == null)
+                        {
+                            int slot = 0;
+                            foreach (var kind in new[] { ResourceKind.Wood, ResourceKind.Stone })
+                            {
+                                int remaining = Mathf.CeilToInt(Mathf.Clamp(kind == ResourceKind.Wood ? stock.wood : stock.stone, 0, 3000));
+                                while (remaining > 0)
+                                {
+                                    int n = Mathf.Min(remaining, Limit(kind));
+                                    container.kinds[slot] = kind; container.counts[slot++] = n; remaining -= n;
+                                }
+                            }
+                            stock = new ClaimStock();
+                        }
+                        if (container.kinds == null || container.counts == null || container.durability == null ||
+                            container.kinds.Length != 20 || container.counts.Length != 20 || container.durability.Length != 20)
+                            throw new InvalidDataException("Некорректное сердце");
+                        for (int i = 0; i < 20; i++)
+                        {
+                            if (!Enum.IsDefined(typeof(ResourceKind), container.kinds[i]) || container.counts[i] < 0 || container.counts[i] > Limit(container.kinds[i]))
+                                throw new InvalidDataException("Некорректный слот сердца");
+                            if (container.counts[i] > 0 && IsTool(container.kinds[i]) &&
+                                (container.durability[i] < 1 || container.durability[i] > ItemCatalog.Get(container.kinds[i]).Durability))
+                                throw new InvalidDataException("Некорректная прочность");
+                        }
+                        stock.wood = Mathf.Clamp(stock.wood, 0, .999999f);
+                        stock.stone = Mathf.Clamp(stock.stone, 0, .999999f);
+                        restoredStocks.Add(root, stock);
+                        restoredContainers.Add(root, container);
+                    }
                     else (record.kind == ResourceKind.ResearchTable ? tables : forges).Add(root);
                 }
             }
@@ -123,6 +161,8 @@ namespace IslandSurvival.Player
             foreach (var root in claimCores) if (root) { root.SetActive(false); Destroy(root); }
             claimCores.Clear();
             claimCores.AddRange(cores);
+            claimContainers.Clear();
+            foreach (var pair in restoredContainers) claimContainers.Add(pair.Key, pair.Value);
             claimStocks.Clear();
             foreach (var pair in restoredStocks) claimStocks.Add(pair.Key, pair.Value);
             claimHealth.Clear();
