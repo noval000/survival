@@ -201,6 +201,7 @@ namespace IslandSurvival.Player
         private void RemovePiece(Placed p)
         {
             placed.Remove(p);
+            if (p.Root) inventory.ForgetLock(p.Root.gameObject);
             if (p.Root) { p.Root.gameObject.SetActive(false); Destroy(p.Root.gameObject); }
         }
         private bool Supported(Placed p)
@@ -295,7 +296,7 @@ namespace IslandSurvival.Player
             selected = index;
             if (preview) { Destroy(preview); preview = null; }
         }
-        public void Interact() { if (view && Physics.Raycast(view.transform.position, view.transform.forward, out var hit, 4f)) { var door = hit.collider.GetComponentInParent<WoodDoor>(); if (door) { door.Toggle(); SaveBuildings(); } } }
+        public void Interact() { if (view && Physics.Raycast(view.transform.position, view.transform.forward, out var hit, 4f)) { var door = hit.collider.GetComponentInParent<WoodDoor>(); if (door && inventory.CanOpenLock(door.gameObject)) { door.Toggle(); SaveBuildings(); } } }
         public bool HandleTouch(Vector2 p)
         {
             p.y = Screen.height - p.y;
@@ -500,6 +501,7 @@ namespace IslandSurvival.Player
             public float decayFraction;
             public Vector3 position;
             public bool open;
+            public PlayerInventory.LockData lockData;
         }
         [System.Serializable]
         private sealed class BuildingSave
@@ -529,7 +531,7 @@ namespace IslandSurvival.Player
                         var root = Model((Piece)record.kind, false);
                         root.transform.SetPositionAndRotation(record.position, Quaternion.Euler(0, record.rotation * 90, 0));
                         var door = root.GetComponent<WoodDoor>();
-                        if (door) door.Initialize(record.open);
+                        if (door) { door.Initialize(record.open); inventory.RestoreLock(root, record.lockData); }
                         int tier = data.version == 1 ? 1 : Mathf.Clamp(record.tier, 0, 2);
                         var piece = new Placed { Kind = (Piece)record.kind, Position = record.position,
                             Rotation = record.rotation, Root = root.transform, Tier = tier, DecayFraction = float.IsNaN(record.decayFraction) || float.IsInfinity(record.decayFraction) ? 0 : Mathf.Clamp(record.decayFraction, 0, .999999f), Health = data.version == 1 ? 250 : Mathf.Clamp(record.health, 1, MaxHealth[tier]) };
@@ -541,7 +543,7 @@ namespace IslandSurvival.Player
             }
             catch (System.Exception e) { Debug.LogError("Ошибка загрузки построек: " + e.Message); }
         }
-        private void SaveBuildings()
+        public void SaveBuildings()
         {
             if (!buildingsReady) return;
             try
@@ -552,7 +554,7 @@ namespace IslandSurvival.Player
                     if (!p.Root) continue;
                     var door = p.Root.GetComponent<WoodDoor>();
                     data.pieces.Add(new BuildingRecord { kind = (int)p.Kind, position = p.Position,
-                        rotation = p.Rotation, tier = p.Tier, health = p.Health, decayFraction = p.DecayFraction, open = door && door.IsOpen });
+                        rotation = p.Rotation, tier = p.Tier, health = p.Health, decayFraction = p.DecayFraction, open = door && door.IsOpen, lockData = inventory.GetLock(p.Root.gameObject) });
                 }
                 string temp = BuildingPath + ".tmp";
                 System.IO.File.WriteAllText(temp, JsonUtility.ToJson(data));
