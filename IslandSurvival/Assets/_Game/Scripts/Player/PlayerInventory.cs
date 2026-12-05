@@ -100,8 +100,76 @@ namespace IslandSurvival.Player
             return null;
         }
         private Rect LockRect => new Rect(Screen.width*.68f, Screen.height*.23f, Cell*2.6f, Cell*.8f);
+        private GameObject pickingTarget;
+        private Vector3 pickingOrigin;
+        private int pickingHits, pickingErrors;
+        private float pickingStart, pickingZone;
+        private string pickingMessage = "";
+        private Rect PickRect => new Rect(Screen.width*.35f, Screen.height*.40f, Screen.width*.30f, Screen.height*.10f);
+        private float PickPhase => Mathf.Repeat((Time.unscaledTime - pickingStart)*.7f, 1f);
+        private void StartPicking(GameObject root)
+        {
+            if (Count(ResourceKind.Lockpick) < 1) { pickingMessage = "Нужна отмычка"; return; }
+            Remove(ResourceKind.Lockpick, 1);
+            pickingTarget = root;
+            pickingOrigin = transform.position;
+            pickingHits = pickingErrors = 0;
+            pickingStart = Time.unscaledTime;
+            pickingZone = UnityEngine.Random.Range(.15f,.75f);
+            pickingMessage = "";
+            SaveNow();
+        }
+        private void StopPicking(string message)
+        {
+            pickingTarget = null;
+            pickingMessage = message;
+        }
+        private void TickPicking()
+        {
+            if (!pickingTarget) return;
+            if (expanded || FindLockTarget() != pickingTarget || Vector3.Distance(transform.position,pickingOrigin) > .5f ||
+                GetLock(pickingTarget) == null || !GetLock(pickingTarget).locked || Time.unscaledTime-pickingStart > 60f)
+                StopPicking("Попытка прервана");
+        }
+        private void PickAction()
+        {
+            TickPicking();
+            if (!pickingTarget) return;
+            var data = GetLock(pickingTarget);
+            float width = data.tier == 1 ? .20f : data.tier == 2 ? .14f : .10f;
+            if (Mathf.Abs(PickPhase-pickingZone) <= width*.5f) pickingHits++;
+            else pickingErrors++;
+            if (pickingErrors >= 2) { StopPicking("Отмычка сломана"); return; }
+            if (pickingHits >= data.tier*2+1)
+            {
+                data.locked = false;
+                StopPicking("Замок взломан");
+                GetComponent<HouseBuilder>().SaveBuildings();
+                SaveNow();
+                return;
+            }
+            pickingZone = UnityEngine.Random.Range(.15f,.75f);
+        }
+        private void DrawPicking()
+        {
+            if (!pickingTarget) return;
+            var data = GetLock(pickingTarget);
+            if (data == null) return;
+            var rect = PickRect;
+            GUI.Box(rect, $"Взлом: {pickingHits}/{data.tier*2+1} | Ошибки: {pickingErrors}/2 [L]");
+            float width = data.tier == 1 ? .20f : data.tier == 2 ? .14f : .10f;
+            var bar = new Rect(rect.x,rect.yMax+4,rect.width,18);
+            GUI.Box(bar,"");
+            var old = GUI.color;
+            GUI.color = Color.green;
+            GUI.DrawTexture(new Rect(bar.x+(pickingZone-width*.5f)*bar.width,bar.y,width*bar.width,bar.height),Texture2D.whiteTexture);
+            GUI.color = Color.white;
+            GUI.DrawTexture(new Rect(bar.x+PickPhase*bar.width-2,bar.y,4,bar.height),Texture2D.whiteTexture);
+            GUI.color = old;
+        }
         private void LockAction()
         {
+            if (pickingTarget) { PickAction(); return; }
             var root = FindLockTarget();
             if (!root) return;
             var builder = GetComponent<HouseBuilder>();
@@ -115,7 +183,7 @@ namespace IslandSurvival.Player
             }
             else
             {
-                if (data.owner != databasePlayer) return;
+                if (data.owner != databasePlayer) { if (data.locked) StartPicking(root); return; }
                 data.locked = !data.locked;
             }
             builder.SaveBuildings();
@@ -130,7 +198,8 @@ namespace IslandSurvival.Player
             var data = GetLock(root);
             GUI.Box(LockRect, data == null ? "Замок: 30 дерева [L]" :
                 data.owner == databasePlayer ? (data.locked ? "Отпереть [L]" : "Запереть [L]") :
-                data.locked ? "Заперто" : "Открыто");
+                data.locked ? "Взломать [L]" : "Открыто");
+            if (!string.IsNullOrEmpty(pickingMessage)) GUI.Label(new Rect(LockRect.x, LockRect.yMax, LockRect.width, 30), pickingMessage);
         }
         private readonly List<GameObject> claimCores = new List<GameObject>();
         private readonly Dictionary<GameObject, int> claimHealth = new Dictionary<GameObject, int>();
@@ -421,7 +490,7 @@ namespace IslandSurvival.Player
             ResourceKind.StoneAxe, ResourceKind.StonePickaxe,
             ResourceKind.ResearchTable, ResourceKind.WeaponForge,
             ResourceKind.BuildingHammer, ResourceKind.WoodenStorage,
-            ResourceKind.WoodenSpear, ResourceKind.ClaimCore
+            ResourceKind.WoodenSpear, ResourceKind.ClaimCore, ResourceKind.Lockpick
         };
         private int CraftPages => (CraftItems.Length + 1) / 2;
         private void CraftVisible(int row)
@@ -587,6 +656,7 @@ namespace IslandSurvival.Player
             if (ToggleRect.Contains(point)) { Toggle(); return true; }
             for (int i = 0; i < HotbarSize; i++)
                 if (SlotRect(i, false).Contains(point)) { SelectSlot(i); return true; }
+            if (pickingTarget && PickRect.Contains(point)) { PickAction(); return true; }
             if (!expanded && LockRect.Contains(point) && FindLockTarget()) { LockAction(); return true; }
             if (!expanded && StorageOpenRect.Contains(point)) { var storage = FindStorage(); if (storage) { OpenStorage(storage); return true; } }
             if (expanded)
@@ -610,6 +680,7 @@ namespace IslandSurvival.Player
         {
             RefreshStationGhost();
             TickCraft();
+            TickPicking();
             TickUpkeep();
             TickSave();
             if (!Application.isMobilePlatform && Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame && expanded) HandleTouch(Mouse.current.position.ReadValue());
@@ -643,6 +714,7 @@ namespace IslandSurvival.Player
         {
             DrawClaimStatus();
             DrawLock();
+            DrawPicking();
             GUI.Box(ToggleRect, "Инвентарь [Tab]");
             if (!expanded && FindStorage()) GUI.Box(StorageOpenRect, claimContainers.ContainsKey(FindStorage()) ? "Открыть сердце [O]" : "Открыть ящик [O]");
             if (!expanded && StationSelected) GUI.Box(StationRect, "Установить [P]\n" + stationStatus);
