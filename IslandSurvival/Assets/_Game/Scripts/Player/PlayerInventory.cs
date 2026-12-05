@@ -43,6 +43,27 @@ namespace IslandSurvival.Player
 #endif
             return model;
         }
+        [System.Serializable]
+        private sealed class ClaimAccess
+        {
+            public string owner;
+            public string[] authorized = new string[0];
+        }
+        private readonly Dictionary<GameObject, ClaimAccess> claimAccess = new Dictionary<GameObject, ClaimAccess>();
+        public bool CanAccessClaim(GameObject core)
+        {
+            if (!claimAccess.TryGetValue(core, out var access)) return false;
+            if (access.owner == databasePlayer) return true;
+            return access.authorized != null && System.Array.IndexOf(access.authorized, databasePlayer) >= 0;
+        }
+        public bool CanBuildAt(Vector3 point)
+        {
+            var builder = GetComponent<HouseBuilder>();
+            if (!builder) return false;
+            foreach (var core in claimCores)
+                if (core && builder.IsInClaimTerritory(core.transform.position, point) && !CanAccessClaim(core)) return false;
+            return true;
+        }
         private readonly List<GameObject> claimCores = new List<GameObject>();
         private readonly Dictionary<GameObject, int> claimHealth = new Dictionary<GameObject, int>();
         [System.Serializable]
@@ -125,6 +146,7 @@ namespace IslandSurvival.Player
         {
             claimCores.Remove(core);
             claimHealth.Remove(core);
+            claimAccess.Remove(core);
             claimStocks.Remove(core);
             if (claimContainers.TryGetValue(core, out var contents))
             {
@@ -255,6 +277,7 @@ namespace IslandSurvival.Player
             var delta = position - transform.position; delta.y = 0;
             stationStatus = !found ? "Наведитесь на землю" : hit.normal.y < .8f ? "Неровная поверхность" :
                 delta.sqrMagnitude < 2.25f ? "Слишком близко" : "";
+            if (stationStatus == "" && !CanBuildAt(position)) stationStatus = "Нет права строительства";
             if (stationStatus == "" && kind == ResourceKind.ClaimCore)
             {
                 if (!builder || !builder.TryGetClaimFoundation(position, out var foundation))
@@ -287,7 +310,7 @@ namespace IslandSurvival.Player
             var box = root.AddComponent<BoxCollider>();
             box.center = ghostLocalBounds.center;
             box.size = ghostLocalBounds.size;
-            if (Equipped.Value == ResourceKind.ClaimCore) { claimCores.Add(root); claimHealth.Add(root, 250); claimStocks.Add(root, new ClaimStock()); claimContainers.Add(root, new StorageData(20)); }
+            if (Equipped.Value == ResourceKind.ClaimCore) { claimCores.Add(root); claimHealth.Add(root, 250); claimAccess.Add(root, new ClaimAccess { owner = databasePlayer }); claimStocks.Add(root, new ClaimStock()); claimContainers.Add(root, new StorageData(20)); }
             else if (Equipped.Value == ResourceKind.WoodenStorage) storages.Add(root, new StorageData());
             else (Equipped.Value == ResourceKind.ResearchTable ? researchStations : forgeStations).Add(root);
             counts[selected]--;
