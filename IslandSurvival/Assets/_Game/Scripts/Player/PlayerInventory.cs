@@ -64,6 +64,74 @@ namespace IslandSurvival.Player
                 if (core && builder.IsInClaimTerritory(core.transform.position, point) && !CanAccessClaim(core)) return false;
             return true;
         }
+        [System.Serializable]
+        public sealed class LockData
+        {
+            public string owner;
+            public int tier = 1;
+            public bool locked = true;
+        }
+        private readonly Dictionary<GameObject, LockData> locks = new Dictionary<GameObject, LockData>();
+        public LockData GetLock(GameObject root) => root && locks.TryGetValue(root, out var data) ? data : null;
+        public void ForgetLock(GameObject root) => locks.Remove(root);
+        public void RestoreLock(GameObject root, LockData data)
+        {
+            if (data != null && !string.IsNullOrWhiteSpace(data.owner) && data.tier >= 1 && data.tier <= 3) locks[root] = data;
+        }
+        public bool CanOpenLock(GameObject root)
+        {
+            var data = GetLock(root);
+            return data == null || !data.locked || data.owner == databasePlayer;
+        }
+        private GameObject FindLockTarget()
+        {
+            var camera = GetComponentInChildren<Camera>();
+            if (!camera || expanded) return null;
+            var hits = Physics.RaycastAll(camera.transform.position, camera.transform.forward, 3f, ~0, QueryTriggerInteraction.Ignore);
+            System.Array.Sort(hits, (a,b) => a.distance.CompareTo(b.distance));
+            foreach (var hit in hits)
+            {
+                if (hit.collider.transform.IsChildOf(transform)) continue;
+                var door = hit.collider.GetComponentInParent<WoodDoor>();
+                if (door) return door.gameObject;
+                var root = hit.collider.gameObject;
+                return storages.ContainsKey(root) || claimContainers.ContainsKey(root) ? root : null;
+            }
+            return null;
+        }
+        private Rect LockRect => new Rect(Screen.width*.68f, Screen.height*.23f, Cell*2.6f, Cell*.8f);
+        private void LockAction()
+        {
+            var root = FindLockTarget();
+            if (!root) return;
+            var builder = GetComponent<HouseBuilder>();
+            if (!builder || builder.Active) return;
+            var data = GetLock(root);
+            if (data == null)
+            {
+                if (!CanBuildAt(root.transform.position) || Count(ResourceKind.Wood) < 30) return;
+                Remove(ResourceKind.Wood, 30);
+                locks.Add(root, new LockData { owner = databasePlayer });
+            }
+            else
+            {
+                if (data.owner != databasePlayer) return;
+                data.locked = !data.locked;
+            }
+            builder.SaveBuildings();
+            SaveNow();
+        }
+        private void DrawLock()
+        {
+            var builder = GetComponent<HouseBuilder>();
+            if (!builder || builder.Active) return;
+            var root = FindLockTarget();
+            if (!root) return;
+            var data = GetLock(root);
+            GUI.Box(LockRect, data == null ? "Замок: 30 дерева [L]" :
+                data.owner == databasePlayer ? (data.locked ? "Отпереть [L]" : "Запереть [L]") :
+                data.locked ? "Заперто" : "Открыто");
+        }
         private readonly List<GameObject> claimCores = new List<GameObject>();
         private readonly Dictionary<GameObject, int> claimHealth = new Dictionary<GameObject, int>();
         [System.Serializable]
@@ -146,6 +214,7 @@ namespace IslandSurvival.Player
         {
             claimCores.Remove(core);
             claimHealth.Remove(core);
+            ForgetLock(core);
             claimAccess.Remove(core);
             claimStocks.Remove(core);
             if (claimContainers.TryGetValue(core, out var contents))
@@ -518,6 +587,7 @@ namespace IslandSurvival.Player
             if (ToggleRect.Contains(point)) { Toggle(); return true; }
             for (int i = 0; i < HotbarSize; i++)
                 if (SlotRect(i, false).Contains(point)) { SelectSlot(i); return true; }
+            if (!expanded && LockRect.Contains(point) && FindLockTarget()) { LockAction(); return true; }
             if (!expanded && StorageOpenRect.Contains(point)) { var storage = FindStorage(); if (storage) { OpenStorage(storage); return true; } }
             if (expanded)
             {
@@ -545,6 +615,7 @@ namespace IslandSurvival.Player
             if (!Application.isMobilePlatform && Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame && expanded) HandleTouch(Mouse.current.position.ReadValue());
             var keyboard = Keyboard.current;
             if (keyboard == null) return;
+            if (!expanded && keyboard.lKey.wasPressedThisFrame) LockAction();
             if (keyboard.tabKey.wasPressedThisFrame) Toggle();
             if (!expanded && StationSelected && keyboard.rKey.wasPressedThisFrame) stationYaw = (stationYaw + 90f) % 360f;
             if (!expanded && keyboard.oKey.wasPressedThisFrame) OpenStorage(FindStorage());
@@ -571,6 +642,7 @@ namespace IslandSurvival.Player
         private void OnGUI()
         {
             DrawClaimStatus();
+            DrawLock();
             GUI.Box(ToggleRect, "Инвентарь [Tab]");
             if (!expanded && FindStorage()) GUI.Box(StorageOpenRect, claimContainers.ContainsKey(FindStorage()) ? "Открыть сердце [O]" : "Открыть ящик [O]");
             if (!expanded && StationSelected) GUI.Box(StationRect, "Установить [P]\n" + stationStatus);
