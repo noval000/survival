@@ -20,6 +20,7 @@ namespace IslandSurvival.Player
             public int[] counts, durability;
             public int selected;
             public ResourceKind[] queue;
+            public bool[] legacyLockpick;
             public ResourceKind[] learned;
             public StationRecord[] stations;
             public bool smelting;
@@ -253,9 +254,11 @@ namespace IslandSurvival.Player
             if (data.queue != null)
             {
                 if (data.queue.Length > QueueLimit) throw new InvalidDataException("Invalid queue");
-                foreach (var kind in data.queue)
+                for (int i=0;i<data.queue.Length;i++)
                 {
-                    var recipe = RecipeCatalog.Get(kind);
+                    var kind=data.queue[i];
+                    bool legacy=data.legacyLockpick==null || (i<data.legacyLockpick.Length && data.legacyLockpick[i]);
+                    var recipe = kind==ResourceKind.Lockpick && legacy ? new CraftRecipe(kind,20,20,seconds:1800f) : RecipeCatalog.Get(kind);
                     if (recipe == null) throw new InvalidDataException("Unknown recipe");
                     restoredJobs.Add(recipe);
                 }
@@ -317,13 +320,14 @@ namespace IslandSurvival.Player
             try
             {
                 var queue = new List<ResourceKind>();
-                foreach (var recipe in jobs) queue.Add(recipe.Output);
+                var legacyLockpick=new List<bool>();
+                foreach (var recipe in jobs) { queue.Add(recipe.Output); legacyLockpick.Add(recipe.Output==ResourceKind.Lockpick && recipe.Metal==0); }
                 var data = new SaveData
                 {
                     kinds = kinds, counts = counts, durability = durability,
                     learned = new List<ResourceKind>(learnedRecipes).ToArray(),
                     stations = CaptureStations(), smelting = smelting, smeltRemaining = smeltRemaining,
-                    selected = selected, queue = queue.ToArray(), remaining = craftRemaining,
+                    selected = selected, queue = queue.ToArray(), legacyLockpick=legacyLockpick.ToArray(), remaining = craftRemaining,
                     hasPosition = true, position = transform.position,
                     yaw = transform.eulerAngles.y, scene = gameObject.scene.name
                 };
