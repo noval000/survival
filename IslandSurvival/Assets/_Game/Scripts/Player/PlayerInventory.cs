@@ -44,6 +44,61 @@ namespace IslandSurvival.Player
             return model;
         }
         private readonly List<GameObject> claimCores = new List<GameObject>();
+        private readonly Dictionary<GameObject, int> claimHealth = new Dictionary<GameObject, int>();
+        private GameObject FindClaimTarget()
+        {
+            var camera = GetComponentInChildren<Camera>();
+            if (!camera || expanded) return null;
+            var hits = Physics.RaycastAll(camera.transform.position, camera.transform.forward, 4f, ~0, QueryTriggerInteraction.Ignore);
+            System.Array.Sort(hits, (a,b) => a.distance.CompareTo(b.distance));
+            foreach (var hit in hits)
+            {
+                if (hit.collider.transform.IsChildOf(transform)) continue;
+                return claimHealth.ContainsKey(hit.collider.gameObject) ? hit.collider.gameObject : null;
+            }
+            return null;
+        }
+        public bool TryDamageClaim(ResourceKind? tool)
+        {
+            var core = FindClaimTarget();
+            if (!core || !tool.HasValue) return false;
+            int damage;
+            switch (tool.Value)
+            {
+                case ResourceKind.StoneAxe: damage = 12; break;
+                case ResourceKind.StonePickaxe: damage = 5; break;
+                case ResourceKind.WoodenSpear: damage = 4; break;
+                default: return false;
+            }
+            claimHealth[core] = Mathf.Max(0, claimHealth[core] - damage);
+            if (claimHealth[core] == 0) RemoveClaim(core);
+            SaveNow();
+            return true;
+        }
+        private void RemoveClaim(GameObject core)
+        {
+            claimCores.Remove(core);
+            claimHealth.Remove(core);
+            core.SetActive(false);
+            Destroy(core);
+        }
+        public void RemoveUnsupportedClaims()
+        {
+            var builder = GetComponent<HouseBuilder>();
+            if (!builder) return;
+            for (int i = claimCores.Count - 1; i >= 0; i--)
+            {
+                var core = claimCores[i];
+                if (core && !builder.TryGetClaimFoundation(core.transform.position, out _)) RemoveClaim(core);
+            }
+            SaveNow();
+        }
+        private void DrawClaimStatus()
+        {
+            var core = FindClaimTarget();
+            if (core) GUI.Box(new Rect(Screen.width*.35f, Screen.height*.16f, Screen.width*.30f, 35),
+                "Сердце убежища | " + claimHealth[core] + "/250");
+        }
         private GameObject CreateClaimVisual()
         {
             var root = new GameObject("Сердце убежища");
@@ -167,7 +222,7 @@ namespace IslandSurvival.Player
             var box = root.AddComponent<BoxCollider>();
             box.center = ghostLocalBounds.center;
             box.size = ghostLocalBounds.size;
-            if (Equipped.Value == ResourceKind.ClaimCore) claimCores.Add(root);
+            if (Equipped.Value == ResourceKind.ClaimCore) { claimCores.Add(root); claimHealth.Add(root, 250); }
             else if (Equipped.Value == ResourceKind.WoodenStorage) storages.Add(root, new StorageData());
             else (Equipped.Value == ResourceKind.ResearchTable ? researchStations : forgeStations).Add(root);
             counts[selected]--;
@@ -426,6 +481,7 @@ namespace IslandSurvival.Player
         }
         private void OnGUI()
         {
+            DrawClaimStatus();
             GUI.Box(ToggleRect, "Инвентарь [Tab]");
             if (!expanded && FindStorage()) GUI.Box(StorageOpenRect, "Открыть ящик [G]");
             if (!expanded && StationSelected) GUI.Box(StationRect, "Установить [P]\n" + stationStatus);
