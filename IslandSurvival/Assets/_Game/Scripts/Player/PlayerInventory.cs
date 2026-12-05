@@ -222,7 +222,7 @@ namespace IslandSurvival.Player
         [System.Serializable]
         private sealed class ClaimStock
         {
-            public float wood, stone;
+            public float wood, stone, metal;
         }
         private readonly Dictionary<GameObject, ClaimStock> claimStocks = new Dictionary<GameObject, ClaimStock>();
         private float nextUpkeep;
@@ -256,13 +256,15 @@ namespace IslandSurvival.Player
             if (!builder) return;
             foreach (var pair in new List<KeyValuePair<GameObject, StorageData>>(claimContainers))
             {
-                if (!pair.Key || !claimContainers.ContainsKey(pair.Key) || !builder.TryCalculateUpkeep(pair.Key.transform.position, out _, out var wood, out var stone)) continue;
+                if (!pair.Key || !claimContainers.ContainsKey(pair.Key) || !builder.TryCalculateUpkeep(pair.Key.transform.position, out _, out var wood, out var stone, out var metal)) continue;
                 var fraction = claimStocks[pair.Key];
                 bool woodMissing = wood > 0 && ContainerCount(pair.Value, ResourceKind.Wood) == 0;
                 bool stoneMissing = stone > 0 && ContainerCount(pair.Value, ResourceKind.Stone) == 0;
                 ConsumeUpkeep(pair.Value, ResourceKind.Wood, wood, ref fraction.wood);
                 ConsumeUpkeep(pair.Value, ResourceKind.Stone, stone, ref fraction.stone);
-                if (woodMissing || stoneMissing) builder.TickClaimDecay(pair.Key.transform.position, woodMissing, stoneMissing, 1f);
+                bool metalMissing = metal > 0 && ContainerCount(pair.Value, ResourceKind.Metal) == 0;
+                ConsumeUpkeep(pair.Value, ResourceKind.Metal, metal, ref fraction.metal);
+                if (woodMissing || stoneMissing || metalMissing) builder.TickClaimDecay(pair.Key.transform.position, woodMissing, stoneMissing, metalMissing, 1f);
             }
         }
         private GameObject FindClaimTarget()
@@ -335,10 +337,11 @@ namespace IslandSurvival.Player
             var core = FindClaimTarget();
             if (!core || !claimContainers.TryGetValue(core, out var stock)) return;
             var builder = GetComponent<HouseBuilder>();
-            if (!builder || !builder.TryCalculateUpkeep(core.transform.position, out var pieces, out var wood, out var stone)) return;
+            if (!builder || !builder.TryCalculateUpkeep(core.transform.position, out var pieces, out var wood, out var stone, out var metal)) return;
             float days = Mathf.Min(wood > 0 ? ContainerCount(stock, ResourceKind.Wood) / wood : float.PositiveInfinity, stone > 0 ? ContainerCount(stock, ResourceKind.Stone) / stone : float.PositiveInfinity);
+            days = Mathf.Min(days, metal > 0 ? ContainerCount(stock, ResourceKind.Metal) / metal : float.PositiveInfinity);
             GUI.Box(new Rect(Screen.width*.35f, Screen.height*.12f, Screen.width*.30f, Screen.height*.11f),
-                $"Сердце: {claimHealth[core]}/250 | Элементов: {pieces}\nВ сутки: {wood:F1} Д / {stone:F1} К | Часов: {days*24:F1}");
+                $"Сердце: {claimHealth[core]}/250 | Элементов: {pieces}\nВ сутки: {wood:F1} Д / {stone:F1} К / {metal:F1} М | Часов: {days*24:F1}");
         }
         private GameObject CreateClaimVisual()
         {
@@ -609,7 +612,7 @@ namespace IslandSurvival.Player
         public bool SpendWood(int amount) { if (amount <= 0 || Count(ResourceKind.Wood) < amount) return false; Remove(ResourceKind.Wood, amount); return true; }
         public bool SpendBuildingMaterial(ResourceKind kind, int amount)
         {
-            if ((kind != ResourceKind.Wood && kind != ResourceKind.Stone) || amount <= 0 || Count(kind) < amount) return false;
+            if ((kind != ResourceKind.Wood && kind != ResourceKind.Stone && kind != ResourceKind.Metal) || amount <= 0 || Count(kind) < amount) return false;
             Remove(kind, amount);
             SaveNow();
             return true;
