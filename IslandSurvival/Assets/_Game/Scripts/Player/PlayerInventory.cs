@@ -52,17 +52,27 @@ namespace IslandSurvival.Player
         }
         private readonly Dictionary<GameObject, ClaimStock> claimStocks = new Dictionary<GameObject, ClaimStock>();
         private float nextUpkeep;
-        private Rect ClaimDepositRect(int row) => new Rect(Screen.width*.35f, Screen.height*(.24f + row*.09f), Screen.width*.30f, Screen.height*.08f);
-        private void DepositClaim(int row)
+        private readonly Dictionary<GameObject, StorageData> claimContainers = new Dictionary<GameObject, StorageData>();
+        private static int ContainerCount(StorageData data, ResourceKind kind)
         {
-            var core = FindClaimTarget();
-            if (!core || !claimStocks.TryGetValue(core, out var stock)) return;
-            var kind = row == 0 ? ResourceKind.Wood : ResourceKind.Stone;
-            int amount = Mathf.Min(100, Count(kind), Mathf.FloorToInt(3000 - (row == 0 ? stock.wood : stock.stone)));
-            if (amount <= 0) return;
-            Remove(kind, amount);
-            if (row == 0) stock.wood += amount; else stock.stone += amount;
-            SaveNow();
+            int total = 0;
+            for (int i = 0; i < data.counts.Length; i++) if (data.kinds[i] == kind) total += data.counts[i];
+            return total;
+        }
+        private static void ConsumeUpkeep(StorageData data, ResourceKind kind, float rate, ref float fraction)
+        {
+            int available = ContainerCount(data, kind);
+            if (available == 0) { fraction = 0; return; }
+            fraction += rate / 86400f;
+            int amount = Mathf.Min(available, Mathf.FloorToInt(fraction));
+            fraction -= amount;
+            for (int i = 0; i < data.counts.Length && amount > 0; i++)
+            {
+                if (data.kinds[i] != kind) continue;
+                int n = Mathf.Min(amount, data.counts[i]);
+                data.counts[i] -= n; amount -= n;
+            }
+            if (ContainerCount(data, kind) == 0) fraction = 0;
         }
         private void TickUpkeep()
         {
@@ -70,11 +80,12 @@ namespace IslandSurvival.Player
             nextUpkeep = Time.unscaledTime + 1f;
             var builder = GetComponent<HouseBuilder>();
             if (!builder) return;
-            foreach (var pair in claimStocks)
+            foreach (var pair in claimContainers)
             {
                 if (!pair.Key || !builder.TryCalculateUpkeep(pair.Key.transform.position, out _, out var wood, out var stone)) continue;
-                pair.Value.wood = Mathf.Max(0, pair.Value.wood - wood / 86400f);
-                pair.Value.stone = Mathf.Max(0, pair.Value.stone - stone / 86400f);
+                var fraction = claimStocks[pair.Key];
+                ConsumeUpkeep(pair.Value, ResourceKind.Wood, wood, ref fraction.wood);
+                ConsumeUpkeep(pair.Value, ResourceKind.Stone, stone, ref fraction.stone);
             }
         }
         private GameObject FindClaimTarget()
@@ -112,6 +123,8 @@ namespace IslandSurvival.Player
             claimCores.Remove(core);
             claimHealth.Remove(core);
             claimStocks.Remove(core);
+            claimContainers.Remove(core);
+            if (activeStorage == core) { activeStorage = null; if (expanded) Toggle(); }
             core.SetActive(false);
             Destroy(core);
         }
@@ -129,14 +142,12 @@ namespace IslandSurvival.Player
         private void DrawClaimStatus()
         {
             var core = FindClaimTarget();
-            if (!core || !claimStocks.TryGetValue(core, out var stock)) return;
+            if (!core || !claimContainers.TryGetValue(core, out var stock)) return;
             var builder = GetComponent<HouseBuilder>();
             if (!builder || !builder.TryCalculateUpkeep(core.transform.position, out var pieces, out var wood, out var stone)) return;
-            float days = Mathf.Min(wood > 0 ? stock.wood / wood : float.PositiveInfinity, stone > 0 ? stock.stone / stone : float.PositiveInfinity);
+            float days = Mathf.Min(wood > 0 ? ContainerCount(stock, ResourceKind.Wood) / wood : float.PositiveInfinity, stone > 0 ? ContainerCount(stock, ResourceKind.Stone) / stone : float.PositiveInfinity);
             GUI.Box(new Rect(Screen.width*.35f, Screen.height*.12f, Screen.width*.30f, Screen.height*.11f),
                 $"Сердце: {claimHealth[core]}/250 | Элементов: {pieces}\nВ сутки: {wood:F1} Д / {stone:F1} К | Часов: {days*24:F1}");
-            GUI.Box(ClaimDepositRect(0), $"Дерево: {stock.wood:F1}/3000 | +100 [N]");
-            GUI.Box(ClaimDepositRect(1), $"Камень: {stock.stone:F1}/3000 | +100 [M]");
         }
         private GameObject CreateClaimVisual()
         {
@@ -261,7 +272,7 @@ namespace IslandSurvival.Player
             var box = root.AddComponent<BoxCollider>();
             box.center = ghostLocalBounds.center;
             box.size = ghostLocalBounds.size;
-            if (Equipped.Value == ResourceKind.ClaimCore) { claimCores.Add(root); claimHealth.Add(root, 250); claimStocks.Add(root, new ClaimStock()); }
+            if (Equipped.Value == ResourceKind.ClaimCore) { claimCores.Add(root); claimHealth.Add(root, 250); claimStocks.Add(root, new ClaimStock()); claimContainers.Add(root, new StorageData(20)); }
             else if (Equipped.Value == ResourceKind.WoodenStorage) storages.Add(root, new StorageData());
             else (Equipped.Value == ResourceKind.ResearchTable ? researchStations : forgeStations).Add(root);
             counts[selected]--;
@@ -466,7 +477,6 @@ namespace IslandSurvival.Player
         public bool HandleTouch(Vector2 point)
         {
             point.y = Screen.height - point.y;
-            if (!expanded && FindClaimTarget()) { for (int row = 0; row < 2; row++) if (ClaimDepositRect(row).Contains(point)) { DepositClaim(row); return true; } }
             if (ToggleRect.Contains(point)) { Toggle(); return true; }
             for (int i = 0; i < HotbarSize; i++)
                 if (SlotRect(i, false).Contains(point)) { SelectSlot(i); return true; }
@@ -497,11 +507,9 @@ namespace IslandSurvival.Player
             if (!Application.isMobilePlatform && Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame && expanded) HandleTouch(Mouse.current.position.ReadValue());
             var keyboard = Keyboard.current;
             if (keyboard == null) return;
-            if (!expanded && keyboard.nKey.wasPressedThisFrame) DepositClaim(0);
-            if (!expanded && keyboard.mKey.wasPressedThisFrame) DepositClaim(1);
             if (keyboard.tabKey.wasPressedThisFrame) Toggle();
             if (!expanded && StationSelected && keyboard.rKey.wasPressedThisFrame) stationYaw = (stationYaw + 90f) % 360f;
-            if (!expanded && keyboard.gKey.wasPressedThisFrame) OpenStorage(FindStorage());
+            if (!expanded && keyboard.oKey.wasPressedThisFrame) OpenStorage(FindStorage());
             if (!expanded && keyboard.pKey.wasPressedThisFrame) PlaceStation();
             if (!expanded && keyboard.fKey.wasPressedThisFrame) { var item = FindDropped(); if (item) item.Take(this); }
             if (expanded && keyboard.deleteKey.wasPressedThisFrame) DropSelected();
@@ -526,7 +534,7 @@ namespace IslandSurvival.Player
         {
             DrawClaimStatus();
             GUI.Box(ToggleRect, "Инвентарь [Tab]");
-            if (!expanded && FindStorage()) GUI.Box(StorageOpenRect, "Открыть ящик [G]");
+            if (!expanded && FindStorage()) GUI.Box(StorageOpenRect, claimContainers.ContainsKey(FindStorage()) ? "Открыть сердце [O]" : "Открыть ящик [O]");
             if (!expanded && StationSelected) GUI.Box(StationRect, "Установить [P]\n" + stationStatus);
             if (!expanded) { var item = FindDropped(); if (item) GUI.Box(PickupRect, $"{ItemCatalog.Get(item.Kind).Name} x{item.Count}\nПоднять [F]"); }
             if (expanded) { GUI.Box(PanelRect, ""); for (int i = 0; i < EquipmentNames.Length; i++) GUI.Box(EquipmentRect(i), EquipmentNames[i] + "\nЗакрыто"); GUI.Box(SplitRect, "Разделить [H]"); GUI.Box(DropRect, "Выбросить [Del]"); GUI.Label(new Rect(PanelRect.x, PanelRect.y - Cell * .5f, Cell * 6, Cell * .5f), inventoryMessage); if (activeStorage) DrawStorage(); else { GUI.Box(CraftPageRect, $"Крафт {craftPage + 1}/{CraftPages} >"); for (int row = 0; row < 2; row++) GUI.Box(CraftRect(row), CraftLabel(row)); if (jobs.Count > 0) { GUI.Box(CraftRect(2), outputBlocked ? "Инвентарь заполнен" : $"{ItemCatalog.Get(jobs.Peek().Output).Name}: {craftRemaining:F0} сек.\nОчередь: {jobs.Count}/{QueueLimit}"); GUI.Box(CraftRect(3), "Отменить"); } } }
