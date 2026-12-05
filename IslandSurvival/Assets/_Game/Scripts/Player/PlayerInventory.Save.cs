@@ -36,6 +36,7 @@ namespace IslandSurvival.Player
             public Vector3 position;
             public float yaw;
             public StorageData storage;
+            public int claimHp;
         }
 
         private StationRecord[] CaptureStations()
@@ -43,7 +44,8 @@ namespace IslandSurvival.Player
             var records = new List<StationRecord>();
             CaptureStationList(researchStations, ResourceKind.ResearchTable, records);
             CaptureStationList(forgeStations, ResourceKind.WeaponForge, records);
-            CaptureStationList(claimCores, ResourceKind.ClaimCore, records);
+            foreach (var core in claimCores)
+                if (core) records.Add(new StationRecord { kind = ResourceKind.ClaimCore, position = core.transform.position, yaw = core.transform.eulerAngles.y, claimHp = claimHealth[core] });
             foreach (var pair in storages)
                 if (pair.Key) records.Add(new StationRecord { kind = ResourceKind.WoodenStorage, position = pair.Key.transform.position, yaw = pair.Key.transform.eulerAngles.y, storage = pair.Value });
             return records.ToArray();
@@ -64,6 +66,7 @@ namespace IslandSurvival.Player
             var tables = new List<GameObject>();
             var forges = new List<GameObject>();
             var cores = new List<GameObject>();
+            var restoredHealth = new Dictionary<GameObject, int>();
             var boxes = new Dictionary<GameObject, StorageData>();
             try
             {
@@ -100,7 +103,7 @@ namespace IslandSurvival.Player
                         }
                         boxes.Add(root, storage);
                     }
-                    else if (record.kind == ResourceKind.ClaimCore) cores.Add(root);
+                    else if (record.kind == ResourceKind.ClaimCore) { cores.Add(root); restoredHealth.Add(root, record.claimHp == 0 ? 250 : Mathf.Clamp(record.claimHp, 1, 250)); }
                     else (record.kind == ResourceKind.ResearchTable ? tables : forges).Add(root);
                 }
             }
@@ -118,6 +121,8 @@ namespace IslandSurvival.Player
             foreach (var root in claimCores) if (root) { root.SetActive(false); Destroy(root); }
             claimCores.Clear();
             claimCores.AddRange(cores);
+            claimHealth.Clear();
+            foreach (var pair in restoredHealth) claimHealth.Add(pair.Key, pair.Value);
             researchStations.Clear();
             forgeStations.Clear();
             researchStations.AddRange(tables);
