@@ -19,9 +19,9 @@ namespace IslandSurvival.Player
             public int Health = 250;
             public float DecayFraction;
         }
-        private static readonly int[] MaxHealth = { 50, 250, 500 };
-        private static readonly string[] TierNames = { "Ветки", "Дерево", "Камень" };
-        private Material twig, stone;
+        private static readonly int[] MaxHealth = { 50, 250, 500, 1000 };
+        private static readonly string[] TierNames = { "Ветки", "Дерево", "Камень", "Металл" };
+        private Material twig, stone, metal;
         private bool HammerSelected => inventory && inventory.Equipped == ResourceKind.BuildingHammer;
         private Rect UpgradeRect => new Rect(Screen.width*.70f, Screen.height*.22f, Screen.width*.25f, Screen.height*.08f);
         private Rect RepairRect => new Rect(Screen.width*.70f, Screen.height*.31f, Screen.width*.25f, Screen.height*.08f);
@@ -46,7 +46,7 @@ namespace IslandSurvival.Player
         {
             if (p.Tier == 1) return;
             foreach (var renderer in p.Root.GetComponentsInChildren<Renderer>())
-                renderer.sharedMaterial = p.Tier == 0 ? twig : stone;
+                renderer.sharedMaterial = p.Tier == 0 ? twig : p.Tier == 3 ? metal : stone;
         }
         private void HammerAction(int action)
         {
@@ -55,9 +55,9 @@ namespace IslandSurvival.Player
             if (p == null || !inventory.CanBuildAt(p.Position)) return;
             if (action == 0)
             {
-                if (p.Tier >= 2) return;
+                if (p.Tier >= 3) return;
                 int cost = Costs[(int)p.Kind] * 2;
-                if (!inventory.SpendBuildingMaterial(p.Tier == 0 ? ResourceKind.Wood : ResourceKind.Stone, cost)) return;
+                if (!inventory.SpendBuildingMaterial(p.Tier == 0 ? ResourceKind.Wood : p.Tier == 1 ? ResourceKind.Stone : ResourceKind.Metal, cost)) return;
                 p.Tier++;
                 p.Health = MaxHealth[p.Tier];
                 p.DecayFraction = 0;
@@ -72,7 +72,7 @@ namespace IslandSurvival.Player
                 int missing = MaxHealth[p.Tier] - p.Health;
                 if (missing <= 0) return;
                 int cost = Mathf.Max(1, Mathf.CeilToInt(Costs[(int)p.Kind] * missing / (float)MaxHealth[p.Tier]));
-                if (!inventory.SpendBuildingMaterial(p.Tier == 2 ? ResourceKind.Stone : ResourceKind.Wood, cost)) return;
+                if (!inventory.SpendBuildingMaterial(p.Tier == 3 ? ResourceKind.Metal : p.Tier == 2 ? ResourceKind.Stone : ResourceKind.Wood, cost)) return;
                 p.Health = MaxHealth[p.Tier];
             }
             else
@@ -157,9 +157,9 @@ namespace IslandSurvival.Player
             }
             return members;
         }
-        public bool TryCalculateUpkeep(Vector3 corePosition, out int pieces, out float wood, out float stoneCost)
+        public bool TryCalculateUpkeep(Vector3 corePosition, out int pieces, out float wood, out float stoneCost, out float metalCost)
         {
-            pieces = 0; wood = 0; stoneCost = 0;
+            pieces = 0; wood = 0; stoneCost = 0; metalCost = 0;
             var members = ClaimMembers(corePosition);
             if (members.Count == 0) return false;
             // Stable ordering prevents rates changing after a save/reload.
@@ -176,18 +176,19 @@ namespace IslandSurvival.Player
                 float rate = pieces <= 20 ? .05f : pieces <= 50 ? .10f :
                     pieces <= 100 ? .15f : pieces <= 200 ? .20f : .30f;
                 float cost = Costs[(int)p.Kind] * (p.Tier == 0 ? 1f : 2f) * rate;
-                if (p.Tier == 2) stoneCost += cost;
+                if (p.Tier == 3) metalCost += cost;
+                else if (p.Tier == 2) stoneCost += cost;
                 else wood += cost;
             }
             return true;
         }
-        public void TickClaimDecay(Vector3 corePosition, bool woodMissing, bool stoneMissing, float seconds)
+        public void TickClaimDecay(Vector3 corePosition, bool woodMissing, bool stoneMissing, bool metalMissing, float seconds)
         {
             bool destroyed = false;
             foreach (var p in ClaimMembers(corePosition))
             {
-                if (p.Tier == 2 ? !stoneMissing : !woodMissing) continue;
-                float duration = p.Tier == 0 ? 10800f : p.Tier == 1 ? 86400f : 172800f;
+                if (p.Tier == 3 ? !metalMissing : p.Tier == 2 ? !stoneMissing : !woodMissing) continue;
+                float duration = p.Tier == 0 ? 10800f : p.Tier == 1 ? 86400f : p.Tier == 2 ? 172800f : 259200f;
                 p.DecayFraction += MaxHealth[p.Tier] * seconds / duration;
                 int damage = Mathf.FloorToInt(p.DecayFraction);
                 if (damage <= 0) continue;
@@ -246,9 +247,9 @@ namespace IslandSurvival.Player
             int damage;
             switch (tool.Value)
             {
-                case ResourceKind.StoneAxe: damage = p.Tier == 2 ? 1 : 12; break;
-                case ResourceKind.StonePickaxe: damage = p.Tier == 2 ? 8 : 5; break;
-                case ResourceKind.WoodenSpear: damage = p.Tier == 2 ? 1 : 4; break;
+                case ResourceKind.StoneAxe: damage = p.Tier >= 2 ? 1 : 12; break;
+                case ResourceKind.StonePickaxe: damage = p.Tier == 3 ? 2 : p.Tier == 2 ? 8 : 5; break;
+                case ResourceKind.WoodenSpear: damage = p.Tier >= 2 ? 1 : 4; break;
                 default: return false;
             }
             p.Health = Mathf.Max(0, p.Health - damage);
@@ -281,6 +282,7 @@ namespace IslandSurvival.Player
             ghost = new Material(shader);
             twig = new Material(shader) { color = new Color(.65f,.47f,.25f) };
             stone = new Material(shader) { color = new Color(.48f,.49f,.50f) };
+            metal = new Material(shader) { color = new Color(.28f,.34f,.39f) };
             LoadBuildings();
         }
         private void Toggle()
@@ -532,7 +534,7 @@ namespace IslandSurvival.Player
                         root.transform.SetPositionAndRotation(record.position, Quaternion.Euler(0, record.rotation * 90, 0));
                         var door = root.GetComponent<WoodDoor>();
                         if (door) { door.Initialize(record.open); inventory.RestoreLock(root, record.lockData); }
-                        int tier = data.version == 1 ? 1 : Mathf.Clamp(record.tier, 0, 2);
+                        int tier = data.version == 1 ? 1 : Mathf.Clamp(record.tier, 0, 3);
                         var piece = new Placed { Kind = (Piece)record.kind, Position = record.position,
                             Rotation = record.rotation, Root = root.transform, Tier = tier, DecayFraction = float.IsNaN(record.decayFraction) || float.IsInfinity(record.decayFraction) ? 0 : Mathf.Clamp(record.decayFraction, 0, .999999f), Health = data.version == 1 ? 250 : Mathf.Clamp(record.health, 1, MaxHealth[tier]) };
                         placed.Add(piece);
