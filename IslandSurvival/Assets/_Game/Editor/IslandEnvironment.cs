@@ -35,6 +35,7 @@ namespace IslandSurvival.Editor
             var bark=Material("Bark",new Color(.25f,.15f,.08f),shader,root);
             var leaves=Material("Leaves",new Color(.12f,.29f,.12f),shader,root);
             var stoneMat=Material("Stone",new Color(.42f,.43f,.41f),shader,root);
+            var ironMat=Material("IronOre",new Color(.43f,.24f,.15f),shader,root);
             var importedRock = CreateRockPrefab(root);
             var rockMeshes=new Mesh[6];
             for(int i=0;i<rockMeshes.Length;i++) rockMeshes[i]=RockModels.Create(seed+i,root);
@@ -68,7 +69,8 @@ namespace IslandSurvival.Editor
                 else
                 {
                     float s=.5f+(float)rng.NextDouble()*1.8f;
-                    if (importedRock)
+                    bool iron = h > sea+25 && Mathf.PerlinNoise(u*19+seed%71,v*19)>.60f;
+                    if (importedRock && !iron)
                     {
                         var instance = (GameObject)PrefabUtility.InstantiatePrefab(importedRock);
                         instance.transform.SetParent(parent,false);
@@ -78,17 +80,17 @@ namespace IslandSurvival.Editor
                         instance.AddComponent<ResourceNode>().Configure(ResourceKind.Stone,60);
                         continue;
                     }
-                    var obj=new GameObject("Stone deposit");
+                    var obj=new GameObject(iron ? "Iron deposit" : "Stone deposit");
                     obj.transform.SetParent(parent,false);
                     obj.transform.position=p+Vector3.up*s*.25f;
                     obj.transform.localScale=new Vector3(s,s*.8f,s*1.2f);
                     var mesh=rockMeshes[rng.Next(rockMeshes.Length)];
                     obj.AddComponent<MeshFilter>().sharedMesh=mesh;
-                    obj.AddComponent<MeshRenderer>().sharedMaterial=stoneMat;
+                    obj.AddComponent<MeshRenderer>().sharedMaterial=iron ? ironMat : stoneMat;
                     obj.AddComponent<MeshCollider>().sharedMesh=mesh;
                     obj.isStatic=true;
                     obj.transform.rotation=Quaternion.Euler(0,rng.Next(360),0);
-                    obj.AddComponent<ResourceNode>().Configure(ResourceKind.Stone, 60);
+                    obj.AddComponent<ResourceNode>().Configure(iron ? ResourceKind.IronOre : ResourceKind.Stone, iron ? 100 : 60);
                 }
             }
             EditorUtility.SetDirty(data);
