@@ -48,7 +48,7 @@ namespace IslandSurvival.Player
             if (inventory.IsOpen || inventory.Equipped != attackItem || GetComponent<HouseBuilder>().Active) return;
             if (!pending)
             {
-                if (GetComponent<HouseBuilder>().TryDamageTarget(attackItem)) inventory.WearTool();
+                if (inventory.TryDamageClaim(attackItem) || GetComponent<HouseBuilder>().TryDamageTarget(attackItem)) inventory.WearTool();
                 return;
             }
             if (!pending.gameObject.activeInHierarchy || Vector3.Distance(view.transform.position, pending.transform.position) > 6f) return;
