@@ -157,6 +157,7 @@ namespace IslandSurvival.Player
                         }
                         stock.wood = Mathf.Clamp(stock.wood, 0, .999999f);
                         stock.stone = Mathf.Clamp(stock.stone, 0, .999999f);
+                        stock.metal = float.IsNaN(stock.metal) || float.IsInfinity(stock.metal) ? 0 : Mathf.Clamp(stock.metal,0,.999999f);
                         restoredStocks.Add(root, stock);
                         restoredContainers.Add(root, container);
                     }
