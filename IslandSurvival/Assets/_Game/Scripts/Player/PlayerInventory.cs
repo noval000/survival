@@ -610,6 +610,14 @@ namespace IslandSurvival.Player
         private static int Limit(ResourceKind kind) => ItemCatalog.Get(kind).StackLimit;
         public int Count(ResourceKind kind) { int total = 0; for (int i = 0; i < Capacity; i++) if (kinds[i] == kind) total += counts[i]; return total; }
         public bool SpendWood(int amount) { if (amount <= 0 || Count(ResourceKind.Wood) < amount) return false; Remove(ResourceKind.Wood, amount); return true; }
+        public bool SpendConcreteMaterials(int stone, int metal)
+        {
+            if (stone <= 0 || metal <= 0 || Count(ResourceKind.Stone) < stone || Count(ResourceKind.Metal) < metal) return false;
+            Remove(ResourceKind.Stone, stone);
+            Remove(ResourceKind.Metal, metal);
+            SaveNow();
+            return true;
+        }
         public bool SpendBuildingMaterial(ResourceKind kind, int amount)
         {
             if ((kind != ResourceKind.Wood && kind != ResourceKind.Stone && kind != ResourceKind.Metal) || amount <= 0 || Count(kind) < amount) return false;
