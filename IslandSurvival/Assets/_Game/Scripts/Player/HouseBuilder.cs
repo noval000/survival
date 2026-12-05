@@ -52,7 +52,7 @@ namespace IslandSurvival.Player
         {
             if (!HammerSelected) return;
             var p = HammerTarget();
-            if (p == null) return;
+            if (p == null || !inventory.CanBuildAt(p.Position)) return;
             if (action == 0)
             {
                 if (p.Tier >= 2) return;
@@ -118,6 +118,18 @@ namespace IslandSurvival.Player
             return false;
         }
         // Daily upkeep is expressed in resource units, including fractional units.
+        public bool IsInClaimTerritory(Vector3 corePosition, Vector3 point)
+        {
+            if (!TryGetClaimFoundation(corePosition, out var origin)) return false;
+            foreach (var p in placed)
+            {
+                if (p.Kind != Piece.Foundation || !p.Root) continue;
+                var d = point - p.Position;
+                if (Mathf.Abs(d.x) > 4.5f || Mathf.Abs(d.z) > 4.5f || d.y < -2f || d.y > 8f) continue;
+                if (ConnectedFoundations(origin, p.Position)) return true;
+            }
+            return false;
+        }
         private List<Placed> ClaimMembers(Vector3 corePosition)
         {
             if (!TryGetClaimFoundation(corePosition, out var origin)) return new List<Placed>();
@@ -407,6 +419,7 @@ namespace IslandSurvival.Player
                 }
             }
             if(inventory.Count(ResourceKind.Wood)<Costs[selected]) { valid=false; reason="Недостаточно дерева"; }
+            if(valid && !inventory.CanBuildAt(position)) { valid=false; reason="Нет права строительства"; }
             if(valid) reason="Можно строить";
             preview.transform.SetPositionAndRotation(position,Quaternion.Euler(0,angle*90,0));
             ghost.color=valid?new Color(.25f,.8f,.45f):new Color(.85f,.22f,.2f);
