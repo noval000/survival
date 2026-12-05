@@ -80,12 +80,15 @@ namespace IslandSurvival.Player
             nextUpkeep = Time.unscaledTime + 1f;
             var builder = GetComponent<HouseBuilder>();
             if (!builder) return;
-            foreach (var pair in claimContainers)
+            foreach (var pair in new List<KeyValuePair<GameObject, StorageData>>(claimContainers))
             {
-                if (!pair.Key || !builder.TryCalculateUpkeep(pair.Key.transform.position, out _, out var wood, out var stone)) continue;
+                if (!pair.Key || !claimContainers.ContainsKey(pair.Key) || !builder.TryCalculateUpkeep(pair.Key.transform.position, out _, out var wood, out var stone)) continue;
                 var fraction = claimStocks[pair.Key];
+                bool woodMissing = wood > 0 && ContainerCount(pair.Value, ResourceKind.Wood) == 0;
+                bool stoneMissing = stone > 0 && ContainerCount(pair.Value, ResourceKind.Stone) == 0;
                 ConsumeUpkeep(pair.Value, ResourceKind.Wood, wood, ref fraction.wood);
                 ConsumeUpkeep(pair.Value, ResourceKind.Stone, stone, ref fraction.stone);
+                if (woodMissing || stoneMissing) builder.TickClaimDecay(pair.Key.transform.position, woodMissing, stoneMissing, 1f);
             }
         }
         private GameObject FindClaimTarget()
@@ -123,6 +126,18 @@ namespace IslandSurvival.Player
             claimCores.Remove(core);
             claimHealth.Remove(core);
             claimStocks.Remove(core);
+            if (claimContainers.TryGetValue(core, out var contents))
+            {
+                for (int i = 0; i < contents.counts.Length; i++)
+                {
+                    if (contents.counts[i] <= 0) continue;
+                    float angle = i * 2.399963f;
+                    Vector3 offset = new Vector3(Mathf.Cos(angle), 0, Mathf.Sin(angle)) * (.35f + .035f * i);
+                    DroppedItem.Spawn(core.transform.position + Vector3.up * .5f + offset,
+                        contents.kinds[i], contents.counts[i], contents.durability[i]);
+                    contents.counts[i] = 0;
+                }
+            }
             claimContainers.Remove(core);
             if (activeStorage == core) { activeStorage = null; if (expanded) Toggle(); }
             core.SetActive(false);
