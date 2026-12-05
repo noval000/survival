@@ -15,6 +15,76 @@ namespace IslandSurvival.Player
             public Vector3 Position;
             public int Rotation;
             public Transform Root;
+            public int Tier = 1;
+            public int Health = 250;
+        }
+        private static readonly int[] MaxHealth = { 50, 250, 500 };
+        private static readonly string[] TierNames = { "Ветки", "Дерево", "Камень" };
+        private Material twig, stone;
+        private bool HammerSelected => inventory && inventory.Equipped == ResourceKind.BuildingHammer;
+        private Rect UpgradeRect => new Rect(Screen.width*.70f, Screen.height*.22f, Screen.width*.25f, Screen.height*.08f);
+        private Rect RepairRect => new Rect(Screen.width*.70f, Screen.height*.31f, Screen.width*.25f, Screen.height*.08f);
+        private Rect DemolishRect => new Rect(Screen.width*.70f, Screen.height*.40f, Screen.width*.25f, Screen.height*.08f);
+        private Placed demolitionTarget;
+        private float demolitionUntil;
+        private Placed HammerTarget()
+        {
+            if (!HammerSelected || Active || inventory.IsOpen || !view) return null;
+            var hits = Physics.RaycastAll(view.transform.position, view.transform.forward, 4f, ~0, QueryTriggerInteraction.Ignore);
+            System.Array.Sort(hits, (a,b) => a.distance.CompareTo(b.distance));
+            foreach (var hit in hits)
+            {
+                if (hit.collider.transform.IsChildOf(transform)) continue;
+                foreach (var p in placed)
+                    if (p.Root && hit.collider.transform.IsChildOf(p.Root)) return p;
+                break;
+            }
+            return null;
+        }
+        private void ApplyTier(Placed p)
+        {
+            if (p.Tier == 1) return;
+            foreach (var renderer in p.Root.GetComponentsInChildren<Renderer>())
+                renderer.sharedMaterial = p.Tier == 0 ? twig : stone;
+        }
+        private void HammerAction(int action)
+        {
+            var p = HammerTarget();
+            if (p == null) return;
+            if (action == 0)
+            {
+                if (p.Tier >= 2) return;
+                int cost = Costs[(int)p.Kind] * 2;
+                if (!inventory.SpendBuildingMaterial(p.Tier == 0 ? ResourceKind.Wood : ResourceKind.Stone, cost)) return;
+                p.Tier++;
+                p.Health = MaxHealth[p.Tier];
+                if (p.Tier == 1)
+                {
+                    foreach (var renderer in p.Root.GetComponentsInChildren<Renderer>()) renderer.sharedMaterial = timber;
+                }
+                else ApplyTier(p);
+            }
+            else if (action == 1)
+            {
+                int missing = MaxHealth[p.Tier] - p.Health;
+                if (missing <= 0) return;
+                int cost = Mathf.Max(1, Mathf.CeilToInt(Costs[(int)p.Kind] * missing / (float)MaxHealth[p.Tier]));
+                if (!inventory.SpendBuildingMaterial(p.Tier == 2 ? ResourceKind.Stone : ResourceKind.Wood, cost)) return;
+                p.Health = MaxHealth[p.Tier];
+            }
+            else
+            {
+                if (demolitionTarget != p || Time.unscaledTime > demolitionUntil)
+                { demolitionTarget = p; demolitionUntil = Time.unscaledTime + 3f; return; }
+                demolitionTarget = null;
+                // Do not remove supporting pieces until structural stability is implemented.
+                if (p.Kind == Piece.Foundation || p.Kind == Piece.Doorway) return;
+                placed.Remove(p);
+                p.Root.gameObject.SetActive(false);
+                Destroy(p.Root.gameObject);
+            }
+            inventory.WearTool();
+            SaveBuildings();
         }
         private readonly List<Placed> placed = new List<Placed>();
         private PlayerInventory inventory;
@@ -39,6 +109,8 @@ namespace IslandSurvival.Player
             timber = new Material(shader) { color = new Color(.48f,.29f,.13f) };
             trim = new Material(shader) { color = new Color(.27f,.15f,.07f) };
             ghost = new Material(shader);
+            twig = new Material(shader) { color = new Color(.65f,.47f,.25f) };
+            stone = new Material(shader) { color = new Color(.48f,.49f,.50f) };
             LoadBuildings();
         }
         private void Toggle()
@@ -59,6 +131,7 @@ namespace IslandSurvival.Player
         {
             p.y = Screen.height - p.y;
             if (ToggleRect.Contains(p)) { Toggle(); return true; }
+            if (!Active && HammerSelected) { if (UpgradeRect.Contains(p)) { HammerAction(0); return true; } if (RepairRect.Contains(p)) { HammerAction(1); return true; } if (DemolishRect.Contains(p)) { HammerAction(2); return true; } }
             if (!Active) { if (Application.isMobilePlatform && RotateRect.Contains(p)) { Interact(); return true; } return false; }
             for (int i=0;i<5;i++) if (Button(i).Contains(p)) { Select(i); return true; }
             if (PlaceRect.Contains(p)) { Place(); return true; }
@@ -73,6 +146,7 @@ namespace IslandSurvival.Player
             if (!Active || inventory.IsOpen)
             {
                 if (!inventory.IsOpen && k != null && k.fKey.wasPressedThisFrame) Interact();
+                if (!inventory.IsOpen && !Active && HammerSelected && k != null) { if (k.uKey.wasPressedThisFrame) HammerAction(0); if (k.jKey.wasPressedThisFrame) HammerAction(1); if (k.kKey.wasPressedThisFrame) HammerAction(2); }
                 if (preview) preview.SetActive(false);
                 return;
             }
@@ -187,7 +261,9 @@ namespace IslandSurvival.Player
             if (!valid || !preview.activeSelf || !inventory.SpendWood(Costs[selected])) return;
             var root=Model((Piece)selected,false);
             root.transform.SetPositionAndRotation(preview.transform.position,preview.transform.rotation);
-            placed.Add(new Placed { Kind=(Piece)selected, Position=root.transform.position, Rotation=Mathf.RoundToInt(root.transform.eulerAngles.y/90)%4, Root=root.transform });
+            var piece = new Placed { Kind=(Piece)selected, Position=root.transform.position, Rotation=Mathf.RoundToInt(root.transform.eulerAngles.y/90)%4, Root=root.transform, Tier=0, Health=50 };
+            placed.Add(piece);
+            ApplyTier(piece);
             valid=false;
             SaveBuildings();
         }
@@ -233,6 +309,7 @@ namespace IslandSurvival.Player
         {
             if(!inventory || inventory.IsOpen) return;
             GUI.Box(ToggleRect,Active?"Выйти [B]":"Строить [B]");
+            if (!Active && HammerSelected) { var p = HammerTarget(); if (p != null) { GUI.Box(new Rect(Screen.width*.35f, Screen.height*.16f, Screen.width*.30f, 35), TierNames[p.Tier] + " | " + p.Health + "/" + MaxHealth[p.Tier]); GUI.Box(UpgradeRect, "Улучшить [U]"); GUI.Box(RepairRect, "Ремонт [J]"); GUI.Box(DemolishRect, demolitionTarget == p && Time.unscaledTime <= demolitionUntil ? "Подтвердить [K]" : "Демонтаж [K]"); } }
             if(!Active) { if(Application.isMobilePlatform) GUI.Box(RotateRect,"ДВЕРЬ"); return; }
             for(int i=0;i<5;i++)
             {
@@ -249,13 +326,14 @@ namespace IslandSurvival.Player
         private sealed class BuildingRecord
         {
             public int kind, rotation;
+            public int tier = 1, health = 250;
             public Vector3 position;
             public bool open;
         }
         [System.Serializable]
         private sealed class BuildingSave
         {
-            public int version = 1;
+            public int version = 2;
             public List<BuildingRecord> pieces = new List<BuildingRecord>();
         }
         private bool buildingsReady;
@@ -268,7 +346,7 @@ namespace IslandSurvival.Player
                 if (System.IO.File.Exists(BuildingPath))
                 {
                     var data = JsonUtility.FromJson<BuildingSave>(System.IO.File.ReadAllText(BuildingPath));
-                    if (data == null || data.version != 1 || data.pieces == null)
+                    if (data == null || (data.version != 1 && data.version != 2) || data.pieces == null)
                         throw new System.IO.InvalidDataException("Invalid buildings save");
                     foreach (var record in data.pieces)
                         if (record == null || record.kind < 0 || record.kind >= Costs.Length ||
@@ -281,8 +359,11 @@ namespace IslandSurvival.Player
                         root.transform.SetPositionAndRotation(record.position, Quaternion.Euler(0, record.rotation * 90, 0));
                         var door = root.GetComponent<WoodDoor>();
                         if (door) door.Initialize(record.open);
-                        placed.Add(new Placed { Kind = (Piece)record.kind, Position = record.position,
-                            Rotation = record.rotation, Root = root.transform });
+                        int tier = data.version == 1 ? 1 : Mathf.Clamp(record.tier, 0, 2);
+                        var piece = new Placed { Kind = (Piece)record.kind, Position = record.position,
+                            Rotation = record.rotation, Root = root.transform, Tier = tier, Health = data.version == 1 ? 250 : Mathf.Clamp(record.health, 1, MaxHealth[tier]) };
+                        placed.Add(piece);
+                        ApplyTier(piece);
                     }
                 }
                 buildingsReady = true;
@@ -300,7 +381,7 @@ namespace IslandSurvival.Player
                     if (!p.Root) continue;
                     var door = p.Root.GetComponent<WoodDoor>();
                     data.pieces.Add(new BuildingRecord { kind = (int)p.Kind, position = p.Position,
-                        rotation = p.Rotation, open = door && door.IsOpen });
+                        rotation = p.Rotation, tier = p.Tier, health = p.Health, open = door && door.IsOpen });
                 }
                 string temp = BuildingPath + ".tmp";
                 System.IO.File.WriteAllText(temp, JsonUtility.ToJson(data));
