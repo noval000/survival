@@ -26,12 +26,17 @@ namespace IslandSurvival.Player
             foreach (var hit in hits)
             {
                 if (hit.collider.transform.IsChildOf(transform)) continue;
-                return (storages.ContainsKey(hit.collider.gameObject) || claimContainers.ContainsKey(hit.collider.gameObject)) ? hit.collider.gameObject : null;
+                return (storages.ContainsKey(hit.collider.gameObject) || claimContainers.ContainsKey(hit.collider.gameObject) || furnaceStates.ContainsKey(hit.collider.gameObject)) ? hit.collider.gameObject : null;
             }
             return null;
         }
         private Rect StorageOpenRect => new Rect(Screen.width * .68f, Screen.height * .35f, Cell * 2.6f, Cell * .6f);
-        private bool TryContainer(GameObject root, out StorageData storage) => storages.TryGetValue(root, out storage) || claimContainers.TryGetValue(root, out storage);
+        private bool TryContainer(GameObject root, out StorageData storage)
+        {
+            if (storages.TryGetValue(root,out storage) || claimContainers.TryGetValue(root,out storage)) return true;
+            if (furnaceStates.TryGetValue(root,out var furnace)) { storage=furnace.storage; return true; }
+            return false;
+        }
         private Rect StorageSlotRect(int i)
         {
             bool claim = activeStorage && claimContainers.ContainsKey(activeStorage);
@@ -41,7 +46,7 @@ namespace IslandSurvival.Player
         }
         private void OpenStorage(GameObject root)
         {
-            if (!root || !storages.ContainsKey(root) && !claimContainers.ContainsKey(root)) return;
+            if (!root || !TryContainer(root, out _)) return;
             if (claimContainers.ContainsKey(root) && !CanAccessClaim(root)) { inventoryMessage = "Нет доступа к сердцу"; return; }
             if (!CanOpenLock(root)) { inventoryMessage = "Заперто"; return; }
             if (!expanded) Toggle();
@@ -51,12 +56,16 @@ namespace IslandSurvival.Player
         {
             if (!activeStorage || !TryContainer(activeStorage, out var storage)) return false;
             if (claimContainers.ContainsKey(activeStorage) && !CanAccessClaim(activeStorage)) return false;
+            if (!CanOpenLock(activeStorage)) return false;
+            bool furnace = furnaceStates.TryGetValue(activeStorage, out var state);
+            if (furnace && FurnaceToggleRect.Contains(point)) { state.enabled = !state.enabled; SaveNow(); return true; }
             for (int i = 0; i < storage.counts.Length; i++)
             {
                 if (!StorageSlotRect(i).Contains(point)) continue;
                 if (moveFrom >= 0 && counts[moveFrom] > 0)
                 {
                     int from = moveFrom;
+                    if (furnace && (i >= 2 || kinds[from] != FurnaceKinds[i])) return true;
                     if (storage.counts[i] == 0 || (storage.kinds[i] == kinds[from] && !IsTool(kinds[from])))
                     {
                         int n = Mathf.Min(counts[from], Limit(kinds[from]) - storage.counts[i]);
@@ -74,10 +83,17 @@ namespace IslandSurvival.Player
             }
             return false;
         }
+        private Rect FurnaceToggleRect => new Rect(PanelRect.xMax+8, PanelRect.y+Cell*2.2f, Cell*2.6f, Cell*.7f);
         private void DrawStorage()
         {
-            if (!activeStorage || !storages.TryGetValue(activeStorage, out var storage)) return;
-            GUI.Label(new Rect(PanelRect.xMax + 8, PanelRect.y - Cell * .5f, Cell * 3, Cell * .5f), claimContainers.ContainsKey(activeStorage) ? "Сердце: 20 слотов" : "Ящик: 12 слотов");
+            if (!activeStorage || !TryContainer(activeStorage, out var storage)) return;
+            GUI.Label(new Rect(PanelRect.xMax + 8, PanelRect.y - Cell * .5f, Cell * 3, Cell * .5f), furnaceStates.ContainsKey(activeStorage) ? "Печь" : claimContainers.ContainsKey(activeStorage) ? "Сердце: 20 слотов" : "Ящик: 12 слотов");
+            if (furnaceStates.TryGetValue(activeStorage,out var state))
+            {
+                GUI.Box(FurnaceToggleRect, (state.enabled ? "Остановить загрузку" : "Запустить") + (state.running ? $" | {state.remaining:F0} сек." : ""));
+                for (int i=0;i<4;i++) GUI.Box(StorageSlotRect(i), ItemCatalog.Get(FurnaceKinds[i]).Name + "\n" + storage.counts[i]);
+                return;
+            }
             for (int i = 0; i < storage.counts.Length; i++)
                 GUI.Box(StorageSlotRect(i), storage.counts[i] > 0 ?
                     ItemCatalog.Get(storage.kinds[i]).Name + "\n" + (IsTool(storage.kinds[i]) ? storage.durability[i] + "/" + ItemCatalog.Get(storage.kinds[i]).Durability : storage.counts[i].ToString()) : "");
