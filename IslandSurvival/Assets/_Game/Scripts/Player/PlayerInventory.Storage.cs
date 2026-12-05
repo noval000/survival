@@ -43,6 +43,7 @@ namespace IslandSurvival.Player
         {
             if (!root || !storages.ContainsKey(root) && !claimContainers.ContainsKey(root)) return;
             if (claimContainers.ContainsKey(root) && !CanAccessClaim(root)) { inventoryMessage = "Нет доступа к сердцу"; return; }
+            if (!CanOpenLock(root)) { inventoryMessage = "Заперто"; return; }
             if (!expanded) Toggle();
             activeStorage = root;
         }
