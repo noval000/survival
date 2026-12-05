@@ -22,7 +22,7 @@ namespace IslandSurvival.Player
         public void WearTool() { if (Equipped is ResourceKind kind && IsTool(kind) && --durability[selected] <= 0) { counts[selected] = 0; durability[selected] = 0; } }
         private bool expanded;
         [SerializeField] private GameObject researchTableModel, weaponForgeModel;
-        private bool StationSelected => Equipped == ResourceKind.ResearchTable || Equipped == ResourceKind.WeaponForge || Equipped == ResourceKind.WoodenStorage || Equipped == ResourceKind.ClaimCore;
+        private bool StationSelected => Equipped == ResourceKind.ResearchTable || Equipped == ResourceKind.WeaponForge || Equipped == ResourceKind.WoodenStorage || Equipped == ResourceKind.ClaimCore || Equipped == ResourceKind.Furnace;
         private Rect StationRect => new Rect(Screen.width * .68f, Screen.height * .57f, Cell * 2.2f, Cell * .7f);
         private GameObject stationGhost;
         private Material stationGhostMaterial;
@@ -337,6 +337,7 @@ namespace IslandSurvival.Player
         }
         private GameObject CreateStationVisual(ResourceKind kind)
         {
+            if (kind == ResourceKind.Furnace) return CreateFurnaceVisual();
             if (kind == ResourceKind.ClaimCore) return CreateClaimVisual();
             if (kind == ResourceKind.WoodenStorage) return CreateStorageVisual();
             var model = StationModel(kind);
@@ -450,6 +451,7 @@ namespace IslandSurvival.Player
             box.size = ghostLocalBounds.size;
             if (Equipped.Value == ResourceKind.ClaimCore) { claimCores.Add(root); claimHealth.Add(root, 250); claimAccess.Add(root, new ClaimAccess { owner = databasePlayer }); claimStocks.Add(root, new ClaimStock()); claimContainers.Add(root, new StorageData(20)); }
             else if (Equipped.Value == ResourceKind.WoodenStorage) storages.Add(root, new StorageData());
+            else if (Equipped.Value == ResourceKind.Furnace) furnaces.Add(root);
             else (Equipped.Value == ResourceKind.ResearchTable ? researchStations : forgeStations).Add(root);
             counts[selected]--;
             ClearStationGhost();
@@ -461,6 +463,45 @@ namespace IslandSurvival.Player
             if (stationGhostMaterial) Destroy(stationGhostMaterial);
         }
         private readonly HashSet<ResourceKind> learnedRecipes = new HashSet<ResourceKind>();
+        private readonly List<GameObject> furnaces = new List<GameObject>();
+        private float smeltRemaining;
+        private bool smelting;
+        private Rect SmeltRect => new Rect(Screen.width*.68f, Screen.height*.70f, Cell*2.6f, Cell*.9f);
+        private GameObject CreateFurnaceVisual()
+        {
+            var root = new GameObject("Печь");
+            var body = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            body.transform.SetParent(root.transform, false);
+            body.transform.localPosition = Vector3.up*.5f;
+            body.transform.localScale = new Vector3(.9f,.5f,.9f);
+            body.GetComponent<Collider>().enabled = false;
+            body.GetComponent<Renderer>().material.color = new Color(.32f,.30f,.28f);
+            return root;
+        }
+        private void StartSmelt()
+        {
+            if (smelting || !NearStation(furnaces) || Count(ResourceKind.IronOre)<10 || Count(ResourceKind.Wood)<5) return;
+            Remove(ResourceKind.IronOre,10);
+            Remove(ResourceKind.Wood,5);
+            smelting = true;
+            smeltRemaining = 30f;
+            SaveNow();
+        }
+        private void TickSmelt()
+        {
+            if (!saveReady || !smelting) return;
+            smeltRemaining = Mathf.Max(0,smeltRemaining-Time.deltaTime);
+            if (smeltRemaining>0 || FreeFor(ResourceKind.Metal)<5 || FreeFor(ResourceKind.Charcoal)<2) return;
+            int empty = 0;
+            for (int i=0;i<Capacity;i++) if (counts[i]==0) empty++;
+            int metalSpace = FreeFor(ResourceKind.Metal)-empty*Limit(ResourceKind.Metal);
+            int coalSpace = FreeFor(ResourceKind.Charcoal)-empty*Limit(ResourceKind.Charcoal);
+            if ((metalSpace<5?1:0)+(coalSpace<2?1:0)>empty) return;
+            Add(ResourceKind.Metal,5);
+            Add(ResourceKind.Charcoal,2);
+            smelting=false;
+            SaveNow();
+        }
         private readonly List<GameObject> researchStations = new List<GameObject>();
         private readonly List<GameObject> forgeStations = new List<GameObject>();
         private bool NearStation(List<GameObject> stations)
@@ -490,7 +531,7 @@ namespace IslandSurvival.Player
             ResourceKind.StoneAxe, ResourceKind.StonePickaxe,
             ResourceKind.ResearchTable, ResourceKind.WeaponForge,
             ResourceKind.BuildingHammer, ResourceKind.WoodenStorage,
-            ResourceKind.WoodenSpear, ResourceKind.ClaimCore, ResourceKind.Lockpick
+            ResourceKind.WoodenSpear, ResourceKind.ClaimCore, ResourceKind.Lockpick, ResourceKind.Furnace
         };
         private int CraftPages => (CraftItems.Length + 1) / 2;
         private void CraftVisible(int row)
@@ -658,6 +699,7 @@ namespace IslandSurvival.Player
                 if (SlotRect(i, false).Contains(point)) { SelectSlot(i); return true; }
             if (pickingTarget && PickRect.Contains(point)) { PickAction(); return true; }
             if (!expanded && LockRect.Contains(point) && FindLockTarget()) { LockAction(); return true; }
+            if (!expanded && NearStation(furnaces) && SmeltRect.Contains(point)) { StartSmelt(); return true; }
             if (!expanded && StorageOpenRect.Contains(point)) { var storage = FindStorage(); if (storage) { OpenStorage(storage); return true; } }
             if (expanded)
             {
@@ -680,6 +722,7 @@ namespace IslandSurvival.Player
         {
             RefreshStationGhost();
             TickCraft();
+            TickSmelt();
             TickPicking();
             TickUpkeep();
             TickSave();
@@ -687,6 +730,7 @@ namespace IslandSurvival.Player
             var keyboard = Keyboard.current;
             if (keyboard == null) return;
             if (!expanded && keyboard.lKey.wasPressedThisFrame) LockAction();
+            if (!expanded && keyboard.yKey.wasPressedThisFrame) StartSmelt();
             if (keyboard.tabKey.wasPressedThisFrame) Toggle();
             if (!expanded && StationSelected && keyboard.rKey.wasPressedThisFrame) stationYaw = (stationYaw + 90f) % 360f;
             if (!expanded && keyboard.oKey.wasPressedThisFrame) OpenStorage(FindStorage());
@@ -714,6 +758,7 @@ namespace IslandSurvival.Player
         {
             DrawClaimStatus();
             DrawLock();
+            if (!expanded && NearStation(furnaces)) GUI.Box(SmeltRect, smelting ? $"Плавка: {smeltRemaining:F0} сек." : "Плавить [Y]\n10 руды / 5 дерева");
             DrawPicking();
             GUI.Box(ToggleRect, "Инвентарь [Tab]");
             if (!expanded && FindStorage()) GUI.Box(StorageOpenRect, claimContainers.ContainsKey(FindStorage()) ? "Открыть сердце [O]" : "Открыть ящик [O]");
