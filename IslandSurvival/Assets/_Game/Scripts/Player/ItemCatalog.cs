@@ -19,6 +19,10 @@ namespace IslandSurvival.Player
             switch (kind)
             {
                 case ResourceKind.Lockpick: return Lockpick;
+                case ResourceKind.IronOre: return new ItemDefinition("iron_ore", "Железная руда", 500);
+                case ResourceKind.Metal: return new ItemDefinition("metal", "Металлический слиток", 500);
+                case ResourceKind.Charcoal: return new ItemDefinition("charcoal", "Древесный уголь", 500);
+                case ResourceKind.Furnace: return new ItemDefinition("furnace", "Печь", 5);
                 case ResourceKind.Wood: return Wood;
                 case ResourceKind.Stone: return Stone;
                 case ResourceKind.StoneAxe: return Axe;
@@ -58,6 +62,7 @@ namespace IslandSurvival.Player
 
     public static class RecipeCatalog
     {
+        private static readonly CraftRecipe Furnace = new CraftRecipe(ResourceKind.Furnace, 100, 200, seconds: 45f);
         private static readonly CraftRecipe Lockpick = new CraftRecipe(ResourceKind.Lockpick, 20, 20, seconds: 1800f);
         private static readonly CraftRecipe ClaimCore = new CraftRecipe(ResourceKind.ClaimCore, 150, 30, seconds: 30f);
         private static readonly CraftRecipe Axe = new CraftRecipe(ResourceKind.StoneAxe, 30, 0);
@@ -71,6 +76,7 @@ namespace IslandSurvival.Player
         {
             switch (kind)
             {
+                case ResourceKind.Furnace: return Furnace;
                 case ResourceKind.Lockpick: return Lockpick;
                 case ResourceKind.StoneAxe: return Axe;
                 case ResourceKind.StonePickaxe: return Pickaxe;
