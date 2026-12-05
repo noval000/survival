@@ -152,6 +152,7 @@ namespace IslandSurvival.Player
                 for (int i = placed.Count - 1; i >= 0; i--)
                     if (!Supported(placed[i])) { RemovePiece(placed[i]); changed = true; }
             } while (changed);
+            inventory.RemoveUnsupportedClaims();
         }
         public bool TryDamageTarget(ResourceKind? tool)
         {
