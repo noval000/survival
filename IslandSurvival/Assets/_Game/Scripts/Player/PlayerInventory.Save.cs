@@ -22,6 +22,8 @@ namespace IslandSurvival.Player
             public ResourceKind[] queue;
             public ResourceKind[] learned;
             public StationRecord[] stations;
+            public bool smelting;
+            public float smeltRemaining;
             public float remaining;
             public bool hasPosition;
             public Vector3 position;
@@ -47,6 +49,7 @@ namespace IslandSurvival.Player
             var records = new List<StationRecord>();
             CaptureStationList(researchStations, ResourceKind.ResearchTable, records);
             CaptureStationList(forgeStations, ResourceKind.WeaponForge, records);
+            CaptureStationList(furnaces, ResourceKind.Furnace, records);
             foreach (var core in claimCores)
                 if (core) records.Add(new StationRecord { kind = ResourceKind.ClaimCore, position = core.transform.position, yaw = core.transform.eulerAngles.y, claimHp = claimHealth[core], access = claimAccess[core], claimStock = claimStocks[core], storage = claimContainers[core], lockData = GetLock(core) });
             foreach (var pair in storages)
@@ -68,6 +71,7 @@ namespace IslandSurvival.Player
             var created = new List<GameObject>();
             var tables = new List<GameObject>();
             var forges = new List<GameObject>();
+            var restoredFurnaces = new List<GameObject>();
             var cores = new List<GameObject>();
             var restoredLocks = new Dictionary<GameObject, LockData>();
             var restoredAccess = new Dictionary<GameObject, ClaimAccess>();
@@ -79,7 +83,7 @@ namespace IslandSurvival.Player
             {
                 foreach (var record in records)
                 {
-                    if (record == null || (record.kind != ResourceKind.ResearchTable && record.kind != ResourceKind.WeaponForge && record.kind != ResourceKind.WoodenStorage && record.kind != ResourceKind.ClaimCore) ||
+                    if (record == null || (record.kind != ResourceKind.ResearchTable && record.kind != ResourceKind.WeaponForge && record.kind != ResourceKind.WoodenStorage && record.kind != ResourceKind.ClaimCore && record.kind != ResourceKind.Furnace) ||
                         float.IsNaN(record.position.sqrMagnitude) || float.IsInfinity(record.position.sqrMagnitude) ||
                         float.IsNaN(record.yaw) || float.IsInfinity(record.yaw))
                         throw new InvalidDataException("Некорректная станция");
@@ -153,6 +157,7 @@ namespace IslandSurvival.Player
                         restoredStocks.Add(root, stock);
                         restoredContainers.Add(root, container);
                     }
+                    else if (record.kind == ResourceKind.Furnace) restoredFurnaces.Add(root);
                     else (record.kind == ResourceKind.ResearchTable ? tables : forges).Add(root);
                 }
             }
@@ -183,6 +188,8 @@ namespace IslandSurvival.Player
             forgeStations.Clear();
             researchStations.AddRange(tables);
             forgeStations.AddRange(forges);
+            foreach (var root in furnaces) if (root) { root.SetActive(false); Destroy(root); }
+            furnaces.Clear(); furnaces.AddRange(restoredFurnaces);
         }
 
         private void InitializeLocalSave()
@@ -250,6 +257,8 @@ namespace IslandSurvival.Player
                     throw new InvalidDataException("Invalid durability");
             }
             if (data.scene == gameObject.scene.name) RestoreStations(data.stations);
+            smelting = data.smelting;
+            smeltRemaining = float.IsNaN(data.smeltRemaining) || float.IsInfinity(data.smeltRemaining) ? 30f : Mathf.Clamp(data.smeltRemaining,0,30f);
             if (data.hasPosition && data.scene == gameObject.scene.name &&
                 !float.IsNaN(data.position.sqrMagnitude) && !float.IsInfinity(data.position.sqrMagnitude) &&
                 !float.IsNaN(data.yaw) && !float.IsInfinity(data.yaw))
@@ -298,7 +307,7 @@ namespace IslandSurvival.Player
                 {
                     kinds = kinds, counts = counts, durability = durability,
                     learned = new List<ResourceKind>(learnedRecipes).ToArray(),
-                    stations = CaptureStations(),
+                    stations = CaptureStations(), smelting = smelting, smeltRemaining = smeltRemaining,
                     selected = selected, queue = queue.ToArray(), remaining = craftRemaining,
                     hasPosition = true, position = transform.position,
                     yaw = transform.eulerAngles.y, scene = gameObject.scene.name
