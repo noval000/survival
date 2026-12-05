@@ -38,6 +38,7 @@ namespace IslandSurvival.Player
             public Vector3 position;
             public float yaw;
             public StorageData storage;
+            public FurnaceState furnace;
             public int claimHp;
             public LockData lockData;
             public ClaimAccess access;
@@ -49,7 +50,7 @@ namespace IslandSurvival.Player
             var records = new List<StationRecord>();
             CaptureStationList(researchStations, ResourceKind.ResearchTable, records);
             CaptureStationList(forgeStations, ResourceKind.WeaponForge, records);
-            CaptureStationList(furnaces, ResourceKind.Furnace, records);
+            foreach (var pair in furnaceStates) if (pair.Key) records.Add(new StationRecord { kind=ResourceKind.Furnace, position=pair.Key.transform.position, yaw=pair.Key.transform.eulerAngles.y, furnace=pair.Value });
             foreach (var core in claimCores)
                 if (core) records.Add(new StationRecord { kind = ResourceKind.ClaimCore, position = core.transform.position, yaw = core.transform.eulerAngles.y, claimHp = claimHealth[core], access = claimAccess[core], claimStock = claimStocks[core], storage = claimContainers[core], lockData = GetLock(core) });
             foreach (var pair in storages)
@@ -72,6 +73,7 @@ namespace IslandSurvival.Player
             var tables = new List<GameObject>();
             var forges = new List<GameObject>();
             var restoredFurnaces = new List<GameObject>();
+            var restoredFurnaceStates = new Dictionary<GameObject,FurnaceState>();
             var cores = new List<GameObject>();
             var restoredLocks = new Dictionary<GameObject, LockData>();
             var restoredAccess = new Dictionary<GameObject, ClaimAccess>();
@@ -157,7 +159,19 @@ namespace IslandSurvival.Player
                         restoredStocks.Add(root, stock);
                         restoredContainers.Add(root, container);
                     }
-                    else if (record.kind == ResourceKind.Furnace) restoredFurnaces.Add(root);
+                    else if (record.kind == ResourceKind.Furnace)
+                    {
+                        var state=record.furnace ?? new FurnaceState();
+                        var slots=state.storage;
+                        if (slots==null || slots.kinds==null || slots.counts==null || slots.durability==null || slots.kinds.Length!=4 || slots.counts.Length!=4 || slots.durability.Length!=4)
+                            throw new InvalidDataException("Некорректная печь");
+                        for (int i=0;i<4;i++)
+                            if (slots.counts[i]<0 || slots.counts[i]>Limit(FurnaceKinds[i]) || (slots.counts[i]>0 && slots.kinds[i]!=FurnaceKinds[i]))
+                                throw new InvalidDataException("Некорректный слот печи");
+                        if (float.IsNaN(state.remaining)||float.IsInfinity(state.remaining)) throw new InvalidDataException("Некорректный таймер печи");
+                        state.remaining=Mathf.Clamp(state.remaining,0,30);
+                        restoredFurnaces.Add(root); restoredFurnaceStates.Add(root,state);
+                    }
                     else (record.kind == ResourceKind.ResearchTable ? tables : forges).Add(root);
                 }
             }
@@ -190,6 +204,7 @@ namespace IslandSurvival.Player
             forgeStations.AddRange(forges);
             foreach (var root in furnaces) if (root) { root.SetActive(false); Destroy(root); }
             furnaces.Clear(); furnaces.AddRange(restoredFurnaces);
+            furnaceStates.Clear(); foreach (var pair in restoredFurnaceStates) furnaceStates.Add(pair.Key,pair.Value);
         }
 
         private void InitializeLocalSave()
