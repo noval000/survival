@@ -26,10 +26,12 @@ namespace IslandSurvival.Player
                 case ResourceKind.WeaponForge: return WeaponForge;
                 case ResourceKind.BuildingHammer: return BuildingHammer;
                 case ResourceKind.WoodenSpear: return WoodenSpear;
+                case ResourceKind.ClaimCore: return ClaimCore;
                 case ResourceKind.WoodenStorage: return WoodenStorage;
                 default: throw new ArgumentOutOfRangeException(nameof(kind));
             }
         }
+        private static readonly ItemDefinition ClaimCore = new ItemDefinition("claim_core", "Сердце убежища", 1);
         private static readonly ItemDefinition ResearchTable = new ItemDefinition("research_table", "Исследовательский стол", 5, 0);
         private static readonly ItemDefinition WeaponForge = new ItemDefinition("weapon_forge", "Кузница", 5, 0);
         private static readonly ItemDefinition BuildingHammer = new ItemDefinition("building_hammer", "Молоток", 1, 100);
@@ -54,6 +56,7 @@ namespace IslandSurvival.Player
 
     public static class RecipeCatalog
     {
+        private static readonly CraftRecipe ClaimCore = new CraftRecipe(ResourceKind.ClaimCore, 150, 30, seconds: 30f);
         private static readonly CraftRecipe Axe = new CraftRecipe(ResourceKind.StoneAxe, 30, 0);
         private static readonly CraftRecipe Pickaxe = new CraftRecipe(ResourceKind.StonePickaxe, 20, 30, seconds: 15f);
         private static readonly CraftRecipe ResearchTable = new CraftRecipe(ResourceKind.ResearchTable, 150, 100, CraftStation.Hand, false, 30f);
@@ -71,6 +74,7 @@ namespace IslandSurvival.Player
                 case ResourceKind.WeaponForge: return WeaponForge;
                 case ResourceKind.BuildingHammer: return BuildingHammer;
                 case ResourceKind.WoodenSpear: return WoodenSpear;
+                case ResourceKind.ClaimCore: return ClaimCore;
                 case ResourceKind.WoodenStorage: return WoodenStorage;
                 default: return null;
             }
