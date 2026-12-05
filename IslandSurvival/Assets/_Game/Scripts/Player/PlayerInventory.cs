@@ -45,6 +45,38 @@ namespace IslandSurvival.Player
         }
         private readonly List<GameObject> claimCores = new List<GameObject>();
         private readonly Dictionary<GameObject, int> claimHealth = new Dictionary<GameObject, int>();
+        [System.Serializable]
+        private sealed class ClaimStock
+        {
+            public float wood, stone;
+        }
+        private readonly Dictionary<GameObject, ClaimStock> claimStocks = new Dictionary<GameObject, ClaimStock>();
+        private float nextUpkeep;
+        private Rect ClaimDepositRect(int row) => new Rect(Screen.width*.35f, Screen.height*(.24f + row*.09f), Screen.width*.30f, Screen.height*.08f);
+        private void DepositClaim(int row)
+        {
+            var core = FindClaimTarget();
+            if (!core || !claimStocks.TryGetValue(core, out var stock)) return;
+            var kind = row == 0 ? ResourceKind.Wood : ResourceKind.Stone;
+            int amount = Mathf.Min(100, Count(kind), Mathf.FloorToInt(3000 - (row == 0 ? stock.wood : stock.stone)));
+            if (amount <= 0) return;
+            Remove(kind, amount);
+            if (row == 0) stock.wood += amount; else stock.stone += amount;
+            SaveNow();
+        }
+        private void TickUpkeep()
+        {
+            if (!saveReady || Time.unscaledTime < nextUpkeep) return;
+            nextUpkeep = Time.unscaledTime + 1f;
+            var builder = GetComponent<HouseBuilder>();
+            if (!builder) return;
+            foreach (var pair in claimStocks)
+            {
+                if (!pair.Key || !builder.TryCalculateUpkeep(pair.Key.transform.position, out _, out var wood, out var stone)) continue;
+                pair.Value.wood = Mathf.Max(0, pair.Value.wood - wood / 86400f);
+                pair.Value.stone = Mathf.Max(0, pair.Value.stone - stone / 86400f);
+            }
+        }
         private GameObject FindClaimTarget()
         {
             var camera = GetComponentInChildren<Camera>();
@@ -79,6 +111,7 @@ namespace IslandSurvival.Player
         {
             claimCores.Remove(core);
             claimHealth.Remove(core);
+            claimStocks.Remove(core);
             core.SetActive(false);
             Destroy(core);
         }
@@ -96,8 +129,14 @@ namespace IslandSurvival.Player
         private void DrawClaimStatus()
         {
             var core = FindClaimTarget();
-            if (core) GUI.Box(new Rect(Screen.width*.35f, Screen.height*.16f, Screen.width*.30f, 35),
-                "Сердце убежища | " + claimHealth[core] + "/250");
+            if (!core || !claimStocks.TryGetValue(core, out var stock)) return;
+            var builder = GetComponent<HouseBuilder>();
+            if (!builder || !builder.TryCalculateUpkeep(core.transform.position, out var pieces, out var wood, out var stone)) return;
+            float days = Mathf.Min(wood > 0 ? stock.wood / wood : float.PositiveInfinity, stone > 0 ? stock.stone / stone : float.PositiveInfinity);
+            GUI.Box(new Rect(Screen.width*.35f, Screen.height*.12f, Screen.width*.30f, Screen.height*.11f),
+                $"Сердце: {claimHealth[core]}/250 | Элементов: {pieces}\nВ сутки: {wood:F1} Д / {stone:F1} К | Часов: {days*24:F1}");
+            GUI.Box(ClaimDepositRect(0), $"Дерево: {stock.wood:F1}/3000 | +100 [N]");
+            GUI.Box(ClaimDepositRect(1), $"Камень: {stock.stone:F1}/3000 | +100 [M]");
         }
         private GameObject CreateClaimVisual()
         {
@@ -222,7 +261,7 @@ namespace IslandSurvival.Player
             var box = root.AddComponent<BoxCollider>();
             box.center = ghostLocalBounds.center;
             box.size = ghostLocalBounds.size;
-            if (Equipped.Value == ResourceKind.ClaimCore) { claimCores.Add(root); claimHealth.Add(root, 250); }
+            if (Equipped.Value == ResourceKind.ClaimCore) { claimCores.Add(root); claimHealth.Add(root, 250); claimStocks.Add(root, new ClaimStock()); }
             else if (Equipped.Value == ResourceKind.WoodenStorage) storages.Add(root, new StorageData());
             else (Equipped.Value == ResourceKind.ResearchTable ? researchStations : forgeStations).Add(root);
             counts[selected]--;
@@ -427,6 +466,7 @@ namespace IslandSurvival.Player
         public bool HandleTouch(Vector2 point)
         {
             point.y = Screen.height - point.y;
+            if (!expanded && FindClaimTarget()) { for (int row = 0; row < 2; row++) if (ClaimDepositRect(row).Contains(point)) { DepositClaim(row); return true; } }
             if (ToggleRect.Contains(point)) { Toggle(); return true; }
             for (int i = 0; i < HotbarSize; i++)
                 if (SlotRect(i, false).Contains(point)) { SelectSlot(i); return true; }
@@ -452,10 +492,13 @@ namespace IslandSurvival.Player
         {
             RefreshStationGhost();
             TickCraft();
+            TickUpkeep();
             TickSave();
             if (!Application.isMobilePlatform && Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame && expanded) HandleTouch(Mouse.current.position.ReadValue());
             var keyboard = Keyboard.current;
             if (keyboard == null) return;
+            if (!expanded && keyboard.nKey.wasPressedThisFrame) DepositClaim(0);
+            if (!expanded && keyboard.mKey.wasPressedThisFrame) DepositClaim(1);
             if (keyboard.tabKey.wasPressedThisFrame) Toggle();
             if (!expanded && StationSelected && keyboard.rKey.wasPressedThisFrame) stationYaw = (stationYaw + 90f) % 360f;
             if (!expanded && keyboard.gKey.wasPressedThisFrame) OpenStorage(FindStorage());
