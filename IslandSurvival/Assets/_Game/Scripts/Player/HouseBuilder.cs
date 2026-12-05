@@ -115,6 +115,52 @@ namespace IslandSurvival.Player
             }
             return false;
         }
+        // Daily upkeep is expressed in resource units, including fractional units.
+        public bool TryCalculateUpkeep(Vector3 corePosition, out int pieces, out float wood, out float stoneCost)
+        {
+            pieces = 0; wood = 0; stoneCost = 0;
+            if (!TryGetClaimFoundation(corePosition, out var origin)) return false;
+            var foundations = new List<Vector3>();
+            foreach (var p in placed)
+                if (p.Kind == Piece.Foundation && p.Root && ConnectedFoundations(origin, p.Position))
+                    foundations.Add(p.Position);
+            var members = new List<Placed>();
+            foreach (var p in placed)
+            {
+                if (!p.Root) continue;
+                foreach (var f in foundations)
+                {
+                    var d = p.Position - f;
+                    bool belongs;
+                    if (p.Kind == Piece.Foundation) belongs = d.sqrMagnitude < .0225f;
+                    else if (p.Kind == Piece.Roof)
+                        belongs = Mathf.Abs(d.y - 3.1f) < .15f && Mathf.Abs(d.x) < .15f && Mathf.Abs(d.z) < .15f;
+                    else
+                        belongs = Mathf.Abs(d.y - .4f) < .15f &&
+                            ((Mathf.Abs(Mathf.Abs(d.x)-1.5f)<.15f && Mathf.Abs(d.z)<.15f) ||
+                             (Mathf.Abs(Mathf.Abs(d.z)-1.5f)<.15f && Mathf.Abs(d.x)<.15f));
+                    if (belongs) { members.Add(p); break; }
+                }
+            }
+            // Stable ordering prevents rates changing after a save/reload.
+            members.Sort((a,b) => {
+                int cmp = a.Position.x.CompareTo(b.Position.x);
+                if (cmp == 0) cmp = a.Position.z.CompareTo(b.Position.z);
+                if (cmp == 0) cmp = a.Position.y.CompareTo(b.Position.y);
+                if (cmp == 0) cmp = a.Kind.CompareTo(b.Kind);
+                return cmp == 0 ? a.Rotation.CompareTo(b.Rotation) : cmp;
+            });
+            foreach (var p in members)
+            {
+                pieces++;
+                float rate = pieces <= 20 ? .05f : pieces <= 50 ? .10f :
+                    pieces <= 100 ? .15f : pieces <= 200 ? .20f : .30f;
+                float cost = Costs[(int)p.Kind] * (p.Tier == 0 ? 1f : 2f) * rate;
+                if (p.Tier == 2) stoneCost += cost;
+                else wood += cost;
+            }
+            return true;
+        }
         private void RemovePiece(Placed p)
         {
             placed.Remove(p);
