@@ -54,9 +54,10 @@ namespace IslandSurvival.Player
             if (!pending.gameObject.activeInHierarchy || Vector3.Distance(view.transform.position, pending.transform.position) > 6f) return;
             var node = pending;
             if (!node || node.Remaining <= 0) return;
+            if (node.Kind == ResourceKind.IronOre && attackItem != ResourceKind.StonePickaxe) return;
             int capacity = inventory.FreeFor(node.Kind);
             if (capacity == 0) return;
-            bool matching = (node.Kind == ResourceKind.Wood && inventory.Equipped == ResourceKind.StoneAxe) || (node.Kind == ResourceKind.Stone && inventory.Equipped == ResourceKind.StonePickaxe);
+            bool matching = (node.Kind == ResourceKind.Wood && inventory.Equipped == ResourceKind.StoneAxe) || ((node.Kind == ResourceKind.Stone || node.Kind == ResourceKind.IronOre) && inventory.Equipped == ResourceKind.StonePickaxe);
             int yield = matching ? 25 : node.Kind == ResourceKind.Stone && attackItem == ResourceKind.StoneAxe ? 15 : 10;
             int amount = node.Harvest(Mathf.Min(yield, capacity));
             inventory.Add(node.Kind, amount);
