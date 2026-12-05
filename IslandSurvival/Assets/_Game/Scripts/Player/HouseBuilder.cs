@@ -17,6 +17,7 @@ namespace IslandSurvival.Player
             public Transform Root;
             public int Tier = 1;
             public int Health = 250;
+            public float DecayFraction;
         }
         private static readonly int[] MaxHealth = { 50, 250, 500 };
         private static readonly string[] TierNames = { "Ветки", "Дерево", "Камень" };
@@ -59,6 +60,7 @@ namespace IslandSurvival.Player
                 if (!inventory.SpendBuildingMaterial(p.Tier == 0 ? ResourceKind.Wood : ResourceKind.Stone, cost)) return;
                 p.Tier++;
                 p.Health = MaxHealth[p.Tier];
+                p.DecayFraction = 0;
                 if (p.Tier == 1)
                 {
                     foreach (var renderer in p.Root.GetComponentsInChildren<Renderer>()) renderer.sharedMaterial = timber;
@@ -116,10 +118,9 @@ namespace IslandSurvival.Player
             return false;
         }
         // Daily upkeep is expressed in resource units, including fractional units.
-        public bool TryCalculateUpkeep(Vector3 corePosition, out int pieces, out float wood, out float stoneCost)
+        private List<Placed> ClaimMembers(Vector3 corePosition)
         {
-            pieces = 0; wood = 0; stoneCost = 0;
-            if (!TryGetClaimFoundation(corePosition, out var origin)) return false;
+            if (!TryGetClaimFoundation(corePosition, out var origin)) return new List<Placed>();
             var foundations = new List<Vector3>();
             foreach (var p in placed)
                 if (p.Kind == Piece.Foundation && p.Root && ConnectedFoundations(origin, p.Position))
@@ -142,6 +143,13 @@ namespace IslandSurvival.Player
                     if (belongs) { members.Add(p); break; }
                 }
             }
+            return members;
+        }
+        public bool TryCalculateUpkeep(Vector3 corePosition, out int pieces, out float wood, out float stoneCost)
+        {
+            pieces = 0; wood = 0; stoneCost = 0;
+            var members = ClaimMembers(corePosition);
+            if (members.Count == 0) return false;
             // Stable ordering prevents rates changing after a save/reload.
             members.Sort((a,b) => {
                 int cmp = a.Position.x.CompareTo(b.Position.x);
@@ -160,6 +168,23 @@ namespace IslandSurvival.Player
                 else wood += cost;
             }
             return true;
+        }
+        public void TickClaimDecay(Vector3 corePosition, bool woodMissing, bool stoneMissing, float seconds)
+        {
+            bool destroyed = false;
+            foreach (var p in ClaimMembers(corePosition))
+            {
+                if (p.Tier == 2 ? !stoneMissing : !woodMissing) continue;
+                float duration = p.Tier == 0 ? 10800f : p.Tier == 1 ? 86400f : 172800f;
+                p.DecayFraction += MaxHealth[p.Tier] * seconds / duration;
+                int damage = Mathf.FloorToInt(p.DecayFraction);
+                if (damage <= 0) continue;
+                p.DecayFraction -= damage;
+                p.Health = Mathf.Max(0, p.Health - damage);
+                if (p.Health == 0) { RemovePiece(p); destroyed = true; }
+            }
+            if (destroyed) CollapseUnsupported();
+            SaveBuildings();
         }
         private void RemovePiece(Placed p)
         {
@@ -459,6 +484,7 @@ namespace IslandSurvival.Player
         {
             public int kind, rotation;
             public int tier = 1, health = 250;
+            public float decayFraction;
             public Vector3 position;
             public bool open;
         }
@@ -493,7 +519,7 @@ namespace IslandSurvival.Player
                         if (door) door.Initialize(record.open);
                         int tier = data.version == 1 ? 1 : Mathf.Clamp(record.tier, 0, 2);
                         var piece = new Placed { Kind = (Piece)record.kind, Position = record.position,
-                            Rotation = record.rotation, Root = root.transform, Tier = tier, Health = data.version == 1 ? 250 : Mathf.Clamp(record.health, 1, MaxHealth[tier]) };
+                            Rotation = record.rotation, Root = root.transform, Tier = tier, DecayFraction = float.IsNaN(record.decayFraction) || float.IsInfinity(record.decayFraction) ? 0 : Mathf.Clamp(record.decayFraction, 0, .999999f), Health = data.version == 1 ? 250 : Mathf.Clamp(record.health, 1, MaxHealth[tier]) };
                         placed.Add(piece);
                         ApplyTier(piece);
                     }
@@ -513,7 +539,7 @@ namespace IslandSurvival.Player
                     if (!p.Root) continue;
                     var door = p.Root.GetComponent<WoodDoor>();
                     data.pieces.Add(new BuildingRecord { kind = (int)p.Kind, position = p.Position,
-                        rotation = p.Rotation, tier = p.Tier, health = p.Health, open = door && door.IsOpen });
+                        rotation = p.Rotation, tier = p.Tier, health = p.Health, decayFraction = p.DecayFraction, open = door && door.IsOpen });
                 }
                 string temp = BuildingPath + ".tmp";
                 System.IO.File.WriteAllText(temp, JsonUtility.ToJson(data));
