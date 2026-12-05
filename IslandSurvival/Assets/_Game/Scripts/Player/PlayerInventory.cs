@@ -451,7 +451,7 @@ namespace IslandSurvival.Player
             box.size = ghostLocalBounds.size;
             if (Equipped.Value == ResourceKind.ClaimCore) { claimCores.Add(root); claimHealth.Add(root, 250); claimAccess.Add(root, new ClaimAccess { owner = databasePlayer }); claimStocks.Add(root, new ClaimStock()); claimContainers.Add(root, new StorageData(20)); }
             else if (Equipped.Value == ResourceKind.WoodenStorage) storages.Add(root, new StorageData());
-            else if (Equipped.Value == ResourceKind.Furnace) furnaces.Add(root);
+            else if (Equipped.Value == ResourceKind.Furnace) { furnaces.Add(root); furnaceStates.Add(root, new FurnaceState()); }
             else (Equipped.Value == ResourceKind.ResearchTable ? researchStations : forgeStations).Add(root);
             counts[selected]--;
             ClearStationGhost();
@@ -464,6 +464,16 @@ namespace IslandSurvival.Player
         }
         private readonly HashSet<ResourceKind> learnedRecipes = new HashSet<ResourceKind>();
         private readonly List<GameObject> furnaces = new List<GameObject>();
+        [System.Serializable]
+        private sealed class FurnaceState
+        {
+            public StorageData storage = new StorageData(4);
+            public float remaining;
+            public bool running;
+            public bool enabled = true;
+        }
+        private readonly Dictionary<GameObject, FurnaceState> furnaceStates = new Dictionary<GameObject, FurnaceState>();
+        private static readonly ResourceKind[] FurnaceKinds = { ResourceKind.IronOre, ResourceKind.Wood, ResourceKind.Metal, ResourceKind.Charcoal };
         private float smeltRemaining;
         private bool smelting;
         private Rect SmeltRect => new Rect(Screen.width*.68f, Screen.height*.70f, Cell*2.6f, Cell*.9f);
@@ -480,27 +490,47 @@ namespace IslandSurvival.Player
         }
         private void StartSmelt()
         {
-            if (smelting || !NearStation(furnaces) || Count(ResourceKind.IronOre)<10 || Count(ResourceKind.Wood)<5) return;
-            Remove(ResourceKind.IronOre,10);
-            Remove(ResourceKind.Wood,5);
-            smelting = true;
-            smeltRemaining = 30f;
-            SaveNow();
+            var root = FindStorage();
+            if (root && furnaceStates.ContainsKey(root)) OpenStorage(root);
         }
         private void TickSmelt()
         {
-            if (!saveReady || !smelting) return;
-            smeltRemaining = Mathf.Max(0,smeltRemaining-Time.deltaTime);
-            if (smeltRemaining>0 || FreeFor(ResourceKind.Metal)<5 || FreeFor(ResourceKind.Charcoal)<2) return;
-            int empty = 0;
-            for (int i=0;i<Capacity;i++) if (counts[i]==0) empty++;
-            int metalSpace = FreeFor(ResourceKind.Metal)-empty*Limit(ResourceKind.Metal);
-            int coalSpace = FreeFor(ResourceKind.Charcoal)-empty*Limit(ResourceKind.Charcoal);
-            if ((metalSpace<5?1:0)+(coalSpace<2?1:0)>empty) return;
-            Add(ResourceKind.Metal,5);
-            Add(ResourceKind.Charcoal,2);
-            smelting=false;
-            SaveNow();
+            if (!saveReady) return;
+            // Finish any batch paid for by a previous version.
+            if (smelting)
+            {
+                smeltRemaining = Mathf.Max(0, smeltRemaining-Time.deltaTime);
+                if (smeltRemaining <= 0)
+                {
+                    int empty = 0;
+                    for (int i=0;i<Capacity;i++) if (counts[i]==0) empty++;
+                    int metalSpace = FreeFor(ResourceKind.Metal)-empty*Limit(ResourceKind.Metal);
+                    int coalSpace = FreeFor(ResourceKind.Charcoal)-empty*Limit(ResourceKind.Charcoal);
+                    if (FreeFor(ResourceKind.Metal)>=5 && FreeFor(ResourceKind.Charcoal)>=2 &&
+                        (metalSpace<5?1:0)+(coalSpace<2?1:0)<=empty)
+                    { Add(ResourceKind.Metal,5); Add(ResourceKind.Charcoal,2); smelting=false; SaveNow(); }
+                }
+            }
+            foreach (var pair in furnaceStates)
+            {
+                if (!pair.Key) continue;
+                var state = pair.Value;
+                var data = state.storage;
+                if (state.running)
+                {
+                    state.remaining = Mathf.Max(0,state.remaining-Time.deltaTime);
+                    if (state.remaining>0 || data.counts[2]>Limit(ResourceKind.Metal)-5 || data.counts[3]>Limit(ResourceKind.Charcoal)-2) continue;
+                    data.kinds[2]=ResourceKind.Metal; data.counts[2]+=5;
+                    data.kinds[3]=ResourceKind.Charcoal; data.counts[3]+=2;
+                    state.running=false;
+                    SaveNow();
+                }
+                if (!state.enabled || data.counts[0]<10 || data.counts[1]<5 ||
+                    data.counts[2]>Limit(ResourceKind.Metal)-5 || data.counts[3]>Limit(ResourceKind.Charcoal)-2) continue;
+                data.counts[0]-=10; data.counts[1]-=5;
+                state.running=true; state.remaining=30f;
+                SaveNow();
+            }
         }
         private readonly List<GameObject> researchStations = new List<GameObject>();
         private readonly List<GameObject> forgeStations = new List<GameObject>();
@@ -699,7 +729,6 @@ namespace IslandSurvival.Player
                 if (SlotRect(i, false).Contains(point)) { SelectSlot(i); return true; }
             if (pickingTarget && PickRect.Contains(point)) { PickAction(); return true; }
             if (!expanded && LockRect.Contains(point) && FindLockTarget()) { LockAction(); return true; }
-            if (!expanded && NearStation(furnaces) && SmeltRect.Contains(point)) { StartSmelt(); return true; }
             if (!expanded && StorageOpenRect.Contains(point)) { var storage = FindStorage(); if (storage) { OpenStorage(storage); return true; } }
             if (expanded)
             {
@@ -758,7 +787,6 @@ namespace IslandSurvival.Player
         {
             DrawClaimStatus();
             DrawLock();
-            if (!expanded && NearStation(furnaces)) GUI.Box(SmeltRect, smelting ? $"Плавка: {smeltRemaining:F0} сек." : "Плавить [Y]\n10 руды / 5 дерева");
             DrawPicking();
             GUI.Box(ToggleRect, "Инвентарь [Tab]");
             if (!expanded && FindStorage()) GUI.Box(StorageOpenRect, claimContainers.ContainsKey(FindStorage()) ? "Открыть сердце [O]" : "Открыть ящик [O]");
