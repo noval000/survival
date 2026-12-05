@@ -22,7 +22,7 @@ namespace IslandSurvival.Player
         public void WearTool() { if (Equipped is ResourceKind kind && IsTool(kind) && --durability[selected] <= 0) { counts[selected] = 0; durability[selected] = 0; } }
         private bool expanded;
         [SerializeField] private GameObject researchTableModel, weaponForgeModel;
-        private bool StationSelected => Equipped == ResourceKind.ResearchTable || Equipped == ResourceKind.WeaponForge || Equipped == ResourceKind.WoodenStorage;
+        private bool StationSelected => Equipped == ResourceKind.ResearchTable || Equipped == ResourceKind.WeaponForge || Equipped == ResourceKind.WoodenStorage || Equipped == ResourceKind.ClaimCore;
         private Rect StationRect => new Rect(Screen.width * .68f, Screen.height * .57f, Cell * 2.2f, Cell * .7f);
         private GameObject stationGhost;
         private Material stationGhostMaterial;
@@ -43,8 +43,21 @@ namespace IslandSurvival.Player
 #endif
             return model;
         }
+        private readonly List<GameObject> claimCores = new List<GameObject>();
+        private GameObject CreateClaimVisual()
+        {
+            var root = new GameObject("Сердце убежища");
+            var body = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            body.transform.SetParent(root.transform, false);
+            body.transform.localPosition = Vector3.up * .15f;
+            body.transform.localScale = new Vector3(.45f,.30f,.35f);
+            body.GetComponent<Collider>().enabled = false;
+            body.GetComponent<Renderer>().material.color = new Color(.36f,.22f,.12f);
+            return root;
+        }
         private GameObject CreateStationVisual(ResourceKind kind)
         {
+            if (kind == ResourceKind.ClaimCore) return CreateClaimVisual();
             if (kind == ResourceKind.WoodenStorage) return CreateStorageVisual();
             var model = StationModel(kind);
             if (!model) return null;
@@ -122,6 +135,14 @@ namespace IslandSurvival.Player
             var delta = position - transform.position; delta.y = 0;
             stationStatus = !found ? "Наведитесь на землю" : hit.normal.y < .8f ? "Неровная поверхность" :
                 delta.sqrMagnitude < 2.25f ? "Слишком близко" : "";
+            if (stationStatus == "" && kind == ResourceKind.ClaimCore)
+            {
+                if (!builder || !builder.TryGetClaimFoundation(position, out var foundation))
+                    stationStatus = "Нужен фундамент";
+                else foreach (var core in claimCores)
+                    if (core && builder.TryGetClaimFoundation(core.transform.position, out var existing) && builder.ConnectedFoundations(foundation, existing))
+                    { stationStatus = "В доме уже есть сердце"; break; }
+            }
             if (stationStatus == "")
             {
                 var half = ghostLocalBounds.extents;
@@ -146,7 +167,8 @@ namespace IslandSurvival.Player
             var box = root.AddComponent<BoxCollider>();
             box.center = ghostLocalBounds.center;
             box.size = ghostLocalBounds.size;
-            if (Equipped.Value == ResourceKind.WoodenStorage) storages.Add(root, new StorageData());
+            if (Equipped.Value == ResourceKind.ClaimCore) claimCores.Add(root);
+            else if (Equipped.Value == ResourceKind.WoodenStorage) storages.Add(root, new StorageData());
             else (Equipped.Value == ResourceKind.ResearchTable ? researchStations : forgeStations).Add(root);
             counts[selected]--;
             ClearStationGhost();
@@ -187,7 +209,7 @@ namespace IslandSurvival.Player
             ResourceKind.StoneAxe, ResourceKind.StonePickaxe,
             ResourceKind.ResearchTable, ResourceKind.WeaponForge,
             ResourceKind.BuildingHammer, ResourceKind.WoodenStorage,
-            ResourceKind.WoodenSpear
+            ResourceKind.WoodenSpear, ResourceKind.ClaimCore
         };
         private int CraftPages => (CraftItems.Length + 1) / 2;
         private void CraftVisible(int row)
