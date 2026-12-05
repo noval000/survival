@@ -45,7 +45,13 @@ namespace IslandSurvival.Player
         private void Impact()
         {
             swinging = false;
-            if (inventory.IsOpen || inventory.Equipped != attackItem || !pending || !pending.gameObject.activeInHierarchy || Vector3.Distance(view.transform.position, pending.transform.position) > 6f) return;
+            if (inventory.IsOpen || inventory.Equipped != attackItem || GetComponent<HouseBuilder>().Active) return;
+            if (!pending)
+            {
+                if (GetComponent<HouseBuilder>().TryDamageTarget(attackItem)) inventory.WearTool();
+                return;
+            }
+            if (!pending.gameObject.activeInHierarchy || Vector3.Distance(view.transform.position, pending.transform.position) > 6f) return;
             var node = pending;
             if (!node || node.Remaining <= 0) return;
             int capacity = inventory.FreeFor(node.Kind);
