@@ -12,6 +12,8 @@ namespace IslandSurvival.Player
             public ResourceKind[] kinds = new ResourceKind[12];
             public int[] counts = new int[12];
             public int[] durability = new int[12];
+            public StorageData() { }
+            public StorageData(int size) { kinds = new ResourceKind[size]; counts = new int[size]; durability = new int[size]; }
         }
         private readonly Dictionary<GameObject, StorageData> storages = new Dictionary<GameObject, StorageData>();
         private GameObject activeStorage;
@@ -24,22 +26,29 @@ namespace IslandSurvival.Player
             foreach (var hit in hits)
             {
                 if (hit.collider.transform.IsChildOf(transform)) continue;
-                return storages.ContainsKey(hit.collider.gameObject) ? hit.collider.gameObject : null;
+                return (storages.ContainsKey(hit.collider.gameObject) || claimContainers.ContainsKey(hit.collider.gameObject)) ? hit.collider.gameObject : null;
             }
             return null;
         }
         private Rect StorageOpenRect => new Rect(Screen.width * .68f, Screen.height * .35f, Cell * 2.6f, Cell * .6f);
-        private Rect StorageSlotRect(int i) => new Rect(PanelRect.xMax + 8 + (i % 3) * Cell, PanelRect.y + (i / 3) * Cell, Cell - 3, Cell - 3);
+        private bool TryContainer(GameObject root, out StorageData storage) => storages.TryGetValue(root, out storage) || claimContainers.TryGetValue(root, out storage);
+        private Rect StorageSlotRect(int i)
+        {
+            bool claim = activeStorage && claimContainers.ContainsKey(activeStorage);
+            int columns = claim ? 4 : 3;
+            float size = Mathf.Min(Cell, (Screen.width - PanelRect.xMax - 12) / columns);
+            return new Rect(PanelRect.xMax + 8 + (i % columns) * size, PanelRect.y + (i / columns) * size, size - 3, size - 3);
+        }
         private void OpenStorage(GameObject root)
         {
-            if (!root || !storages.ContainsKey(root)) return;
+            if (!root || !storages.ContainsKey(root) && !claimContainers.ContainsKey(root)) return;
             if (!expanded) Toggle();
             activeStorage = root;
         }
         private bool StorageTouch(Vector2 point)
         {
-            if (!activeStorage || !storages.TryGetValue(activeStorage, out var storage)) return false;
-            for (int i = 0; i < 12; i++)
+            if (!activeStorage || !TryContainer(activeStorage, out var storage)) return false;
+            for (int i = 0; i < storage.counts.Length; i++)
             {
                 if (!StorageSlotRect(i).Contains(point)) continue;
                 if (moveFrom >= 0 && counts[moveFrom] > 0)
@@ -65,10 +74,10 @@ namespace IslandSurvival.Player
         private void DrawStorage()
         {
             if (!activeStorage || !storages.TryGetValue(activeStorage, out var storage)) return;
-            GUI.Label(new Rect(PanelRect.xMax + 8, PanelRect.y - Cell * .5f, Cell * 3, Cell * .5f), "Ящик: 12 слотов");
-            for (int i = 0; i < 12; i++)
+            GUI.Label(new Rect(PanelRect.xMax + 8, PanelRect.y - Cell * .5f, Cell * 3, Cell * .5f), claimContainers.ContainsKey(activeStorage) ? "Сердце: 20 слотов" : "Ящик: 12 слотов");
+            for (int i = 0; i < storage.counts.Length; i++)
                 GUI.Box(StorageSlotRect(i), storage.counts[i] > 0 ?
-                    ItemCatalog.Get(storage.kinds[i]).Name + "\n" + storage.counts[i] : "");
+                    ItemCatalog.Get(storage.kinds[i]).Name + "\n" + (IsTool(storage.kinds[i]) ? storage.durability[i] + "/" + ItemCatalog.Get(storage.kinds[i]).Durability : storage.counts[i].ToString()) : "");
         }
         private static GameObject CreateStorageVisual()
         {
