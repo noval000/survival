@@ -10,7 +10,7 @@ namespace IslandSurvival.Player
         [SerializeField] private bool testStarterResources = true;
         private float nextSave;
         private bool saveReady;
-        private string SavePath => Path.Combine(Application.persistentDataPath, "player-v1.json");
+        private string SavePath => Path.Combine(Application.persistentDataPath, Authenticated ? "player-"+databasePlayer+"-v1.json" : "player-v1.json");
 
         [Serializable]
         private sealed class SaveData
@@ -303,6 +303,7 @@ namespace IslandSurvival.Player
 
         private void InitializeSave()
         {
+            if(Authenticated){databasePlayer=IslandSurvival.UI.LocalSession.PlayerId;databaseUrl=IslandSurvival.UI.LocalSession.Url;useDatabase=true;}
             if (useDatabase) StartCoroutine(LoadDatabase());
             else InitializeLocalSave();
         }
