@@ -13,6 +13,8 @@ public static class PickupTransactionChecks
     public static void Run()
     {
         PlayerInventory.CheckPickupRecovery();
+        PlayerInventory.CheckLocalHostRecovery();
+        DropPersistence.CheckLocalHostCounts();
         DropPersistence.CheckDropReplay();
         DropPersistence.CheckCreationRecovery();
         DropPersistence.CheckHostDrops();

@@ -379,6 +379,16 @@ namespace IslandSurvival.Player
             if(Authenticated){databasePlayer=IslandSurvival.UI.LocalSession.PlayerId;databaseUrl=IslandSurvival.UI.LocalSession.Url;useDatabase=true;}
             else if(SandboxNetwork.RequestedMode!=0)useDatabase=false;
             if(SandboxNetwork.RequestedMode!=0)databaseWorld="sandbox-01";
+            if (SandboxNetwork.RequestedMode != 0)
+            {
+                // Both LAN roles share the local profile.
+                pendingProfile = SavePath;
+                if (!FlushHostPickup())
+                {
+                    RecoveryBlocked = recoveryFailed = true;
+                    return;
+                }
+            }
             if (useDatabase) StartCoroutine(LoadDatabase());
             else InitializeLocalSave();
         }
@@ -480,6 +490,13 @@ namespace IslandSurvival.Player
                     counts = inventory.counts, durability = inventory.durability
                 });
                 string before = Snapshot();
+                var local = DroppedItem.Spawn(Vector3.zero, ResourceKind.StoneAxe, 1, 5);
+                try
+                {
+                    if (inventory.SaveHostPickup(local, 1, null, null) || Snapshot() != before || local.Count != 1)
+                        throw new InvalidOperationException("Предмет остался после отказа записи профиля");
+                }
+                finally { DestroyImmediate(local.gameObject); }
                 bool UnexpectedSave() => throw new InvalidOperationException("Запись заблокированного подбора");
                 if (inventory.PickupToSend("test") != null ||
                     inventory.ApplyPickup(request, 1, id, kind, 4, -1, UnexpectedSave))
@@ -546,9 +563,132 @@ namespace IslandSurvival.Player
         }
 #endif
 
-        private bool SaveNow()
+        [Serializable]
+        private sealed class HostPickup
         {
-            if (!saveReady) return false;
+            public string file, world, player, checksum;
+            public bool keepBackup;
+
+            public string Checksum() => Hash128.Compute(JsonUtility.ToJson(new HostPickup
+            {
+                file = file, world = world, player = player, keepBackup = keepBackup
+            })).ToString();
+        }
+
+        private string pendingProfile;
+        internal bool RecoveryBlocked { get; private set; }
+
+        private static void InstallSnapshot(string path, string json, bool keepBackup)
+        {
+            // Replaying the first write must not rotate the backup a second time.
+            if (File.Exists(path) && File.ReadAllText(path) == json) return;
+            File.WriteAllText(path + ".tmp", json);
+            if (File.Exists(path)) File.Replace(path + ".tmp", path, keepBackup ? null : path + ".bak");
+            else File.Move(path + ".tmp", path);
+        }
+
+        private static void ReplayHostPickup(string profile, Action<string, string, bool> install)
+        {
+            string journal = profile + ".pickup";
+            string json;
+            try { json = File.ReadAllText(journal); }
+            catch (FileNotFoundException) { return; }
+            var record = JsonUtility.FromJson<HostPickup>(json);
+            if (record == null || string.IsNullOrEmpty(record.file) ||
+                !record.file.StartsWith("sandbox-drops-", StringComparison.Ordinal) ||
+                !record.file.EndsWith(".json", StringComparison.Ordinal) ||
+                record.file.IndexOfAny(new[] { '/', (char)92, ':' }) >= 0 ||
+                string.IsNullOrEmpty(record.player) || string.IsNullOrEmpty(record.world) ||
+                record.checksum != record.Checksum())
+                throw new InvalidDataException("Повреждён журнал локального подбора");
+            install(Path.Combine(Path.GetDirectoryName(profile), record.file), record.world, false);
+            install(profile, record.player, record.keepBackup);
+            File.Delete(journal);
+        }
+
+        internal bool FlushHostPickup()
+        {
+            if (pendingProfile == null) return true;
+            try
+            {
+                ReplayHostPickup(pendingProfile, InstallSnapshot);
+                pendingProfile = null;
+                return true;
+            }
+            catch (Exception e)
+            {
+                Debug.LogError("Не удалось восстановить подбор хоста. " + e.Message);
+                return false;
+            }
+        }
+
+        private static void PublishHostPickup(string profile, HostPickup record)
+        {
+            record.checksum = record.Checksum();
+            string journal = profile + ".pickup";
+            File.WriteAllText(journal + ".tmp", JsonUtility.ToJson(record));
+            File.Move(journal + ".tmp", journal);
+        }
+
+        internal bool SaveHostPickup(DroppedItem item, int amount, string file, string world)
+        {
+            var oldKinds = (ResourceKind[])kinds.Clone();
+            var oldCounts = (int[])counts.Clone();
+            var oldWear = (int[])durability.Clone();
+            if (Add(item.Kind, amount, item.Durability) == amount &&
+                SaveNow(new HostPickup { file = file, world = world })) return true;
+            oldKinds.CopyTo(kinds, 0);
+            oldCounts.CopyTo(counts, 0);
+            oldWear.CopyTo(durability, 0);
+            return false;
+        }
+
+#if UNITY_EDITOR
+        public static void CheckLocalHostRecovery()
+        {
+            foreach (int failedWrite in new[] { 1, 2, 3 })
+            {
+                string directory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(directory);
+                try
+                {
+                    string profile = Path.Combine(directory, "player.json");
+                    const string file = "sandbox-drops-test.json";
+                    string world = Path.Combine(directory, file);
+                    File.WriteAllText(profile, "before-player");
+                    File.WriteAllText(world, "before-world");
+                    var record = new HostPickup { file = file, player = "after-player", world = "after-world" };
+                    PublishHostPickup(profile, record);
+                    int writes = 0;
+                    void Interrupt(string path, string json, bool keep)
+                    {
+                        if (++writes == failedWrite) throw new IOException("Сбой записи");
+                        InstallSnapshot(path, json, keep);
+                        if (failedWrite == 3 && writes == 2) throw new IOException("Сбой перед очисткой");
+                    }
+                    try
+                    {
+                        ReplayHostPickup(profile, Interrupt);
+                        throw new InvalidOperationException("Пропущен сбой подбора");
+                    }
+                    catch (IOException) { }
+                    ReplayHostPickup(profile, InstallSnapshot);
+                    ReplayHostPickup(profile, (_, _, _) => throw new InvalidOperationException("Повтор записи"));
+                    if (File.Exists(profile + ".pickup") || File.ReadAllText(profile) != record.player ||
+                        File.ReadAllText(world) != record.world || File.ReadAllText(profile + ".bak") != "before-player" ||
+                        File.ReadAllText(world + ".bak") != "before-world")
+                        throw new InvalidOperationException("Ошибка восстановления локального подбора");
+                }
+                finally { Directory.Delete(directory, true); }
+            }
+        }
+#endif
+
+        private bool SaveNow() => SaveNow(null);
+
+        private bool SaveNow(HostPickup transfer)
+        {
+            if (!saveReady || !FlushHostPickup()) return false;
             try
             {
                 var queue = new List<ResourceKind>();
@@ -569,6 +709,18 @@ namespace IslandSurvival.Player
                 if(vitals){data.hasVitals=true;data.bleeding=vitals.Bleeding;data.health=vitals.Health;data.hunger=vitals.Hunger;data.thirst=vitals.Thirst;data.stamina=vitals.Stamina;}
                 if (TrackProfile) StampProfile(data);
                 Directory.CreateDirectory(Application.persistentDataPath);
+                if (transfer != null)
+                {
+                    transfer.player = JsonUtility.ToJson(data);
+                    transfer.keepBackup = preserveBackup;
+                    string path = SavePath;
+                    PublishHostPickup(path, transfer);
+                    // The journal commits both snapshots even if either replacement fails.
+                    pendingProfile = path;
+                    preserveBackup = false;
+                    FlushHostPickup();
+                    return true;
+                }
                 string temp = SavePath + ".tmp";
                 File.WriteAllText(temp, JsonUtility.ToJson(data));
                 if (File.Exists(SavePath))

@@ -26,6 +26,8 @@ namespace IslandSurvival.Player
         public bool Ready=>ready;
         private IEnumerator Start()
         {
+            var inventory = GetComponent<PlayerInventory>();
+            if (SandboxNetwork.RequestedMode == 1 && (!inventory || inventory.RecoveryBlocked)) yield break;
             State state=null;
             if(SandboxNetwork.RequestedMode==0&&LocalSession.Active)
             {
@@ -286,11 +288,21 @@ namespace IslandSurvival.Player
             }
         }
 
-        public void SaveHostPickup(DroppedItem item)
+        internal bool TakeLocal(DroppedItem item, PlayerInventory inventory)
         {
-            if(!ready || SandboxNetwork.RequestedMode!=1 || !item)return;
-            RecordPickup(item.WorldId,item.Count,item.ExpiresAt);
-            SaveLocal();
+            if (!ready || SandboxNetwork.RequestedMode != 1 || !inventory.SaveReady ||
+                !item.isActiveAndEnabled || item.gameObject.scene != gameObject.scene ||
+                retired.ContainsKey(item.WorldId)) return false;
+            int amount = Mathf.Min(item.Count, inventory.FreeFor(item.Kind));
+            if (amount <= 0) return false;
+            int remaining = item.Count - amount;
+            string world = Capture(true, false, item, remaining);
+            if (!inventory.SaveHostPickup(item, amount, Path.GetFileName(PathName), world)) return false;
+
+            RecordPickup(item.WorldId, remaining, item.ExpiresAt);
+            item.ApplyWorldCount(remaining);
+            MarkSaved(world, true);
+            return true;
         }
 
         private void RecordPickup(string id, int remaining, long expiresAt)
@@ -393,7 +405,7 @@ namespace IslandSurvival.Player
             foreach(var item in existing.Values)
                 if(!pending.ContainsKey(item.WorldId))item.ApplyWorldCount(0);
         }
-        private string Capture(bool hostSave=false, bool forNetwork=false)
+        private string Capture(bool hostSave=false, bool forNetwork=false, DroppedItem taking=null, int remaining=0)
         {
             State state;
             if(hostSave)
@@ -401,6 +413,8 @@ namespace IslandSurvival.Player
                 var history=new List<RetiredDrop>(retired.Values);
                 long now=DateTimeOffset.UtcNow.ToUnixTimeSeconds();
                 history.RemoveAll(entry=>entry.expiresAt<=now && retired.Remove(entry.id));
+                if (taking && remaining == 0)
+                    history.Add(new RetiredDrop { id = taking.WorldId, expiresAt = taking.ExpiresAt });
                 state=new HostState{retired=history, pickups=new List<PickupTransaction>(pickupResults.Values)};
             }
             else state=new State();
@@ -408,13 +422,19 @@ namespace IslandSurvival.Player
             foreach(var item in FindObjectsByType<DroppedItem>(FindObjectsSortMode.None))
                 if(item.gameObject.scene==gameObject.scene&&item.Count>0&&!item.Expired &&
                     (!forNetwork || !unpublished.Contains(item.WorldId)))
-                    state.drops.Add(Describe(item));
+                {
+                    if (item == taking && remaining == 0) continue;
+                    var entry = Describe(item);
+                    if (item == taking) entry.count = remaining;
+                    state.drops.Add(entry);
+                }
             state.drops.Sort((a,b)=>{int x=a.position.x.CompareTo(b.position.x);if(x!=0)return x;int y=a.position.y.CompareTo(b.position.y);return y!=0?y:a.position.z.CompareTo(b.position.z);});
             return JsonUtility.ToJson(state);
         }
         private string SaveLocal()
         {
             if(!ready||SandboxNetwork.RequestedMode==2)return null;
+            if (SandboxNetwork.RequestedMode == 1 && !GetComponent<PlayerInventory>().FlushHostPickup()) return null;
             return SaveSnapshot(SandboxNetwork.RequestedMode == 1, WriteLocal);
         }
 
@@ -422,13 +442,18 @@ namespace IslandSurvival.Player
         {
             string json = Capture(host);
             if (json != lastLocal && !write(json)) return null;
+            MarkSaved(json, host);
+            return json;
+        }
+
+        private void MarkSaved(string json, bool host)
+        {
             lastLocal = json;
             if (host)
             {
                 unsavedGrants.Clear();
                 unpublished.Clear();
             }
-            return json;
         }
 
         private bool WriteLocal(string json)
@@ -444,6 +469,30 @@ namespace IslandSurvival.Player
             catch(Exception e){Debug.LogWarning("Ошибка записи предметов: "+e.Message);return false;}
         }
 #if UNITY_EDITOR
+        public static void CheckLocalHostCounts()
+        {
+            var root = new GameObject("Проверка локального подбора");
+            var item = DroppedItem.Spawn(Vector3.zero, ResourceKind.Wood, 7, -1);
+            try
+            {
+                var host = root.AddComponent<DropPersistence>();
+                foreach (int remaining in new[] { 4, 0 })
+                {
+                    var json = host.Capture(true, false, item, remaining);
+                    var state = host.ReadHostState(json, root.scene.name);
+                    var entry = state?.drops.Find(drop => drop.id == item.WorldId);
+                    if (state == null || item.Count != 7 || (entry?.count ?? 0) != remaining ||
+                        host.retired.ContainsKey(item.WorldId) != (remaining == 0))
+                        throw new InvalidOperationException("Ошибка снимка локального подбора");
+                }
+            }
+            finally
+            {
+                DestroyImmediate(item.gameObject);
+                DestroyImmediate(root);
+            }
+        }
+
         public static void CheckHostDrops()
         {
             var obj = new GameObject("Проверка восстановления стопок");

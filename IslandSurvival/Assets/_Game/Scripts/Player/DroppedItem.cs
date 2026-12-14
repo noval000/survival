@@ -40,11 +40,14 @@ namespace IslandSurvival.Player
                 var network=inventory.GetComponent<SandboxNetwork>();
                 return network&&network.RequestPickup(this,inventory);
             }
+            if (SandboxNetwork.RequestedMode == 1)
+            {
+                var host = inventory.GetComponent<DropPersistence>();
+                return host && host.TakeLocal(this, inventory);
+            }
             int taken = inventory.Add(Kind, Count, Durability);
             Count -= taken;
             if (Count == 0) { gameObject.SetActive(false); Destroy(gameObject); }
-            if (taken > 0 && SandboxNetwork.RequestedMode == 1)
-                inventory.GetComponent<DropPersistence>()?.SaveHostPickup(this);
             return taken > 0;
         }
     }
