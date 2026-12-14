@@ -21,6 +21,7 @@ namespace IslandSurvival.Player
         private void Update()
         {
             if(GamePause.Paused||!GetComponent<PlayerInventory>().SaveReady)return;
+            if(Health<=0){Respawn();return;}
             Hunger=Mathf.Max(0,Hunger-Time.deltaTime*.035f);
             Thirst=Mathf.Max(0,Thirst-Time.deltaTime*.055f);
             if(Hunger<=0||Thirst<=0)Health=Mathf.Max(0,Health-Time.deltaTime*.5f);
