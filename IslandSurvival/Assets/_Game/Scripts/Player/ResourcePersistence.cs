@@ -1,0 +1,103 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.IO;
+using System.Text;
+using UnityEngine;
+using UnityEngine.Networking;
+using IslandSurvival.UI;
+
+namespace IslandSurvival.Player
+{
+    public sealed class ResourcePersistence : MonoBehaviour
+    {
+        [Serializable] private class Entry {public string id;public int remaining;}
+        [Serializable] private class State {public string scene;public List<Entry> nodes=new List<Entry>();}
+        [Serializable] private class Snapshot {public long revision;public State payload;}
+        private readonly Dictionary<string,ResourceNode> nodes=new Dictionary<string,ResourceNode>();
+        private readonly Dictionary<string,int> initial=new Dictionary<string,int>();
+        private bool ready,busy,remote;
+        private long revision;
+        private float next;
+        private string lastLocal,lastRemote;
+        private string PathName=>Path.Combine(Application.persistentDataPath,"resources-"+(LocalSession.Active?LocalSession.PlayerId+"-":"")+gameObject.scene.name+".json");
+        private string Endpoint=>LocalSession.Url+"/v2/saves/test-island/resources";
+        public bool Ready=>ready;
+        private IEnumerator Start()
+        {
+            foreach(var node in FindObjectsByType<ResourceNode>(FindObjectsInactive.Include,FindObjectsSortMode.None))
+            {
+                if(node.gameObject.scene!=gameObject.scene)continue;
+                var p=node.transform.position;
+                string id=FormattableString.Invariant($"{(int)node.Kind}:{p.x:F3}:{p.y:F3}:{p.z:F3}");
+                if(nodes.ContainsKey(id)){Debug.LogError("Duplicate resource ID: "+id);yield break;}
+                nodes.Add(id,node);initial.Add(id,node.Remaining);
+            }
+            State state=null;
+            if(LocalSession.Active)
+            {
+                using(var req=UnityWebRequest.Get(Endpoint))
+                {
+                    req.timeout=8;req.SetRequestHeader("Authorization","Bearer "+LocalSession.Token);
+                    yield return req.SendWebRequest();
+                    if(req.result==UnityWebRequest.Result.Success)
+                    {
+                        try{var s=JsonUtility.FromJson<Snapshot>(req.downloadHandler.text);
+                            if(s!=null&&s.revision>0&&s.payload!=null&&s.payload.scene==gameObject.scene.name&&s.payload.nodes!=null){state=s.payload;revision=s.revision;remote=true;}
+                        }catch(Exception e){Debug.LogWarning(e.Message);}
+                    }
+                    else if(req.responseCode==404)remote=true;
+                }
+            }
+            if(state==null&&File.Exists(PathName))
+            {
+                try{state=JsonUtility.FromJson<State>(File.ReadAllText(PathName));}
+                catch(Exception e){Debug.LogError("Ошибка сохранения ресурсов: "+e.Message);yield break;}
+            }
+            if(state!=null)
+            {
+                if(state.scene!=gameObject.scene.name||state.nodes==null){Debug.LogError("Несовместимое сохранение ресурсов");yield break;}
+                foreach(var e in state.nodes)if(e!=null&&e.id!=null&&nodes.TryGetValue(e.id,out var node))node.RestoreRemaining(e.remaining);
+            }
+            ready=true;SaveLocal();
+        }
+        private string Capture()
+        {
+            var state=new State{scene=gameObject.scene.name};
+            foreach(var pair in nodes)if(pair.Value&&pair.Value.Remaining!=initial[pair.Key])state.nodes.Add(new Entry{id=pair.Key,remaining=pair.Value.Remaining});
+            state.nodes.Sort((a,b)=>string.CompareOrdinal(a.id,b.id));
+            return JsonUtility.ToJson(state);
+        }
+        private string SaveLocal()
+        {
+            if(!ready)return null;
+            string json=Capture();
+            if(json==lastLocal)return json;
+            try{File.WriteAllText(PathName+".tmp",json);if(File.Exists(PathName))File.Replace(PathName+".tmp",PathName,PathName+".bak");else File.Move(PathName+".tmp",PathName);lastLocal=json;return json;}
+            catch(Exception e){Debug.LogWarning("Ошибка записи ресурсов: "+e.Message);return null;}
+        }
+        private void Update()
+        {
+            if(!ready||Time.unscaledTime<next)return;
+            next=Time.unscaledTime+5;
+            string json=SaveLocal();
+            if(remote&&!busy&&json!=null&&json!=lastRemote)StartCoroutine(Push(json));
+        }
+        private IEnumerator Push(string json)
+        {
+            busy=true;
+            using(var req=new UnityWebRequest(Endpoint,"PUT"))
+            {
+                req.uploadHandler=new UploadHandlerRaw(Encoding.UTF8.GetBytes(JsonUtility.ToJson(new Snapshot{revision=revision,payload=JsonUtility.FromJson<State>(json)})));
+                req.downloadHandler=new DownloadHandlerBuffer();req.timeout=8;
+                req.SetRequestHeader("Content-Type","application/json");req.SetRequestHeader("Authorization","Bearer "+LocalSession.Token);
+                yield return req.SendWebRequest();
+                if(req.result==UnityWebRequest.Result.Success){var s=JsonUtility.FromJson<Snapshot>(req.downloadHandler.text);if(s!=null&&s.revision>revision){revision=s.revision;lastRemote=json;}}
+                else if(req.responseCode==409){remote=false;Debug.LogError("Конфликт сохранения ресурсов");}
+            }
+            busy=false;
+        }
+        private void OnApplicationPause(bool paused){if(paused)SaveLocal();}
+        private void OnApplicationQuit(){SaveLocal();}
+    }
+}
