@@ -21,49 +21,31 @@ namespace IslandSurvival.Player
             if (swinging && Time.time >= impactAt) Impact();
             if (!Application.isMobilePlatform && ((Keyboard.current != null && Keyboard.current.eKey.isPressed) || (Mouse.current != null && Mouse.current.leftButton.isPressed && Cursor.lockState == CursorLockMode.Locked))) Gather();
         }
-        private readonly Collider[] nearbyHits=new Collider[64];
-        private ResourceNode FindNearbyMineral()
-        {
-            var motor=GetComponent<CharacterController>();
-            if(!motor)return null;
-            var bounds=motor.bounds;
-            float radius=Mathf.Max(bounds.extents.x,bounds.extents.z);
-            Vector3 bottom=bounds.center-Vector3.up*Mathf.Max(0,bounds.extents.y-radius);
-            Vector3 top=bounds.center+Vector3.up*Mathf.Max(0,bounds.extents.y-radius);
-            int count=Physics.OverlapCapsuleNonAlloc(bottom,top,radius+.5f,nearbyHits,~0,QueryTriggerInteraction.Ignore);
-            ResourceNode best=null;
-            float bestDistance=float.PositiveInfinity;
-            for(int i=0;i<count;i++)
-            {
-                var collider=nearbyHits[i];
-                if(!collider||collider.transform.IsChildOf(transform))continue;
-                var node=collider.GetComponentInParent<ResourceNode>();
-                if(!node||node.Remaining<=0||(node.Kind!=ResourceKind.Stone&&node.Kind!=ResourceKind.IronOre))continue;
-                Vector3 axis=new Vector3(bounds.center.x,Mathf.Clamp(collider.bounds.center.y,bottom.y,top.y),bounds.center.z);
-                Vector3 point=collider.ClosestPoint(axis);
-                float distance=Vector3.Distance(axis,point);
-                if(distance>radius+.5f||distance>=bestDistance)continue;
-                if(distance>.01f&&Physics.Linecast(axis,point,out var obstruction,~0,QueryTriggerInteraction.Ignore)&&
-                    !obstruction.collider.transform.IsChildOf(transform)&&obstruction.collider.GetComponentInParent<ResourceNode>()!=node)continue;
-                best=node;bestDistance=distance;
-            }
-            return best;
-        }
         private ResourceNode FindTarget()
         {
             if (!view) return null;
             var ray = new Ray(view.transform.position, view.transform.forward);
-            if (Physics.Raycast(ray, out var hit, 4.5f, ~0, QueryTriggerInteraction.Ignore))
+            var hits=Physics.RaycastAll(ray,4.5f,~0,QueryTriggerInteraction.Ignore);
+            System.Array.Sort(hits,(a,b)=>a.distance.CompareTo(b.distance));
+            float limit=4.5f;
+            foreach(var hit in hits)
             {
-                var node = hit.collider.GetComponentInParent<ResourceNode>();
-                if (node && node.Remaining>0) return node;
-            }
-            if (Physics.SphereCast(ray, .22f, out hit, 4.5f, ~0, QueryTriggerInteraction.Ignore))
-            {
+                if(hit.collider.transform.IsChildOf(transform))continue;
                 var node=hit.collider.GetComponentInParent<ResourceNode>();
                 if(node&&node.Remaining>0)return node;
+                limit=hit.distance;
+                break;
             }
-            return FindNearbyMineral();
+            var candidates=Physics.SphereCastAll(ray,.25f,limit,~0,QueryTriggerInteraction.Ignore);
+            System.Array.Sort(candidates,(a,b)=>a.distance.CompareTo(b.distance));
+            foreach(var hit in candidates)
+            {
+                if(hit.collider.transform.IsChildOf(transform))continue;
+                var node=hit.collider.GetComponentInParent<ResourceNode>();
+                if(node&&node.Remaining>0)return node;
+                if(!(hit.collider is TerrainCollider))break;
+            }
+            return null;
         }
         public void Gather()
         {
@@ -81,7 +63,7 @@ namespace IslandSurvival.Player
                 if (inventory.TryDamageClaim(attackItem) || GetComponent<HouseBuilder>().TryDamageTarget(attackItem)) inventory.WearTool();
                 return;
             }
-            if (!pending.gameObject.activeInHierarchy || (FindTarget() != pending && FindNearbyMineral() != pending)) return;
+            if (!pending.gameObject.activeInHierarchy || FindTarget() != pending) return;
             var node = pending;
             if (!node || node.Remaining <= 0) return;
             int capacity = inventory.FreeFor(node.Kind);
