@@ -19,6 +19,46 @@ namespace IslandSurvival.Player
         [System.Serializable] private class PieceState { public int kind,rotation,tier,health; public float decayFraction; public Vector3 position; public bool open; public PlayerInventory.LockData lockData; }
         [System.Serializable] private class WorldDelta { public List<PieceState> upserts=new(); public List<string> removals=new(); }
         private string baseline;
+        private ResourcePersistence resources;
+        private string resourceBaseline;
+        private float nextResources;
+        private void ReceiveResources(ulong sender,FastBufferReader reader)
+        {
+            if(net.IsServer||sender!=NetworkManager.ServerClientId)return;
+            reader.ReadValueSafe(out string json);
+            if(!resources)resources=GetComponent<ResourcePersistence>();
+            if(!resources||!resources.Ready)return;
+            try{resources.ApplyNetworkResources(json,false);resourceBaseline=resources.NetworkResources();}
+            catch(System.Exception e){Debug.LogWarning("LAN resources: "+e.Message);}
+        }
+        private void ReceiveResourceChanges(ulong sender,FastBufferReader reader)
+        {
+            if(!net.IsServer)return;
+            reader.ReadValueSafe(out string json);
+            if(json.Length>120000||!resources||!resources.Ready)return;
+            try{resources.ApplyNetworkResources(json,true);PublishResources();}
+            catch(System.Exception e){Debug.LogWarning("LAN resources: "+e.Message);}
+        }
+        private void PublishResources()
+        {
+            resourceBaseline=resources.NetworkResources();
+            if(resourceBaseline==null)return;
+            foreach(var id in net.ConnectedClientsIds)
+                if(id!=net.LocalClientId)SendWorld("sandbox.resources",id,resourceBaseline);
+        }
+        private void TickResources()
+        {
+            if(Time.unscaledTime<nextResources)return;
+            nextResources=Time.unscaledTime+.5f;
+            if(!resources)resources=GetComponent<ResourcePersistence>();
+            if(!resources||!resources.Ready)return;
+            var current=resources.NetworkResources();
+            if(current==null)return;
+            if(net.IsServer){if(current!=resourceBaseline)PublishResources();return;}
+            if(resourceBaseline==null||current==resourceBaseline)return;
+            SendWorld("sandbox.resourceChanges",NetworkManager.ServerClientId,current);
+            resourceBaseline=current;
+        }
         private float nextWorld;
         private HouseBuilder builder;
         private bool worldReady;
@@ -87,6 +127,7 @@ namespace IslandSurvival.Player
         }
         private void ClientJoined(ulong id)
         {
+            if(net.IsServer&&id!=net.LocalClientId&&resources&&resources.Ready){var state=resources.NetworkResources();if(state!=null)SendWorld("sandbox.resources",id,state);}
             if(net.IsServer&&id!=net.LocalClientId&&builder){var json=builder.NetworkBuildings();if(json!=null)SendWorld("sandbox.world",id,json);}
         }
         private bool mapOpen;
@@ -147,6 +188,8 @@ namespace IslandSurvival.Player
                 net.CustomMessagingManager.RegisterNamedMessageHandler("sandbox.pose",Receive);
                 net.CustomMessagingManager.RegisterNamedMessageHandler("sandbox.world",ReceiveWorld);
                 net.CustomMessagingManager.RegisterNamedMessageHandler("sandbox.delta",ReceiveDelta);
+                net.CustomMessagingManager.RegisterNamedMessageHandler("sandbox.resources",ReceiveResources);
+                net.CustomMessagingManager.RegisterNamedMessageHandler("sandbox.resourceChanges",ReceiveResourceChanges);
                 net.OnClientConnectedCallback+=ClientJoined;
                 registered=true;
             }
@@ -181,6 +224,7 @@ namespace IslandSurvival.Player
             if(!registered||!net||!net.IsConnectedClient||Time.unscaledTime<next)return;
             next=Time.unscaledTime+.1f;
             TickWorld();
+            TickResources();
             if(net.IsServer)Broadcast(net.LocalClientId,transform.position,transform.rotation);
             else
             {
