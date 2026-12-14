@@ -1007,7 +1007,7 @@ namespace IslandSurvival.Player
                 throw new System.InvalidOperationException("Неверная публикация мира на границе лимита удалений LAN");
         }
 
-        private enum MixedChangeError { KeyConflict, ExcessHealth, FullDecay, NegativeDecay }
+        private enum MixedChangeError { KeyConflict, ExcessHealth, FullDecay, NegativeDecay, OpenFoundation, LockedFoundation }
 
         private void CheckHostMixedChanges(MixedChangeError error)
         {
@@ -1022,21 +1022,33 @@ namespace IslandSurvival.Player
             string survivor = delta.removals[last];
             delta.removals.RemoveAt(last);
             var remaining = initial[survivor];
-            if (remaining.tier != 1 || remaining.health != 250 || remaining.decayFraction != 0f)
+            if (remaining.tier != 1 || remaining.health != 250 || remaining.decayFraction != 0f ||
+                remaining.open || !string.IsNullOrEmpty(remaining.lockData?.owner))
                 throw new System.InvalidOperationException("Для проверки LAN нужен целый фундамент первого уровня");
 
-            var update = remaining;
+            // Keep the retry independent of the rejected reference-type payload.
+            var target = error == MixedChangeError.KeyConflict ? initial[delta.removals[last - 1]] : remaining;
+            var update = JsonUtility.FromJson<PieceState>(JsonUtility.ToJson(target));
             string failure;
             switch (error)
             {
                 case MixedChangeError.KeyConflict:
-                    update = initial[delta.removals[last - 1]];
                     update.health = 249;
                     failure = "Конфликт удаления и обновления";
                     break;
                 case MixedChangeError.ExcessHealth:
                     update.health = 251;
                     failure = "Прочность 251";
+                    break;
+                case MixedChangeError.OpenFoundation:
+                    update.open = true;
+                    update.health = 249;
+                    failure = "Открытый фундамент";
+                    break;
+                case MixedChangeError.LockedFoundation:
+                    update.lockData = new PlayerInventory.LockData { owner = "test", tier = 1, locked = true };
+                    update.health = 249;
+                    failure = "Замок на фундаменте";
                     break;
                 case MixedChangeError.FullDecay:
                 case MixedChangeError.NegativeDecay:
@@ -1071,9 +1083,10 @@ namespace IslandSurvival.Player
             if (publications != 1 || published != builder.NetworkBuildings() ||
                 !TryIndexBuildings(published, out var result, enforceSnapshotLimits: true) ||
                 result.Count != 1 || !result.TryGetValue(survivor, out var actual) ||
-                (checkDecay && (actual.decayFraction != .5f || actual.health != 250)) ||
+                actual.open || !string.IsNullOrEmpty(actual.lockData?.owner) ||
+                actual.decayFraction != (checkDecay ? .5f : 0f) || actual.health != (checkDecay ? 250 : 249) ||
                 JsonUtility.ToJson(actual) != JsonUtility.ToJson(remaining))
-                throw new System.InvalidOperationException("Неверный результат повтора смешанной дельты LAN");
+                throw new System.InvalidOperationException($"{failure}. Неверный результат повтора смешанной дельты LAN");
         }
 
         private static void CheckBuildingSync(GameObject root, HouseBuilder houses)
