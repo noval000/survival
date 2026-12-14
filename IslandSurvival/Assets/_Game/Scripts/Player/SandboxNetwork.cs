@@ -966,6 +966,47 @@ namespace IslandSurvival.Player
             worldReady = false;
         }
 
+        private void CheckHostRemovalLimit(string empty)
+        {
+            string before = builder.NetworkBuildings();
+            if (!TryIndexBuildings(before, out var initial, enforceSnapshotLimits: true) ||
+                initial.Count != MaxBuildingChanges || !HouseBuilder.IsValidBuildingSnapshot(before))
+                throw new System.InvalidOperationException("Некорректный исходный мир для проверки удалений LAN");
+
+            var delta = new WorldDelta();
+            delta.removals.AddRange(initial.Keys);
+            // Even a missing key consumes one operation on the wire.
+            string extra = Key(new PieceState { position = Vector3.left });
+            delta.removals.Add(extra);
+            string excess = JsonUtility.ToJson(delta);
+            if (initial.ContainsKey(extra) || !FitsWorldMessage(excess))
+                throw new System.InvalidOperationException("Не изолирован лимит числа удалений LAN");
+
+            int publications = 0;
+            string published = null;
+            void RecordPublication()
+            {
+                publications++;
+                published = builder.NetworkBuildings();
+            }
+
+            AcceptBuildingDelta(excess, RecordPublication);
+            if (publications != 0 || builder.NetworkBuildings() != before)
+                throw new System.InvalidOperationException("Превышение лимита удалений изменило мир LAN");
+
+            delta.removals.RemoveAt(MaxBuildingChanges);
+            delta.removals[MaxBuildingChanges - 1] = delta.removals[0];
+            AcceptBuildingDelta(JsonUtility.ToJson(delta), RecordPublication);
+            if (publications != 0 || builder.NetworkBuildings() != before)
+                throw new System.InvalidOperationException("Повтор ключа привёл к частичному удалению LAN");
+
+            delta.removals.Clear();
+            delta.removals.AddRange(initial.Keys);
+            AcceptBuildingDelta(JsonUtility.ToJson(delta), RecordPublication);
+            if (publications != 1 || published != empty || builder.NetworkBuildings() != empty)
+                throw new System.InvalidOperationException("Неверная публикация мира на границе лимита удалений LAN");
+        }
+
         private static void CheckBuildingSync(GameObject root, HouseBuilder houses)
         {
             int previousMode = RequestedMode;
@@ -991,6 +1032,7 @@ namespace IslandSurvival.Player
                 if (client.baseline != empty || client.MissingInitialState() != 0)
                     throw new System.InvalidOperationException("Потерян принятый снимок построек LAN");
 
+                houses.WithTestFoundations(MaxBuildingChanges, () => client.CheckHostRemovalLimit(empty));
                 int publications = 0;
                 client.AcceptBuildingDelta(JsonUtility.ToJson(new WorldDelta()), () => publications++);
                 if (publications != 0 || houses.NetworkBuildings() != empty)

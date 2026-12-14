@@ -293,7 +293,16 @@ namespace IslandSurvival.Player
         {
             placed.Remove(p);
             if (p.Root) inventory.ForgetLock(p.Root.gameObject);
-            if (p.Root) { p.Root.gameObject.SetActive(false); Destroy(p.Root.gameObject); }
+            if (!p.Root) return;
+            p.Root.gameObject.SetActive(false);
+#if UNITY_EDITOR
+            if (!Application.isPlaying)
+            {
+                DestroyImmediate(p.Root.gameObject);
+                return;
+            }
+#endif
+            Destroy(p.Root.gameObject);
         }
         private bool Supported(Placed p)
         {
@@ -828,6 +837,34 @@ namespace IslandSurvival.Player
         }
 
 #if UNITY_EDITOR
+        internal void WithTestFoundations(int count, System.Action check)
+        {
+            if (placed.Count != 0) throw new System.InvalidOperationException("Для проверки нужен пустой мир");
+            var previous = inventory;
+            var root = new GameObject("Проверка удаления построек LAN");
+            root.SetActive(false);
+            try
+            {
+                inventory = root.AddComponent<PlayerInventory>();
+                for (int i = 0; i < count; i++)
+                {
+                    var child = new GameObject("Фундамент").transform;
+                    child.SetParent(root.transform, false);
+                    child.position = Vector3.right * (3 * i);
+                    placed.Add(new Placed { Root = child, Position = child.position, Kind = Piece.Foundation });
+                }
+                check();
+            }
+            finally
+            {
+                foreach (var piece in placed)
+                    if (piece.Root && !piece.Root.IsChildOf(root.transform)) DestroyImmediate(piece.Root.gameObject);
+                placed.Clear();
+                inventory = previous;
+                DestroyImmediate(root);
+            }
+        }
+
         internal void WithConflictingBuildings(System.Action check)
         {
             var previous = inventory;
