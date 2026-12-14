@@ -106,7 +106,9 @@ namespace IslandSurvival.Player
             Vector3 velocity = (transform.right * move.x + transform.forward * move.y)
                 * (sprint ? sprintSpeed : walkSpeed);
             velocity.y = vertical;
-            motor.Move(velocity * Time.deltaTime);
+            float fallSpeed=vertical;
+            var collision=motor.Move(velocity * Time.deltaTime);
+            if(vitals&&(collision&CollisionFlags.Below)!=0&&fallSpeed<-12f)vitals.Health=Mathf.Max(0,vitals.Health-(-fallSpeed-12f)*4f);
         }
     }
 }
