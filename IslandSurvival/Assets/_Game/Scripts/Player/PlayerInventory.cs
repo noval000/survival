@@ -874,8 +874,38 @@ namespace IslandSurvival.Player
             float y = grid ? Screen.height / 2f - Cell * 2 + (index / 6) * Cell : Screen.height - Cell - 12;
             return new Rect(x, y, Cell - 3, Cell - 3);
         }
+        private bool grantOpen;
+        private Vector2 grantScroll;
+        private int grantQuantity=100;
+        private void DrawSandboxGrant()
+        {
+            if(SandboxNetwork.RequestedMode==0||!expanded||!saveReady){grantOpen=false;return;}
+            var rect=new Rect(Screen.width*.73f,Screen.height*.12f,Screen.width*.25f,Screen.height*.76f);
+            GUILayout.BeginArea(rect,GUI.skin.box);
+            if(GUILayout.Button(grantOpen?"Закрыть выдачу":"Выдать предметы",GUILayout.Height(36)))grantOpen=!grantOpen;
+            if(grantOpen)
+            {
+                GUILayout.Label("Количество: "+grantQuantity);
+                GUILayout.BeginHorizontal();
+                foreach(int n in new[]{1,10,100,1000})if(GUILayout.Button(n.ToString()))grantQuantity=n;
+                GUILayout.EndHorizontal();
+                grantScroll=GUILayout.BeginScrollView(grantScroll);
+                foreach(ResourceKind kind in System.Enum.GetValues(typeof(ResourceKind)))
+                {
+                    if(GUILayout.Button(ItemCatalog.Get(kind).Name+"  +"+Mathf.Min(grantQuantity,Limit(kind)),GUILayout.Height(36)))
+                    {
+                        int added=Add(kind,Mathf.Min(grantQuantity,Limit(kind)));
+                        inventoryMessage=added>0?"Получено: "+added:"Нет свободного места";
+                        SaveNow();
+                    }
+                }
+                GUILayout.EndScrollView();
+            }
+            GUILayout.EndArea();
+        }
         private void OnGUI()
         {
+            DrawSandboxGrant();
             if(GamePause.Paused)return;
             DrawClaimStatus();
             DrawLock();
