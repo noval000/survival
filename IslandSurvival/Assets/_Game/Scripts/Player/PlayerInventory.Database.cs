@@ -347,12 +347,19 @@ namespace IslandSurvival.Player
         }
 #endif
 
-        private void StopProfileSync()
+        private void BlockProfileSync()
         {
             databaseReady = false;
             profileConflict = true;
-            if (saveReady) SaveNow();
-            Debug.LogWarning("Конфликт профиля. Локальная копия сохранена, синхронизация остановлена.");
+        }
+
+        private void StopProfileSync()
+        {
+            BlockProfileSync();
+            bool saved = saveReady && SaveNow();
+            Debug.LogWarning(saved
+                ? "Конфликт профиля. Локальная копия сохранена, синхронизация остановлена."
+                : "Конфликт профиля. Синхронизация остановлена, записать локальную копию не удалось.");
         }
 
         private SaveData ReadProfile(Func<string, string> read, string path, out bool backup)

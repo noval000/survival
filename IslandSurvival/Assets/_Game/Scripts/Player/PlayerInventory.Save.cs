@@ -396,10 +396,32 @@ namespace IslandSurvival.Player
 
         internal PickupTransaction FindPickup(string endpoint)
         {
-            if (profileConflict) return null;
+            if (!saveReady || profileConflict) return null;
             foreach (var entry in pickups)
                 if (entry != null && entry.Endpoint == endpoint) return entry;
             return null;
+        }
+
+        internal PickupTransaction PickupToSend(string endpoint)
+        {
+            var pickup = FindPickup(endpoint);
+            return pickup != null && !pickup.Settled ? pickup : null;
+        }
+
+        internal bool CommitPickupAck(string endpoint, ulong owner, ulong sequence, int amount)
+            => ApplyPickupAck(endpoint, owner, sequence, amount, SaveNow);
+
+        private bool ApplyPickupAck(string endpoint, ulong owner, ulong sequence, int amount, Func<bool> save)
+        {
+            var receipt = FindPickup(endpoint);
+            if (receipt == null || receipt.Owner != owner || receipt.Overflow != amount) return false;
+            var settled = receipt.Copy();
+            if (!settled.Settle(sequence, amount)) return false;
+            int index = pickups.IndexOf(receipt);
+            pickups[index] = settled;
+            if (save()) return true;
+            pickups[index] = receipt;
+            return false;
         }
 
         internal bool BeginPickup(string endpoint, DroppedItem item, int capacity)
@@ -423,6 +445,7 @@ namespace IslandSurvival.Player
         private bool ApplyPickup(PickupTransaction request, ulong sequence, string id, ResourceKind kind,
             int count, int wear, Func<bool> save)
         {
+            if (request == null || request != FindPickup(request.Endpoint)) return false;
             var receipt = request.Copy();
             int index = pickups.IndexOf(request);
             if (index < 0 || !receipt.Complete(sequence, id, kind, count, wear)) return false;
@@ -457,6 +480,17 @@ namespace IslandSurvival.Player
                     counts = inventory.counts, durability = inventory.durability
                 });
                 string before = Snapshot();
+                bool UnexpectedSave() => throw new InvalidOperationException("Запись заблокированного подбора");
+                if (inventory.PickupToSend("test") != null ||
+                    inventory.ApplyPickup(request, 1, id, kind, 4, -1, UnexpectedSave))
+                    throw new InvalidOperationException("Выдача до загрузки профиля");
+                inventory.saveReady = true;
+                var sent = inventory.PickupToSend("test");
+                inventory.BlockProfileSync();
+                if (sent != request || inventory.PickupToSend("test") != null ||
+                    inventory.ApplyPickup(sent, 1, id, kind, 4, -1, UnexpectedSave) || Snapshot() != before)
+                    throw new InvalidOperationException("Запоздалая выдача после конфликта профиля");
+                inventory.profileConflict = false;
                 if (inventory.ApplyPickup(request, 1, id, kind, 4, -1, () => false) || Snapshot() != before)
                     throw new InvalidOperationException("Откат при ошибке записи");
 
@@ -467,6 +501,31 @@ namespace IslandSurvival.Player
                     !inventory.ApplyPickup(restored, 1, id, kind, 4, -1, () => { after = Snapshot(); return true; }))
                     throw new InvalidOperationException("Разрыв до записи");
 
+                var outstanding = inventory.PickupToSend("test");
+                if (outstanding == null || outstanding.Pending)
+                    throw new InvalidOperationException("Нет возврата после выдачи");
+                foreach (int amount in new[] { 0, 2, 4 })
+                {
+                    var open = outstanding.Copy();
+                    open.RecordOverflow(amount);
+                    inventory.pickups[0] = open;
+                    string waiting = Snapshot();
+                    inventory.BlockProfileSync();
+                    if (inventory.PickupToSend("test") != null ||
+                        inventory.ApplyPickupAck("test", 42, 1, amount, UnexpectedSave) || Snapshot() != waiting)
+                        throw new InvalidOperationException("Подтверждение после конфликта профиля");
+                    inventory.profileConflict = false;
+                    if (inventory.ApplyPickupAck("test", 43, 1, amount, UnexpectedSave) ||
+                        inventory.ApplyPickupAck("test", 42, 2, amount, UnexpectedSave) ||
+                        inventory.ApplyPickupAck("test", 42, 1, amount + 1, UnexpectedSave) ||
+                        inventory.ApplyPickupAck("test", 42, 1, amount, () => false) ||
+                        inventory.PickupToSend("test") != open || Snapshot() != waiting ||
+                        !inventory.ApplyPickupAck("test", 42, 1, amount, () => inventory.FindPickup("test").Settled) ||
+                        inventory.PickupToSend("test") != null ||
+                        inventory.ApplyPickupAck("test", 42, 1, amount, UnexpectedSave))
+                        throw new InvalidOperationException("Повтор подтверждения возврата");
+                }
+                inventory.pickups[0] = outstanding;
                 inventory.CheckProfileRecovery(before, after);
                 var saved = JsonUtility.FromJson<SaveData>(after);
                 inventory.pickups = saved.pickups;
@@ -478,7 +537,12 @@ namespace IslandSurvival.Player
                     inventory.Count(kind) != 4 || !receipt.Settle(1, 0) || receipt.Settle(1, 0))
                     throw new InvalidOperationException("Повтор после записи");
             }
-            finally { DestroyImmediate(root); }
+            finally
+            {
+                var inventory = root.GetComponent<PlayerInventory>();
+                if (inventory) inventory.saveReady = false;
+                DestroyImmediate(root);
+            }
         }
 #endif
 

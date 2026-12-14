@@ -302,7 +302,7 @@ namespace IslandSurvival.Player
                 return false;
             int capacity = Mathf.Min(1000, item.Count, inventory.FreeFor(item.Kind));
             if (!inventory.BeginPickup(pickupEndpoint, item, capacity)) return false;
-            SendPickup(inventory.FindPickup(pickupEndpoint));
+            SendPickup(inventory);
             return true;
         }
 
@@ -328,8 +328,10 @@ namespace IslandSurvival.Player
             return $"{high:x16}{low:x16}";
         }
 
-        private void SendPickup(PickupTransaction pickup)
+        private void SendPickup(PlayerInventory inventory)
         {
+            var pickup = inventory.PickupToSend(pickupEndpoint);
+            if (pickup == null) return;
             pickupDeadline = Time.unscaledTime + 3f;
             if (!pickup.Pending)
             {
@@ -388,7 +390,7 @@ namespace IslandSurvival.Player
             var pickup = inventory.FindPickup(pickupEndpoint);
             if (pickup == null || pickup.Owner != owner ||
                 !inventory.CommitPickup(pickup, sequence, id, kind, count, durability)) return;
-            SendPickup(inventory.FindPickup(pickupEndpoint));
+            SendPickup(inventory);
         }
 
         private void SendSettlement(ulong target, PickupTransaction pickup, string message)
@@ -435,9 +437,7 @@ namespace IslandSurvival.Player
             reader.ReadValueSafe(out int amount);
             var inventory = GetComponent<PlayerInventory>();
             if (!inventory || !inventory.SaveReady) return;
-            var pickup = inventory.FindPickup(pickupEndpoint);
-            if (pickup != null && pickup.Owner == owner && pickup.Overflow == amount && pickup.Settle(sequence, amount))
-                inventory.SaveForExit();
+            inventory.CommitPickupAck(pickupEndpoint, owner, sequence, amount);
         }
         private void PublishDrops()
         {
@@ -737,8 +737,7 @@ namespace IslandSurvival.Player
             if (!net.IsServer && InitialSyncReady && Time.unscaledTime >= pickupDeadline)
             {
                 var inventory = GetComponent<PlayerInventory>();
-                var pickup = inventory && inventory.SaveReady ? inventory.FindPickup(pickupEndpoint) : null;
-                if (pickup != null && !pickup.Settled) SendPickup(pickup);
+                if (inventory) SendPickup(inventory);
             }
             if(net.IsServer)Broadcast(net.LocalClientId,transform.position,transform.rotation,LocalHealth);
             else
