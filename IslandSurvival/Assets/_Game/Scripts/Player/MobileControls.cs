@@ -15,7 +15,7 @@ namespace IslandSurvival.Player
         private int moveId = -1, lookId = -1, sprintId = -1, attackId = -1;
         private Vector2 origin, movement;
         private bool active;
-        private float Radius => Screen.height * .09f;
+        private float Radius => Screen.height * .115f;
         private Vector2 Home => new Vector2(Screen.width * .15f, Screen.height * .22f);
         private Rect JumpRect => new Rect(Screen.width * .86f, Screen.height * .22f, Radius, Radius);
         private Rect SprintRect => new Rect(Screen.width * .74f, Screen.height * .12f, Radius, Radius);
@@ -65,6 +65,7 @@ namespace IslandSurvival.Player
                     if (inventory && inventory.HandleTouch(p)) continue;
                     var builder = GetComponent<HouseBuilder>();
                     if (builder && builder.HandleTouch(p)) continue;
+                    if (inventory && inventory.IsOpen) continue;
                     if (GatherRect.Contains(p)) { if (attackId < 0) attackId = id; }
                     else if (JumpRect.Contains(p)) player.Jump();
                     else if (SprintRect.Contains(p) && sprintId < 0) sprintId = id;
@@ -93,27 +94,46 @@ namespace IslandSurvival.Player
             player.SetSprint(sprintSeen);
         }
 
+        private Texture2D circle;
+        private GUIStyle actionLabel;
+        private Texture2D Circle()
+        {
+            if(circle) return circle;
+            const int size=128;
+            circle=new Texture2D(size,size,TextureFormat.RGBA32,false);
+            var pixels=new Color[size*size];
+            for(int y=0;y<size;y++) for(int x=0;x<size;x++)
+            {
+                float d=Vector2.Distance(new Vector2(x,y),new Vector2(63.5f,63.5f))/63.5f;
+                pixels[y*size+x]=new Color(1,1,1,Mathf.Clamp01((1-d)*size*.5f));
+            }
+            circle.SetPixels(pixels);circle.Apply(false,true);return circle;
+        }
+        private void OnDestroy(){if(circle) Destroy(circle);}
         private void OnGUI()
         {
             if (!active || (inventory && inventory.IsOpen)) return;
-            var previous = GUI.color;
-            GUI.color = new Color(1, 1, 1, .55f);
-            Vector2 center = moveId >= 0 ? origin : Home;
-            Draw(new Rect(center.x - Radius, center.y - Radius, Radius * 2, Radius * 2), "");
-            Vector2 knob = center + movement * Radius * .65f;
-            Draw(new Rect(knob.x - Radius * .35f, knob.y - Radius * .35f, Radius * .7f, Radius * .7f), "");
-            Draw(JumpRect, "ПРЫЖОК");
-            Draw(GatherRect, "УДАР");
-            Draw(SprintRect, "БЕГ");
-            GUI.color = Color.white;
-            GUI.Label(new Rect(Screen.width / 2f - 5, Screen.height / 2f - 10, 20, 20), "+");
-            GUI.color = previous;
+            Vector2 center=moveId>=0?origin:Home;
+            Draw(new Rect(center.x-Radius,center.y-Radius,Radius*2,Radius*2),"",false);
+            Vector2 knob=center+movement*Radius*.65f;
+            Draw(new Rect(knob.x-Radius*.35f,knob.y-Radius*.35f,Radius*.7f,Radius*.7f),"",moveId>=0);
+            Draw(JumpRect,"Прыжок",false);
+            Draw(GatherRect,"Удар",attackId>=0);
+            Draw(SprintRect,"Бег",sprintId>=0);
         }
-
-        private static void Draw(Rect rect, string label)
+        private void Draw(Rect rect,string label,bool pressed)
         {
-            rect.y = Screen.height - rect.y - rect.height;
-            GUI.Box(rect, label);
+            rect.y=Screen.height-rect.y-rect.height;
+            var old=GUI.color;
+            GUI.color=pressed?new Color(.83f,.59f,.30f,.85f):new Color(.75f,.78f,.77f,.48f);
+            GUI.DrawTexture(rect,Circle());
+            GUI.color=new Color(.08f,.11f,.12f,.72f);
+            GUI.DrawTexture(new Rect(rect.x+2,rect.y+2,rect.width-4,rect.height-4),Circle());
+            GUI.color=Color.white;
+            if(actionLabel==null) actionLabel=new GUIStyle(GUI.skin.label){alignment=TextAnchor.MiddleCenter,normal={textColor=Color.white}};
+            actionLabel.fontSize=Mathf.Max(12,Mathf.RoundToInt(rect.height*.20f));
+            GUI.Label(rect,label,actionLabel);
+            GUI.color=old;
         }
     }
 }
