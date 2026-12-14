@@ -15,6 +15,44 @@ namespace IslandSurvival.Player
         private float next;
         private readonly Dictionary<ulong,GameObject> peers=new();
         private bool registered;
+        private readonly Dictionary<ulong,Vector3> peerPositions=new();
+        private readonly Dictionary<ulong,Quaternion> peerRotations=new();
+        private void SmoothPeers()
+        {
+            float blend=1-Mathf.Exp(-15f*Time.unscaledDeltaTime);
+            foreach(var pair in peers)
+            {
+                if(!pair.Value||!peerPositions.TryGetValue(pair.Key,out var position)||!peerRotations.TryGetValue(pair.Key,out var rotation))continue;
+                var t=pair.Value.transform;
+                t.position=(t.position-position).sqrMagnitude>100f?position:Vector3.Lerp(t.position,position,blend);
+                t.rotation=Quaternion.Slerp(t.rotation,rotation,blend);
+            }
+        }
+        private void RemovePeer(ulong id)
+        {
+            if(peers.TryGetValue(id,out var avatar)&&avatar)Destroy(avatar);
+            peers.Remove(id);peerPositions.Remove(id);peerRotations.Remove(id);
+        }
+        private void PeerDisconnected(ulong id)
+        {
+            RemovePeer(id);
+            if(!net)return;
+            if(id==net.LocalClientId)
+            {
+                foreach(var key in new List<ulong>(peers.Keys))RemovePeer(key);
+                return;
+            }
+            if(!net.IsServer)return;
+            using var writer=new FastBufferWriter(16,Allocator.Temp);
+            writer.WriteValueSafe(id);
+            foreach(var client in net.ConnectedClientsIds)
+                if(client!=id&&client!=net.LocalClientId)net.CustomMessagingManager.SendNamedMessage("sandbox.leave",client,writer,NetworkDelivery.ReliableSequenced);
+        }
+        private void ReceiveLeave(ulong sender,FastBufferReader reader)
+        {
+            if(net.IsServer||sender!=NetworkManager.ServerClientId)return;
+            reader.ReadValueSafe(out ulong id);RemovePeer(id);
+        }
         private float nextRaid;
         private void ApplyRaidDamage(float damage)
         {
@@ -336,6 +374,8 @@ namespace IslandSurvival.Player
                 net.CustomMessagingManager.RegisterNamedMessageHandler("sandbox.stationDelta",ReceiveStationDelta);
                 net.CustomMessagingManager.RegisterNamedMessageHandler("sandbox.raidFx",ReceiveRaid);
                 net.CustomMessagingManager.RegisterNamedMessageHandler("sandbox.raidDamage",ReceiveRaidDamage);
+                net.CustomMessagingManager.RegisterNamedMessageHandler("sandbox.leave",ReceiveLeave);
+                net.OnClientDisconnectCallback+=PeerDisconnected;
                 net.OnClientConnectedCallback+=ClientJoined;
                 registered=true;
             }
@@ -345,7 +385,10 @@ namespace IslandSurvival.Player
             reader.ReadValueSafe(out ulong id);
             reader.ReadValueSafe(out Vector3 position);
             reader.ReadValueSafe(out Quaternion rotation);
+            if(float.IsNaN(position.sqrMagnitude)||float.IsInfinity(position.sqrMagnitude))return;
+            if(float.IsNaN(rotation.x)||float.IsNaN(rotation.y)||float.IsNaN(rotation.z)||float.IsNaN(rotation.w)||float.IsInfinity(rotation.x)||float.IsInfinity(rotation.y)||float.IsInfinity(rotation.z)||float.IsInfinity(rotation.w))return;
             if(net.IsServer)id=sender;
+            else if(sender!=NetworkManager.ServerClientId)return;
             if(id==net.LocalClientId)return;
             if(!peers.TryGetValue(id,out var avatar))
             {
@@ -353,8 +396,9 @@ namespace IslandSurvival.Player
                 Destroy(avatar.GetComponent<Collider>());
                 avatar.name="Игрок "+id;
                 peers[id]=avatar;
+                avatar.transform.SetPositionAndRotation(position+Vector3.up,rotation);
             }
-            avatar.transform.SetPositionAndRotation(position+Vector3.up,rotation);
+            peerPositions[id]=position+Vector3.up;peerRotations[id]=rotation;
             if(net.IsServer)Broadcast(id,position,rotation);
         }
         private void Broadcast(ulong id,Vector3 position,Quaternion rotation)
@@ -367,6 +411,7 @@ namespace IslandSurvival.Player
         }
         private void Update()
         {
+            SmoothPeers();
             if(!registered||!net||!net.IsConnectedClient||Time.unscaledTime<next)return;
             next=Time.unscaledTime+.1f;
             TickWorld();
@@ -397,7 +442,7 @@ namespace IslandSurvival.Player
         {
             if(mapTexture)Destroy(mapTexture);
             foreach(var avatar in peers.Values)if(avatar)Destroy(avatar);
-            if(net){net.Shutdown();Destroy(net.gameObject);}
+            if(net){net.OnClientDisconnectCallback-=PeerDisconnected;net.OnClientConnectedCallback-=ClientJoined;net.Shutdown();Destroy(net.gameObject);}
         }
     }
 }
