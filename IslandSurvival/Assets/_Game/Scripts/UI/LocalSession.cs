@@ -1,0 +1,12 @@
+namespace IslandSurvival.UI
+{
+    public static class LocalSession
+    {
+        public static string Url {get;private set;}
+        public static string PlayerId {get;private set;}
+        public static string Token {get;private set;}
+        public static bool Active => !string.IsNullOrEmpty(Token);
+        public static void Set(string url,string player,string token){Url=url;PlayerId=player;Token=token;}
+        public static void Clear(){Url=PlayerId=Token=null;}
+    }
+}
