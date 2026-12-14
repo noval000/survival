@@ -6,7 +6,8 @@ namespace IslandSurvival.Player
     // Runtime decoration only: never changes terrain, resource nodes or save identifiers.
     public sealed class IslandAtmosphere : MonoBehaviour
     {
-        private Material sky, previousSky;
+        private Material sky, previousSky, oceanMaterial, oldOcean;
+        private Renderer oceanRenderer;
         private Camera view;
         private Light sun;
         private Quaternion oldRotation;
@@ -32,6 +33,8 @@ namespace IslandSurvival.Player
             if(!sun)foreach(var light in FindObjectsByType<Light>(FindObjectsSortMode.None))if(light.type==LightType.Directional){sun=light;break;}
             if(sun){oldRotation=sun.transform.rotation;oldIntensity=sun.intensity;oldSunColor=sun.color;}
             oldAmbient=RenderSettings.ambientLight;oldFog=RenderSettings.fog;oldFogColor=RenderSettings.fogColor;oldDensity=RenderSettings.fogDensity;oldFogMode=RenderSettings.fogMode;
+            var ocean=GameObject.Find("Ocean");var oceanShader=Shader.Find("IslandSurvival/Ocean");
+            if(ocean&&oceanShader){oceanRenderer=ocean.GetComponent<Renderer>();if(oceanRenderer){oldOcean=oceanRenderer.sharedMaterial;oceanMaterial=new Material(oceanShader);oceanRenderer.sharedMaterial=oceanMaterial;}}
             initialized=true;
         }
         private void Update()
@@ -41,6 +44,7 @@ namespace IslandSurvival.Player
             float elevation=Mathf.Sin((clock-6)*Mathf.PI/12);
             float day=Mathf.SmoothStep(0,1,Mathf.InverseLerp(-.12f,.25f,elevation));
             weather=Mathf.SmoothStep(0,1,Mathf.InverseLerp(.45f,.8f,Mathf.PerlinNoise(clock*.24f,7.2f)));
+            if(oceanMaterial)oceanMaterial.SetFloat("_LightLevel",day*(1-weather*.4f));
             sky.SetFloat("_Daylight",day);sky.SetFloat("_Overcast",weather);
             if(sun){sun.transform.rotation=Quaternion.Euler((clock-6)*15,135,0);sun.intensity=oldIntensity*day*(1-weather*.55f);sun.color=Color.Lerp(new Color(1,.55f,.32f),Color.white,Mathf.Clamp01(elevation*3));}
             RenderSettings.ambientLight=Color.Lerp(new Color(.07f,.09f,.16f),oldAmbient,day);
@@ -50,6 +54,7 @@ namespace IslandSurvival.Player
         }
         private void OnDestroy()
         {
+            if(oceanMaterial){if(oceanRenderer)oceanRenderer.sharedMaterial=oldOcean;Destroy(oceanMaterial);}
             if(initialized){if(sun){sun.transform.rotation=oldRotation;sun.intensity=oldIntensity;sun.color=oldSunColor;}RenderSettings.ambientLight=oldAmbient;RenderSettings.fog=oldFog;RenderSettings.fogColor=oldFogColor;RenderSettings.fogDensity=oldDensity;RenderSettings.fogMode=oldFogMode;}
             if(!sky)return;
             if(RenderSettings.skybox==sky)RenderSettings.skybox=previousSky;
