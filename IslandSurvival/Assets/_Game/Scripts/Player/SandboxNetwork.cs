@@ -251,7 +251,7 @@ namespace IslandSurvival.Player
             }
             else if(sender==NetworkManager.ServerClientId)RaidEffects.Play(position,heavy);
         }
-        [System.Serializable] private class WorldState { public List<PieceState> pieces=new(); }
+        [System.Serializable] private class WorldState { public int version = 2; public List<PieceState> pieces=new(); }
         [System.Serializable] private class PieceState { public int kind,rotation,tier,health; public float decayFraction; public Vector3 position; public bool open; public PlayerInventory.LockData lockData; }
         [System.Serializable] private class WorldDelta { public List<PieceState> upserts=new(); public List<string> removals=new(); }
         private string baseline;
@@ -537,8 +537,9 @@ namespace IslandSurvival.Player
         private float nextWorld;
         private HouseBuilder builder;
         private bool worldReady;
-        private static string Key(PieceState p)=>FormattableKey(p);
-        private static string FormattableKey(PieceState p)=>System.FormattableString.Invariant($"{p.kind}:{p.rotation}:{p.position.x:F2}:{p.position.y:F2}:{p.position.z:F2}");
+        private static string Key(PieceState p) => BuildingKey(p.kind, p.rotation, p.position);
+        internal static string BuildingKey(int kind, int rotation, Vector3 position) =>
+            System.FormattableString.Invariant($"{kind}:{rotation}:{position.x:F2}:{position.y:F2}:{position.z:F2}");
         private static Dictionary<string,PieceState> Index(string json)
         {
             var result=new Dictionary<string,PieceState>();
@@ -582,29 +583,57 @@ namespace IslandSurvival.Player
         {
             if(net.IsServer||sender!=NetworkManager.ServerClientId)return;
             if(!builder)builder=GetComponent<HouseBuilder>();
-            if(!builder||builder.NetworkBuildings()==null)return;
-            reader.ReadValueSafe(out string json);
-            try{builder.ApplyNetworkBuildings(json);baseline=builder.NetworkBuildings();worldReady=baseline!=null;}
-            catch(System.Exception e){Debug.LogWarning("LAN world: "+e.Message);}
+            try
+            {
+                reader.ReadValueSafe(out string json);
+                AcceptBuildingSnapshot(json);
+            }
+            catch (System.Exception e) { Debug.LogWarning("LAN: ошибка снимка построек " + e.Message); }
         }
-        private void ReceiveDelta(ulong sender,FastBufferReader reader)
+
+        private void AcceptBuildingSnapshot(string json)
         {
-            if(!net.IsServer||!builder||!worldReady)return;
-            reader.ReadValueSafe(out string json);
-            if(json.Length>120000)return;
-            try{
-                var delta=JsonUtility.FromJson<WorldDelta>(json);
-                if(delta?.upserts==null||delta.removals==null||delta.upserts.Count+delta.removals.Count>MaxBuildingChanges)return;
-                var state=Index(builder.NetworkBuildings());
-                foreach(var key in delta.removals)if(key!=null)state.Remove(key);
-                foreach(var p in delta.upserts){
-                    if(p==null||p.kind<0||p.kind>4||p.rotation<0||p.rotation>3||p.tier<0||p.tier>4||float.IsNaN(p.position.sqrMagnitude)||float.IsInfinity(p.position.sqrMagnitude))return;
-                    state[Key(p)]=p;
-                }
-                if(state.Count>2000)return;
-                builder.ApplyNetworkBuildings(JsonUtility.ToJson(new WorldState{pieces=new List<PieceState>(state.Values)}));
-                PublishWorld();
-            }catch(System.Exception e){Debug.LogWarning("LAN: "+e.Message);}
+            if (!builder || !builder.ApplyNetworkBuildings(json)) return;
+            baseline = builder.NetworkBuildings();
+            worldReady = baseline != null;
+        }
+
+        private void ReceiveDelta(ulong sender, FastBufferReader reader)
+        {
+            if (!net.IsServer || !builder || !worldReady) return;
+            try
+            {
+                reader.ReadValueSafe(out string json);
+                AcceptBuildingDelta(json, PublishWorld);
+            }
+            catch (System.Exception e) { Debug.LogWarning("LAN: ошибка изменений построек " + e.Message); }
+        }
+
+        private void AcceptBuildingDelta(string json, System.Action publish)
+        {
+            if (!FitsWorldMessage(json)) return;
+            var delta = new WorldDelta { upserts = null, removals = null };
+            JsonUtility.FromJsonOverwrite(json, delta);
+            if (delta.upserts == null || delta.removals == null ||
+                delta.upserts.Count + delta.removals.Count > MaxBuildingChanges) return;
+            var state = Index(builder.NetworkBuildings());
+            var changed = new HashSet<string>();
+            foreach (var key in delta.removals)
+            {
+                if (string.IsNullOrEmpty(key) || !changed.Add(key)) return;
+                state.Remove(key);
+            }
+            foreach (var piece in delta.upserts)
+            {
+                if (piece == null || !float.IsFinite(piece.position.sqrMagnitude) ||
+                    !float.IsFinite(piece.decayFraction)) return;
+                string key = Key(piece);
+                if (!changed.Add(key)) return;
+                state[key] = piece;
+            }
+            if (state.Count > 2000 || changed.Count == 0) return;
+            var merged = new WorldState { pieces = new List<PieceState>(state.Values) };
+            if (builder.ApplyNetworkBuildings(JsonUtility.ToJson(merged))) publish();
         }
         private void TickWorld()
         {
@@ -726,6 +755,7 @@ namespace IslandSurvival.Player
             try
             {
                 houses.CheckBuildingLoad();
+                CheckBuildingSync(root, houses);
                 CheckAdmission(root, "ресурсы");
                 var nodes = root.AddComponent<ResourcePersistence>();
                 try
@@ -741,6 +771,48 @@ namespace IslandSurvival.Player
                 finally { DestroyImmediate(nodes); }
             }
             finally { DestroyImmediate(houses); }
+        }
+
+        private static void CheckBuildingSync(GameObject root, HouseBuilder houses)
+        {
+            int previousMode = RequestedMode;
+            var client = root.AddComponent<SandboxNetwork>();
+            try
+            {
+                RequestedMode = 2; // Keep the host save untouched.
+                client.builder = houses;
+                client.resourceBaseline = client.dropBaseline = client.stationBaseline = "{}";
+                string empty = houses.NetworkBuildings();
+                foreach (string invalid in new[] { "{}", "{\"version\":3,\"pieces\":[]}",
+                    "{\"version\":2,\"pieces\":[{\"kind\":99}]}", new string('я', MaxWorldBytes / 2 + 1) })
+                {
+                    client.AcceptBuildingSnapshot(invalid);
+                    if (client.baseline != null || client.MissingInitialState() != 1)
+                        throw new System.InvalidOperationException("Потерян запрос построек LAN");
+                }
+                client.AcceptBuildingSnapshot(empty);
+                if (client.baseline != empty || client.MissingInitialState() != 0)
+                    throw new System.InvalidOperationException("Не принят повторный снимок построек LAN");
+                client.AcceptBuildingSnapshot("{}");
+                if (client.baseline != empty || client.MissingInitialState() != 0)
+                    throw new System.InvalidOperationException("Потерян принятый снимок построек LAN");
+
+                int publications = 0;
+                var delta = new WorldDelta { upserts = { new PieceState { tier = 0, health = 51 } } };
+                client.AcceptBuildingDelta(JsonUtility.ToJson(delta), () => publications++);
+                if (publications != 0 || houses.NetworkBuildings() != empty)
+                    throw new System.InvalidOperationException("Опубликованы отклонённые постройки LAN");
+                delta.upserts.Clear();
+                delta.removals.Add(Key(new PieceState()));
+                client.AcceptBuildingDelta(JsonUtility.ToJson(delta), () => publications++);
+                if (publications != 1)
+                    throw new System.InvalidOperationException("Не опубликовано повторное удаление LAN");
+            }
+            finally
+            {
+                RequestedMode = previousMode;
+                DestroyImmediate(client);
+            }
         }
 
         private static void CheckResourceSync(GameObject root, ResourcePersistence store)
