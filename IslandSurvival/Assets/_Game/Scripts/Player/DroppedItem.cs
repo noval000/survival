@@ -32,6 +32,11 @@ namespace IslandSurvival.Player
         public bool Take(PlayerInventory inventory)
         {
             if (Expired || Count <= 0 || !inventory) return false;
+            if(SandboxNetwork.RequestedMode==2)
+            {
+                var network=inventory.GetComponent<SandboxNetwork>();
+                return network&&network.RequestPickup(this,inventory);
+            }
             int taken = inventory.Add(Kind, Count, Durability);
             Count -= taken;
             if (Count == 0) { gameObject.SetActive(false); Destroy(gameObject); }
