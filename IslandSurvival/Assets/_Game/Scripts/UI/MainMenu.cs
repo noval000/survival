@@ -14,7 +14,8 @@ namespace IslandSurvival.UI
         public Sprite background, logo;
         public string islandScene;
         private RectTransform safe;
-        private GameObject home, settings;
+        private GameObject home, settings, lan;
+        private InputField lanAddress;
         private Font font;
         private Rect lastSafe;
         private readonly Color ink = new Color(.09f,.11f,.12f,.94f);
@@ -43,8 +44,9 @@ namespace IslandSurvival.UI
             var brand=Panel(home.transform,"Logo",new Vector2(.035f,.64f),new Vector2(.32f,.96f),Color.white);
             brand.sprite=logo; brand.preserveAspect=true; brand.color=logo?Color.white:Color.clear;
             if(!logo) Label(brand.transform,"ISLAND SURVIVAL",64);
-            ButtonAt(home.transform,"ИГРАТЬ",.50f,gold,()=>{ if(Application.CanStreamedLevelBeLoaded(islandScene)) SceneManager.LoadScene(islandScene); else Debug.LogError("Island scene is not in build"); });
-            ButtonAt(home.transform,"СЕРВЕРЫ",.38f,ink,null);
+            ButtonAt(home.transform,"ИГРАТЬ",.50f,gold,()=>LaunchIsland(0));
+            ButtonAt(home.transform,"ПЕСОЧНИЦА / LAN",.38f,ink,()=>{home.SetActive(false);lan.SetActive(true);});
+            BuildLan();
             ButtonAt(home.transform,"НАСТРОЙКИ",.26f,ink,()=>ShowSettings(true));
             ButtonAt(home.transform,"ПРОФИЛЬ",.14f,ink,()=>{home.SetActive(false);auth.SetActive(true);});
             BuildAuth();
@@ -73,9 +75,9 @@ namespace IslandSurvival.UI
         private bool authBusy;
         [System.Serializable] private class Credentials {public string username,password;}
         [System.Serializable] private class SessionResponse {public string player_id,token;}
-        private InputField Field(string hint,float y,bool secret=false)
+        private InputField Field(string hint,float y,bool secret=false,Transform parent=null)
         {
-            var image=Panel(auth.transform,hint,new Vector2(.08f,y),new Vector2(.92f,y+.095f),new Color(.23f,.27f,.29f));
+            var image=Panel(parent?parent:auth.transform,hint,new Vector2(.08f,y),new Vector2(.92f,y+.095f),new Color(.23f,.27f,.29f));
             var field=image.gameObject.AddComponent<InputField>();
             Label(image.transform,"",30);
             var text=image.GetComponentInChildren<Text>();text.alignment=TextAnchor.MiddleLeft;
@@ -93,11 +95,29 @@ namespace IslandSurvival.UI
             var image=Panel(auth.transform,title,new Vector2(x,y),new Vector2(x+width,y+.10f),gold);
             Label(image.transform,title,32);image.gameObject.AddComponent<Button>().onClick.AddListener(action);
         }
+        private void LaunchIsland(int mode)
+        {
+            if(!Application.CanStreamedLevelBeLoaded(islandScene)){Debug.LogError("Island scene is not in build");return;}
+            if(mode!=0){string host=lanAddress.text.Trim();if(!System.Net.IPAddress.TryParse(host,out var ip)||ip.AddressFamily!=System.Net.Sockets.AddressFamily.InterNetwork){lanAddress.text="192.168.0.121";return;} IslandSurvival.Player.SandboxNetwork.RequestedAddress=host;PlayerPrefs.SetString("lan.address",host);PlayerPrefs.Save();}
+            IslandSurvival.Player.SandboxNetwork.RequestedMode=mode;
+            SceneManager.LoadScene(islandScene);
+        }
+        private void BuildLan()
+        {
+            lan=Panel(safe,"LAN",new Vector2(.20f,.08f),new Vector2(.80f,.92f),ink).gameObject;
+            Label(Panel(lan.transform,"Title",new Vector2(.05f,.82f),new Vector2(.95f,.98f),Color.clear).transform,"ПЕСОЧНИЦА / LAN",48);
+            Label(Panel(lan.transform,"Hint",new Vector2(.05f,.69f),new Vector2(.95f,.81f),Color.clear).transform,"IP MacBook • порт 7777",30);
+            lanAddress=Field("IP сервера",.56f,false,lan.transform);lanAddress.text=PlayerPrefs.GetString("lan.address","192.168.0.121");
+            ButtonAt(lan.transform,"Создать LAN",.40f,gold,()=>LaunchIsland(1));
+            ButtonAt(lan.transform,"Подключиться",.27f,gold,()=>LaunchIsland(2));
+            ButtonAt(lan.transform,"Назад",.10f,ink,()=>{lan.SetActive(false);home.SetActive(true);});
+            lan.SetActive(false);
+        }
         private void BuildAuth()
         {
             auth=Panel(safe,"Account",new Vector2(.20f,.06f),new Vector2(.80f,.94f),ink).gameObject;
             Label(Panel(auth.transform,"Title",new Vector2(.05f,.85f),new Vector2(.95f,.99f),Color.clear).transform,"ПРОФИЛЬ",48);
-            address=Field("Адрес сервера",.71f);address.text=PlayerPrefs.GetString("server.url","http://127.0.0.1:8010");
+            address=Field("Адрес сервера",.71f);address.text=PlayerPrefs.GetString("server.url","http://192.168.0.121:8010");
             username=Field("Логин",.58f);password=Field("Пароль",.45f,true);
             AuthButton("Войти",.08f,.30f,.40f,()=>StartCoroutine(Authenticate(false)));
             AuthButton("Регистрация",.52f,.30f,.40f,()=>StartCoroutine(Authenticate(true)));
