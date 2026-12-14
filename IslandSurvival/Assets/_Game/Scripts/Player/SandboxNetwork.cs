@@ -411,20 +411,8 @@ namespace IslandSurvival.Player
             reader.ReadValueSafe(out int amount);
             if (owner == 0 || (pickupOwners.TryGetValue(sender, out var bound) && bound != owner)) return;
             pickupOwners[sender] = owner;
-            var result = drops.GetResult(owner);
-            if (result == null || result.Sequence != sequence) return;
-            DroppedItem remainder = null;
-            if (result.Settled)
-            {
-                if (result.Overflow != amount) return;
-            }
-            else
-            {
-                if (!result.Settle(sequence, amount)) return;
-                if (amount > 0 && result.ExpiresAt > System.DateTimeOffset.UtcNow.ToUnixTimeSeconds())
-                    remainder = DroppedItem.Spawn(result.Position, result.Kind, amount, result.Durability, result.ExpiresAt);
-            }
-            if (!drops.StoreResult(result, remainder)) return;
+            var result = drops.CommitReturn(owner, sequence, amount);
+            if (result == null) return;
             if (amount > 0) PublishDrops();
             SendSettlement(sender, result, "sandbox.pickupAck3");
         }

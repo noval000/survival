@@ -151,6 +151,54 @@ namespace IslandSurvival.Player
             return SaveLocal() != null;
         }
 
+        internal PickupTransaction CommitReturn(ulong owner, ulong sequence, int amount)
+        {
+            if (!ready || SandboxNetwork.RequestedMode != 1) return null;
+            return CommitReturn(owner, sequence, amount, SaveLocal);
+        }
+
+        private PickupTransaction CommitReturn(ulong owner, ulong sequence, int amount, Func<string> save)
+        {
+            var original = GetResult(owner);
+            if (original == null || original.Sequence != sequence) return null;
+            if (original.Settled)
+                return original.Overflow == amount ? original : null;
+
+            var receipt = original.Copy();
+            if (!receipt.Settle(sequence, amount)) return null;
+
+            DroppedItem remainder = null;
+            bool committed = false;
+            try
+            {
+                if (amount > 0 && receipt.ExpiresAt > DateTimeOffset.UtcNow.ToUnixTimeSeconds())
+                {
+                    remainder = DroppedItem.Spawn(receipt.Position, receipt.Kind, amount,
+                        receipt.Durability, receipt.ExpiresAt);
+                    if (remainder.gameObject.scene != gameObject.scene)
+                        UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(remainder.gameObject, gameObject.scene);
+                }
+                // Capture the receipt and its stack in the same synchronous host snapshot.
+                pickupResults[owner] = receipt;
+                committed = save() != null;
+                return committed ? receipt : null;
+            }
+            finally
+            {
+                if (!committed)
+                {
+                    pickupResults[owner] = original;
+                    if (remainder)
+                    {
+                        // Destroy is deferred. Exclude the stack from same-frame retries immediately.
+                        remainder.gameObject.SetActive(false);
+                        if (Application.isPlaying) Destroy(remainder.gameObject);
+                        else DestroyImmediate(remainder.gameObject);
+                    }
+                }
+            }
+        }
+
         public void SaveHostPickup(DroppedItem item)
         {
             if(!ready || SandboxNetwork.RequestedMode!=1 || !item)return;
@@ -259,6 +307,65 @@ namespace IslandSurvival.Player
             catch(Exception e){Debug.LogWarning("Ошибка записи предметов: "+e.Message);return null;}
         }
 #if UNITY_EDITOR
+        public static void CheckReturnRecovery()
+        {
+            foreach (int amount in new[] { 0, 2, 4 })
+            {
+                var obj = new GameObject("Проверка записи возврата");
+                var host = obj.AddComponent<DropPersistence>();
+                var source = DroppedItem.Spawn(Vector3.zero, ResourceKind.Wood, 10, 37);
+                var created = new HashSet<string>();
+                try
+                {
+                    var grant = new PickupTransaction(7);
+                    if (!grant.Begin(1, source.WorldId, source.Kind, 4))
+                        throw new InvalidOperationException("Начало подбора");
+                    grant.Resolve(source);
+                    host.pickupResults[7] = grant;
+                    var baseline = Index(host.Capture(true));
+                    string saved = null;
+                    string CaptureAttempt(bool fail)
+                    {
+                        var json = host.Capture(true);
+                        var state = JsonUtility.FromJson<HostState>(json);
+                        var added = state.drops.FindAll(entry => !baseline.ContainsKey(entry.id));
+                        foreach (var entry in added) created.Add(entry.id);
+                        if (added.Count != (amount == 0 ? 0 : 1) ||
+                            (amount > 0 && (added[0].count != amount || added[0].kind != source.Kind ||
+                                added[0].durability != source.Durability || added[0].expiresAt != source.ExpiresAt)) ||
+                            !state.pickups[0].Settled || state.pickups[0].Overflow != amount)
+                            throw new InvalidOperationException("Остаток и квитанция в снимке");
+                        if (fail) return null;
+                        saved = json;
+                        return json;
+                    }
+
+                    if (host.CommitReturn(7, 1, amount, () => CaptureAttempt(true)) != null ||
+                        host.GetResult(7) != grant || grant.Settled || Index(host.Capture(true)).Count != baseline.Count)
+                        throw new InvalidOperationException("Откат после ошибки записи возврата");
+                    if (host.CommitReturn(7, 1, amount, () => CaptureAttempt(false)) == null || saved == null)
+                        throw new InvalidOperationException("Повтор записи возврата");
+
+                    var restored = JsonUtility.FromJson<HostState>(saved).pickups[0];
+                    host.pickupResults.Clear();
+                    host.pickupResults[restored.Owner] = restored;
+                    string UnexpectedWrite() => throw new InvalidOperationException("Повторная запись квитанции");
+                    if (host.CommitReturn(7, 1, amount, UnexpectedWrite) != restored ||
+                        host.CommitReturn(7, 1, amount + 1, UnexpectedWrite) != null ||
+                        host.CommitReturn(7, 2, amount, UnexpectedWrite) != null ||
+                        Index(host.Capture(true)).Count != baseline.Count + (amount == 0 ? 0 : 1))
+                        throw new InvalidOperationException("Повтор после потери подтверждения");
+                }
+                finally
+                {
+                    foreach (var item in FindObjectsByType<DroppedItem>(FindObjectsSortMode.None))
+                        if (created.Contains(item.WorldId)) DestroyImmediate(item.gameObject);
+                    DestroyImmediate(source.gameObject);
+                    DestroyImmediate(obj);
+                }
+            }
+        }
+
         public static void CheckPendingDrops()
         {
             var obj=new GameObject("Проверка очереди выбросов");
