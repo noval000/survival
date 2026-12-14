@@ -604,7 +604,7 @@ namespace IslandSurvival.Player
                     if(p.Kind==kind || ((kind==Piece.Wall || kind==Piece.Doorway) && (p.Kind==Piece.Wall || p.Kind==Piece.Doorway))) { valid=false; reason="Место занято"; }
                 }
             }
-            if(inventory.Count(ResourceKind.Wood)<Costs[selected]) { valid=false; reason="Недостаточно дерева"; }
+            if(SandboxNetwork.RequestedMode==0&&inventory.Count(ResourceKind.Wood)<Costs[selected]) { valid=false; reason="Недостаточно дерева"; }
             if(valid && !inventory.CanBuildAt(position)) { valid=false; reason="Нет права строительства"; }
             if(valid) reason="Можно строить";
             preview.transform.SetPositionAndRotation(position,Quaternion.Euler(0,angle*90,0));
@@ -725,13 +725,13 @@ namespace IslandSurvival.Player
         }
         private bool buildingsReady;
         private string BuildingPath => System.IO.Path.Combine(Application.persistentDataPath,
-            "buildings-" + (IslandSurvival.UI.LocalSession.Active ? IslandSurvival.UI.LocalSession.PlayerId + "-" : "") + gameObject.scene.name + ".json");
+            (SandboxNetwork.RequestedMode!=0?"sandbox-buildings-":"buildings-") + (IslandSurvival.UI.LocalSession.Active ? IslandSurvival.UI.LocalSession.PlayerId + "-" : "") + gameObject.scene.name + ".json");
         private long remoteRevision;
         private bool remoteReady,remoteBusy;
         private float nextRemoteSave;
         private string lastRemotePayload;
         [System.Serializable] private sealed class BuildingSnapshot {public long revision;public BuildingSave payload;}
-        private string RemoteEndpoint=>IslandSurvival.UI.LocalSession.Url+"/v2/saves/test-island/buildings";
+        private string RemoteEndpoint=>IslandSurvival.UI.LocalSession.Url+"/v2/saves/"+(SandboxNetwork.RequestedMode!=0?"sandbox-01":"test-island")+"/buildings";
         private IEnumerator LoadRemoteBuildings()
         {
             remoteBusy=true;
