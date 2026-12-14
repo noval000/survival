@@ -28,7 +28,12 @@ namespace IslandSurvival.Player
         private void Update()
         {
             if(Time.time<deadline)return;
-            if(builder)builder.DetonateRaid(transform.position,heavy);
+            if(builder)
+            {
+                builder.DetonateRaid(transform.position,heavy);
+                var network=builder.GetComponent<SandboxNetwork>();
+                if(network)network.SendRaidEffect(transform.position,heavy);
+            }
             RaidEffects.Play(transform.position,heavy);
             Destroy(gameObject);
         }
