@@ -15,6 +15,7 @@ public static class PickupTransactionChecks
         PlayerInventory.CheckPickupRecovery();
         PlayerInventory.CheckLocalHostRecovery();
         DropPersistence.CheckLocalHostCounts();
+        DropPersistence.CheckHostWorldRecovery();
         DropPersistence.CheckDropReplay();
         DropPersistence.CheckCreationRecovery();
         DropPersistence.CheckHostDrops();

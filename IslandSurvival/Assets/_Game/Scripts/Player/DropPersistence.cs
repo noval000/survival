@@ -44,23 +44,16 @@ namespace IslandSurvival.Player
                     else if(req.responseCode==404)remote=true;
                 }
             }
-            if(SandboxNetwork.RequestedMode!=2&&state==null&&File.Exists(PathName))
+            if (SandboxNetwork.RequestedMode != 2 && state == null)
             {
                 try
                 {
-                    var json=File.ReadAllText(PathName);
                     if (SandboxNetwork.RequestedMode == 1)
-                    {
-                        state = ReadHostState(json, gameObject.scene.name);
-                        if (state == null)
-                        {
-                            Debug.LogError("Повреждено сохранение предметов или журнал выдач хоста. Запись отключена.");
-                            yield break;
-                        }
-                    }
-                    else state = JsonUtility.FromJson<State>(json);
+                        state = LoadHostWorld(PathName, gameObject.scene.name);
+                    else if (File.Exists(PathName))
+                        state = JsonUtility.FromJson<State>(File.ReadAllText(PathName));
                 }
-                catch(Exception e){Debug.LogError("Ошибка сохранения предметов: "+e.Message);yield break;}
+                catch(Exception e){Debug.LogError("Ошибка загрузки предметов. Запись отключена. " + e.Message);yield break;}
             }
             if(state!=null)
             {
@@ -141,6 +134,42 @@ namespace IslandSurvival.Player
             var fields = System.Text.RegularExpressions.Regex.Matches(json, $@"""{name}""\s*:\s*(\[)?");
             present = fields.Count != 0;
             return !present || (fields.Count == 1 && fields[0].Groups[1].Success);
+        }
+
+        private static string ReadOptional(string path)
+        {
+            try { return File.ReadAllText(path); }
+            catch (FileNotFoundException) { return null; }
+        }
+
+        private HostState LoadHostWorld(string path, string sceneName)
+        {
+            string json = ReadOptional(path);
+            string hash = ReadOptional(path + ".hash");
+            bool repair = hash != null && (json == null || Hash128.Compute(json).ToString() != hash);
+            if (repair)
+            {
+                json = ReadOptional(path + ".bak");
+                if (json == null || Hash128.Compute(json).ToString() != hash)
+                    throw new InvalidDataException("Нет актуальной копии мира после подбора.");
+            }
+            if (json == null)
+            {
+                if (ReadOptional(path + ".bak") != null)
+                    throw new InvalidDataException("Актуальность копии мира неизвестна.");
+                return null;
+            }
+
+            var state = ReadHostState(json, sceneName);
+            if (state == null) throw new InvalidDataException("Повреждены предметы или журнал выдач хоста.");
+            if (repair)
+            {
+                File.WriteAllText(path + ".tmp", json);
+                if (File.Exists(path)) File.Replace(path + ".tmp", path, null);
+                else File.Move(path + ".tmp", path);
+            }
+            lastLocal = json;
+            return state;
         }
 
         private HostState ReadHostState(string json, string sceneName, long? timestamp = null)
@@ -460,15 +489,85 @@ namespace IslandSurvival.Player
         {
             try
             {
-                string path = PathName;
-                File.WriteAllText(path + ".tmp", json);
-                if (File.Exists(path)) File.Replace(path + ".tmp", path, path + ".bak");
-                else File.Move(path + ".tmp", path);
-                return true;
+                return WriteSnapshot(PathName, json, SandboxNetwork.RequestedMode == 1);
             }
             catch(Exception e){Debug.LogWarning("Ошибка записи предметов: "+e.Message);return false;}
         }
+
+        private static bool WriteSnapshot(string path, string json, bool host)
+        {
+            File.WriteAllText(path + ".tmp", json);
+            // A normal save rotates the previous world into .bak. Revoke recovery
+            // before replacement so a crash cannot authorize an older snapshot.
+            if (host) File.Delete(path + ".hash");
+            if (File.Exists(path)) File.Replace(path + ".tmp", path, path + ".bak");
+            else File.Move(path + ".tmp", path);
+            return true;
+        }
 #if UNITY_EDITOR
+        public static void CheckHostWorldRecovery()
+        {
+            string directory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(directory);
+            var root = new GameObject("Проверка копии мира хоста");
+            var item = DroppedItem.Spawn(Vector3.zero, ResourceKind.Wood, 7, -1);
+            try
+            {
+                var host = root.AddComponent<DropPersistence>();
+                string path = Path.Combine(directory, "sandbox-drops-test.json");
+                string scene = root.scene.name;
+                string before = host.Capture(true);
+                if (host.LoadHostWorld(path, scene) != null || !Index(before).ContainsKey(item.WorldId))
+                    throw new InvalidOperationException("Ошибка начального состояния мира");
+
+                void RejectStale()
+                {
+                    try
+                    {
+                        host.LoadHostWorld(path, scene);
+                        throw new InvalidOperationException("Принята устаревшая копия мира");
+                    }
+                    catch (InvalidDataException) { }
+                    if (host.Ready || host.SaveLocal() != null || File.ReadAllText(path + ".bak") != before)
+                        throw new InvalidOperationException("Изменена копия после отказа загрузки");
+                }
+
+                foreach (int remaining in new[] { 4, 0 })
+                {
+                    string after = host.Capture(true, false, item, remaining);
+                    File.WriteAllText(path + ".hash", Hash128.Compute(after).ToString());
+                    File.WriteAllText(path + ".bak", before);
+                    File.WriteAllText(path, "повреждено");
+                    RejectStale();
+                    File.WriteAllText(path + ".bak", after);
+                    foreach (string damaged in new[] { "повреждено", before, null })
+                    {
+                        if (damaged == null) File.Delete(path);
+                        else File.WriteAllText(path, damaged);
+                        var state = host.LoadHostWorld(path, scene);
+                        var entry = state.drops.Find(drop => drop.id == item.WorldId);
+                        if ((entry?.count ?? 0) != remaining ||
+                            host.retired.ContainsKey(item.WorldId) != (remaining == 0) ||
+                            File.ReadAllText(path) != after || File.ReadAllText(path + ".bak") != after)
+                            throw new InvalidOperationException("Откат подбора при восстановлении мира");
+                    }
+                }
+
+                WriteSnapshot(path, before, true);
+                if (File.Exists(path + ".hash") || host.LoadHostWorld(path, scene) == null)
+                    throw new InvalidOperationException("Ошибка смены снимка мира");
+                File.Delete(path);
+                File.WriteAllText(path + ".bak", before);
+                RejectStale();
+            }
+            finally
+            {
+                DestroyImmediate(item.gameObject);
+                DestroyImmediate(root);
+                Directory.Delete(directory, true);
+            }
+        }
+
         public static void CheckLocalHostCounts()
         {
             var root = new GameObject("Проверка локального подбора");

@@ -608,7 +608,10 @@ namespace IslandSurvival.Player
                 string.IsNullOrEmpty(record.player) || string.IsNullOrEmpty(record.world) ||
                 record.checksum != record.Checksum())
                 throw new InvalidDataException("Повреждён журнал локального подбора");
-            install(Path.Combine(Path.GetDirectoryName(profile), record.file), record.world, false);
+            string world = Path.Combine(Path.GetDirectoryName(profile), record.file);
+            install(world, record.world, true);
+            install(world + ".bak", record.world, true);
+            install(world + ".hash", Hash128.Compute(record.world).ToString(), true);
             // Neither profile copy may predate the debit once the journal is gone.
             // Keep the old backup until the primary is installed, including on replay.
             install(profile, record.player, true);
@@ -662,7 +665,7 @@ namespace IslandSurvival.Player
 #if UNITY_EDITOR
         public static void CheckLocalHostRecovery()
         {
-            foreach (int failedWrite in new[] { 1, 2, 3, 4 })
+            foreach (int failedWrite in new[] { 1, 2, 3, 4, 5, 6 })
             {
                 string directory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
                 Directory.CreateDirectory(directory);
@@ -681,7 +684,7 @@ namespace IslandSurvival.Player
                     {
                         if (++writes == failedWrite) throw new IOException("Сбой записи");
                         InstallSnapshot(path, json, keep);
-                        if (failedWrite == 4 && writes == 3) throw new IOException("Сбой перед очисткой");
+                        if (failedWrite == 6 && writes == 5) throw new IOException("Сбой перед очисткой");
                     }
                     try
                     {
@@ -695,7 +698,8 @@ namespace IslandSurvival.Player
                     ReplayHostPickup(profile, (_, _, _) => throw new InvalidOperationException("Повтор записи"));
                     if (File.Exists(profile + ".pickup") || File.ReadAllText(profile) != record.player ||
                         File.ReadAllText(world) != record.world || File.ReadAllText(profile + ".bak") != record.player ||
-                        File.ReadAllText(world + ".bak") != "before-world")
+                        File.ReadAllText(world + ".bak") != record.world ||
+                        File.ReadAllText(world + ".hash") != Hash128.Compute(record.world).ToString())
                         throw new InvalidOperationException("Ошибка восстановления локального подбора");
                 }
                 finally { Directory.Delete(directory, true); }
