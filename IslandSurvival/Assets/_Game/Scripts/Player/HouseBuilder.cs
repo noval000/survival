@@ -44,6 +44,8 @@ namespace IslandSurvival.Player
             }
             return null;
         }
+        private readonly Dictionary<int, Dictionary<Material,Mesh>> visualCache = new Dictionary<int, Dictionary<Material,Mesh>>();
+        private Mesh cubeMesh;
         private void ApplyTier(Placed p)
         {
             foreach(var renderer in p.Root.GetComponentsInChildren<Renderer>(true))
@@ -55,16 +57,24 @@ namespace IslandSurvival.Player
             if(previous){previous.gameObject.SetActive(false);Destroy(previous.gameObject);}
             var visual=new GameObject("TierVisual").transform;
             visual.SetParent(p.Root,false);
+            int key=(int)p.Kind*5+p.Tier;
+            if(visualCache.TryGetValue(key,out var cached))
+            {
+                AttachVisual(visual,cached);
+                return;
+            }
+            if(!cubeMesh)
+            {
+                var sample=GameObject.CreatePrimitive(PrimitiveType.Cube);
+                cubeMesh=sample.GetComponent<MeshFilter>().sharedMesh;
+                sample.SetActive(false);Destroy(sample);
+            }
+            var groups=new Dictionary<Material,List<CombineInstance>>();
             Material surface=p.Tier==0?twig:p.Tier==1?timber:p.Tier==2?stone:p.Tier==3?metal:concrete;
             void Part(Vector3 pos,Vector3 size,Material mat,float angle=0)
             {
-                var obj=GameObject.CreatePrimitive(PrimitiveType.Cube);
-                obj.transform.SetParent(visual,false);
-                obj.transform.localPosition=pos;obj.transform.localScale=size;
-                obj.transform.localRotation=Quaternion.Euler(0,0,angle);
-                obj.GetComponent<Collider>().enabled=false;
-                Destroy(obj.GetComponent<Collider>());
-                obj.GetComponent<Renderer>().sharedMaterial=mat;
+                if(!groups.TryGetValue(mat,out var parts))groups.Add(mat,parts=new List<CombineInstance>());
+                parts.Add(new CombineInstance { mesh=cubeMesh, transform=Matrix4x4.TRS(pos,Quaternion.Euler(0,0,angle),size) });
             }
             bool flat=p.Kind==Piece.Foundation||p.Kind==Piece.Roof;
             bool door=p.Kind==Piece.Door;
@@ -104,6 +114,26 @@ namespace IslandSurvival.Player
                     if(p.Tier==3)for(int i=0;i<5;i++)Part(new Vector3(0,height*(i+1)/6,.10f),new Vector3(width,.045f,.06f),frame);
                 }
                 if(door)Part(new Vector3(.45f,1.05f,.17f),new Vector3(.08f,.08f,.12f),trim);
+            }
+            var meshes=new Dictionary<Material,Mesh>();
+            foreach(var group in groups)
+            {
+                var mesh=new Mesh { name="Building "+key };
+                mesh.CombineMeshes(group.Value.ToArray(),true,true);
+                mesh.RecalculateBounds();
+                meshes.Add(group.Key,mesh);
+            }
+            visualCache.Add(key,meshes);
+            AttachVisual(visual,meshes);
+        }
+        private static void AttachVisual(Transform root,Dictionary<Material,Mesh> meshes)
+        {
+            foreach(var pair in meshes)
+            {
+                var obj=new GameObject("Surface");
+                obj.transform.SetParent(root,false);
+                obj.AddComponent<MeshFilter>().sharedMesh=pair.Value;
+                obj.AddComponent<MeshRenderer>().sharedMaterial=pair.Key;
             }
         }
         private void HammerAction(int action)
@@ -522,7 +552,7 @@ namespace IslandSurvival.Player
         }
         private void Place()
         {
-            if (menu || !Active || inventory.IsOpen) return;
+            if (!Active || maintenance || inventory.IsOpen) return;
             Refresh();
             if (!valid || !preview.activeSelf || !inventory.SpendWood(Costs[selected])) return;
             var root=Model((Piece)selected,false);
@@ -693,6 +723,7 @@ namespace IslandSurvival.Player
         {
             if(preview) Destroy(preview);
             Destroy(ghost);
+            foreach(var group in visualCache.Values)foreach(var mesh in group.Values)Destroy(mesh);
         }
     }
 
@@ -704,13 +735,21 @@ namespace IslandSurvival.Player
         private bool initialized;
         public bool IsOpen => open;
         private void Start() { if (!initialized) Initialize(false); }
-        public void Initialize(bool opened) { closed=transform.rotation; closedPosition=transform.position; initialized=true; open=false; if (opened) Toggle(); }
-        public void Toggle()
+        public void Initialize(bool opened) { closed=transform.rotation; closedPosition=transform.position; initialized=true; open=opened; angle=opened?90:0; ApplyAngle(); }
+        private float angle;
+        public void Toggle() { if(!initialized)Initialize(false); open=!open; }
+        private void Update()
         {
-            open=!open;
-            var hinge = closedPosition + closed * Vector3.left * .6f;
-            transform.rotation=closed*Quaternion.Euler(0,open?90:0,0);
-            transform.position=hinge + transform.rotation * Vector3.right * .6f;
+            float target=open?90:0;
+            if(Mathf.Approximately(angle,target))return;
+            angle=Mathf.MoveTowards(angle,target,Time.deltaTime*300f);
+            ApplyAngle();
+        }
+        private void ApplyAngle()
+        {
+            var hinge=closedPosition+closed*Vector3.left*.6f;
+            transform.rotation=closed*Quaternion.Euler(0,angle,0);
+            transform.position=hinge+transform.rotation*Vector3.right*.6f;
         }
     }
 }
