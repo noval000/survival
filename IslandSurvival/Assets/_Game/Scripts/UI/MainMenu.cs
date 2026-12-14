@@ -1,4 +1,7 @@
 using UnityEngine;
+using UnityEngine.Networking;
+using System.Collections;
+using System.Text;
 using UnityEngine.UI;
 using UnityEngine.SceneManagement;
 using UnityEngine.EventSystems;
@@ -43,7 +46,8 @@ namespace IslandSurvival.UI
             ButtonAt(home.transform,"ИГРАТЬ",.50f,gold,()=>{ if(Application.CanStreamedLevelBeLoaded(islandScene)) SceneManager.LoadScene(islandScene); else Debug.LogError("Island scene is not in build"); });
             ButtonAt(home.transform,"СЕРВЕРЫ",.38f,ink,null);
             ButtonAt(home.transform,"НАСТРОЙКИ",.26f,ink,()=>ShowSettings(true));
-            ButtonAt(home.transform,"ПРОФИЛЬ",.14f,ink,null);
+            ButtonAt(home.transform,"ПРОФИЛЬ",.14f,ink,()=>{home.SetActive(false);auth.SetActive(true);});
+            BuildAuth();
             var note=Panel(home.transform,"Note",new Vector2(.04f,.035f),new Vector2(.35f,.10f),ink);
             Label(note.transform,"Локальная игра • Альфа",28);
             settings=Panel(safe,"Settings",new Vector2(.25f,.18f),new Vector2(.75f,.82f),ink).gameObject;
@@ -62,6 +66,71 @@ namespace IslandSurvival.UI
             settings.SetActive(false);
             if(!FindFirstObjectByType<EventSystem>()) new GameObject("EventSystem",typeof(EventSystem),typeof(InputSystemUIInputModule));
             UpdateSafe();
+        }
+        private GameObject auth;
+        private InputField address,username,password;
+        private Text authStatus;
+        private bool authBusy;
+        [System.Serializable] private class Credentials {public string username,password;}
+        [System.Serializable] private class SessionResponse {public string player_id,token;}
+        private InputField Field(string hint,float y,bool secret=false)
+        {
+            var image=Panel(auth.transform,hint,new Vector2(.08f,y),new Vector2(.92f,y+.095f),new Color(.23f,.27f,.29f));
+            var field=image.gameObject.AddComponent<InputField>();
+            Label(image.transform,"",30);
+            var text=image.GetComponentInChildren<Text>();text.alignment=TextAnchor.MiddleLeft;
+            text.rectTransform.offsetMin=new Vector2(16,0);text.rectTransform.offsetMax=new Vector2(-16,0);
+            field.textComponent=text;
+            Label(image.transform,hint,30);
+            var placeholder=image.transform.GetChild(1).GetComponent<Text>();placeholder.color=new Color(.65f,.68f,.68f);
+            field.placeholder=placeholder;
+            field.contentType=secret?InputField.ContentType.Password:InputField.ContentType.Standard;
+            field.lineType=InputField.LineType.SingleLine;
+            return field;
+        }
+        private void AuthButton(string title,float x,float y,float width,UnityEngine.Events.UnityAction action)
+        {
+            var image=Panel(auth.transform,title,new Vector2(x,y),new Vector2(x+width,y+.10f),gold);
+            Label(image.transform,title,32);image.gameObject.AddComponent<Button>().onClick.AddListener(action);
+        }
+        private void BuildAuth()
+        {
+            auth=Panel(safe,"Account",new Vector2(.20f,.06f),new Vector2(.80f,.94f),ink).gameObject;
+            Label(Panel(auth.transform,"Title",new Vector2(.05f,.85f),new Vector2(.95f,.99f),Color.clear).transform,"ПРОФИЛЬ",48);
+            address=Field("Адрес сервера",.71f);address.text=PlayerPrefs.GetString("server.url","http://127.0.0.1:8010");
+            username=Field("Логин",.58f);password=Field("Пароль",.45f,true);
+            AuthButton("Войти",.08f,.30f,.40f,()=>StartCoroutine(Authenticate(false)));
+            AuthButton("Регистрация",.52f,.30f,.40f,()=>StartCoroutine(Authenticate(true)));
+            var status=Panel(auth.transform,"Status",new Vector2(.05f,.16f),new Vector2(.95f,.29f),Color.clear);
+            Label(status.transform,"",28);authStatus=status.GetComponentInChildren<Text>();
+            AuthButton("Назад",.08f,.035f,.40f,()=>{if(!authBusy){auth.SetActive(false);home.SetActive(true);}});
+            AuthButton("Выйти",.52f,.035f,.40f,()=>{if(!authBusy){LocalSession.Clear();authStatus.text="Сессия завершена";}});
+            auth.SetActive(false);
+        }
+        private IEnumerator Authenticate(bool register)
+        {
+            if(authBusy)yield break;
+            string url=address.text.Trim().TrimEnd('/');
+            if(!System.Uri.TryCreate(url,System.UriKind.Absolute,out var uri)||(uri.Scheme!="http"&&uri.Scheme!="https")){authStatus.text="Некорректный адрес";yield break;}
+            authBusy=true;authStatus.text="Подключение...";
+            using(var req=new UnityWebRequest(url+(register?"/v2/register":"/v2/login"),"POST"))
+            {
+                req.uploadHandler=new UploadHandlerRaw(Encoding.UTF8.GetBytes(JsonUtility.ToJson(new Credentials{username=username.text.Trim(),password=password.text})));
+                req.downloadHandler=new DownloadHandlerBuffer();req.SetRequestHeader("Content-Type","application/json");req.timeout=10;
+                yield return req.SendWebRequest();
+                if(req.result==UnityWebRequest.Result.Success)
+                {
+                    var session=JsonUtility.FromJson<SessionResponse>(req.downloadHandler.text);
+                    if(session!=null&&System.Guid.TryParse(session.player_id,out _)&&!string.IsNullOrEmpty(session.token))
+                    {
+                        LocalSession.Set(url,session.player_id,session.token);PlayerPrefs.SetString("server.url",url);PlayerPrefs.Save();
+                        password.text="";authStatus.text="Вход выполнен. Нажмите Назад, затем Играть.";
+                    }
+                    else authStatus.text="Некорректный ответ сервера";
+                }
+                else authStatus.text="Ошибка входа: "+req.responseCode+" "+req.error;
+            }
+            authBusy=false;
         }
         private void Update(){ if(safe && lastSafe!=Screen.safeArea) UpdateSafe(); }
         private void UpdateSafe(){ lastSafe=Screen.safeArea; safe.anchorMin=lastSafe.min/new Vector2(Screen.width,Screen.height); safe.anchorMax=lastSafe.max/new Vector2(Screen.width,Screen.height); safe.offsetMin=safe.offsetMax=Vector2.zero; }
