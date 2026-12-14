@@ -18,6 +18,8 @@ namespace IslandSurvival.Player
         {
             switch (kind)
             {
+                case ResourceKind.RaidGrenade: return new ItemDefinition("raid_grenade","Рейдовая граната",5);
+                case ResourceKind.RaidCharge: return new ItemDefinition("raid_charge","Заряд C4",3);
                 case ResourceKind.SleepingBag: return new ItemDefinition("sleeping_bag","Спальный мешок",1);
                 case ResourceKind.Berries: return new ItemDefinition("berries","Ягоды",20);
                 case ResourceKind.DrinkingWater: return new ItemDefinition("drinking_water","Питьевая вода",10);
@@ -80,6 +82,8 @@ namespace IslandSurvival.Player
         {
             switch (kind)
             {
+                case ResourceKind.RaidGrenade: return new CraftRecipe(kind,0,0,CraftStation.Forge,false,60f,100);
+                case ResourceKind.RaidCharge: return new CraftRecipe(kind,0,0,CraftStation.Forge,false,120f,300);
                 case ResourceKind.SleepingBag: return new CraftRecipe(kind,100,0,seconds:20f);
                 case ResourceKind.Bandage: return new CraftRecipe(kind,20,0,seconds:5f);
                 case ResourceKind.Furnace: return Furnace;
