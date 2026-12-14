@@ -16,6 +16,14 @@ namespace IslandSurvival.Player
         private bool oldFog;
         private FogMode oldFogMode;
         private float clock=8f;
+        private float worldHours=8f;
+        private bool networkClockReady;
+        public float WorldHours=>worldHours;
+        public void SetNetworkClock(float hours)
+        {
+            if(float.IsNaN(hours)||float.IsInfinity(hours)||hours<0||hours>1000000)return;
+            worldHours=hours;networkClockReady=true;
+        }
         private float weather;
         private bool initialized;
         private CameraClearFlags previousClear;
@@ -40,10 +48,12 @@ namespace IslandSurvival.Player
         private void Update()
         {
             if(!initialized)return;
-            clock=Mathf.Repeat(clock+Time.deltaTime*24f/3600f,24f);
+            if(SandboxNetwork.RequestedMode==0)worldHours+=Time.deltaTime*24f/3600f;
+            else if(SandboxNetwork.RequestedMode==1||networkClockReady)worldHours+=Time.unscaledDeltaTime*24f/3600f;
+            clock=Mathf.Repeat(worldHours,24f);
             float elevation=Mathf.Sin((clock-6)*Mathf.PI/12);
             float day=Mathf.SmoothStep(0,1,Mathf.InverseLerp(-.12f,.25f,elevation));
-            weather=Mathf.SmoothStep(0,1,Mathf.InverseLerp(.45f,.8f,Mathf.PerlinNoise(clock*.24f,7.2f)));
+            weather=Mathf.SmoothStep(0,1,Mathf.InverseLerp(.45f,.8f,Mathf.PerlinNoise(worldHours*.24f,7.2f)));
             if(oceanMaterial)oceanMaterial.SetFloat("_LightLevel",day*(1-weather*.4f));
             sky.SetFloat("_Daylight",day);sky.SetFloat("_Overcast",weather);
             if(sun){sun.transform.rotation=Quaternion.Euler((clock-6)*15,135,0);sun.intensity=oldIntensity*day*(1-weather*.55f);sun.color=Color.Lerp(new Color(1,.55f,.32f),Color.white,Mathf.Clamp01(elevation*3));}
