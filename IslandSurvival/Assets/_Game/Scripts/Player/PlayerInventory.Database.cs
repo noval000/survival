@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.IO;
 using System.Text;
 using UnityEngine;
@@ -75,7 +76,13 @@ namespace IslandSurvival.Player
         private static ProfileSource ChooseProfile(SaveData local, DatabaseSnapshot remote)
         {
             if (local == null) return ProfileSource.Remote;
-            if (OwnWrite(local, remote)) return ProfileSource.Accepted;
+            if (OwnWrite(local, remote))
+            {
+                // A retry shares its attempt ID with earlier snapshots of this revision.
+                if (PreservesPickups(remote.payload.pickups, local.pickups)) return ProfileSource.Accepted;
+                return PreservesPickups(local.pickups, remote.payload.pickups)
+                    ? ProfileSource.Remote : ProfileSource.Conflict;
+            }
             long revision = remote?.revision ?? 0;
             if (local.profileRevision == revision) return ProfileSource.Local;
             if (local.profileRevision > revision) return ProfileSource.Conflict;
@@ -103,6 +110,7 @@ namespace IslandSurvival.Player
             CheckPickupJournal(before, after);
             CheckBackupRecovery(before, after);
             CheckBackupSettlement(after);
+            CheckOwnWriteRecovery(before, after);
             Expect(ProfileSource.Conflict); // Legacy v1 with a different receipt.
             AcceptProfile(7, pending);
             StampProfile(pending);
@@ -175,6 +183,47 @@ namespace IslandSurvival.Player
             ValidateInventory(data);
         }
 
+        private void CheckOwnWriteRecovery(string before, string after)
+        {
+            var pending = JsonUtility.FromJson<SaveData>(before);
+            var open = JsonUtility.FromJson<SaveData>(after);
+            pending.profileRevision = open.profileRevision = 7;
+            pending.profileAttempt = open.profileAttempt = "retry";
+
+            void Expect(SaveData sent, SaveData payload, ProfileSource expected, SaveData live, bool accept)
+            {
+                var disk = ReadProfile(path => JsonUtility.ToJson(sent), "main", out bool backup);
+                var remote = ParseDatabaseProfile(JsonUtility.ToJson(
+                    new DatabaseSnapshot { revision = 8, payload = payload }));
+                if (backup || ChooseProfile(disk, remote) != expected ||
+                    CanAcceptRetry(disk, remote, live.pickups) != accept)
+                    throw new InvalidOperationException($"Ошибка сверки повторного PUT, ожидалось {expected}, принятие после 409 = {accept}");
+            }
+
+            Expect(pending, open, ProfileSource.Remote, pending, false);
+            Expect(open, pending, ProfileSource.Accepted, open, true);
+            foreach (int amount in new[] { 0, 2, 4 })
+            {
+                open.pickups[0].RecordOverflow(amount);
+                var closed = JsonUtility.FromJson<SaveData>(JsonUtility.ToJson(open));
+                var receipt = closed.pickups[0];
+                if (!receipt.Settle(receipt.Sequence, amount))
+                    throw new InvalidOperationException("Ошибка подготовки подтверждения PUT");
+
+                Expect(open, closed, ProfileSource.Remote, open, false);
+                Expect(open, closed, ProfileSource.Remote, closed, true);
+                Expect(closed, open, ProfileSource.Accepted, closed, true);
+                Expect(closed, open, ProfileSource.Accepted, open, false);
+                Expect(closed, closed, ProfileSource.Accepted, closed, true);
+                Expect(open, open, ProfileSource.Accepted, closed, true);
+                open.pickups[0].RecordOverflow(amount == 0 ? 1 : 0);
+                Expect(open, closed, ProfileSource.Conflict, open, false);
+                Expect(closed, open, ProfileSource.Conflict, closed, false);
+            }
+            pending.profileAttempt = "other";
+            Expect(pending, open, ProfileSource.Conflict, open, false);
+        }
+
         private void CheckBackupSettlement(string after)
         {
             foreach (int amount in new[] { 0, 2, 4 })
@@ -219,7 +268,7 @@ namespace IslandSurvival.Player
             string backupJson = JsonUtility.ToJson(pending);
             var disk = ReadProfile(path => path == "main" ? "{}" : backupJson, "main", out bool backup);
             if (!backup || !disk.pickups[0].Pending || ChooseBackup(disk, server) != ProfileSource.Remote ||
-                ChooseProfile(disk, server) != ProfileSource.Accepted)
+                ChooseProfile(disk, server) != ProfileSource.Remote)
                 throw new InvalidOperationException("Резервный запрос вытеснил выдачу");
             server.payload = pending;
             if (ChooseBackup(granted, server) != ProfileSource.Conflict)
@@ -281,22 +330,32 @@ namespace IslandSurvival.Player
             var prior = newer ? backup : remote.payload;
             var selected = newer ? remote.payload : backup;
             var source = newer ? ProfileSource.Remote : ProfileSource.Local;
-            if (prior.pickups == null) return source;
-            foreach (var old in prior.pickups)
+            return PreservesPickups(prior.pickups, selected.pickups) ? source : ProfileSource.Conflict;
+        }
+
+        private static bool PreservesPickups(List<PickupTransaction> prior, List<PickupTransaction> selected)
+        {
+            if (prior == null) return true;
+            foreach (var old in prior)
             {
-                if (old == null) return ProfileSource.Conflict;
-                var current = selected.pickups?.Find(entry => entry != null &&
+                if (old == null) return false;
+                var current = selected?.Find(entry => entry != null &&
                     entry.Endpoint == old.Endpoint && entry.Owner == old.Owner);
-                if (current == null || current.Sequence < old.Sequence) return ProfileSource.Conflict;
+                if (current == null || current.Sequence < old.Sequence) return false;
                 if (current.Sequence > old.Sequence) continue;
                 if (!current.Matches(old.Sequence, old.Id, old.Kind, old.Capacity) ||
                     (old.Settled && !current.Settled) ||
                     (!old.Pending && (current.Pending || old.Count != current.Count ||
                     old.Durability != current.Durability || old.Overflow != current.Overflow)))
-                    return ProfileSource.Conflict;
+                    return false;
             }
-            return source;
+            return true;
         }
+
+        // A 409 must never restore over live slots. Progress may continue during both requests.
+        private static bool CanAcceptRetry(SaveData sent, DatabaseSnapshot remote, List<PickupTransaction> live) =>
+            OwnWrite(sent, remote) && PreservesPickups(sent.pickups, live) &&
+            PreservesPickups(remote.payload.pickups, live);
 
         private void LoadProfile(DatabaseSnapshot remote, bool online)
         {
@@ -475,7 +534,7 @@ namespace IslandSurvival.Player
                     try
                     {
                         var remote = ParseDatabaseProfile(request.downloadHandler.text);
-                        if (OwnWrite(sent, remote))
+                        if (CanAcceptRetry(sent, remote, pickups))
                         {
                             AcceptProfile(remote.revision, remote.payload);
                             SaveNow();
