@@ -442,7 +442,7 @@ namespace IslandSurvival.Player
             BuildingMaterials.Apply(stone,2);
             BuildingMaterials.Apply(metal,3);
             BuildingMaterials.Apply(concrete,4);
-            if(IslandSurvival.UI.LocalSession.Active)StartCoroutine(LoadRemoteBuildings());else LoadBuildings();
+            if(SandboxNetwork.RequestedMode==2)buildingsReady=true;else if(SandboxNetwork.RequestedMode==0&&IslandSurvival.UI.LocalSession.Active)StartCoroutine(LoadRemoteBuildings());else LoadBuildings();
         }
         private void Toggle()
         {
@@ -809,11 +809,8 @@ namespace IslandSurvival.Player
             }
             catch (System.Exception e) { Debug.LogError("Ошибка загрузки построек: " + e.Message); }
         }
-        public void SaveBuildings()
+        private BuildingSave CaptureBuildings()
         {
-            if (!buildingsReady) return;
-            try
-            {
                 var data = new BuildingSave();
                 foreach (var p in placed)
                 {
@@ -822,6 +819,36 @@ namespace IslandSurvival.Player
                     data.pieces.Add(new BuildingRecord { kind = (int)p.Kind, position = p.Position,
                         rotation = p.Rotation, tier = p.Tier, health = p.Health, decayFraction = p.DecayFraction, open = door && door.IsOpen, lockData = inventory.GetLock(p.Root.gameObject) });
                 }
+
+            return data;
+        }
+        public string NetworkBuildings() => buildingsReady ? JsonUtility.ToJson(CaptureBuildings()) : null;
+        public void ApplyNetworkBuildings(string json)
+        {
+            if(!buildingsReady)return;
+            var data=JsonUtility.FromJson<BuildingSave>(json);
+            if(data==null||data.pieces==null||data.pieces.Count>2000)return;
+            foreach(var r in data.pieces)
+                if(r==null||r.kind<0||r.kind>=Costs.Length||r.rotation<0||r.rotation>3||float.IsNaN(r.position.sqrMagnitude)||float.IsInfinity(r.position.sqrMagnitude))return;
+            foreach(var p in placed.ToArray())RemovePiece(p);
+            foreach(var record in data.pieces)
+            {
+                var root=Model((Piece)record.kind,false);
+                root.transform.SetPositionAndRotation(record.position,Quaternion.Euler(0,record.rotation*90,0));
+                var door=root.GetComponent<WoodDoor>();
+                if(door){door.Initialize(record.open);inventory.RestoreLock(root,record.lockData);}
+                int tier=Mathf.Clamp(record.tier,0,4);
+                var piece=new Placed{Kind=(Piece)record.kind,Position=record.position,Rotation=record.rotation,Root=root.transform,Tier=tier,Health=Mathf.Clamp(record.health,1,MaxHealth[tier])};
+                placed.Add(piece);ApplyTier(piece);
+            }
+            if(SandboxNetwork.RequestedMode==1)SaveBuildings();
+        }
+        public void SaveBuildings()
+        {
+            if (!buildingsReady || SandboxNetwork.RequestedMode==2) return;
+            try
+            {
+                var data = CaptureBuildings();
                 string temp = BuildingPath + ".tmp";
                 System.IO.File.WriteAllText(temp, JsonUtility.ToJson(data));
                 if (System.IO.File.Exists(BuildingPath))
