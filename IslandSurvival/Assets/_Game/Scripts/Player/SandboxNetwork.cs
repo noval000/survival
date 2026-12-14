@@ -1139,7 +1139,7 @@ namespace IslandSurvival.Player
                     throw new System.InvalidOperationException($"{failure}. При повторе LAN искажена запись {Key(expected)}");
         }
 
-        private enum BuildingRetry { Single, Accumulate, Undo }
+        private enum BuildingRetry { Single, Accumulate, Undo, HostConflict }
 
         private void CheckMixedBuildingRoundTrip(BuildingRetry retry)
         {
@@ -1281,29 +1281,57 @@ namespace IslandSurvival.Player
                 }
 
                 var pendingUpdate = retained;
-                if (retry == BuildingRetry.Undo)
+                if (retry == BuildingRetry.Undo || retry == BuildingRetry.HostConflict)
                 {
-                    // Undo both edits and the removal offline, in a different order from the host.
                     expected = JsonUtility.FromJson<WorldState>(synchronized);
-                    expected.pieces.Reverse();
-                    string restored = JsonUtility.ToJson(expected);
-                    if (restored == synchronized || !removed.Remove(Key(added)) ||
-                        !builder.ApplyNetworkBuildings(restored) || builder.NetworkBuildings() != restored)
-                        throw new System.InvalidOperationException("Не восстановлены постройки после отмены правок LAN");
+                    if (!removed.Remove(Key(added)))
+                        throw new System.InvalidOperationException("Не найдено локальное удаление LAN");
 
-                    captureWorldMessage = connectedCapture;
+                    string restored;
+                    if (retry == BuildingRetry.HostConflict)
+                    {
+                        // The host changed the same foundation while the client was offline.
+                        var remote = expected.pieces.Find(piece => Key(piece) == Key(retained));
+                        if (remote == null)
+                            throw new System.InvalidOperationException("Нет спорного фундамента у хоста LAN");
+                        remote.decayFraction = .125f;
+                        remote.health = 251;
+                        captureWorldMessage = connectedCapture;
+                        AcceptBuildingSnapshot(JsonUtility.ToJson(expected));
+                        if (baseline != synchronized || builder.NetworkBuildings() != next ||
+                            !worldReady || MissingInitialState() != 0 || sent != 1)
+                            throw new System.InvalidOperationException("Повреждённый снимок сбросил ожидающие правки LAN");
+
+                        remote.health = 244;
+                        restored = JsonUtility.ToJson(expected);
+                        AcceptBuildingSnapshot(restored);
+                        if (baseline != restored || builder.NetworkBuildings() != restored || sent != 1)
+                            throw new System.InvalidOperationException("Конфликт построек LAN не разрешён в пользу хоста");
+                        synchronized = restored;
+                    }
+                    else
+                    {
+                        // Undo both edits and the removal offline, in a different order from the host.
+                        expected.pieces.Reverse();
+                        restored = JsonUtility.ToJson(expected);
+                        if (restored == synchronized || !builder.ApplyNetworkBuildings(restored) ||
+                            builder.NetworkBuildings() != restored)
+                            throw new System.InvalidOperationException("Не восстановлены постройки после отмены правок LAN");
+                        captureWorldMessage = connectedCapture;
+                    }
+
                     for (int tick = 0; tick < 2; tick++)
                     {
                         SendBuildingChanges(builder.NetworkBuildings());
                         if (sent != 1 || baseline != restored || !worldReady || MissingInitialState() != 0 ||
                             builder.NetworkBuildings() != restored)
-                            throw new System.InvalidOperationException("Ошибка синхронизации после отмены правок LAN");
+                            throw new System.InvalidOperationException("Ошибка синхронизации после восстановления построек LAN");
                     }
 
                     // Edit the restored foundation to catch a stale removal in the next delta.
                     pendingUpdate = expected.pieces.Find(piece => Key(piece) == Key(added));
                     if (pendingUpdate == null)
-                        throw new System.InvalidOperationException("После отмены отсутствует фундамент LAN");
+                        throw new System.InvalidOperationException("После восстановления отсутствует фундамент LAN");
                     pendingUpdate.health = 245;
                     if (!builder.ApplyNetworkBuildings(JsonUtility.ToJson(expected)))
                         throw new System.InvalidOperationException("Не изменён восстановленный фундамент LAN");
@@ -1368,7 +1396,7 @@ namespace IslandSurvival.Player
                     throw new System.InvalidOperationException("Потерян принятый снимок построек LAN");
 
                 foreach (int count in new[] { 3, MaxBuildingChanges })
-                foreach (var retry in new[] { BuildingRetry.Single, BuildingRetry.Accumulate, BuildingRetry.Undo })
+                foreach (var retry in new[] { BuildingRetry.Single, BuildingRetry.Accumulate, BuildingRetry.Undo, BuildingRetry.HostConflict })
                 {
                     houses.WithTestFoundations(count, () => client.CheckMixedBuildingRoundTrip(retry));
                     if (houses.NetworkBuildings() != empty || client.baseline != empty)
