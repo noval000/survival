@@ -723,9 +723,10 @@ namespace IslandSurvival.Player
         private sealed class BuildingSave
         {
             public int version = 2;
-            public List<BuildingRecord> pieces = new List<BuildingRecord>();
+            public List<BuildingRecord> pieces;
         }
         private bool buildingsReady;
+        public bool Ready => buildingsReady;
         private string BuildingPath => System.IO.Path.Combine(Application.persistentDataPath,
             (SandboxNetwork.RequestedMode!=0?"sandbox-buildings-":"buildings-") + (IslandSurvival.UI.LocalSession.Active ? IslandSurvival.UI.LocalSession.PlayerId + "-" : "") + gameObject.scene.name + ".json");
         private long remoteRevision;
@@ -784,36 +785,58 @@ namespace IslandSurvival.Player
         {
             try
             {
-                if (System.IO.File.Exists(BuildingPath))
-                {
-                    var data = JsonUtility.FromJson<BuildingSave>(System.IO.File.ReadAllText(BuildingPath));
-                    if (data == null || (data.version != 1 && data.version != 2) || data.pieces == null)
-                        throw new System.IO.InvalidDataException("Invalid buildings save");
-                    foreach (var record in data.pieces)
-                        if (record == null || record.kind < 0 || record.kind >= Costs.Length ||
-                            record.rotation < 0 || record.rotation > 3 ||
-                            float.IsNaN(record.position.sqrMagnitude) || float.IsInfinity(record.position.sqrMagnitude))
-                            throw new System.IO.InvalidDataException("Invalid building record");
-                    foreach (var record in data.pieces)
-                    {
-                        var root = Model((Piece)record.kind, false);
-                        root.transform.SetPositionAndRotation(record.position, Quaternion.Euler(0, record.rotation * 90, 0));
-                        var door = root.GetComponent<WoodDoor>();
-                        if (door) { door.Initialize(record.open); inventory.RestoreLock(root, record.lockData); }
-                        int tier = data.version == 1 ? 1 : Mathf.Clamp(record.tier, 0, 4);
-                        var piece = new Placed { Kind = (Piece)record.kind, Position = record.position,
-                            Rotation = record.rotation, Root = root.transform, Tier = tier, DecayFraction = float.IsNaN(record.decayFraction) || float.IsInfinity(record.decayFraction) ? 0 : Mathf.Clamp(record.decayFraction, 0, .999999f), Health = data.version == 1 ? 250 : Mathf.Clamp(record.health, 1, MaxHealth[tier]) };
-                        placed.Add(piece);
-                        ApplyTier(piece);
-                    }
-                }
-                buildingsReady = true;
+                RestoreBuildings(SandboxNetwork.RequestedMode == 1
+                    ? SandboxNetwork.ReadHostFile(BuildingPath)
+                    : System.IO.File.Exists(BuildingPath) ? System.IO.File.ReadAllText(BuildingPath) : null);
             }
             catch (System.Exception e) { Debug.LogError("Ошибка загрузки построек: " + e.Message); }
         }
+        private void RestoreBuildings(string json)
+        {
+            if (json != null)
+            {
+                var data = new BuildingSave { version = 0 };
+                JsonUtility.FromJsonOverwrite(json, data);
+                if ((data.version != 1 && data.version != 2) || data.pieces == null)
+                    throw new System.IO.InvalidDataException("Invalid buildings save");
+                foreach (var record in data.pieces)
+                    if (record == null || record.kind < 0 || record.kind >= Costs.Length ||
+                        record.rotation < 0 || record.rotation > 3 ||
+                        float.IsNaN(record.position.sqrMagnitude) || float.IsInfinity(record.position.sqrMagnitude))
+                        throw new System.IO.InvalidDataException("Invalid building record");
+                foreach (var record in data.pieces)
+                {
+                    var root = Model((Piece)record.kind, false);
+                    root.transform.SetPositionAndRotation(record.position, Quaternion.Euler(0, record.rotation * 90, 0));
+                    var door = root.GetComponent<WoodDoor>();
+                    if (door) { door.Initialize(record.open); inventory.RestoreLock(root, record.lockData); }
+                    int tier = data.version == 1 ? 1 : Mathf.Clamp(record.tier, 0, 4);
+                    var piece = new Placed { Kind = (Piece)record.kind, Position = record.position,
+                        Rotation = record.rotation, Root = root.transform, Tier = tier, DecayFraction = float.IsNaN(record.decayFraction) || float.IsInfinity(record.decayFraction) ? 0 : Mathf.Clamp(record.decayFraction, 0, .999999f), Health = data.version == 1 ? 250 : Mathf.Clamp(record.health, 1, MaxHealth[tier]) };
+                    placed.Add(piece);
+                    ApplyTier(piece);
+                }
+            }
+            buildingsReady = true;
+        }
+
+#if UNITY_EDITOR
+        internal void CheckBuildingLoad()
+        {
+            foreach (string json in new[] { "{}", "{\"version\":2,\"pieces\":[{\"kind\":0},{\"kind\":99}]}" })
+            {
+                try { RestoreBuildings(json); }
+                catch (System.IO.InvalidDataException) { }
+                if (Ready || placed.Count != 0 || NetworkBuildings() != null)
+                    throw new System.InvalidOperationException("Приняты повреждённые постройки");
+                SandboxNetwork.CheckAdmission(gameObject, "постройки");
+            }
+            RestoreBuildings("{\"version\":1,\"pieces\":[]}");
+        }
+#endif
         private BuildingSave CaptureBuildings()
         {
-                var data = new BuildingSave();
+                var data = new BuildingSave { pieces = new List<BuildingRecord>() };
                 foreach (var p in placed)
                 {
                     if (!p.Root) continue;

@@ -513,6 +513,22 @@ namespace IslandSurvival.Player
             var item = DroppedItem.Spawn(Vector3.zero, ResourceKind.Wood, 7, -1);
             try
             {
+                string componentPath = Path.Combine(directory, "component.json");
+                if (SandboxNetwork.ReadHostFile(componentPath) != null)
+                    throw new InvalidOperationException("Ошибка создания нового мира");
+                foreach (string suffix in new[] { ".bak", ".tmp" })
+                {
+                    File.WriteAllText(componentPath + suffix, "copy");
+                    try
+                    {
+                        SandboxNetwork.ReadHostFile(componentPath);
+                        throw new InvalidOperationException("Пропажа основного файла не обнаружена");
+                    }
+                    catch (InvalidDataException) { }
+                    if (File.ReadAllText(componentPath + suffix) != "copy")
+                        throw new InvalidOperationException("Изменена оставшаяся копия");
+                    File.Delete(componentPath + suffix);
+                }
                 SandboxNetwork.CheckSessionStartup(root, false);
                 var host = root.AddComponent<DropPersistence>();
                 string path = Path.Combine(directory, "sandbox-drops-test.json");

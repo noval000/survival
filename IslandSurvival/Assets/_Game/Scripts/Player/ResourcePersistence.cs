@@ -12,7 +12,7 @@ namespace IslandSurvival.Player
     public sealed class ResourcePersistence : MonoBehaviour
     {
         [Serializable] private class Entry {public string id;public int remaining;public long respawnAt;}
-        [Serializable] private class State {public string scene;public List<Entry> nodes=new List<Entry>();}
+        [Serializable] private class State {public string scene;public List<Entry> nodes;}
         [Serializable] private class Snapshot {public long revision;public State payload;}
         private readonly Dictionary<string,ResourceNode> nodes=new Dictionary<string,ResourceNode>();
         private readonly Dictionary<string,int> initial=new Dictionary<string,int>();
@@ -50,18 +50,69 @@ namespace IslandSurvival.Player
                     else if(req.responseCode==404)remote=true;
                 }
             }
-            if(SandboxNetwork.RequestedMode!=2&&state==null&&File.Exists(PathName))
+            if (SandboxNetwork.RequestedMode == 1)
+            {
+                try { RestoreHostResources(SandboxNetwork.ReadHostFile(PathName)); }
+                catch (Exception e) { Debug.LogError("Ошибка загрузки ресурсов: " + e.Message); yield break; }
+                SaveLocal();
+                yield break;
+            }
+            if(SandboxNetwork.RequestedMode==0&&state==null&&File.Exists(PathName))
             {
                 try{state=JsonUtility.FromJson<State>(File.ReadAllText(PathName));}
                 catch(Exception e){Debug.LogError("Ошибка сохранения ресурсов: "+e.Message);yield break;}
             }
-            if(state!=null)
+            if (state != null && (state.scene != gameObject.scene.name || state.nodes == null))
+            { Debug.LogError("Несовместимое сохранение ресурсов"); yield break; }
+            RestoreResources(state);
+            SaveLocal();
+        }
+
+        private void RestoreResources(State state)
+        {
+            if (state != null)
             {
-                if(state.scene!=gameObject.scene.name||state.nodes==null){Debug.LogError("Несовместимое сохранение ресурсов");yield break;}
                 foreach(var e in state.nodes)if(e!=null&&e.id!=null&&nodes.TryGetValue(e.id,out var node))node.RestoreRemaining(Mathf.Clamp(e.remaining,0,initial[e.id]),e.respawnAt);
             }
-            ready=true;SaveLocal();
+            ready=true;
         }
+        private void RestoreHostResources(string json)
+        {
+            if (json == null) { RestoreResources(null); return; }
+            var state = new State();
+            JsonUtility.FromJsonOverwrite(json, state);
+            if (state.scene != gameObject.scene.name || state.nodes == null)
+                throw new InvalidDataException("Несовместимое сохранение ресурсов");
+            var seen = new HashSet<string>();
+            foreach (var entry in state.nodes)
+                if (entry == null || string.IsNullOrWhiteSpace(entry.id) || !seen.Add(entry.id) ||
+                    entry.remaining < 0 || entry.respawnAt < 0)
+                    throw new InvalidDataException("Повреждённая или повторная запись ресурса");
+            RestoreResources(state);
+        }
+
+#if UNITY_EDITOR
+        internal void CheckResourceLoad()
+        {
+            var entry = new Entry { id = "test", remaining = 1 };
+            var state = new State { scene = gameObject.scene.name, nodes = new List<Entry> { entry, entry } };
+            foreach (string json in new[] { "", "{}", JsonUtility.ToJson(state) })
+            {
+                try
+                {
+                    RestoreHostResources(json);
+                    throw new InvalidOperationException("Приняты повреждённые ресурсы");
+                }
+                catch (InvalidDataException) { }
+                catch (ArgumentException) { }
+                if (Ready || NetworkResources() != null || SaveLocal() != null)
+                    throw new InvalidOperationException("Доступ к ресурсам после отказа загрузки");
+                SandboxNetwork.CheckAdmission(gameObject, "ресурсы");
+            }
+            state.nodes.Clear();
+            RestoreHostResources(JsonUtility.ToJson(state));
+        }
+#endif
         public string NetworkResources()=>ready?Capture():null;
         public void ApplyNetworkResources(string json,bool merge)
         {
@@ -74,7 +125,7 @@ namespace IslandSurvival.Player
         }
         private string Capture()
         {
-            var state=new State{scene=gameObject.scene.name};
+            var state=new State{scene=gameObject.scene.name,nodes=new List<Entry>()};
             foreach(var pair in nodes)if(pair.Value&&pair.Value.Remaining!=initial[pair.Key])state.nodes.Add(new Entry{id=pair.Key,remaining=pair.Value.Remaining,respawnAt=pair.Value.RespawnAt});
             state.nodes.Sort((a,b)=>string.CompareOrdinal(a.id,b.id));
             return JsonUtility.ToJson(state);

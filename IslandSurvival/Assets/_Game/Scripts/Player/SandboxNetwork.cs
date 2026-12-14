@@ -33,7 +33,7 @@ namespace IslandSurvival.Player
             Connect(false);
         }
         private float nextInitialSync;
-        public bool InitialSyncReady=>RequestedMode==1 ? registered && net && net.IsListening && drops && drops.Ready : RequestedMode!=2||(net&&net.IsConnectedClient&&worldReady&&resourceBaseline!=null&&dropBaseline!=null&&stationBaseline!=null);
+        public bool InitialSyncReady=>RequestedMode==1 ? registered && net && net.IsListening && HostLoadFailure == null : RequestedMode!=2||(net&&net.IsConnectedClient&&worldReady&&resourceBaseline!=null&&dropBaseline!=null&&stationBaseline!=null);
         private void TickInitialSync()
         {
             if(net.IsServer||InitialSyncReady||Time.unscaledTime<nextInitialSync)return;
@@ -55,9 +55,7 @@ namespace IslandSurvival.Player
         }
         private void SendInitialState(ulong sender, byte missing)
         {
-            if (!drops || !drops.Ready) return;
-            if(!builder)builder=GetComponent<HouseBuilder>();
-            if(!resources)resources=GetComponent<ResourcePersistence>();
+            if (HostLoadFailure != null) return;
             if(!stationInventory)stationInventory=GetComponent<PlayerInventory>();
             if((missing&1)!=0&&builder)SendWorld("sandbox.world",sender,builder.NetworkBuildings());
             if((missing&2)!=0&&resources)SendWorld("sandbox.resources",sender,resources.NetworkResources());
@@ -617,7 +615,23 @@ namespace IslandSurvival.Player
             Marker(rect,transform.position,"Вы • "+Square(transform.position),Color.yellow);
             foreach(var p in peers)if(p.Value)Marker(rect,p.Value.transform.position,"Игрок "+p.Key+" • "+Square(p.Value.transform.position),Color.green);
         }
-        private bool hostLoadBlocked;
+        private string hostLoadFailure;
+        private string HostLoadFailure =>
+            !drops || !drops.Ready ? "предметы" :
+            !builder || !builder.Ready ? "постройки" :
+            !resources || !resources.Ready ? "ресурсы" : null;
+
+        internal static string ReadHostFile(string path)
+        {
+            try { return System.IO.File.ReadAllText(path); }
+            catch (System.IO.FileNotFoundException)
+            {
+                if (System.IO.File.Exists(path + ".bak") || System.IO.File.Exists(path + ".tmp"))
+                    throw new System.IO.InvalidDataException("Отсутствует основной файл мира");
+                return null;
+            }
+        }
+
         private System.Collections.IEnumerator Start() => StartSession(RequestedMode, OpenSession);
 
         private System.Collections.IEnumerator StartSession(int mode, System.Action<bool> open)
@@ -625,22 +639,42 @@ namespace IslandSurvival.Player
             if (mode == 0) yield break;
             if (mode == 1)
             {
-                // Host recovery runs synchronously in DropPersistence.Start, in either component order.
+                // All three local host loaders run synchronously in Start.
                 yield return null;
                 if (!isActiveAndEnabled || RequestedMode != mode) yield break;
                 drops = GetComponent<DropPersistence>();
-                if (!drops || !drops.Ready)
-                {
-                    hostLoadBlocked = true;
-                    yield break;
-                }
+                builder = GetComponent<HouseBuilder>();
+                resources = GetComponent<ResourcePersistence>();
+                hostLoadFailure = HostLoadFailure;
+                if (hostLoadFailure != null) yield break;
             }
             open(mode == 1);
         }
 
 #if UNITY_EDITOR
-        internal static void CheckSessionStartup(GameObject root, bool ready)
+        internal static void CheckSessionStartup(GameObject root, bool dropsReady)
         {
+            if (!dropsReady) { CheckAdmission(root, "предметы"); return; }
+            CheckAdmission(root, "постройки");
+            var houses = root.AddComponent<HouseBuilder>();
+            try
+            {
+                houses.CheckBuildingLoad();
+                CheckAdmission(root, "ресурсы");
+                var nodes = root.AddComponent<ResourcePersistence>();
+                try
+                {
+                    nodes.CheckResourceLoad();
+                    CheckAdmission(root, null);
+                }
+                finally { DestroyImmediate(nodes); }
+            }
+            finally { DestroyImmediate(houses); }
+        }
+
+        internal static void CheckAdmission(GameObject root, string failure)
+        {
+            bool ready = failure == null;
             int previous = RequestedMode;
             var network = root.AddComponent<SandboxNetwork>();
             try
@@ -653,7 +687,7 @@ namespace IslandSurvival.Player
                 if (!startup.MoveNext() || calls != 0 || network.InitialSyncReady)
                     throw new System.InvalidOperationException("Преждевременный запуск LAN");
                 if (startup.MoveNext() || calls != (ready ? 1 : 0) || hosting != ready ||
-                    network.hostLoadBlocked == ready)
+                    network.hostLoadFailure != failure)
                     throw new System.InvalidOperationException("Ошибка допуска хоста LAN");
                 if (!ready)
                 {
@@ -778,10 +812,10 @@ namespace IslandSurvival.Player
         }
         private void OnGUI()
         {
-            if (hostLoadBlocked)
+            if (hostLoadFailure != null)
             {
                 GUI.Box(new Rect(Screen.width*.1f, 8, Screen.width*.8f, 60),
-                    "LAN: сервер не запущен.\nНе удалось загрузить предметы острова.");
+                    "LAN: сервер не запущен.\nНе удалось загрузить " + hostLoadFailure + " острова.");
                 return;
             }
             if(!net)return;
