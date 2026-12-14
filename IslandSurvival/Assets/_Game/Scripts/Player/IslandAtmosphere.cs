@@ -8,6 +8,15 @@ namespace IslandSurvival.Player
     {
         private Material sky, previousSky;
         private Camera view;
+        private Light sun;
+        private Quaternion oldRotation;
+        private Color oldAmbient,oldFogColor,oldSunColor;
+        private float oldIntensity,oldDensity;
+        private bool oldFog;
+        private FogMode oldFogMode;
+        private float clock=8f;
+        private float weather;
+        private bool initialized;
         private CameraClearFlags previousClear;
         private void Start()
         {
@@ -19,9 +28,29 @@ namespace IslandSurvival.Player
             sky=new Material(shader);
             RenderSettings.skybox=sky;
             view.clearFlags=CameraClearFlags.Skybox;
+            sun=RenderSettings.sun;
+            if(!sun)foreach(var light in FindObjectsByType<Light>(FindObjectsSortMode.None))if(light.type==LightType.Directional){sun=light;break;}
+            if(sun){oldRotation=sun.transform.rotation;oldIntensity=sun.intensity;oldSunColor=sun.color;}
+            oldAmbient=RenderSettings.ambientLight;oldFog=RenderSettings.fog;oldFogColor=RenderSettings.fogColor;oldDensity=RenderSettings.fogDensity;oldFogMode=RenderSettings.fogMode;
+            initialized=true;
+        }
+        private void Update()
+        {
+            if(!initialized)return;
+            clock=Mathf.Repeat(clock+Time.deltaTime*24f/3600f,24f);
+            float elevation=Mathf.Sin((clock-6)*Mathf.PI/12);
+            float day=Mathf.SmoothStep(0,1,Mathf.InverseLerp(-.12f,.25f,elevation));
+            weather=Mathf.SmoothStep(0,1,Mathf.InverseLerp(.45f,.8f,Mathf.PerlinNoise(clock*.24f,7.2f)));
+            sky.SetFloat("_Daylight",day);sky.SetFloat("_Overcast",weather);
+            if(sun){sun.transform.rotation=Quaternion.Euler((clock-6)*15,135,0);sun.intensity=oldIntensity*day*(1-weather*.55f);sun.color=Color.Lerp(new Color(1,.55f,.32f),Color.white,Mathf.Clamp01(elevation*3));}
+            RenderSettings.ambientLight=Color.Lerp(new Color(.07f,.09f,.16f),oldAmbient,day);
+            RenderSettings.fog=true;RenderSettings.fogMode=FogMode.ExponentialSquared;
+            RenderSettings.fogColor=Color.Lerp(new Color(.025f,.04f,.08f),new Color(.65f,.72f,.76f),day);
+            RenderSettings.fogDensity=Mathf.Lerp(.001f,.012f,weather);
         }
         private void OnDestroy()
         {
+            if(initialized){if(sun){sun.transform.rotation=oldRotation;sun.intensity=oldIntensity;sun.color=oldSunColor;}RenderSettings.ambientLight=oldAmbient;RenderSettings.fog=oldFog;RenderSettings.fogColor=oldFogColor;RenderSettings.fogDensity=oldDensity;RenderSettings.fogMode=oldFogMode;}
             if(!sky)return;
             if(RenderSettings.skybox==sky)RenderSettings.skybox=previousSky;
             if(view)view.clearFlags=previousClear;
