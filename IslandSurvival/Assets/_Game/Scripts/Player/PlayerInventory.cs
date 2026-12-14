@@ -802,6 +802,7 @@ namespace IslandSurvival.Player
         }
         public bool HandleTouch(Vector2 point)
         {
+            if(SandboxNetwork.RequestedMode==2 && (!GetComponent<SandboxNetwork>() || !GetComponent<SandboxNetwork>().InitialSyncReady))return true;
             point.y = Screen.height - point.y;
             if(!expanded&&ConsumableSelected&&ConsumeRect.Contains(point)){ConsumeSelected();return true;}
             if (ToggleRect.Contains(point)) { if (expanded && (craftOpen || researchOpen)) { craftOpen = false; researchOpen=false; } else Toggle(); return true; }
@@ -832,6 +833,7 @@ namespace IslandSurvival.Player
         }
         private void Update()
         {
+            if(SandboxNetwork.RequestedMode==2 && (!GetComponent<SandboxNetwork>() || !GetComponent<SandboxNetwork>().InitialSyncReady))return;
             if(GamePause.Paused)return;
             RefreshStationGhost();
             TickCraft();
@@ -879,7 +881,7 @@ namespace IslandSurvival.Player
         private int grantQuantity=100;
         private void DrawSandboxGrant()
         {
-            if(SandboxNetwork.RequestedMode==0||!expanded||!saveReady){grantOpen=false;return;}
+            if((SandboxNetwork.RequestedMode==2 && (!GetComponent<SandboxNetwork>() || !GetComponent<SandboxNetwork>().InitialSyncReady))||SandboxNetwork.RequestedMode==0||!expanded||!saveReady){grantOpen=false;return;}
             var rect=new Rect(Screen.width*.73f,Screen.height*.12f,Screen.width*.25f,Screen.height*.76f);
             GUILayout.BeginArea(rect,GUI.skin.box);
             if(GUILayout.Button(grantOpen?"Закрыть выдачу":"Выдать предметы",GUILayout.Height(36)))grantOpen=!grantOpen;
