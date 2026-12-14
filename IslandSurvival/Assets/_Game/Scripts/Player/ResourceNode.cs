@@ -11,7 +11,7 @@ namespace IslandSurvival.Player
         public ResourceKind Kind => kind;
         public int Remaining => remaining;
         public long RespawnAt {get; private set;}
-        public long NewDeadline()=>System.DateTimeOffset.UtcNow.ToUnixTimeSeconds()+(kind==ResourceKind.Wood?900:kind==ResourceKind.IronOre?1800:1200);
+        public long NewDeadline()=>System.DateTimeOffset.UtcNow.ToUnixTimeSeconds()+(kind==ResourceKind.Berries?300:kind==ResourceKind.DrinkingWater?120:kind==ResourceKind.Wood?900:kind==ResourceKind.IronOre?1800:1200);
         public void Configure(ResourceKind type, int amount)
         {
             kind = type;
