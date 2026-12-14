@@ -22,6 +22,8 @@ namespace IslandSurvival.Player
         private static readonly int[] MaxHealth = { 50, 250, 500, 1000, 2000 };
         private static readonly string[] TierNames = { "Ветки", "Дерево", "Камень", "Металл", "Железобетон" };
         private Material twig, stone, metal, concrete;
+        private bool maintenance;
+        private Rect MaintenanceRect => new Rect(Screen.width*.57f,16,Screen.width*.19f,Screen.height*.07f);
         private bool HammerSelected => inventory && inventory.Equipped == ResourceKind.BuildingHammer;
         private Rect UpgradeRect => new Rect(Screen.width*.70f, Screen.height*.22f, Screen.width*.25f, Screen.height*.08f);
         private Rect RepairRect => new Rect(Screen.width*.70f, Screen.height*.31f, Screen.width*.25f, Screen.height*.08f);
@@ -30,7 +32,7 @@ namespace IslandSurvival.Player
         private float demolitionUntil;
         private Placed HammerTarget()
         {
-            if (!inventory || Active || inventory.IsOpen || !view) return null;
+            if (!inventory || inventory.IsOpen || !view) return null;
             var hits = Physics.RaycastAll(view.transform.position, view.transform.forward, 4f, ~0, QueryTriggerInteraction.Ignore);
             System.Array.Sort(hits, (a,b) => a.distance.CompareTo(b.distance));
             foreach (var hit in hits)
@@ -345,11 +347,18 @@ namespace IslandSurvival.Player
             stone = new Material(shader) { color = new Color(.48f,.49f,.50f) };
             metal = new Material(shader) { color = new Color(.28f,.34f,.39f) };
             concrete = new Material(shader) { color = new Color(.68f,.66f,.61f) };
+            BuildingMaterials.Apply(twig,0);
+            BuildingMaterials.Apply(timber,1);
+            BuildingMaterials.Apply(trim,1);
+            BuildingMaterials.Apply(stone,2);
+            BuildingMaterials.Apply(metal,3);
+            BuildingMaterials.Apply(concrete,4);
             LoadBuildings();
         }
         private void Toggle()
         {
             Active = !Active;
+            maintenance=false;
             CloseMenu();
             if (Active) buildCategory=0;
             if (!Active && preview) { Destroy(preview); preview = null; }
@@ -368,7 +377,9 @@ namespace IslandSurvival.Player
             p.y = Screen.height - p.y;
             if (!inventory || inventory.IsOpen) return false;
             if (ToggleRect.Contains(p)) { Toggle(); return true; }
-            if (!Active && HammerSelected) { if (UpgradeRect.Contains(p)) { HammerAction(0); return true; } if (RepairRect.Contains(p)) { HammerAction(1); return true; } if (DemolishRect.Contains(p)) { HammerAction(2); return true; } }
+            if (Active && MaintenanceRect.Contains(p)) { maintenance=!maintenance; return true; }
+            if ((!Active || maintenance) && HammerSelected) { if (UpgradeRect.Contains(p)) { HammerAction(0); return true; } if (RepairRect.Contains(p)) { HammerAction(1); return true; } if (DemolishRect.Contains(p)) { HammerAction(2); return true; } }
+            if (Active && maintenance) return false;
             if (!Active) { if (Application.isMobilePlatform && RotateRect.Contains(p)) { Interact(); return true; } return false; }
             for(int i=0;i<BuildCategories.Length;i++) if(BuildCategoryRect(i).Contains(p)) { buildCategory=i; return true; }
             var items=BuildCategoryItems[buildCategory];
@@ -403,6 +414,13 @@ namespace IslandSurvival.Player
             {
                 Cursor.lockState=selecting?CursorLockMode.None:CursorLockMode.Locked;
                 Cursor.visible=selecting;
+            }
+            if(maintenance)
+            {
+                if(preview)preview.SetActive(false);
+                if(selecting && Mouse.current!=null && Mouse.current.leftButton.wasPressedThisFrame) HandleTouch(Mouse.current.position.ReadValue());
+                if(k!=null){if(k.uKey.wasPressedThisFrame)HammerAction(0);if(k.jKey.wasPressedThisFrame)HammerAction(1);if(k.kKey.wasPressedThisFrame)HammerAction(2);}
+                return;
             }
             Refresh();
             bool clicked= !Application.isMobilePlatform && Mouse.current!=null && Mouse.current.leftButton.wasPressedThisFrame;
@@ -571,17 +589,19 @@ namespace IslandSurvival.Player
         {
             if(!inventory || inventory.IsOpen)return;
             Card(ToggleRect,Active?"Выйти [B]":"Строить [B]",Active);
-            if(!Active)
+            if(Active) Card(MaintenanceRect,maintenance?"Строительство":"Улучшение / ремонт",maintenance);
+            if(!Active || maintenance)
             {
+                if(maintenance && !HammerSelected) Card(new Rect(Screen.width*.30f,Screen.height*.32f,Screen.width*.40f,Screen.height*.08f),"Возьмите молоток в руки");
                 var p=HammerTarget();
                 if(p!=null)
                 {
                     var r=new Rect(Screen.width*.35f,Screen.height*.16f,Screen.width*.30f,Screen.height*.08f);
                     Card(r,Names[(int)p.Kind]+" • "+TierNames[p.Tier]+" | "+p.Health+"/"+MaxHealth[p.Tier]);
                     Fill(new Rect(r.x+3,r.yMax-5,(r.width-6)*Mathf.Clamp01((float)p.Health/MaxHealth[p.Tier]),3),new Color(.48f,.72f,.38f));
-                    if(HammerSelected){Card(UpgradeRect,"Улучшить [U]");Card(RepairRect,"Ремонт [J]");Card(DemolishRect,demolitionTarget==p && Time.unscaledTime<=demolitionUntil?"Подтвердить [K]":"Демонтаж [K]");}
+                    if(HammerSelected){Card(UpgradeRect,p.Tier>=4?"Максимальный уровень":TierNames[p.Tier+1]+" [U] • "+(Costs[(int)p.Kind]*2)+(p.Tier==0?" дерева":p.Tier==1?" камня":p.Tier==2?" металла":" камня + металла"));Card(RepairRect,"Ремонт [J]");Card(DemolishRect,demolitionTarget==p && Time.unscaledTime<=demolitionUntil?"Подтвердить [K]":"Демонтаж [K]");}
                 }
-                if(Application.isMobilePlatform)Card(RotateRect,"Дверь");
+                if(!Active && Application.isMobilePlatform)Card(RotateRect,"Дверь");
                 return;
             }
             for(int i=0;i<BuildCategories.Length;i++) Card(BuildCategoryRect(i),BuildCategories[i],i==buildCategory);
