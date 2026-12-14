@@ -11,6 +11,30 @@ namespace IslandSurvival.Player
         private float nextSave;
         private bool saveReady, preserveBackup, recoveryFailed;
         public bool SaveReady=>saveReady;
+        internal bool HostProfileLoading => databaseBusy && !saveReady && !recoveryFailed && !profileConflict;
+        internal bool HostProfileReady => SaveReady && !recoveryFailed && !profileConflict;
+
+#if UNITY_EDITOR
+        internal void CheckHostAdmission(GameObject host)
+        {
+            SandboxNetwork.CheckAdmission(host, "профиль и станции", this);
+            databaseBusy = true;
+            SandboxNetwork.CheckAdmission(host, "профиль и станции", this, () =>
+            {
+                databaseBusy = false;
+                recoveryFailed = true;
+            });
+            recoveryFailed = false;
+            databaseBusy = true;
+            SandboxNetwork.CheckAdmission(host, null, this, () => saveReady = true);
+            // A background PUT must not close a valid session.
+            SandboxNetwork.CheckAdmission(host, null, this);
+            databaseBusy = false;
+            SandboxNetwork.CheckAdmission(host, null, this, invalidate: BlockProfileSync);
+            SandboxNetwork.CheckAdmission(host, "профиль и станции", this);
+            saveReady = false;
+        }
+#endif
         private string SavePath => Path.Combine(Application.persistentDataPath, (SandboxNetwork.RequestedMode!=0?"sandbox-":"")+(Authenticated ? "player-"+databasePlayer+"-v1.json" : "player-v1.json"));
 
         [Serializable]

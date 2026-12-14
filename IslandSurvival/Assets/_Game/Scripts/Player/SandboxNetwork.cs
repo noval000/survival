@@ -55,8 +55,7 @@ namespace IslandSurvival.Player
         }
         private void SendInitialState(ulong sender, byte missing)
         {
-            if (HostLoadFailure != null) return;
-            if(!stationInventory)stationInventory=GetComponent<PlayerInventory>();
+            if (!CanProcessHostMessages) return;
             if((missing&1)!=0&&builder)SendWorld("sandbox.world",sender,builder.NetworkBuildings());
             if((missing&2)!=0&&resources)SendWorld("sandbox.resources",sender,resources.NetworkResources());
             if((missing&4)!=0)SendWorld("sandbox.drops",sender,drops.NetworkDrops());
@@ -135,7 +134,7 @@ namespace IslandSurvival.Player
         }
         public bool TryMelee(Ray ray,ResourceKind? item)
         {
-            if(!registered||!net||!net.IsConnectedClient)return false;
+            if(!registered||!net||!net.IsConnectedClient||(net.IsServer && !CanProcessHostMessages))return false;
             int kind=item.HasValue?(int)item.Value:-1;
             if(MeleeDamage(kind)<=0)return false;
             float best=3f;ulong target=0;bool found=false;
@@ -218,7 +217,7 @@ namespace IslandSurvival.Player
         }
         public void SendRaidEffect(Vector3 position,bool heavy)
         {
-            if(!registered||!net||!net.IsConnectedClient)return;
+            if(!registered||!net||!net.IsConnectedClient||(net.IsServer && !CanProcessHostMessages))return;
             if(net.IsServer){DamageRaidPeers(net.LocalClientId,position,heavy);BroadcastRaid(net.LocalClientId,position,heavy);}
             else WriteRaid(NetworkManager.ServerClientId,position,heavy);
         }
@@ -616,7 +615,10 @@ namespace IslandSurvival.Player
             foreach(var p in peers)if(p.Value)Marker(rect,p.Value.transform.position,"Игрок "+p.Key+" • "+Square(p.Value.transform.position),Color.green);
         }
         private string hostLoadFailure;
-        private string HostLoadFailure =>
+        private bool CanProcessHostMessages => HostLoadFailure == null;
+        private string HostLoadFailure => WorldLoadFailure ??
+            (!stationInventory || !stationInventory.HostProfileReady ? "профиль и станции" : null);
+        private string WorldLoadFailure =>
             !drops || !drops.Ready ? "предметы" :
             !builder || !builder.Ready ? "постройки" :
             !resources || !resources.Ready ? "ресурсы" : null;
@@ -632,7 +634,11 @@ namespace IslandSurvival.Player
             }
         }
 
-        private System.Collections.IEnumerator Start() => StartSession(RequestedMode, OpenSession);
+        private System.Collections.IEnumerator Start()
+        {
+            stationInventory = GetComponent<PlayerInventory>();
+            return StartSession(RequestedMode, OpenSession);
+        }
 
         private System.Collections.IEnumerator StartSession(int mode, System.Action<bool> open)
         {
@@ -645,6 +651,12 @@ namespace IslandSurvival.Player
                 drops = GetComponent<DropPersistence>();
                 builder = GetComponent<HouseBuilder>();
                 resources = GetComponent<ResourcePersistence>();
+                // The authenticated profile may still be waiting for its initial GET.
+                while (WorldLoadFailure == null && stationInventory && stationInventory.HostProfileLoading)
+                {
+                    yield return null;
+                    if (!isActiveAndEnabled || RequestedMode != mode) yield break;
+                }
                 hostLoadFailure = HostLoadFailure;
                 if (hostLoadFailure != null) yield break;
             }
@@ -665,14 +677,19 @@ namespace IslandSurvival.Player
                 try
                 {
                     nodes.CheckResourceLoad();
-                    CheckAdmission(root, null);
+                    CheckAdmission(root, "профиль и станции");
+                    var profile = new GameObject("Проверка допуска профиля LAN");
+                    profile.SetActive(false); // Avoid Awake and access to the real save.
+                    try { profile.AddComponent<PlayerInventory>().CheckHostAdmission(root); }
+                    finally { DestroyImmediate(profile); }
                 }
                 finally { DestroyImmediate(nodes); }
             }
             finally { DestroyImmediate(houses); }
         }
 
-        internal static void CheckAdmission(GameObject root, string failure)
+        internal static void CheckAdmission(GameObject root, string failure,
+            PlayerInventory inventory = null, System.Action finishLoad = null, System.Action invalidate = null)
         {
             bool ready = failure == null;
             int previous = RequestedMode;
@@ -683,13 +700,29 @@ namespace IslandSurvival.Player
                 int calls = 0;
                 bool hosting = false;
                 void Record(bool host) { calls++; hosting = host; }
+                network.stationInventory = inventory;
                 var startup = network.StartSession(1, Record);
                 if (!startup.MoveNext() || calls != 0 || network.InitialSyncReady)
                     throw new System.InvalidOperationException("Преждевременный запуск LAN");
+                if (finishLoad != null)
+                {
+                    if (!startup.MoveNext() || calls != 0 || network.InitialSyncReady)
+                        throw new System.InvalidOperationException("Хост не дождался профиля");
+                    network.SendInitialState(1, 15);
+                    finishLoad();
+                }
                 if (startup.MoveNext() || calls != (ready ? 1 : 0) || hosting != ready ||
                     network.hostLoadFailure != failure)
                     throw new System.InvalidOperationException("Ошибка допуска хоста LAN");
-                if (!ready)
+                if (network.CanProcessHostMessages != ready)
+                    throw new System.InvalidOperationException("Ошибка допуска сообщений LAN");
+                if (invalidate != null)
+                {
+                    invalidate();
+                    if (network.CanProcessHostMessages)
+                        throw new System.InvalidOperationException("Конфликт не заблокировал сообщения LAN");
+                }
+                if (!ready || invalidate != null)
                 {
                     network.SendInitialState(1, 15);
                     if (network.net || network.registered || network.InitialSyncReady)
@@ -728,26 +761,33 @@ namespace IslandSurvival.Player
             transport.SetConnectionData(address,7777,"0.0.0.0");
             if(host?net.StartHost():net.StartClient())
             {
-                net.CustomMessagingManager.RegisterNamedMessageHandler("sandbox.pose",Receive);
-                net.CustomMessagingManager.RegisterNamedMessageHandler("sandbox.world",ReceiveWorld);
-                net.CustomMessagingManager.RegisterNamedMessageHandler("sandbox.delta",ReceiveDelta);
-                net.CustomMessagingManager.RegisterNamedMessageHandler("sandbox.resources",ReceiveResources);
-                net.CustomMessagingManager.RegisterNamedMessageHandler("sandbox.resourceChanges",ReceiveResourceChanges);
-                net.CustomMessagingManager.RegisterNamedMessageHandler("sandbox.drops",ReceiveDrops);
-                net.CustomMessagingManager.RegisterNamedMessageHandler("sandbox.dropDelta",ReceiveDropDelta);
-                net.CustomMessagingManager.RegisterNamedMessageHandler("sandbox.stations",ReceiveStations);
-                net.CustomMessagingManager.RegisterNamedMessageHandler("sandbox.stationDelta",ReceiveStationDelta);
-                net.CustomMessagingManager.RegisterNamedMessageHandler("sandbox.raidFx",ReceiveRaid);
-                net.CustomMessagingManager.RegisterNamedMessageHandler("sandbox.raidDamage",ReceiveRaidDamage);
-                net.CustomMessagingManager.RegisterNamedMessageHandler("sandbox.leave",ReceiveLeave);
+                void Register(string name, System.Action<ulong, FastBufferReader> receive)
+                {
+                    net.CustomMessagingManager.RegisterNamedMessageHandler(name, (sender, reader) =>
+                    {
+                        if (!host || CanProcessHostMessages) receive(sender, reader);
+                    });
+                }
+                Register("sandbox.pose",Receive);
+                Register("sandbox.world",ReceiveWorld);
+                Register("sandbox.delta",ReceiveDelta);
+                Register("sandbox.resources",ReceiveResources);
+                Register("sandbox.resourceChanges",ReceiveResourceChanges);
+                Register("sandbox.drops",ReceiveDrops);
+                Register("sandbox.dropDelta",ReceiveDropDelta);
+                Register("sandbox.stations",ReceiveStations);
+                Register("sandbox.stationDelta",ReceiveStationDelta);
+                Register("sandbox.raidFx",ReceiveRaid);
+                Register("sandbox.raidDamage",ReceiveRaidDamage);
+                Register("sandbox.leave",ReceiveLeave);
                 net.OnClientDisconnectCallback+=PeerDisconnected;
-                net.CustomMessagingManager.RegisterNamedMessageHandler("sandbox.melee",ReceiveMelee);
-                net.CustomMessagingManager.RegisterNamedMessageHandler("sandbox.clock",ReceiveClock);
-                net.CustomMessagingManager.RegisterNamedMessageHandler("sandbox.initialSync",ReceiveInitialSync);
-                net.CustomMessagingManager.RegisterNamedMessageHandler("sandbox.pickup3",ReceivePickup);
-                net.CustomMessagingManager.RegisterNamedMessageHandler("sandbox.pickupGrant3",ReceivePickupGrant);
-                net.CustomMessagingManager.RegisterNamedMessageHandler("sandbox.pickupSettle3",ReceivePickupReturn);
-                net.CustomMessagingManager.RegisterNamedMessageHandler("sandbox.pickupAck3",ReceivePickupAck);
+                Register("sandbox.melee",ReceiveMelee);
+                Register("sandbox.clock",ReceiveClock);
+                Register("sandbox.initialSync",ReceiveInitialSync);
+                Register("sandbox.pickup3",ReceivePickup);
+                Register("sandbox.pickupGrant3",ReceivePickupGrant);
+                Register("sandbox.pickupSettle3",ReceivePickupReturn);
+                Register("sandbox.pickupAck3",ReceivePickupAck);
                 net.OnClientConnectedCallback+=ClientJoined;
                 registered=true;
             }
@@ -787,6 +827,13 @@ namespace IslandSurvival.Player
         }
         private void Update()
         {
+            if (registered && net && net.IsServer && !CanProcessHostMessages)
+            {
+                hostLoadFailure = HostLoadFailure;
+                registered = false;
+                net.Shutdown();
+                return;
+            }
             SmoothPeers();
             TickReconnect();
             if(!registered||!net||!net.IsConnectedClient||Time.unscaledTime<next)return;
@@ -815,7 +862,7 @@ namespace IslandSurvival.Player
             if (hostLoadFailure != null)
             {
                 GUI.Box(new Rect(Screen.width*.1f, 8, Screen.width*.8f, 60),
-                    "LAN: сервер не запущен.\nНе удалось загрузить " + hostLoadFailure + " острова.");
+                    "LAN: сервер недоступен.\nПроверьте данные острова — " + hostLoadFailure + ".");
                 return;
             }
             if(!net)return;
