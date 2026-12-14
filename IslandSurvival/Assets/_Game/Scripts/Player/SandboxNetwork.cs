@@ -15,6 +15,37 @@ namespace IslandSurvival.Player
         private float next;
         private readonly Dictionary<ulong,GameObject> peers=new();
         private bool registered;
+        private float nextRaid;
+        public void SendRaidEffect(Vector3 position,bool heavy)
+        {
+            if(!registered||!net||!net.IsConnectedClient)return;
+            if(net.IsServer)BroadcastRaid(net.LocalClientId,position,heavy);
+            else WriteRaid(NetworkManager.ServerClientId,position,heavy);
+        }
+        private void WriteRaid(ulong target,Vector3 position,bool heavy)
+        {
+            using var writer=new FastBufferWriter(32,Allocator.Temp);
+            writer.WriteValueSafe(position);writer.WriteValueSafe(heavy);
+            net.CustomMessagingManager.SendNamedMessage("sandbox.raidFx",target,writer,NetworkDelivery.ReliableSequenced);
+        }
+        private void BroadcastRaid(ulong origin,Vector3 position,bool heavy)
+        {
+            foreach(var id in net.ConnectedClientsIds)
+                if(id!=origin&&id!=net.LocalClientId)WriteRaid(id,position,heavy);
+        }
+        private void ReceiveRaid(ulong sender,FastBufferReader reader)
+        {
+            reader.ReadValueSafe(out Vector3 position);reader.ReadValueSafe(out bool heavy);
+            if(float.IsNaN(position.sqrMagnitude)||float.IsInfinity(position.sqrMagnitude))return;
+            if(net.IsServer)
+            {
+                if(!peers.TryGetValue(sender,out var avatar)||!avatar||(avatar.transform.position-position).sqrMagnitude>3600f)return;
+                if(Time.unscaledTime<nextRaid)return;
+                nextRaid=Time.unscaledTime+.15f;
+                RaidEffects.Play(position,heavy);BroadcastRaid(sender,position,heavy);
+            }
+            else if(sender==NetworkManager.ServerClientId)RaidEffects.Play(position,heavy);
+        }
         [System.Serializable] private class WorldState { public List<PieceState> pieces=new(); }
         [System.Serializable] private class PieceState { public int kind,rotation,tier,health; public float decayFraction; public Vector3 position; public bool open; public PlayerInventory.LockData lockData; }
         [System.Serializable] private class WorldDelta { public List<PieceState> upserts=new(); public List<string> removals=new(); }
@@ -274,6 +305,7 @@ namespace IslandSurvival.Player
                 net.CustomMessagingManager.RegisterNamedMessageHandler("sandbox.dropDelta",ReceiveDropDelta);
                 net.CustomMessagingManager.RegisterNamedMessageHandler("sandbox.stations",ReceiveStations);
                 net.CustomMessagingManager.RegisterNamedMessageHandler("sandbox.stationDelta",ReceiveStationDelta);
+                net.CustomMessagingManager.RegisterNamedMessageHandler("sandbox.raidFx",ReceiveRaid);
                 net.OnClientConnectedCallback+=ClientJoined;
                 registered=true;
             }
