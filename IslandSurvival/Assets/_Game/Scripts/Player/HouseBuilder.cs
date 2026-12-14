@@ -44,9 +44,65 @@ namespace IslandSurvival.Player
         }
         private void ApplyTier(Placed p)
         {
-            if (p.Tier == 1) return;
-            foreach (var renderer in p.Root.GetComponentsInChildren<Renderer>())
-                renderer.sharedMaterial = p.Tier == 0 ? twig : p.Tier == 4 ? concrete : p.Tier == 3 ? metal : stone;
+            foreach(var renderer in p.Root.GetComponentsInChildren<Renderer>(true))
+            {
+                if(renderer.transform.parent != p.Root) continue;
+                renderer.enabled=false;
+            }
+            var previous=p.Root.Find("TierVisual");
+            if(previous){previous.gameObject.SetActive(false);Destroy(previous.gameObject);}
+            var visual=new GameObject("TierVisual").transform;
+            visual.SetParent(p.Root,false);
+            Material surface=p.Tier==0?twig:p.Tier==1?timber:p.Tier==2?stone:p.Tier==3?metal:concrete;
+            void Part(Vector3 pos,Vector3 size,Material mat,float angle=0)
+            {
+                var obj=GameObject.CreatePrimitive(PrimitiveType.Cube);
+                obj.transform.SetParent(visual,false);
+                obj.transform.localPosition=pos;obj.transform.localScale=size;
+                obj.transform.localRotation=Quaternion.Euler(0,0,angle);
+                obj.GetComponent<Collider>().enabled=false;
+                Destroy(obj.GetComponent<Collider>());
+                obj.GetComponent<Renderer>().sharedMaterial=mat;
+            }
+            bool flat=p.Kind==Piece.Foundation||p.Kind==Piece.Roof;
+            bool door=p.Kind==Piece.Door;
+            bool opening=p.Kind==Piece.Doorway;
+            float width=door?1.2f:3f,height=door?2.04f:2.7f;
+            if(flat)
+            {
+                float y=p.Kind==Piece.Foundation?.32f:0;
+                int n=p.Tier==0?16:p.Tier==1?10:p.Tier==2?6:p.Tier==3?8:3;
+                for(int i=0;i<n;i++)Part(new Vector3(-1.5f+(i+.5f)*3/n,y,0),new Vector3(3f/n-.012f,.16f,3),surface);
+                for(int i=-1;i<=1;i++)Part(new Vector3(0,y-.20f,i*1.3f),new Vector3(3,.24f,.18f),p.Tier<2?trim:surface);
+                if(p.Kind==Piece.Foundation)for(int x=-1;x<=1;x+=2)for(int z=-1;z<=1;z+=2)Part(new Vector3(x*1.3f,-.65f,z*1.3f),new Vector3(.22f,1.6f,.22f),surface);
+            }
+            else
+            {
+                int columns=p.Tier==0?18:p.Tier==1?10:p.Tier==2?6:p.Tier==3?12:3;
+                int rows=p.Tier==2?9:p.Tier==4?3:1;
+                // Keep the doorway clear across every material tier.
+                void Section(float left,float right,float bottom,float top)
+                {
+                    for(int row=0;row<rows;row++)
+                    for(int col=0;col<columns;col++)
+                    {
+                        float w=(right-left)/columns,h=(top-bottom)/rows;
+                        float depth=p.Tier==0?.09f:p.Tier==2?.20f:p.Tier==4?.24f:.14f;
+                        Part(new Vector3(left+(col+.5f)*w,bottom+(row+.5f)*h,0),new Vector3(Mathf.Max(.015f,w-.009f),Mathf.Max(.015f,h-.009f),depth),surface);
+                    }
+                }
+                if(opening){Section(-1.5f,-.6f,0,height);Section(.6f,1.5f,0,height);Section(-.6f,.6f,2.1f,height);}
+                else Section(-width/2,width/2,0,height);
+                Material frame=p.Tier<2?trim:surface;
+                for(int sign=-1;sign<=1;sign+=2)Part(new Vector3(sign*(width/2-.07f),height/2,0),new Vector3(.14f,height,.24f),frame);
+                Part(new Vector3(0,height-.07f,0),new Vector3(width,.14f,.24f),frame);
+                if(!opening)
+                {
+                    if(p.Tier==0||p.Tier==1){Part(new Vector3(0,height*.25f,.10f),new Vector3(width,.09f,.08f),frame);Part(new Vector3(0,height*.75f,.10f),new Vector3(width,.09f,.08f),frame);}
+                    if(p.Tier==3)for(int i=0;i<5;i++)Part(new Vector3(0,height*(i+1)/6,.10f),new Vector3(width,.045f,.06f),frame);
+                }
+                if(door)Part(new Vector3(.45f,1.05f,.17f),new Vector3(.08f,.08f,.12f),trim);
+            }
         }
         private void HammerAction(int action)
         {
@@ -62,11 +118,7 @@ namespace IslandSurvival.Player
                 p.Tier++;
                 p.Health = MaxHealth[p.Tier];
                 p.DecayFraction = 0;
-                if (p.Tier == 1)
-                {
-                    foreach (var renderer in p.Root.GetComponentsInChildren<Renderer>()) renderer.sharedMaterial = timber;
-                }
-                else ApplyTier(p);
+                ApplyTier(p);
             }
             else if (action == 1)
             {
