@@ -7,6 +7,7 @@ namespace IslandSurvival.Player
     {
         private readonly Dictionary<ResourceKind,Texture2D> itemArt = new Dictionary<ResourceKind,Texture2D>();
         private GUIStyle itemText;
+        private float highlightPulse => .85f + .15f * Mathf.Sin(Time.unscaledTime * 5f);
         private Texture2D Art(ResourceKind kind)
         {
             if (!itemArt.TryGetValue(kind,out var texture))
@@ -32,10 +33,13 @@ namespace IslandSurvival.Player
         }
         private void DrawItemTile(Rect rect,ResourceKind kind,int count,int condition,bool occupied,bool highlighted=false,bool moving=false)
         {
-            Tint(rect,moving?new Color(.38f,.66f,.42f):highlighted?new Color(.83f,.59f,.30f):new Color(.34f,.37f,.37f));
+            Tint(rect,moving?new Color(.38f,.66f,.42f):highlighted?new Color(.83f,.59f,.30f)*highlightPulse:new Color(.27f,.32f,.34f));
             var inner=new Rect(rect.x+2,rect.y+2,rect.width-4,rect.height-4);
-            Tint(inner,new Color(.09f,.12f,.13f,.94f));
+            Tint(inner,new Color(.145f,.18f,.19f,.98f));
+            Tint(new Rect(inner.x,inner.y,inner.width,2),new Color(.35f,.40f,.41f,.65f));
+            Tint(new Rect(inner.x,inner.yMax-2,inner.width,2),new Color(.04f,.06f,.07f));
             if(!occupied)return;
+            Tint(new Rect(inner.x+2,inner.y+inner.height*.68f,inner.width-4,inner.height*.30f),new Color(.07f,.09f,.10f,.85f));
             var art=Art(kind);
             var definition=ItemCatalog.Get(kind);
             if(art) GUI.DrawTexture(new Rect(inner.x+3,inner.y+3,inner.width-6,inner.height*.67f),art,ScaleMode.ScaleToFit,true);
