@@ -30,6 +30,7 @@ namespace IslandSurvival.Player
         private void Awake()
         {
             motor = GetComponent<CharacterController>();
+            if(!GetComponent<SandboxNetwork>())gameObject.AddComponent<SandboxNetwork>();
             if(!GetComponent<IslandAudio>())gameObject.AddComponent<IslandAudio>();
             initialSpawn=transform.position;initialRotation=transform.rotation;
             if(!GetComponent<GamePause>())gameObject.AddComponent<GamePause>();
