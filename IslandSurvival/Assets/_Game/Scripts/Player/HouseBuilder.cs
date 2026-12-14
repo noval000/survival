@@ -271,8 +271,10 @@ namespace IslandSurvival.Player
         private readonly Key[] keys = { Key.Digit1, Key.Digit2, Key.Digit3, Key.Digit4, Key.Digit5 };
         private Vector3 position;
         public bool Active { get; private set; }
-        private Rect Button(int i) => new Rect(12 + i * (Screen.width * .125f), Screen.height * .13f, Screen.width * .12f, Screen.height * .085f);
-        private Rect ToggleRect => new Rect(Screen.width * .25f, 12, Screen.width * .14f, Screen.height * .07f);
+        private Rect Button(int i) => new Rect(Screen.width*(.10f+i*.162f),Screen.height*.35f,Screen.width*.15f,Screen.height*.30f);
+        private Rect PickerRect => new Rect(Screen.width*.38f,Screen.height*.10f,Screen.width*.24f,Screen.height*.085f);
+        public bool IsPickerOpen => Active && menu;
+        private Rect ToggleRect => new Rect(Screen.width * .40f, 16, Screen.width * .16f, Screen.height * .07f);
         private Rect PlaceRect => new Rect(Screen.width * .84f, Screen.height * .45f, Screen.width * .13f, Screen.height * .09f);
         private Rect RotateRect => new Rect(Screen.width * .84f, Screen.height * .34f, Screen.width * .13f, Screen.height * .09f);
         private void Start()
@@ -293,8 +295,10 @@ namespace IslandSurvival.Player
         {
             Active = !Active;
             CloseMenu();
+            if (Active) OpenPicker();
             if (!Active && preview) { Destroy(preview); preview = null; }
         }
+        private void OpenPicker() { menu=true; if (!Application.isMobilePlatform) { Cursor.lockState=CursorLockMode.None; Cursor.visible=true; } }
         private void CloseMenu() { if (!menu) return; menu=false; Cursor.lockState=CursorLockMode.Locked; Cursor.visible=false; }
         private void Select(int index)
         {
@@ -309,7 +313,8 @@ namespace IslandSurvival.Player
             if (ToggleRect.Contains(p)) { Toggle(); return true; }
             if (!Active && HammerSelected) { if (UpgradeRect.Contains(p)) { HammerAction(0); return true; } if (RepairRect.Contains(p)) { HammerAction(1); return true; } if (DemolishRect.Contains(p)) { HammerAction(2); return true; } }
             if (!Active) { if (Application.isMobilePlatform && RotateRect.Contains(p)) { Interact(); return true; } return false; }
-            for (int i=0;i<5;i++) if (Button(i).Contains(p)) { Select(i); return true; }
+            if (menu) { for (int i=0;i<5;i++) if (Button(i).Contains(p)) { Select(i); CloseMenu(); return true; } if (PickerRect.Contains(p)) CloseMenu(); return true; }
+            if (PickerRect.Contains(p)) { OpenPicker(); return true; }
             if (PlaceRect.Contains(p)) { Place(); return true; }
             if (RotateRect.Contains(p)) { rotation = (rotation+1)%4; return true; }
             return false;
@@ -482,22 +487,53 @@ namespace IslandSurvival.Player
             }
             return root;
         }
+        private GUIStyle buildLabel;
+        private void Fill(Rect r,Color color)
+        {
+            var old=GUI.color;GUI.color=color;GUI.DrawTexture(r,Texture2D.whiteTexture);GUI.color=old;
+        }
+        private void Card(Rect r,string label,bool accent=false)
+        {
+            Fill(r,accent?new Color(.72f,.52f,.30f):new Color(.30f,.36f,.38f));
+            var inner=new Rect(r.x+2,r.y+2,r.width-4,r.height-4);
+            Fill(inner,new Color(.10f,.14f,.15f,.96f));
+            if(buildLabel==null)buildLabel=new GUIStyle(GUI.skin.label){alignment=TextAnchor.MiddleCenter,wordWrap=true,normal={textColor=new Color(.95f,.93f,.87f)}};
+            buildLabel.fontSize=Mathf.Max(12,Mathf.RoundToInt(Screen.height*.025f));
+            GUI.Label(inner,label,buildLabel);
+        }
         private void OnGUI()
         {
-            if(!inventory || inventory.IsOpen) return;
-            GUI.Box(ToggleRect,Active?"Выйти [B]":"Строить [B]");
-            if (!Active && HammerSelected) { var p = HammerTarget(); if (p != null) { GUI.Box(new Rect(Screen.width*.35f, Screen.height*.16f, Screen.width*.30f, 35), TierNames[p.Tier] + " | " + p.Health + "/" + MaxHealth[p.Tier]); GUI.Box(UpgradeRect, "Улучшить [U]"); GUI.Box(RepairRect, "Ремонт [J]"); GUI.Box(DemolishRect, demolitionTarget == p && Time.unscaledTime <= demolitionUntil ? "Подтвердить [K]" : "Демонтаж [K]"); } }
-            if(!Active) { if (!HammerSelected) { var p = HammerTarget(); if (p != null) GUI.Box(new Rect(Screen.width*.35f, Screen.height*.16f, Screen.width*.30f, 35), TierNames[p.Tier] + " | " + p.Health + "/" + MaxHealth[p.Tier]); } if(Application.isMobilePlatform) GUI.Box(RotateRect,"ДВЕРЬ"); return; }
-            for(int i=0;i<5;i++)
+            if(!inventory || inventory.IsOpen)return;
+            Card(ToggleRect,Active?"Выйти [B]":"Строить [B]",Active);
+            if(!Active)
             {
-                var old=GUI.color;
-                if(i==selected) GUI.color=Color.yellow;
-                if(menu) { if(GUI.Button(Button(i),(i+1)+": "+Names[i]+" / "+Costs[i])) { Select(i); CloseMenu(); } } else GUI.Box(Button(i),(i+1)+": "+Names[i]+" / "+Costs[i]);
-                GUI.color=old;
+                var p=HammerTarget();
+                if(p!=null)
+                {
+                    var r=new Rect(Screen.width*.35f,Screen.height*.16f,Screen.width*.30f,Screen.height*.08f);
+                    Card(r,Names[(int)p.Kind]+" • "+TierNames[p.Tier]+" | "+p.Health+"/"+MaxHealth[p.Tier]);
+                    Fill(new Rect(r.x+3,r.yMax-5,(r.width-6)*Mathf.Clamp01((float)p.Health/MaxHealth[p.Tier]),3),new Color(.48f,.72f,.38f));
+                    if(HammerSelected){Card(UpgradeRect,"Улучшить [U]");Card(RepairRect,"Ремонт [J]");Card(DemolishRect,demolitionTarget==p && Time.unscaledTime<=demolitionUntil?"Подтвердить [K]":"Демонтаж [K]");}
+                }
+                if(Application.isMobilePlatform)Card(RotateRect,"Дверь");
+                return;
             }
-            GUI.Box(new Rect(Screen.width*.3f,Screen.height*.23f,Screen.width*.4f,30),"Дерево: "+inventory.Count(ResourceKind.Wood)+" | "+reason);
-            if(Application.isMobilePlatform) { GUI.Box(PlaceRect,"ПОСТАВИТЬ"); GUI.Box(RotateRect,"ПОВЕРНУТЬ"); }
-            else GUI.Label(new Rect(Screen.width*.35f,Screen.height*.29f,Screen.width*.5f,30),"1-5 выбор | G меню | E поставить | R поворот");
+            if(menu)
+            {
+                Fill(new Rect(0,Screen.height*.20f,Screen.width,Screen.height*.55f),new Color(.045f,.06f,.07f,.94f));
+                Card(PickerRect,"Закрыть выбор [G]");
+                for(int i=0;i<5;i++)
+                {
+                    var r=Button(i);
+                    Card(r,Names[i]+"\n\n"+Costs[i]+" дерева",i==selected);
+                    if(!Application.isMobilePlatform && GUI.Button(r,GUIContent.none,GUIStyle.none)){Select(i);CloseMenu();}
+                }
+                return;
+            }
+            Card(PickerRect,Names[selected]+"  •  Выбор [G]",true);
+            Card(new Rect(Screen.width*.30f,Screen.height*.21f,Screen.width*.40f,Screen.height*.09f),"Дерево: "+inventory.Count(ResourceKind.Wood)+" / "+Costs[selected]+"\n"+reason,valid);
+            if(Application.isMobilePlatform){Card(PlaceRect,"Установить",valid);Card(RotateRect,"Повернуть");}
+            else GUI.Label(new Rect(Screen.width*.35f,Screen.height*.31f,Screen.width*.5f,30),"1–5 выбор | G меню | E поставить | R поворот");
         }
         [System.Serializable]
         private sealed class BuildingRecord
