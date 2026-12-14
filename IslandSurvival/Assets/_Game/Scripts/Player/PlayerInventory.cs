@@ -800,6 +800,7 @@ namespace IslandSurvival.Player
         }
         private void Update()
         {
+            if(GamePause.Paused)return;
             RefreshStationGhost();
             TickCraft();
             TickSmelt();
@@ -842,6 +843,7 @@ namespace IslandSurvival.Player
         }
         private void OnGUI()
         {
+            if(GamePause.Paused)return;
             DrawClaimStatus();
             DrawLock();
             DrawPicking();
