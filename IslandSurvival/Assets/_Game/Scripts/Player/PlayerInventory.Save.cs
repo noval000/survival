@@ -28,6 +28,7 @@ namespace IslandSurvival.Player
             databaseBusy = true;
             SandboxNetwork.CheckAdmission(host, null, this, () => saveReady = true);
             SandboxNetwork.CheckStationSync(host, this);
+            SandboxNetwork.CheckWorldChanges(host);
             // A background PUT must not close a valid session.
             SandboxNetwork.CheckAdmission(host, null, this);
             databaseBusy = false;

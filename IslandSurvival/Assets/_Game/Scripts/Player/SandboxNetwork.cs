@@ -519,9 +519,13 @@ namespace IslandSurvival.Player
             var current=resources.NetworkResources();
             if(current==null)return;
             if(net.IsServer){if(current!=resourceBaseline)PublishResources();return;}
-            if(resourceBaseline==null||current==resourceBaseline)return;
-            SendWorld("sandbox.resourceChanges",NetworkManager.ServerClientId,current);
-            resourceBaseline=current;
+            SendResourceChanges(current);
+        }
+        private void SendResourceChanges(string current)
+        {
+            if (resourceBaseline == null || current == resourceBaseline) return;
+            if (SendWorld("sandbox.resourceChanges", NetworkManager.ServerClientId, current))
+                resourceBaseline = current;
         }
         private float nextWorld;
         private HouseBuilder builder;
@@ -535,6 +539,7 @@ namespace IslandSurvival.Player
             if(state?.pieces!=null)foreach(var p in state.pieces)if(p!=null)result[Key(p)]=p;
             return result;
         }
+        private const int MaxBuildingChanges = 200;
         private const int MaxWorldBytes = 120000;
         internal static bool FitsWorldMessage(string json) =>
             !string.IsNullOrEmpty(json) && json.Length <= MaxWorldBytes &&
@@ -582,7 +587,7 @@ namespace IslandSurvival.Player
             if(json.Length>120000)return;
             try{
                 var delta=JsonUtility.FromJson<WorldDelta>(json);
-                if(delta?.upserts==null||delta.removals==null||delta.upserts.Count+delta.removals.Count>200)return;
+                if(delta?.upserts==null||delta.removals==null||delta.upserts.Count+delta.removals.Count>MaxBuildingChanges)return;
                 var state=Index(builder.NetworkBuildings());
                 foreach(var key in delta.removals)if(key!=null)state.Remove(key);
                 foreach(var p in delta.upserts){
@@ -602,11 +607,17 @@ namespace IslandSurvival.Player
             if(!builder)return;
             string current=builder.NetworkBuildings();if(current==null)return;
             if(net.IsServer){if(!worldReady||current!=baseline){worldReady=true;PublishWorld();}return;}
-            if(!worldReady||current==baseline)return;
+            SendBuildingChanges(current);
+        }
+        private void SendBuildingChanges(string current)
+        {
+            if (!worldReady || baseline == null || current == baseline) return;
             var old=Index(baseline);var now=Index(current);var delta=new WorldDelta();
             foreach(var p in now)if(!old.TryGetValue(p.Key,out var previous)||JsonUtility.ToJson(previous)!=JsonUtility.ToJson(p.Value))delta.upserts.Add(p.Value);
             foreach(var p in old)if(!now.ContainsKey(p.Key))delta.removals.Add(p.Key);
-            SendWorld("sandbox.delta",NetworkManager.ServerClientId,JsonUtility.ToJson(delta));baseline=current;
+            if (delta.upserts.Count + delta.removals.Count > MaxBuildingChanges) return;
+            if (SendWorld("sandbox.delta", NetworkManager.ServerClientId, JsonUtility.ToJson(delta)))
+                baseline = current;
         }
         private void ClientJoined(ulong id)
         {
@@ -722,6 +733,64 @@ namespace IslandSurvival.Player
                 finally { DestroyImmediate(nodes); }
             }
             finally { DestroyImmediate(houses); }
+        }
+
+        internal static void CheckWorldChanges(GameObject root)
+        {
+            var client = root.AddComponent<SandboxNetwork>();
+            try
+            {
+                const string initial = "{\"scene\":\"LAN\",\"nodes\":[]}";
+                const string changed = "{\"scene\":\"LAN\",\"nodes\":[{\"id\":\"a\",\"remaining\":1}]}";
+                var original = new PieceState { position = Vector3.left };
+                client.worldReady = true;
+                client.resourceBaseline = initial;
+                string accepted = client.baseline = JsonUtility.ToJson(new WorldState { pieces = { original } });
+                var state = new WorldState();
+                for (int i = 0; i < 200; i++)
+                    state.pieces.Add(new PieceState { position = new Vector3(i, 0, 0) });
+                string tooMany = JsonUtility.ToJson(state);
+                state.pieces.RemoveAt(199);
+                string reduced = JsonUtility.ToJson(state);
+
+                // Without a transport the same changes must remain eligible for retry.
+                client.SendResourceChanges(changed);
+                client.SendBuildingChanges(reduced);
+                if (client.resourceBaseline != initial || client.baseline != accepted)
+                    throw new System.InvalidOperationException("Снимок обновлён без транспорта");
+
+                int resourcesSent = 0, buildingsSent = 0;
+                client.captureWorldMessage = (name, target, json) =>
+                {
+                    if (target != NetworkManager.ServerClientId)
+                        throw new System.InvalidOperationException("Неверный получатель изменений мира");
+                    if (name == "sandbox.resourceChanges" && json == changed) resourcesSent++;
+                    else if (name == "sandbox.delta")
+                    {
+                        var delta = JsonUtility.FromJson<WorldDelta>(json);
+                        if (delta.upserts.Count != 199 || delta.removals.Count != 1 || delta.removals[0] != Key(original))
+                            throw new System.InvalidOperationException("Потеря изменений построек при повторе");
+                        buildingsSent++;
+                    }
+                    else throw new System.InvalidOperationException("Неожиданное сообщение мира");
+                };
+                string large = new string('я', MaxWorldBytes / 2);
+                client.SendResourceChanges(changed.Replace("\"a\"", "\"" + large + "\""));
+                client.SendBuildingChanges(tooMany);
+                var piece = new PieceState { lockData = new PlayerInventory.LockData { owner = large } };
+                client.SendBuildingChanges(JsonUtility.ToJson(new WorldState { pieces = { piece } }));
+                if (resourcesSent != 0 || buildingsSent != 0 || client.resourceBaseline != initial || client.baseline != accepted)
+                    throw new System.InvalidOperationException("Превышение лимита изменило снимок мира");
+
+                for (int i = 0; i < 2; i++)
+                {
+                    client.SendResourceChanges(changed);
+                    client.SendBuildingChanges(reduced);
+                }
+                if (resourcesSent != 1 || buildingsSent != 1 || client.resourceBaseline != changed || client.baseline != reduced)
+                    throw new System.InvalidOperationException("Ошибка повтора изменений мира");
+            }
+            finally { DestroyImmediate(client); }
         }
 
         internal static void CheckStationSync(GameObject root, PlayerInventory inventory)
