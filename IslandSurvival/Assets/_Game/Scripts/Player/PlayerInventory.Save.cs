@@ -316,6 +316,7 @@ namespace IslandSurvival.Player
             if (useDatabase && databaseReady && !databaseBusy) StartCoroutine(PushDatabase());
         }
 
+        public void SaveForExit()=>SaveNow();
         private void SaveNow()
         {
             if (!saveReady) return;
