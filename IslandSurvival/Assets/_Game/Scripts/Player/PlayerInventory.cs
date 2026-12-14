@@ -253,7 +253,7 @@ namespace IslandSurvival.Player
         }
         private void TickUpkeep()
         {
-            if (!saveReady || Time.unscaledTime < nextUpkeep) return;
+            if (SandboxNetwork.RequestedMode!=0 || !saveReady || Time.unscaledTime < nextUpkeep) return;
             nextUpkeep = Time.unscaledTime + 1f;
             var builder = GetComponent<HouseBuilder>();
             if (!builder) return;
@@ -563,8 +563,8 @@ namespace IslandSurvival.Player
                 if (station && (station.transform.position - transform.position).sqrMagnitude <= 9f) return true;
             return false;
         }
-        private bool IsLearned(CraftRecipe recipe) => !recipe.RequiresResearch || learnedRecipes.Contains(recipe.Output);
-        private bool CanUseForge => NearStation(forgeStations);
+        private bool IsLearned(CraftRecipe recipe) => SandboxNetwork.RequestedMode!=0 || !recipe.RequiresResearch || learnedRecipes.Contains(recipe.Output);
+        private bool CanUseForge => SandboxNetwork.RequestedMode!=0 || NearStation(forgeStations);
         private bool Research(CraftRecipe recipe)
         {
             if (!researchOpen || !NearStation(researchStations)) { inventoryMessage = "Подойдите к исследовательскому столу"; return false; }
@@ -629,9 +629,10 @@ namespace IslandSurvival.Player
         public ResourceKind? Equipped => counts[selected] > 0 ? kinds[selected] : (ResourceKind?)null;
         private static int Limit(ResourceKind kind) => ItemCatalog.Get(kind).StackLimit;
         public int Count(ResourceKind kind) { int total = 0; for (int i = 0; i < Capacity; i++) if (kinds[i] == kind) total += counts[i]; return total; }
-        public bool SpendWood(int amount) { if (amount <= 0 || Count(ResourceKind.Wood) < amount) return false; Remove(ResourceKind.Wood, amount); return true; }
+        public bool SpendWood(int amount) { if(SandboxNetwork.RequestedMode!=0)return amount>0; if (amount <= 0 || Count(ResourceKind.Wood) < amount) return false; Remove(ResourceKind.Wood, amount); return true; }
         public bool SpendConcreteMaterials(int stone, int metal)
         {
+            if(SandboxNetwork.RequestedMode!=0)return stone>0&&metal>0;
             if (stone <= 0 || metal <= 0 || Count(ResourceKind.Stone) < stone || Count(ResourceKind.Metal) < metal) return false;
             Remove(ResourceKind.Stone, stone);
             Remove(ResourceKind.Metal, metal);
@@ -640,6 +641,7 @@ namespace IslandSurvival.Player
         }
         public bool SpendBuildingMaterial(ResourceKind kind, int amount)
         {
+            if(SandboxNetwork.RequestedMode!=0)return amount>0;
             if ((kind != ResourceKind.Wood && kind != ResourceKind.Stone && kind != ResourceKind.Metal) || amount <= 0 || Count(kind) < amount) return false;
             Remove(kind, amount);
             SaveNow();
@@ -649,6 +651,7 @@ namespace IslandSurvival.Player
         public bool Craft(ResourceKind kind)
         {
             var recipe = RecipeCatalog.Get(kind);
+            if(SandboxNetwork.RequestedMode!=0){if(!saveReady||recipe==null||FreeFor(kind)<1)return false;Add(kind,1);SaveNow();return true;}
             if (recipe == null || !IsLearned(recipe) || (recipe.Station == CraftStation.Forge && !CanUseForge)) return false;
             int wood = recipe.Wood, stone = recipe.Stone;
             if (jobs.Count >= QueueLimit || Count(ResourceKind.Wood) < wood || Count(ResourceKind.Stone) < stone || Count(ResourceKind.Metal) < recipe.Metal) return false;
