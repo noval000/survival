@@ -12,6 +12,7 @@ public static class PickupTransactionChecks
     [MenuItem("Island Survival/Проверить подбор в LAN")]
     public static void Run()
     {
+        PlayerInventory.CheckPickupRecovery();
         DropPersistence.CheckDropReplay();
         DropPersistence.CheckPendingDrops();
         const ResourceKind kind = ResourceKind.Wood;
@@ -33,6 +34,9 @@ public static class PickupTransactionChecks
             Check(!client.Complete(1, id, ResourceKind.Stone, 4, -1), "Подмена предмета");
             Check(client.Complete(1, id, kind, 4, -1) && !client.Complete(1, id, kind, 4, -1), "Повтор выдачи");
             Check(!host.TryReturn(1, 5) && host.TryReturn(1, 2) && !host.TryReturn(1, 2), "Возврат остатка");
+            var reloaded = JsonUtility.FromJson<PickupTransaction>(JsonUtility.ToJson(host));
+            Check(reloaded.Settled && reloaded.Overflow == 2 && !reloaded.TryReturn(1, 2) &&
+                reloaded.ExpiresAt == item.ExpiresAt, "Повтор возврата после перезапуска хоста");
             Check(host.Begin(2, id, kind, 2) && client.Begin(2, id, kind, 2), "Повторный подбор той же стопки");
             Check(!client.Complete(1, id, kind, 2, -1), "Запоздалая выдача");
             host.Resolve(null);

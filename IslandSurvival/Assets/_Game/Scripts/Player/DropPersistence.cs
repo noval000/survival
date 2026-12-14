@@ -14,7 +14,7 @@ namespace IslandSurvival.Player
         [Serializable] private class Entry {public string id;public ResourceKind kind;public int count,durability;public long expiresAt;public Vector3 position;public Quaternion rotation;}
         [Serializable] private class State {public string scene;public List<Entry> drops=new List<Entry>();}
         [Serializable] private class RetiredDrop { public string id; public long expiresAt; }
-        [Serializable] private class HostState : State { public List<RetiredDrop> retired; }
+        [Serializable] private class HostState : State { public List<RetiredDrop> retired; public List<PickupTransaction> pickups; }
         private readonly Dictionary<string,RetiredDrop> retired = new(StringComparer.OrdinalIgnoreCase);
         [Serializable] private class Snapshot {public long revision;public State payload;}
         private bool ready,busy,remote;
@@ -54,7 +54,13 @@ namespace IslandSurvival.Player
             if(state!=null)
             {
                 if(state.scene!=gameObject.scene.name||state.drops==null){Debug.LogError("Несовместимое сохранение предметов");yield break;}
-                if(state is HostState host) RestoreRetired(host, DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+                if(state is HostState host)
+                {
+                    RestoreRetired(host, DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+                    if (host.pickups != null)
+                        foreach (var result in host.pickups)
+                            if (result != null && result.Owner != 0) pickupResults[result.Owner] = result;
+                }
                 foreach(var e in state.drops)
                 {
                     if(e==null||!Enum.IsDefined(typeof(ResourceKind),e.kind)||e.count<=0||e.count>1000||float.IsNaN(e.position.sqrMagnitude)||float.IsInfinity(e.position.sqrMagnitude))continue;
@@ -131,6 +137,18 @@ namespace IslandSurvival.Player
             foreach(var entry in state.retired)
                 if(entry!=null && entry.expiresAt>now && Guid.TryParseExact(entry.id,"N",out _))
                     retired[entry.id]=entry;
+        }
+
+        private readonly Dictionary<ulong, PickupTransaction> pickupResults = new();
+
+        internal PickupTransaction GetResult(ulong owner) =>
+            pickupResults.TryGetValue(owner, out var result) ? result : null;
+
+        internal bool StoreResult(PickupTransaction result, DroppedItem item)
+        {
+            pickupResults[result.Owner] = result;
+            if (item) RecordPickup(item.WorldId, item.Count, item.ExpiresAt);
+            return SaveLocal() != null;
         }
 
         public void SaveHostPickup(DroppedItem item)
@@ -222,7 +240,7 @@ namespace IslandSurvival.Player
                 var history=new List<RetiredDrop>(retired.Values);
                 long now=DateTimeOffset.UtcNow.ToUnixTimeSeconds();
                 history.RemoveAll(entry=>entry.expiresAt<=now && retired.Remove(entry.id));
-                state=new HostState{retired=history};
+                state=new HostState{retired=history, pickups=new List<PickupTransaction>(pickupResults.Values)};
             }
             else state=new State();
             state.scene=gameObject.scene.name;

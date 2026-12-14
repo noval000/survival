@@ -17,6 +17,7 @@ namespace IslandSurvival.Player
         private sealed class SaveData
         {
             public int version = 1;
+            public List<PickupTransaction> pickups;
             public bool hasVitals;
             public float bleeding;
             public bool hasBag;
@@ -320,6 +321,7 @@ namespace IslandSurvival.Player
                     throw new InvalidDataException("Invalid durability");
             }
             if (SandboxNetwork.RequestedMode!=2 && data.scene == gameObject.scene.name) RestoreStations(data.stations);
+            pickups = data.pickups ?? new List<PickupTransaction>();
             smelting = data.smelting;
             smeltRemaining = float.IsNaN(data.smeltRemaining) || float.IsInfinity(data.smeltRemaining) ? 30f : Mathf.Clamp(data.smeltRemaining,0,30f);
             if (data.hasPosition && data.scene == gameObject.scene.name &&
@@ -371,9 +373,96 @@ namespace IslandSurvival.Player
         }
 
         public void SaveForExit()=>SaveNow();
-        private void SaveNow()
+        private List<PickupTransaction> pickups = new();
+
+        internal PickupTransaction FindPickup(string endpoint)
         {
-            if (!saveReady) return;
+            foreach (var entry in pickups)
+                if (entry != null && entry.Endpoint == endpoint) return entry;
+            return null;
+        }
+
+        internal bool BeginPickup(string endpoint, DroppedItem item, int capacity)
+        {
+            var previous = FindPickup(endpoint);
+            if (previous != null && !previous.Settled) return false;
+            var request = previous?.Copy() ?? new PickupTransaction(BitConverter.ToUInt64(Guid.NewGuid().ToByteArray(), 0), endpoint);
+            if (request.Owner == 0 || !request.Begin(request.Sequence + 1, item.WorldId, item.Kind, capacity)) return false;
+            if (previous != null) pickups.Remove(previous);
+            pickups.Add(request);
+            if (SaveNow()) return true;
+            pickups.Remove(request);
+            if (previous != null) pickups.Add(previous);
+            return false;
+        }
+
+        internal bool CommitPickup(PickupTransaction request, ulong sequence, string id, ResourceKind kind, int count, int wear)
+            => ApplyPickup(request, sequence, id, kind, count, wear, SaveNow);
+
+        private bool ApplyPickup(PickupTransaction request, ulong sequence, string id, ResourceKind kind,
+            int count, int wear, Func<bool> save)
+        {
+            var receipt = request.Copy();
+            int index = pickups.IndexOf(request);
+            if (index < 0 || !receipt.Complete(sequence, id, kind, count, wear)) return false;
+            var oldKinds = (ResourceKind[])kinds.Clone();
+            var oldCounts = (int[])counts.Clone();
+            var oldWear = (int[])durability.Clone();
+            receipt.RecordOverflow(count - Add(kind, count, wear));
+            pickups[index] = receipt;
+            if (save()) return true;
+            pickups[index] = request;
+            oldKinds.CopyTo(kinds, 0);
+            oldCounts.CopyTo(counts, 0);
+            oldWear.CopyTo(durability, 0);
+            return false;
+        }
+
+#if UNITY_EDITOR
+        public static void CheckPickupRecovery()
+        {
+            var root = new GameObject("Pickup recovery check");
+            root.SetActive(false); // Keep Awake from loading the real profile.
+            try
+            {
+                var inventory = root.AddComponent<PlayerInventory>();
+                const ResourceKind kind = ResourceKind.Wood;
+                string id = Guid.NewGuid().ToString("N");
+                var request = new PickupTransaction(42, "test");
+                if (!request.Begin(1, id, kind, 4)) throw new InvalidOperationException("Начало подбора");
+                inventory.pickups.Add(request);
+                string Snapshot() => JsonUtility.ToJson(new SaveData {
+                    pickups = inventory.pickups, kinds = inventory.kinds,
+                    counts = inventory.counts, durability = inventory.durability
+                });
+                string before = Snapshot();
+                if (inventory.ApplyPickup(request, 1, id, kind, 4, -1, () => false) || Snapshot() != before)
+                    throw new InvalidOperationException("Откат при ошибке записи");
+
+                inventory.pickups = JsonUtility.FromJson<SaveData>(before).pickups;
+                var restored = inventory.FindPickup("test");
+                string after = null;
+                if (restored == null || restored.Owner != 42 ||
+                    !inventory.ApplyPickup(restored, 1, id, kind, 4, -1, () => { after = Snapshot(); return true; }))
+                    throw new InvalidOperationException("Разрыв до записи");
+
+                var saved = JsonUtility.FromJson<SaveData>(after);
+                inventory.pickups = saved.pickups;
+                saved.counts.CopyTo(inventory.counts, 0);
+                saved.kinds.CopyTo(inventory.kinds, 0);
+                var receipt = inventory.FindPickup("test");
+                if (receipt == null || receipt.Pending || receipt.Settled ||
+                    inventory.ApplyPickup(receipt, 1, id, kind, 4, -1, () => true) ||
+                    inventory.Count(kind) != 4 || !receipt.Settle(1, 0) || receipt.Settle(1, 0))
+                    throw new InvalidOperationException("Повтор после записи");
+            }
+            finally { DestroyImmediate(root); }
+        }
+#endif
+
+        private bool SaveNow()
+        {
+            if (!saveReady) return false;
             try
             {
                 var queue = new List<ResourceKind>();
@@ -381,7 +470,7 @@ namespace IslandSurvival.Player
                 foreach (var recipe in jobs) { queue.Add(recipe.Output); legacyLockpick.Add(recipe.Output==ResourceKind.Lockpick && recipe.Metal==0); }
                 var data = new SaveData
                 {
-                    kinds = kinds, counts = counts, durability = durability,
+                    pickups = pickups, kinds = kinds, counts = counts, durability = durability,
                     learned = new List<ResourceKind>(learnedRecipes).ToArray(),
                     stations = SandboxNetwork.RequestedMode==2 ? null : CaptureStations(), smelting = smelting, smeltRemaining = smeltRemaining,
                     selected = selected, queue = queue.ToArray(), legacyLockpick=legacyLockpick.ToArray(), remaining = craftRemaining,
@@ -398,8 +487,9 @@ namespace IslandSurvival.Player
                 if (File.Exists(SavePath))
                     File.Replace(temp, SavePath, SavePath + ".bak");
                 else File.Move(temp, SavePath);
+                return true;
             }
-            catch (Exception e) { Debug.LogWarning("Player save failed: " + e.Message); }
+            catch (Exception e) { Debug.LogWarning("Player save failed: " + e.Message); return false; }
         }
 
         private void OnApplicationPause(bool paused) { if (paused) SaveNow(); }

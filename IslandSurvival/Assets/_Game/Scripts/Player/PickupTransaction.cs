@@ -2,19 +2,54 @@ using UnityEngine;
 
 namespace IslandSurvival.Player
 {
-    // One outstanding request per connection. Keep the last result for reliable retries.
+    [System.Serializable]
     public sealed class PickupTransaction
     {
-        public ulong Sequence { get; private set; }
-        public string Id { get; private set; }
-        public ResourceKind Kind { get; private set; }
-        public int Capacity { get; private set; }
-        public int Count { get; private set; }
-        public int Durability { get; private set; }
-        public Vector3 Position { get; private set; }
-        public long ExpiresAt { get; private set; }
-        public bool Pending { get; private set; }
-        private bool returned;
+        [SerializeField] private ulong savedSequence;
+        public ulong Sequence { get => savedSequence; private set => savedSequence = value; }
+        [SerializeField] private string savedId;
+        public string Id { get => savedId; private set => savedId = value; }
+        [SerializeField] private ResourceKind savedKind;
+        public ResourceKind Kind { get => savedKind; private set => savedKind = value; }
+        [SerializeField] private int savedCapacity;
+        public int Capacity { get => savedCapacity; private set => savedCapacity = value; }
+        [SerializeField] private int savedCount;
+        public int Count { get => savedCount; private set => savedCount = value; }
+        [SerializeField] private int savedDurability;
+        public int Durability { get => savedDurability; private set => savedDurability = value; }
+        [SerializeField] private Vector3 savedPosition;
+        public Vector3 Position { get => savedPosition; private set => savedPosition = value; }
+        [SerializeField] private long savedExpiresAt;
+        public long ExpiresAt { get => savedExpiresAt; private set => savedExpiresAt = value; }
+        [SerializeField] private bool savedPending;
+        public bool Pending { get => savedPending; private set => savedPending = value; }
+        [SerializeField] private ulong owner;
+        [SerializeField] private string endpoint;
+        [SerializeField] private bool returned;
+        [SerializeField] private int overflow;
+        public ulong Owner => owner;
+        public string Endpoint => endpoint;
+        public int Overflow => overflow;
+        public bool Settled => returned;
+        public PickupTransaction() { }
+        public PickupTransaction(ulong owner, string endpoint = null)
+        {
+            this.owner = owner;
+            this.endpoint = endpoint;
+        }
+
+        public PickupTransaction Copy() => (PickupTransaction)MemberwiseClone();
+
+        public bool Settle(ulong sequence, int amount)
+        {
+            if (Pending || returned || sequence == 0 || sequence != Sequence || amount < 0 || amount > Count)
+                return false;
+            overflow = amount;
+            returned = true;
+            return true;
+        }
+
+        public void RecordOverflow(int amount) => overflow = amount;
 
         public bool Begin(ulong sequence, string id, ResourceKind kind, int capacity)
         {
@@ -29,6 +64,7 @@ namespace IslandSurvival.Player
             Count = 0;
             Durability = 0;
             returned = false;
+            overflow = 0;
             Pending = true;
             return true;
         }
@@ -60,11 +96,6 @@ namespace IslandSurvival.Player
             item.ApplyWorldCount(item.Count - Count);
         }
 
-        public bool TryReturn(ulong sequence, int amount)
-        {
-            if (Pending || returned || sequence != Sequence || amount <= 0 || amount > Count) return false;
-            returned = true;
-            return true;
-        }
+        public bool TryReturn(ulong sequence, int amount) => amount > 0 && Settle(sequence, amount);
     }
 }
