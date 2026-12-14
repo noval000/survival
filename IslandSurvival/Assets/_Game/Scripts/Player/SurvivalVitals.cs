@@ -5,6 +5,7 @@ namespace IslandSurvival.Player
     {
         public float Health=100,Hunger=100,Thirst=100,Stamina=100;
         private bool exhausted;
+        private float deathNoticeUntil;
         private static float Valid(float v,float min=0)=>float.IsNaN(v)||float.IsInfinity(v)?100:Mathf.Clamp(v,min,100);
         public void Restore(float health,float hunger,float thirst,float stamina){Health=Valid(health,1);Hunger=Valid(hunger);Thirst=Valid(thirst);Stamina=Valid(stamina);exhausted=Stamina<25;}
         public void Nourish(float food,float water,float healing){Hunger=Valid(Hunger+food);Thirst=Valid(Thirst+water);Health=Valid(Health+healing,1);}
@@ -22,11 +23,24 @@ namespace IslandSurvival.Player
             if(GamePause.Paused||!GetComponent<PlayerInventory>().SaveReady)return;
             Hunger=Mathf.Max(0,Hunger-Time.deltaTime*.035f);
             Thirst=Mathf.Max(0,Thirst-Time.deltaTime*.055f);
-            if(Hunger<=0||Thirst<=0)Health=Mathf.Max(1,Health-Time.deltaTime*.5f);
+            if(Hunger<=0||Thirst<=0)Health=Mathf.Max(0,Health-Time.deltaTime*.5f);
+            if(Health<=0)Respawn();
+        }
+        private void Respawn()
+        {
+            var inventory=GetComponent<PlayerInventory>();
+            var drops=GetComponent<DropPersistence>();
+            if(drops&&!drops.Ready)return;
+            inventory.DropOnDeath();
+            GetComponent<PlayerController>().RespawnAtStart();
+            Restore(100,65,65,100);
+            deathNoticeUntil=Time.unscaledTime+8;
+            inventory.SaveForExit();
         }
         private void OnGUI()
         {
             if(GamePause.Paused)return;
+            if(Time.unscaledTime<deathNoticeUntil)GUI.Box(new Rect(Screen.width*.3f,Screen.height*.15f,Screen.width*.4f,45),"Вы погибли. Предметы остались на месте смерти.");
             float w=Mathf.Min(Screen.width*.19f,220),h=Mathf.Max(18,Screen.height*.027f);
             float x=Screen.safeArea.xMin+12,y=Screen.height-Screen.safeArea.yMax+90;
             Bar(x,y,w,h,"Здоровье",Health,new Color(.65f,.23f,.22f));
