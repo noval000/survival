@@ -20,6 +20,8 @@ namespace IslandSurvival.Player
         private bool TrackProfile => Authenticated && databaseWorld == "sandbox-01";
         private string profileAttempt, syncedPickups;
         private bool profileConflict;
+        private long hostSequence, syncedHostSequence;
+        private string hostReceipt;
         private bool Authenticated => IslandSurvival.UI.LocalSession.Active;
         private string DatabaseEndpoint => Authenticated ? databaseUrl.TrimEnd('/') + "/v2/saves/" + UnityWebRequest.EscapeURL(databaseWorld) + "/player" : databaseUrl.TrimEnd('/') + "/v1/saves/" +
             UnityWebRequest.EscapeURL(databaseWorld) + "/" +
@@ -51,6 +53,9 @@ namespace IslandSurvival.Player
             data.profileRevision = databaseRevision;
             data.profileAttempt = profileAttempt;
             data.syncedPickups = syncedPickups;
+            data.hostSequence = hostSequence;
+            data.hostReceipt = hostReceipt;
+            data.syncedHostSequence = syncedHostSequence;
         }
 
         private void ResumeProfile(SaveData local)
@@ -58,6 +63,9 @@ namespace IslandSurvival.Player
             databaseRevision = local.profileRevision;
             profileAttempt = string.IsNullOrEmpty(local.profileAttempt) ? null : local.profileAttempt;
             syncedPickups = local.syncedPickups;
+            hostSequence = local.hostSequence;
+            hostReceipt = local.hostReceipt;
+            syncedHostSequence = local.syncedHostSequence;
         }
 
         private void AcceptProfile(long revision, SaveData uploaded)
@@ -65,6 +73,8 @@ namespace IslandSurvival.Player
             databaseRevision = revision;
             profileAttempt = null;
             syncedPickups = PickupStamp(uploaded);
+            // The live inventory can already contain another host pickup.
+            syncedHostSequence = uploaded.hostSequence;
         }
 
         private static bool OwnWrite(SaveData local, DatabaseSnapshot remote) =>
@@ -73,19 +83,32 @@ namespace IslandSurvival.Player
 
         private enum ProfileSource { Local, Remote, Accepted, Conflict }
 
+        private static bool PreservesHost(long prior, string receipt, long current, string currentReceipt) =>
+            current > prior || (current == prior && (prior == 0 || receipt == currentReceipt));
+
+        private static bool PreservesProfile(SaveData prior, SaveData current) =>
+            PreservesHost(prior.hostSequence, prior.hostReceipt, current.hostSequence, current.hostReceipt) &&
+            PreservesPickups(prior.pickups, current.pickups);
+
+        // A higher counter from another device cannot prove it received an unsent pickup.
+        private static bool CanReplaceLocal(SaveData local, SaveData remote) =>
+            (local.hostSequence == local.syncedHostSequence ||
+             (local.hostSequence == remote.hostSequence && local.hostReceipt == remote.hostReceipt)) &&
+            PreservesProfile(local, remote);
+
         private static ProfileSource ChooseProfile(SaveData local, DatabaseSnapshot remote)
         {
             if (local == null) return ProfileSource.Remote;
             if (OwnWrite(local, remote))
             {
                 // A retry shares its attempt ID with earlier snapshots of this revision.
-                if (PreservesPickups(remote.payload.pickups, local.pickups)) return ProfileSource.Accepted;
-                return PreservesPickups(local.pickups, remote.payload.pickups)
+                if (PreservesProfile(remote.payload, local)) return ProfileSource.Accepted;
+                return CanReplaceLocal(local, remote.payload)
                     ? ProfileSource.Remote : ProfileSource.Conflict;
             }
             long revision = remote?.revision ?? 0;
             if (local.profileRevision == revision)
-                return remote == null || PreservesPickups(remote.payload.pickups, local.pickups)
+                return remote == null || PreservesProfile(remote.payload, local)
                     ? ProfileSource.Local : ProfileSource.Conflict;
             if (local.profileRevision > revision) return ProfileSource.Conflict;
             // Old v1 files have no baseline. Preserve differing local receipts.
@@ -93,7 +116,7 @@ namespace IslandSurvival.Player
                 ? local.pickups?.Count > 0 && PickupStamp(local) != PickupStamp(remote.payload)
                 : PickupStamp(local) != local.syncedPickups;
             // A clean baseline only proves that this device has no unsent pickups.
-            return !dirty && PreservesPickups(local.pickups, remote.payload.pickups)
+            return !dirty && CanReplaceLocal(local, remote.payload)
                 ? ProfileSource.Remote : ProfileSource.Conflict;
         }
 
@@ -139,6 +162,67 @@ namespace IslandSurvival.Player
             granted.profileRevision = 0;
             if (ChooseProfile(granted, null) != ProfileSource.Local)
                 throw new InvalidOperationException("Создание профиля");
+            CheckHostProfileRecovery(before);
+        }
+
+        private void CheckHostProfileRecovery(string snapshot)
+        {
+            var sent = JsonUtility.FromJson<SaveData>(snapshot);
+            ResumeProfile(sent);
+            AcceptProfile(7, sent);
+            StampProfile(sent);
+            var server = new DatabaseSnapshot { revision = 8, payload = sent };
+            SaveData Collect()
+            {
+                hostSequence++;
+                hostReceipt = Guid.NewGuid().ToString("N");
+                var data = JsonUtility.FromJson<SaveData>(snapshot);
+                StampProfile(data);
+                return ReadProfile(_ => JsonUtility.ToJson(data), "main", out _);
+            }
+
+            var first = Collect();
+            var second = Collect();
+            ResumeProfile(second);
+            if (ChooseProfile(second, server) != ProfileSource.Accepted ||
+                !CanAcceptRetry(first, server, second.pickups))
+                throw new InvalidOperationException("Потерянный ответ PUT до подбора хоста");
+
+            server.payload = first;
+            if (!CanAcceptRetry(first, server, second.pickups) ||
+                ChooseProfile(second, server) != ProfileSource.Accepted)
+                throw new InvalidOperationException("Повтор PUT между подборами хоста");
+            AcceptProfile(8, first);
+            StampProfile(second);
+            if (second.syncedHostSequence != 1 || second.hostSequence != 2 ||
+                ChooseProfile(second, server) != ProfileSource.Local)
+                throw new InvalidOperationException("Подтверждён неотправленный подбор хоста");
+
+            server.revision = 9;
+            if (CanAcceptRetry(second, server, second.pickups) ||
+                ChooseProfile(second, server) != ProfileSource.Conflict ||
+                ChooseBackup(second, server) != ProfileSource.Conflict)
+                throw new InvalidOperationException("Чужая запись вытеснила подбор хоста");
+
+            var other = JsonUtility.FromJson<SaveData>(JsonUtility.ToJson(second));
+            server.payload = other;
+            other.hostReceipt = Guid.NewGuid().ToString("N");
+            if (CanAcceptRetry(second, server, second.pickups) ||
+                ChooseProfile(second, server) != ProfileSource.Conflict)
+                throw new InvalidOperationException("Разные квитанции с одинаковым номером");
+            other.profileAttempt = "other";
+            other.hostSequence++;
+            if (ChooseProfile(second, server) != ProfileSource.Conflict)
+                throw new InvalidOperationException("Чужой счётчик подтвердил локальный подбор");
+            AcceptProfile(8, second);
+            StampProfile(second);
+            if (ChooseProfile(second, server) != ProfileSource.Remote)
+                throw new InvalidOperationException("Не принята новая ревизия после синхронизации");
+
+            other.syncedHostSequence = other.hostSequence + 1;
+            try { ParseDatabaseProfile(JsonUtility.ToJson(server)); }
+            catch (InvalidDataException) { return; }
+            throw new InvalidOperationException("Принята повреждённая квитанция хоста");
         }
 
         private void CheckPickupJournal(string before, string after)
@@ -395,7 +479,8 @@ namespace IslandSurvival.Player
             var prior = newer ? backup : remote.payload;
             var selected = newer ? remote.payload : backup;
             var source = newer ? ProfileSource.Remote : ProfileSource.Local;
-            return PreservesPickups(prior.pickups, selected.pickups) ? source : ProfileSource.Conflict;
+            return (newer ? CanReplaceLocal(prior, selected) : PreservesProfile(prior, selected))
+                ? source : ProfileSource.Conflict;
         }
 
         private static bool PreservesPickups(List<PickupTransaction> prior, List<PickupTransaction> selected)
@@ -418,8 +503,11 @@ namespace IslandSurvival.Player
         }
 
         // A 409 must never restore over live slots. Progress may continue during both requests.
-        private static bool CanAcceptRetry(SaveData sent, DatabaseSnapshot remote, List<PickupTransaction> live) =>
-            OwnWrite(sent, remote) && PreservesPickups(sent.pickups, live) &&
+        private bool CanAcceptRetry(SaveData sent, DatabaseSnapshot remote, List<PickupTransaction> live) =>
+            OwnWrite(sent, remote) &&
+            PreservesHost(sent.hostSequence, sent.hostReceipt, hostSequence, hostReceipt) &&
+            PreservesHost(remote.payload.hostSequence, remote.payload.hostReceipt, hostSequence, hostReceipt) &&
+            PreservesPickups(sent.pickups, live) &&
             PreservesPickups(remote.payload.pickups, live);
 
         private void LoadProfile(DatabaseSnapshot remote, bool online)
@@ -444,6 +532,7 @@ namespace IslandSurvival.Player
             if (source == ProfileSource.Remote)
             {
                 Restore(remote.payload);
+                ResumeProfile(remote.payload);
                 AcceptProfile(remote.revision, remote.payload);
             }
             else

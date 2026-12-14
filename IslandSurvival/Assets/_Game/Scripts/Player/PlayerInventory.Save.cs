@@ -19,6 +19,8 @@ namespace IslandSurvival.Player
             public int version = 1;
             public bool syncBlocked;
             public long profileRevision;
+            public long hostSequence, syncedHostSequence;
+            public string hostReceipt;
             public string profileAttempt, syncedPickups;
             public List<PickupTransaction> pickups;
             public bool hasVitals;
@@ -301,6 +303,10 @@ namespace IslandSurvival.Player
                 data.kinds.Length != Capacity || data.counts.Length != Capacity ||
                 data.durability.Length != Capacity)
                 throw new InvalidDataException("Invalid inventory format");
+            if (data.syncedHostSequence < 0 || data.hostSequence < data.syncedHostSequence ||
+                (data.hostSequence == 0 ? !string.IsNullOrEmpty(data.hostReceipt) :
+                    !Guid.TryParseExact(data.hostReceipt, "N", out _)))
+                throw new InvalidDataException("Повреждена квитанция подбора хоста");
             // Older v1 saves have no pickup journal.
             if (data.pickups != null && data.pickups.Count > 0)
             {
@@ -493,7 +499,8 @@ namespace IslandSurvival.Player
                 var local = DroppedItem.Spawn(Vector3.zero, ResourceKind.StoneAxe, 1, 5);
                 try
                 {
-                    if (inventory.SaveHostPickup(local, 1, null, null) || Snapshot() != before || local.Count != 1)
+                    if (inventory.SaveHostPickup(local, 1, null, null) || Snapshot() != before || local.Count != 1 ||
+                        inventory.hostSequence != 0 || inventory.hostReceipt != null)
                         throw new InvalidOperationException("Предмет остался после отказа записи профиля");
                 }
                 finally { DestroyImmediate(local.gameObject); }
@@ -632,11 +639,17 @@ namespace IslandSurvival.Player
 
         internal bool SaveHostPickup(DroppedItem item, int amount, string file, string world)
         {
+            if (profileConflict || hostSequence == long.MaxValue) return false;
             var oldKinds = (ResourceKind[])kinds.Clone();
             var oldCounts = (int[])counts.Clone();
             var oldWear = (int[])durability.Clone();
+            string previous = hostReceipt;
+            hostReceipt = Guid.NewGuid().ToString("N");
+            hostSequence++;
             if (Add(item.Kind, amount, item.Durability) == amount &&
                 SaveNow(new HostPickup { file = file, world = world })) return true;
+            hostSequence--;
+            hostReceipt = previous;
             oldKinds.CopyTo(kinds, 0);
             oldCounts.CopyTo(counts, 0);
             oldWear.CopyTo(durability, 0);
