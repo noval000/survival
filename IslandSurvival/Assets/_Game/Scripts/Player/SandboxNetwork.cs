@@ -16,10 +16,38 @@ namespace IslandSurvival.Player
         private readonly Dictionary<ulong,GameObject> peers=new();
         private bool registered;
         private float nextRaid;
+        private void ApplyRaidDamage(float damage)
+        {
+            if(float.IsNaN(damage)||float.IsInfinity(damage)||damage<=0||damage>100)return;
+            var vitals=GetComponent<SurvivalVitals>();
+            if(vitals)vitals.Damage(damage,true);
+        }
+        private void ReceiveRaidDamage(ulong sender,FastBufferReader reader)
+        {
+            if(net.IsServer||sender!=NetworkManager.ServerClientId)return;
+            reader.ReadValueSafe(out float damage);
+            ApplyRaidDamage(damage);
+        }
+        private void DamageRaidPeers(ulong origin,Vector3 position,bool heavy)
+        {
+            float radius=heavy?3f:2f;
+            float maximum=heavy?100f:65f;
+            if(origin!=net.LocalClientId)
+                ApplyRaidDamage(maximum*Mathf.Clamp01(1-Vector3.Distance(transform.position+Vector3.up,position)/radius));
+            foreach(var pair in peers)
+            {
+                if(pair.Key==origin||!pair.Value||!net.ConnectedClients.ContainsKey(pair.Key))continue;
+                float damage=maximum*Mathf.Clamp01(1-Vector3.Distance(pair.Value.transform.position,position)/radius);
+                if(damage<=0)continue;
+                using var writer=new FastBufferWriter(16,Allocator.Temp);
+                writer.WriteValueSafe(damage);
+                net.CustomMessagingManager.SendNamedMessage("sandbox.raidDamage",pair.Key,writer,NetworkDelivery.ReliableSequenced);
+            }
+        }
         public void SendRaidEffect(Vector3 position,bool heavy)
         {
             if(!registered||!net||!net.IsConnectedClient)return;
-            if(net.IsServer)BroadcastRaid(net.LocalClientId,position,heavy);
+            if(net.IsServer){DamageRaidPeers(net.LocalClientId,position,heavy);BroadcastRaid(net.LocalClientId,position,heavy);}
             else WriteRaid(NetworkManager.ServerClientId,position,heavy);
         }
         private void WriteRaid(ulong target,Vector3 position,bool heavy)
@@ -42,6 +70,7 @@ namespace IslandSurvival.Player
                 if(!peers.TryGetValue(sender,out var avatar)||!avatar||(avatar.transform.position-position).sqrMagnitude>3600f)return;
                 if(Time.unscaledTime<nextRaid)return;
                 nextRaid=Time.unscaledTime+.15f;
+                DamageRaidPeers(sender,position,heavy);
                 RaidEffects.Play(position,heavy);BroadcastRaid(sender,position,heavy);
             }
             else if(sender==NetworkManager.ServerClientId)RaidEffects.Play(position,heavy);
@@ -306,6 +335,7 @@ namespace IslandSurvival.Player
                 net.CustomMessagingManager.RegisterNamedMessageHandler("sandbox.stations",ReceiveStations);
                 net.CustomMessagingManager.RegisterNamedMessageHandler("sandbox.stationDelta",ReceiveStationDelta);
                 net.CustomMessagingManager.RegisterNamedMessageHandler("sandbox.raidFx",ReceiveRaid);
+                net.CustomMessagingManager.RegisterNamedMessageHandler("sandbox.raidDamage",ReceiveRaidDamage);
                 net.OnClientConnectedCallback+=ClientJoined;
                 registered=true;
             }
