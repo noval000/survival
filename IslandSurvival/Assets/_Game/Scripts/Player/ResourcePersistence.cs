@@ -11,7 +11,7 @@ namespace IslandSurvival.Player
 {
     public sealed class ResourcePersistence : MonoBehaviour
     {
-        [Serializable] private class Entry {public string id;public int remaining;}
+        [Serializable] private class Entry {public string id;public int remaining;public long respawnAt;}
         [Serializable] private class State {public string scene;public List<Entry> nodes=new List<Entry>();}
         [Serializable] private class Snapshot {public long revision;public State payload;}
         private readonly Dictionary<string,ResourceNode> nodes=new Dictionary<string,ResourceNode>();
@@ -57,14 +57,14 @@ namespace IslandSurvival.Player
             if(state!=null)
             {
                 if(state.scene!=gameObject.scene.name||state.nodes==null){Debug.LogError("Несовместимое сохранение ресурсов");yield break;}
-                foreach(var e in state.nodes)if(e!=null&&e.id!=null&&nodes.TryGetValue(e.id,out var node))node.RestoreRemaining(e.remaining);
+                foreach(var e in state.nodes)if(e!=null&&e.id!=null&&nodes.TryGetValue(e.id,out var node))node.RestoreRemaining(Mathf.Clamp(e.remaining,0,initial[e.id]),e.respawnAt);
             }
             ready=true;SaveLocal();
         }
         private string Capture()
         {
             var state=new State{scene=gameObject.scene.name};
-            foreach(var pair in nodes)if(pair.Value&&pair.Value.Remaining!=initial[pair.Key])state.nodes.Add(new Entry{id=pair.Key,remaining=pair.Value.Remaining});
+            foreach(var pair in nodes)if(pair.Value&&pair.Value.Remaining!=initial[pair.Key])state.nodes.Add(new Entry{id=pair.Key,remaining=pair.Value.Remaining,respawnAt=pair.Value.RespawnAt});
             state.nodes.Sort((a,b)=>string.CompareOrdinal(a.id,b.id));
             return JsonUtility.ToJson(state);
         }
@@ -80,6 +80,22 @@ namespace IslandSurvival.Player
         {
             if(!ready||Time.unscaledTime<next)return;
             next=Time.unscaledTime+5;
+            long now=DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            foreach(var pair in nodes)
+            {
+                var node=pair.Value;
+                if(!node||node.Remaining!=0||node.RespawnAt<=0||node.RespawnAt>now)continue;
+                var p=node.transform.position;
+                if((transform.position-p).sqrMagnitude<225f)continue;
+                var bounds=new Bounds(p+Vector3.up,Vector3.one*3);
+                bool blocked=false;
+                foreach(var hit in Physics.OverlapBox(bounds.center,bounds.extents))
+                {
+                    if(hit is TerrainCollider||hit.GetComponentInParent<ResourceNode>())continue;
+                    blocked=true;break;
+                }
+                if(!blocked)node.RestoreRemaining(initial[pair.Key]);
+            }
             string json=SaveLocal();
             if(remote&&!busy&&json!=null&&json!=lastRemote)StartCoroutine(Push(json));
         }
