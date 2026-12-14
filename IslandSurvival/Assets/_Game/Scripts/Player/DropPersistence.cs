@@ -144,11 +144,50 @@ namespace IslandSurvival.Player
         internal PickupTransaction GetResult(ulong owner) =>
             pickupResults.TryGetValue(owner, out var result) ? result : null;
 
-        internal bool StoreResult(PickupTransaction result, DroppedItem item)
+        // A successful host snapshot persists all outstanding grants together.
+        private readonly HashSet<ulong> unsavedGrants = new();
+
+        internal PickupTransaction CommitGrant(ulong owner, ulong sequence, string id, ResourceKind kind,
+            int capacity, Vector3? position)
         {
-            pickupResults[result.Owner] = result;
-            if (item) RecordPickup(item.WorldId, item.Count, item.ExpiresAt);
-            return SaveLocal() != null;
+            if (!ready || SandboxNetwork.RequestedMode != 1) return null;
+            return CommitGrant(owner, sequence, id, kind, capacity, position, SaveLocal);
+        }
+
+        private PickupTransaction CommitGrant(ulong owner, ulong sequence, string id, ResourceKind kind,
+            int capacity, Vector3? position, Func<string> save)
+        {
+            var previous = GetResult(owner);
+            if (owner == 0 || sequence == 0) return null;
+            if (previous != null && previous.Sequence == sequence)
+            {
+                if (previous.Pending || previous.Settled || !previous.Matches(sequence, id, kind, capacity))
+                    return null;
+                return !unsavedGrants.Contains(owner) || save() != null ? previous : null;
+            }
+
+            if (previous != null && !previous.Settled) return null;
+            var result = previous?.Copy() ?? new PickupTransaction(owner);
+            if (!result.Begin(sequence, id, kind, capacity)) return null;
+            DroppedItem match = null;
+            if (position.HasValue)
+            {
+                foreach (var item in FindObjectsByType<DroppedItem>(FindObjectsSortMode.None))
+                {
+                    if (item.gameObject.scene != gameObject.scene ||
+                        !string.Equals(item.WorldId, id, StringComparison.OrdinalIgnoreCase) ||
+                        !((item.transform.position - position.Value).sqrMagnitude <= 16f)) continue;
+                    match = item;
+                    break;
+                }
+            }
+
+            int available = match ? match.Count : 0;
+            result.Resolve(match);
+            if (result.Count > 0) RecordPickup(result.Id, available - result.Count, result.ExpiresAt);
+            pickupResults[owner] = result;
+            unsavedGrants.Add(owner);
+            return save() != null ? result : null;
         }
 
         internal PickupTransaction CommitReturn(ulong owner, ulong sequence, int amount)
@@ -160,7 +199,7 @@ namespace IslandSurvival.Player
         private PickupTransaction CommitReturn(ulong owner, ulong sequence, int amount, Func<string> save)
         {
             var original = GetResult(owner);
-            if (original == null || original.Sequence != sequence) return null;
+            if (unsavedGrants.Contains(owner) || original == null || original.Sequence != sequence) return null;
             if (original.Settled)
                 return original.Overflow == amount ? original : null;
 
@@ -301,12 +340,94 @@ namespace IslandSurvival.Player
         private string SaveLocal()
         {
             if(!ready||SandboxNetwork.RequestedMode==2)return null;
-            string json=Capture(SandboxNetwork.RequestedMode==1);
-            if(json==lastLocal)return json;
-            try{File.WriteAllText(PathName+".tmp",json);if(File.Exists(PathName))File.Replace(PathName+".tmp",PathName,PathName+".bak");else File.Move(PathName+".tmp",PathName);lastLocal=json;return json;}
-            catch(Exception e){Debug.LogWarning("Ошибка записи предметов: "+e.Message);return null;}
+            return SaveSnapshot(SandboxNetwork.RequestedMode == 1, WriteLocal);
+        }
+
+        private string SaveSnapshot(bool host, Func<string, bool> write)
+        {
+            string json = Capture(host);
+            if (json != lastLocal && !write(json)) return null;
+            lastLocal = json;
+            if (host) unsavedGrants.Clear();
+            return json;
+        }
+
+        private bool WriteLocal(string json)
+        {
+            try
+            {
+                string path = PathName;
+                File.WriteAllText(path + ".tmp", json);
+                if (File.Exists(path)) File.Replace(path + ".tmp", path, path + ".bak");
+                else File.Move(path + ".tmp", path);
+                return true;
+            }
+            catch(Exception e){Debug.LogWarning("Ошибка записи предметов: "+e.Message);return false;}
         }
 #if UNITY_EDITOR
+        public static void CheckGrantRecovery()
+        {
+            foreach (int capacity in new[] { 4, 10 })
+            foreach (bool autosave in new[] { false, true })
+            {
+                var obj = new GameObject("Проверка записи выдачи");
+                var host = obj.AddComponent<DropPersistence>();
+                var source = DroppedItem.Spawn(Vector3.zero, ResourceKind.Wood, 10, 37);
+                string id = source.WorldId;
+                long expiry = source.ExpiresAt;
+                try
+                {
+                    bool fail = true;
+                    int attempts = 0;
+                    string saved = null;
+                    string Save() => host.SaveSnapshot(true, json =>
+                    {
+                        attempts++;
+                        var state = JsonUtility.FromJson<HostState>(json);
+                        var stack = state.drops.Find(entry => entry.id == id);
+                        var grant = state.pickups[0];
+                        if ((capacity == 10 ? stack != null : stack == null || stack.count != 10 - capacity) ||
+                            state.retired.Exists(entry => entry.id == id) != (capacity == 10) ||
+                            grant.Count != capacity || grant.Durability != 37 || grant.ExpiresAt != expiry ||
+                            grant.Pending || grant.Settled || grant.Owner != 7)
+                            throw new InvalidOperationException("Снимок выдачи и остатка");
+                        if (fail) return false;
+                        saved = json;
+                        return true;
+                    });
+                    string UnexpectedSave() => throw new InvalidOperationException("Лишняя запись выдачи");
+                    PickupTransaction Request(Func<string> save) =>
+                        host.CommitGrant(7, 1, id, ResourceKind.Wood, capacity, Vector3.zero, save);
+
+                    if (Request(Save) != null || Request(Save) != null || attempts != 2 ||
+                        host.CommitReturn(7, 1, 0, UnexpectedSave) != null ||
+                        host.CommitGrant(7, 1, id, ResourceKind.Wood, capacity + 1, null, UnexpectedSave) != null ||
+                        host.CommitGrant(7, 2, id, ResourceKind.Wood, capacity, null, UnexpectedSave) != null)
+                        throw new InvalidOperationException("Повтор до сохранения выдачи");
+
+                    fail = false;
+                    if (autosave) Save();
+                    var result = autosave ? Request(UnexpectedSave) : Request(Save);
+                    if (result == null || attempts != 3 || saved == null || Request(UnexpectedSave) != result)
+                        throw new InvalidOperationException("Повтор после сохранения выдачи");
+
+                    var restored = JsonUtility.FromJson<HostState>(saved);
+                    host.RestoreRetired(restored, DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+                    host.pickupResults[7] = restored.pickups[0];
+                    var replay = Request(UnexpectedSave);
+                    if (replay == null || replay.Count != capacity || replay.Durability != 37 ||
+                        host.retired.ContainsKey(id) != (capacity == 10) ||
+                        (capacity == 10 ? source && source.gameObject.activeSelf : !source || source.Count != 6))
+                        throw new InvalidOperationException("Восстановление выдачи без повторного списания");
+                }
+                finally
+                {
+                    if (source) DestroyImmediate(source.gameObject);
+                    DestroyImmediate(obj);
+                }
+            }
+        }
+
         public static void CheckReturnRecovery()
         {
             foreach (int amount in new[] { 0, 2, 4 })

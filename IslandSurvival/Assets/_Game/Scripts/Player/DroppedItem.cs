@@ -27,7 +27,10 @@ namespace IslandSurvival.Player
         public void ApplyWorldCount(int count)
         {
             Count=Mathf.Max(0,count);
-            if(Count==0){gameObject.SetActive(false);Destroy(gameObject);}
+            if (Count != 0) return;
+            gameObject.SetActive(false);
+            if (Application.isPlaying) Destroy(gameObject);
+            else DestroyImmediate(gameObject);
         }
         public bool Take(PlayerInventory inventory)
         {

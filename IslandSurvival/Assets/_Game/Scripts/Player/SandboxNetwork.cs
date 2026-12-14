@@ -351,27 +351,9 @@ namespace IslandSurvival.Player
             if (owner == 0 || (pickupOwners.TryGetValue(sender, out var bound) && bound != owner)) return;
             pickupOwners[sender] = owner;
             string id = ReadPickup(reader, out ulong sequence, out ResourceKind kind, out int capacity);
-            var result = drops.GetResult(owner) ?? new PickupTransaction(owner);
-            DroppedItem match = null;
-            if (sequence != result.Sequence)
-            {
-                if ((result.Sequence != 0 && !result.Settled) || !result.Begin(sequence, id, kind, capacity)) return;
-                if (peerPositions.TryGetValue(sender, out var position))
-                {
-                    foreach (var item in FindObjectsByType<DroppedItem>(FindObjectsSortMode.None))
-                    {
-                        if (item.gameObject.scene != gameObject.scene || !string.Equals(item.WorldId, id, System.StringComparison.OrdinalIgnoreCase) ||
-                            !((item.transform.position - position).sqrMagnitude <= 16f)) continue;
-                        match = item;
-                        break;
-                    }
-                }
-                result.Resolve(match);
-            }
-            else if (sequence == 0 || !result.Matches(sequence, id, kind, capacity) || result.Settled) return;
-
-            // Retry failed disk writes without resolving the stack again.
-            if (!drops.StoreResult(result, match)) return;
+            Vector3? position = peerPositions.TryGetValue(sender, out var peer) ? peer : null;
+            var result = drops.CommitGrant(owner, sequence, id, kind, capacity, position);
+            if (result == null) return;
             if (result.Count > 0) PublishDrops();
             using var writer = new FastBufferWriter(44, Allocator.Temp);
             WritePickup(writer, result, result.Count);

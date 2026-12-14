@@ -14,6 +14,7 @@ public static class PickupTransactionChecks
     {
         PlayerInventory.CheckPickupRecovery();
         DropPersistence.CheckDropReplay();
+        DropPersistence.CheckGrantRecovery();
         DropPersistence.CheckReturnRecovery();
         DropPersistence.CheckPendingDrops();
         const ResourceKind kind = ResourceKind.Wood;
