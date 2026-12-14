@@ -686,15 +686,25 @@ namespace IslandSurvival.Player
             if (!TryIndexBuildings(current, out var now, enforceSnapshotLimits: true) ||
                 !TryIndexBuildings(baseline, out var old)) return;
             var delta = new WorldDelta();
-            foreach(var p in now)if(!old.TryGetValue(p.Key,out var previous)||JsonUtility.ToJson(previous)!=JsonUtility.ToJson(p.Value))delta.upserts.Add(p.Value);
-            foreach(var p in old)if(!now.ContainsKey(p.Key))delta.removals.Add(p.Key);
+            foreach (var pair in now)
+            {
+                if (old.TryGetValue(pair.Key, out var previous) &&
+                    JsonUtility.ToJson(previous) == JsonUtility.ToJson(pair.Value)) continue;
+                if (delta.Count >= MaxBuildingChanges) return;
+                delta.upserts.Add(pair.Value);
+            }
+            foreach (var key in old.Keys)
+            {
+                if (now.ContainsKey(key)) continue;
+                if (delta.Count >= MaxBuildingChanges) return;
+                delta.removals.Add(key);
+            }
             // Cache an equivalent ordering so the next tick can skip both indexes.
             if (delta.Count == 0)
             {
                 baseline = current;
                 return;
             }
-            if (delta.Count > MaxBuildingChanges) return;
             if (SendWorld("sandbox.delta", NetworkManager.ServerClientId, JsonUtility.ToJson(delta)))
                 baseline = current;
         }
@@ -825,6 +835,45 @@ namespace IslandSurvival.Player
             excess = records.ToString() + "{\"health\":1,\"position\":{\"x\":-1}}]}";
             records.Length--;
             return records.Append("]}").ToString();
+        }
+
+        private void CheckBuildingChangeLimit(bool deleting)
+        {
+            var state = new WorldState();
+            var expected = new HashSet<string>();
+            for (int i = 0; i < MaxBuildingChanges; i++)
+            {
+                var piece = new PieceState { position = new Vector3(i, 0, 0), health = 40 };
+                state.pieces.Add(piece);
+                expected.Add(Key(piece));
+            }
+            string boundary = JsonUtility.ToJson(state);
+            var extra = new PieceState { position = Vector3.left, health = 40 };
+            state.pieces.Add(extra);
+            string excess = JsonUtility.ToJson(state);
+            string empty = JsonUtility.ToJson(new WorldState());
+            string accepted = baseline = deleting ? excess : empty;
+            string reduced = deleting ? JsonUtility.ToJson(new WorldState { pieces = { extra } }) : boundary;
+            int sent = 0;
+            captureWorldMessage = (name, target, json) =>
+            {
+                var delta = JsonUtility.FromJson<WorldDelta>(json);
+                if (name != "sandbox.delta" || target != NetworkManager.ServerClientId ||
+                    delta.Count != MaxBuildingChanges ||
+                    (deleting ? delta.upserts.Count != 0 : delta.removals.Count != 0))
+                    throw new System.InvalidOperationException("Неверная дельта построек на границе лимита LAN");
+                foreach (var key in delta.removals) expected.Remove(key);
+                foreach (var piece in delta.upserts) expected.Remove(Key(piece));
+                sent++;
+            };
+            SendBuildingChanges(deleting ? empty : excess);
+            if (sent != 0 || baseline != accepted || !worldReady)
+                throw new System.InvalidOperationException("Превышение лимита операций изменило мир клиента LAN");
+
+            SendBuildingChanges(reduced);
+            SendBuildingChanges(reduced);
+            if (sent != 1 || expected.Count != 0 || baseline != reduced || !worldReady)
+                throw new System.InvalidOperationException("Ошибка повтора на границе лимита построек LAN");
         }
 
         private void CheckBuildingOrder()
@@ -1059,6 +1108,8 @@ namespace IslandSurvival.Player
                 }
                 if (resourcesSent != 1 || buildingsSent != 1 || client.resourceBaseline != changed || client.baseline != reduced)
                     throw new System.InvalidOperationException("Ошибка повтора изменений мира");
+                client.CheckBuildingChangeLimit(deleting: true);
+                client.CheckBuildingChangeLimit(deleting: false);
                 client.CheckBuildingOrder();
                 client.CheckClientWorldLimits();
             }
