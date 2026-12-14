@@ -40,6 +40,8 @@ namespace IslandSurvival.Player
             int taken = inventory.Add(Kind, Count, Durability);
             Count -= taken;
             if (Count == 0) { gameObject.SetActive(false); Destroy(gameObject); }
+            if (taken > 0 && SandboxNetwork.RequestedMode == 1)
+                inventory.GetComponent<DropPersistence>()?.SaveHostPickup(this);
             return taken > 0;
         }
     }

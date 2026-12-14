@@ -357,7 +357,11 @@ namespace IslandSurvival.Player
                     }
                 }
                 result.Resolve(match);
-                if (result.Count > 0) PublishDrops();
+                if (result.Count > 0)
+                {
+                    drops.SaveHostPickup(match);
+                    PublishDrops();
+                }
             }
             else if (!result.Matches(sequence, id, kind, capacity)) return;
 
@@ -394,7 +398,8 @@ namespace IslandSurvival.Player
             reader.ReadValueSafe(out ulong sequence);
             reader.ReadValueSafe(out int amount);
             if (!result.TryReturn(sequence, amount)) return;
-            DroppedItem.Spawn(result.Position, result.Kind, amount, result.Durability, result.ExpiresAt);
+            var remainder = DroppedItem.Spawn(result.Position, result.Kind, amount, result.Durability, result.ExpiresAt);
+            drops.SaveHostPickup(remainder);
             PublishDrops();
         }
         private void PublishDrops()

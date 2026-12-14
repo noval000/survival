@@ -12,6 +12,7 @@ public static class PickupTransactionChecks
     [MenuItem("Island Survival/Проверить подбор в LAN")]
     public static void Run()
     {
+        DropPersistence.CheckDropReplay();
         const ResourceKind kind = ResourceKind.Wood;
         var item = DroppedItem.Spawn(Vector3.zero, kind, 10, -1);
         try
