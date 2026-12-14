@@ -29,6 +29,7 @@ namespace IslandSurvival.Player
         }
         private void Update()
         {
+            if(SandboxNetwork.RequestedMode==2 && (!GetComponent<SandboxNetwork>() || !GetComponent<SandboxNetwork>().InitialSyncReady))return;
             if(GamePause.Paused||!GetComponent<PlayerInventory>().SaveReady)return;
             if(Health<=0){Respawn();return;}
             Hunger=Mathf.Max(0,Hunger-Time.deltaTime*.035f);
