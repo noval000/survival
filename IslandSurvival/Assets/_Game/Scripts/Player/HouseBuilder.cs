@@ -712,7 +712,7 @@ namespace IslandSurvival.Player
             remoteBusy=true;
             using(var req=new UnityWebRequest(RemoteEndpoint,"PUT"))
             {
-                req.uploadHandler=new UploadHandlerRaw(Encoding.UTF8.GetBytes("{\\"revision\\":"+remoteRevision+",\\"payload\\":"+json+"}"));
+                req.uploadHandler=new UploadHandlerRaw(Encoding.UTF8.GetBytes(JsonUtility.ToJson(new BuildingSnapshot { revision=remoteRevision, payload=JsonUtility.FromJson<BuildingSave>(json) })));
                 req.downloadHandler=new DownloadHandlerBuffer();req.timeout=8;
                 req.SetRequestHeader("Content-Type","application/json");req.SetRequestHeader("Authorization","Bearer "+IslandSurvival.UI.LocalSession.Token);
                 yield return req.SendWebRequest();
