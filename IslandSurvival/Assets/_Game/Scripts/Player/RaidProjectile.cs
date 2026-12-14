@@ -29,10 +29,7 @@ namespace IslandSurvival.Player
         {
             if(Time.time<deadline)return;
             if(builder)builder.DetonateRaid(transform.position,heavy);
-            var flash=new GameObject("Вспышка");
-            flash.transform.position=transform.position;
-            var light=flash.AddComponent<Light>();light.type=LightType.Point;light.color=new Color(1,.55f,.15f);light.intensity=8;light.range=7;
-            Destroy(flash,.18f);
+            RaidEffects.Play(transform.position,heavy);
             Destroy(gameObject);
         }
         private void OnDestroy(){if(material)Destroy(material);}
