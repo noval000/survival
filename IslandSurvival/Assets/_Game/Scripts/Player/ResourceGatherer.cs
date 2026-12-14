@@ -14,7 +14,8 @@ namespace IslandSurvival.Player
         private ToolView toolView;
         private bool swinging;
         private PlayerInventory inventory;
-        private void Awake() { view = GetComponentInChildren<Camera>(); inventory = GetComponent<PlayerInventory>(); toolView = GetComponent<ToolView>(); if (!toolView) toolView = gameObject.AddComponent<ToolView>(); gameObject.AddComponent<HouseBuilder>(); if(!GetComponent<IslandAtmosphere>())gameObject.AddComponent<IslandAtmosphere>(); if(!GetComponent<IslandGrass>())gameObject.AddComponent<IslandGrass>(); }
+        private ResourcePersistence resourcePersistence;
+        private void Awake() { view = GetComponentInChildren<Camera>(); inventory = GetComponent<PlayerInventory>(); toolView = GetComponent<ToolView>(); if (!toolView) toolView = gameObject.AddComponent<ToolView>(); gameObject.AddComponent<HouseBuilder>(); resourcePersistence=GetComponent<ResourcePersistence>(); if(!resourcePersistence)resourcePersistence=gameObject.AddComponent<ResourcePersistence>(); if(!GetComponent<IslandAtmosphere>())gameObject.AddComponent<IslandAtmosphere>(); if(!GetComponent<IslandGrass>())gameObject.AddComponent<IslandGrass>(); }
         private void Update()
         {
             target = FindTarget();
@@ -49,6 +50,7 @@ namespace IslandSurvival.Player
         }
         public void Gather()
         {
+            if (resourcePersistence && !resourcePersistence.Ready) return;
             if (GetComponent<HouseBuilder>().Active || inventory.IsOpen || swinging || Time.time < nextGather) return;
             pending = FindTarget(); attackItem = inventory.Equipped;
             swinging = true; impactAt = Time.time + .16f; nextGather = Time.time + .55f;
