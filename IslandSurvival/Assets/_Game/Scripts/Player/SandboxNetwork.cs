@@ -15,6 +15,25 @@ namespace IslandSurvival.Player
         private float next;
         private readonly Dictionary<ulong,GameObject> peers=new();
         private bool registered;
+        private float nextAtmosphere;
+        private void TickAtmosphere()
+        {
+            if(!net.IsServer||Time.unscaledTime<nextAtmosphere)return;
+            nextAtmosphere=Time.unscaledTime+2f;
+            var atmosphere=GetComponent<IslandAtmosphere>();
+            if(!atmosphere)return;
+            using var writer=new FastBufferWriter(16,Allocator.Temp);
+            writer.WriteValueSafe(atmosphere.WorldHours);
+            foreach(var id in net.ConnectedClientsIds)
+                if(id!=net.LocalClientId)net.CustomMessagingManager.SendNamedMessage("sandbox.clock",id,writer,NetworkDelivery.UnreliableSequenced);
+        }
+        private void ReceiveClock(ulong sender,FastBufferReader reader)
+        {
+            if(net.IsServer||sender!=NetworkManager.ServerClientId)return;
+            reader.ReadValueSafe(out float hours);
+            var atmosphere=GetComponent<IslandAtmosphere>();
+            if(atmosphere)atmosphere.SetNetworkClock(hours);
+        }
         private readonly Dictionary<ulong,Vector3> peerPositions=new();
         private readonly Dictionary<ulong,Quaternion> peerRotations=new();
         private void SmoothPeers()
@@ -441,6 +460,7 @@ namespace IslandSurvival.Player
                 net.CustomMessagingManager.RegisterNamedMessageHandler("sandbox.leave",ReceiveLeave);
                 net.OnClientDisconnectCallback+=PeerDisconnected;
                 net.CustomMessagingManager.RegisterNamedMessageHandler("sandbox.melee",ReceiveMelee);
+                net.CustomMessagingManager.RegisterNamedMessageHandler("sandbox.clock",ReceiveClock);
                 net.OnClientConnectedCallback+=ClientJoined;
                 registered=true;
             }
@@ -483,6 +503,7 @@ namespace IslandSurvival.Player
             TickResources();
             TickDrops();
             TickStations();
+            TickAtmosphere();
             if(net.IsServer)Broadcast(net.LocalClientId,transform.position,transform.rotation);
             else
             {
