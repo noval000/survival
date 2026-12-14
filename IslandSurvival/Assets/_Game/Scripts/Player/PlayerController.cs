@@ -21,6 +21,8 @@ namespace IslandSurvival.Player
         private void Awake()
         {
             motor = GetComponent<CharacterController>();
+            if(!GetComponent<GamePause>())gameObject.AddComponent<GamePause>();
+            if(!GetComponent<SurvivalVitals>())gameObject.AddComponent<SurvivalVitals>();
             if (!view && GetComponentInChildren<Camera>())
                 view = GetComponentInChildren<Camera>().transform;
         }
@@ -43,6 +45,8 @@ namespace IslandSurvival.Player
 
         private void Update()
         {
+            if(GamePause.Paused)return;
+            sensitivity=PlayerPrefs.GetFloat("game.sensitivity",.12f);
             if (!motor || !motor.enabled || !motor.gameObject.activeInHierarchy)
             {
                 vertical = 0f;
@@ -90,6 +94,8 @@ namespace IslandSurvival.Player
             pitch = Mathf.Clamp(pitch - look.y * sensitivity, -85f, 85f);
             if (view) view.localRotation = Quaternion.Euler(pitch, 0, 0);
             move = Vector2.ClampMagnitude(move, 1f);
+            var vitals=GetComponent<SurvivalVitals>();
+            if(vitals){sprint=sprint&&vitals.CanSprint&&move.sqrMagnitude>.01f;jump=jump&&vitals.Stamina>=8;vitals.TickMovement(sprint,jump&&motor.isGrounded);}
             if (motor.isGrounded && vertical < 0) vertical = -2f;
             if (motor.isGrounded && jump) vertical = Mathf.Sqrt(jumpHeight * -2f * gravity);
             vertical += gravity * Time.deltaTime;
