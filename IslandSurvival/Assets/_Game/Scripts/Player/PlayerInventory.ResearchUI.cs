@@ -48,7 +48,7 @@ namespace IslandSurvival.Player
         private int craftSelection;
         private int craftQuantity=1;
         private Rect QuantityRect(int i)=>new Rect(Screen.width*(.68f+i*.066f),Screen.height*.51f,Screen.width*.063f,Screen.height*.075f);
-        private int MaxCraft(CraftRecipe r){if(!IsLearned(r)||(r.Station==CraftStation.Forge&&!CanUseForge))return 0;int n=QueueLimit-jobs.Count;if(r.Wood>0)n=Mathf.Min(n,Count(ResourceKind.Wood)/r.Wood);if(r.Stone>0)n=Mathf.Min(n,Count(ResourceKind.Stone)/r.Stone);if(r.Metal>0)n=Mathf.Min(n,Count(ResourceKind.Metal)/r.Metal);return Mathf.Max(0,n);}
+        private int MaxCraft(CraftRecipe r){if(SandboxNetwork.RequestedMode!=0)return Mathf.Min(QueueLimit,FreeFor(r.Output));if(!IsLearned(r)||(r.Station==CraftStation.Forge&&!CanUseForge))return 0;int n=QueueLimit-jobs.Count;if(r.Wood>0)n=Mathf.Min(n,Count(ResourceKind.Wood)/r.Wood);if(r.Stone>0)n=Mathf.Min(n,Count(ResourceKind.Stone)/r.Stone);if(r.Metal>0)n=Mathf.Min(n,Count(ResourceKind.Metal)/r.Metal);return Mathf.Max(0,n);}
         private Rect RecipeTile(int i)=>new Rect(Screen.width*(.06f+(i%5)*.115f),Screen.height*(.25f+(i/5)*.23f),Screen.width*.108f,Screen.height*.21f);
         private Rect CraftAction=>new Rect(Screen.width*.68f,Screen.height*.60f,Screen.width*.26f,Screen.height*.09f);
         private Rect QueueCancel=>new Rect(Screen.width*.78f,Screen.height*.82f,Screen.width*.16f,Screen.height*.08f);
@@ -62,7 +62,7 @@ namespace IslandSurvival.Player
                 var recipe=RecipeCatalog.Get(CraftItems[Mathf.Clamp(craftSelection,0,CraftItems.Length-1)]);
                 if(!IsLearned(recipe)){inventoryMessage="Изучите рецепт за исследовательским столом";return;}
                 if(MaxCraft(recipe)<craftQuantity){inventoryMessage="Не хватает ресурсов, места в очереди или кузницы";return;}
-                int added=0;for(int i=0;i<craftQuantity;i++)if(Craft(recipe.Output))added++;inventoryMessage="Добавлено в очередь: "+added;SaveNow();
+                int added=0;for(int i=0;i<craftQuantity;i++)if(Craft(recipe.Output))added++;inventoryMessage=(SandboxNetwork.RequestedMode!=0?"Создано: ":"Добавлено в очередь: ")+added;SaveNow();
             }
             if(QueueCancel.Contains(p)&&jobs.Count>0)CancelCraft();
         }
