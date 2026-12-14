@@ -19,6 +19,46 @@ namespace IslandSurvival.Player
         [System.Serializable] private class PieceState { public int kind,rotation,tier,health; public float decayFraction; public Vector3 position; public bool open; public PlayerInventory.LockData lockData; }
         [System.Serializable] private class WorldDelta { public List<PieceState> upserts=new(); public List<string> removals=new(); }
         private string baseline;
+        private PlayerInventory stationInventory;
+        private string stationBaseline;
+        private float nextStations;
+        private void PublishStations()
+        {
+            stationBaseline=stationInventory.NetworkStations();
+            if(stationBaseline==null)return;
+            foreach(var id in net.ConnectedClientsIds)
+                if(id!=net.LocalClientId)SendWorld("sandbox.stations",id,stationBaseline);
+        }
+        private void ReceiveStations(ulong sender,FastBufferReader reader)
+        {
+            if(net.IsServer||sender!=NetworkManager.ServerClientId)return;
+            reader.ReadValueSafe(out string json);
+            if(!stationInventory)stationInventory=GetComponent<PlayerInventory>();
+            if(!stationInventory||!stationInventory.SaveReady)return;
+            try{stationInventory.ApplyNetworkStations(json);stationBaseline=stationInventory.NetworkStations();}
+            catch(System.Exception e){Debug.LogWarning("LAN stations: "+e.Message);}
+        }
+        private void ReceiveStationDelta(ulong sender,FastBufferReader reader)
+        {
+            if(!net.IsServer||!stationInventory||!stationInventory.SaveReady)return;
+            reader.ReadValueSafe(out string json);
+            if(json.Length>120000)return;
+            try{stationInventory.ApplyStationChanges(json);PublishStations();}
+            catch(System.Exception e){Debug.LogWarning("LAN stations: "+e.Message);}
+        }
+        private void TickStations()
+        {
+            if(Time.unscaledTime<nextStations)return;
+            nextStations=Time.unscaledTime+1f;
+            if(!stationInventory)stationInventory=GetComponent<PlayerInventory>();
+            if(!stationInventory||!stationInventory.SaveReady)return;
+            var current=stationInventory.NetworkStations();
+            if(current==null)return;
+            if(net.IsServer){if(current!=stationBaseline)PublishStations();return;}
+            if(stationBaseline==null||current==stationBaseline)return;
+            var delta=stationInventory.StationChanges(stationBaseline,current);
+            if(delta!=null){SendWorld("sandbox.stationDelta",NetworkManager.ServerClientId,delta);stationBaseline=current;}
+        }
         private DropPersistence drops;
         private string dropBaseline;
         private float nextDrops;
@@ -165,6 +205,7 @@ namespace IslandSurvival.Player
         }
         private void ClientJoined(ulong id)
         {
+            if(net.IsServer&&id!=net.LocalClientId&&stationInventory&&stationInventory.SaveReady){var state=stationInventory.NetworkStations();if(state!=null)SendWorld("sandbox.stations",id,state);}
             if(net.IsServer&&id!=net.LocalClientId&&drops&&drops.Ready){var state=drops.NetworkDrops();if(state!=null)SendWorld("sandbox.drops",id,state);}
             if(net.IsServer&&id!=net.LocalClientId&&resources&&resources.Ready){var state=resources.NetworkResources();if(state!=null)SendWorld("sandbox.resources",id,state);}
             if(net.IsServer&&id!=net.LocalClientId&&builder){var json=builder.NetworkBuildings();if(json!=null)SendWorld("sandbox.world",id,json);}
@@ -231,6 +272,8 @@ namespace IslandSurvival.Player
                 net.CustomMessagingManager.RegisterNamedMessageHandler("sandbox.resourceChanges",ReceiveResourceChanges);
                 net.CustomMessagingManager.RegisterNamedMessageHandler("sandbox.drops",ReceiveDrops);
                 net.CustomMessagingManager.RegisterNamedMessageHandler("sandbox.dropDelta",ReceiveDropDelta);
+                net.CustomMessagingManager.RegisterNamedMessageHandler("sandbox.stations",ReceiveStations);
+                net.CustomMessagingManager.RegisterNamedMessageHandler("sandbox.stationDelta",ReceiveStationDelta);
                 net.OnClientConnectedCallback+=ClientJoined;
                 registered=true;
             }
@@ -267,6 +310,7 @@ namespace IslandSurvival.Player
             TickWorld();
             TickResources();
             TickDrops();
+            TickStations();
             if(net.IsServer)Broadcast(net.LocalClientId,transform.position,transform.rotation);
             else
             {
