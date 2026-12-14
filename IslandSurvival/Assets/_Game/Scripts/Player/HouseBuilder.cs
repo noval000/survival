@@ -271,7 +271,11 @@ namespace IslandSurvival.Player
         private readonly Key[] keys = { Key.Digit1, Key.Digit2, Key.Digit3, Key.Digit4, Key.Digit5 };
         private Vector3 position;
         public bool Active { get; private set; }
-        private Rect Button(int i) => new Rect(Screen.width*(.10f+i*.162f),Screen.height*.35f,Screen.width*.15f,Screen.height*.30f);
+        private static readonly string[] BuildCategories = { "Все", "Фундаменты", "Стены", "Перекрытия", "Двери" };
+        private static readonly int[][] BuildCategoryItems = { new[]{0,1,2,3,4}, new[]{0}, new[]{1,2}, new[]{4}, new[]{3} };
+        private int buildCategory;
+        private Rect BuildCategoryRect(int i) => new Rect(Screen.width*(.10f+i*.162f),Screen.height*.24f,Screen.width*.15f,Screen.height*.08f);
+        private Rect Button(int i) => new Rect(Screen.width*(.10f+i*.162f),Screen.height*.36f,Screen.width*.15f,Screen.height*.30f);
         private Rect PickerRect => new Rect(Screen.width*.38f,Screen.height*.10f,Screen.width*.24f,Screen.height*.085f);
         public bool IsPickerOpen => Active && menu;
         private Rect ToggleRect => new Rect(Screen.width * .40f, 16, Screen.width * .16f, Screen.height * .07f);
@@ -313,7 +317,14 @@ namespace IslandSurvival.Player
             if (ToggleRect.Contains(p)) { Toggle(); return true; }
             if (!Active && HammerSelected) { if (UpgradeRect.Contains(p)) { HammerAction(0); return true; } if (RepairRect.Contains(p)) { HammerAction(1); return true; } if (DemolishRect.Contains(p)) { HammerAction(2); return true; } }
             if (!Active) { if (Application.isMobilePlatform && RotateRect.Contains(p)) { Interact(); return true; } return false; }
-            if (menu) { for (int i=0;i<5;i++) if (Button(i).Contains(p)) { Select(i); CloseMenu(); return true; } if (PickerRect.Contains(p)) CloseMenu(); return true; }
+            if (menu)
+            {
+                for(int i=0;i<BuildCategories.Length;i++) if(BuildCategoryRect(i).Contains(p)) { buildCategory=i; return true; }
+                var items=BuildCategoryItems[buildCategory];
+                for(int i=0;i<items.Length;i++) if(Button(i).Contains(p)) { Select(items[i]); CloseMenu(); return true; }
+                if(PickerRect.Contains(p)) CloseMenu();
+                return true;
+            }
             if (PickerRect.Contains(p)) { OpenPicker(); return true; }
             if (PlaceRect.Contains(p)) { Place(); return true; }
             if (RotateRect.Contains(p)) { rotation = (rotation+1)%4; return true; }
@@ -522,11 +533,19 @@ namespace IslandSurvival.Player
             {
                 Fill(new Rect(0,Screen.height*.20f,Screen.width,Screen.height*.55f),new Color(.045f,.06f,.07f,.94f));
                 Card(PickerRect,"Закрыть выбор [G]");
-                for(int i=0;i<5;i++)
+                for(int i=0;i<BuildCategories.Length;i++)
                 {
+                    var tab=BuildCategoryRect(i);
+                    Card(tab,BuildCategories[i],i==buildCategory);
+                    if(!Application.isMobilePlatform && GUI.Button(tab,GUIContent.none,GUIStyle.none))buildCategory=i;
+                }
+                var items=BuildCategoryItems[buildCategory];
+                for(int i=0;i<items.Length;i++)
+                {
+                    int piece=items[i];
                     var r=Button(i);
-                    Card(r,Names[i]+"\n\n"+Costs[i]+" дерева",i==selected);
-                    if(!Application.isMobilePlatform && GUI.Button(r,GUIContent.none,GUIStyle.none)){Select(i);CloseMenu();}
+                    Card(r,Names[piece]+"\n\n"+Costs[piece]+" дерева",piece==selected);
+                    if(!Application.isMobilePlatform && GUI.Button(r,GUIContent.none,GUIStyle.none)){Select(piece);CloseMenu();}
                 }
                 return;
             }
