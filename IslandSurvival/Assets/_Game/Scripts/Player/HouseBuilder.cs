@@ -1,5 +1,8 @@
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.Networking;
+using System.Collections;
+using System.Text;
 using UnityEngine.InputSystem;
 
 namespace IslandSurvival.Player
@@ -393,7 +396,7 @@ namespace IslandSurvival.Player
             BuildingMaterials.Apply(stone,2);
             BuildingMaterials.Apply(metal,3);
             BuildingMaterials.Apply(concrete,4);
-            LoadBuildings();
+            if(IslandSurvival.UI.LocalSession.Active)StartCoroutine(LoadRemoteBuildings());else LoadBuildings();
         }
         private void Toggle()
         {
@@ -562,7 +565,7 @@ namespace IslandSurvival.Player
         }
         private void Place()
         {
-            if (!Active || maintenance || inventory.IsOpen) return;
+            if (!buildingsReady || !Active || maintenance || inventory.IsOpen) return;
             Refresh();
             if (!valid || !preview.activeSelf || !inventory.SpendWood(Costs[selected])) return;
             var root=Model((Piece)selected,false);
@@ -675,6 +678,58 @@ namespace IslandSurvival.Player
         private bool buildingsReady;
         private string BuildingPath => System.IO.Path.Combine(Application.persistentDataPath,
             "buildings-" + (IslandSurvival.UI.LocalSession.Active ? IslandSurvival.UI.LocalSession.PlayerId + "-" : "") + gameObject.scene.name + ".json");
+        private long remoteRevision;
+        private bool remoteReady,remoteBusy;
+        private float nextRemoteSave;
+        private string lastRemotePayload;
+        [System.Serializable] private sealed class BuildingSnapshot {public long revision;public BuildingSave payload;}
+        private string RemoteEndpoint=>IslandSurvival.UI.LocalSession.Url+"/v2/saves/test-island/buildings";
+        private IEnumerator LoadRemoteBuildings()
+        {
+            remoteBusy=true;
+            using(var req=UnityWebRequest.Get(RemoteEndpoint))
+            {
+                req.timeout=8;req.SetRequestHeader("Authorization","Bearer "+IslandSurvival.UI.LocalSession.Token);
+                yield return req.SendWebRequest();
+                if(req.result==UnityWebRequest.Result.Success)
+                {
+                    try{
+                        var snapshot=JsonUtility.FromJson<BuildingSnapshot>(req.downloadHandler.text);
+                        if(snapshot==null||snapshot.revision<1||snapshot.payload==null||snapshot.payload.pieces==null)throw new System.IO.InvalidDataException("Invalid remote buildings");
+                        string json=JsonUtility.ToJson(snapshot.payload);
+                        System.IO.File.WriteAllText(BuildingPath+".remote.tmp",json);
+                        if(System.IO.File.Exists(BuildingPath))System.IO.File.Replace(BuildingPath+".remote.tmp",BuildingPath,BuildingPath+".bak");else System.IO.File.Move(BuildingPath+".remote.tmp",BuildingPath);
+                        remoteRevision=snapshot.revision;lastRemotePayload=json;remoteReady=true;
+                    }catch(System.Exception e){Debug.LogError("Ошибка загрузки базы: "+e.Message);}
+                }
+                else if(req.responseCode==404)remoteReady=true;
+                else Debug.LogWarning("Постройки: сервер недоступен, локальный режим");
+            }
+            LoadBuildings();remoteBusy=false;
+        }
+        private IEnumerator PushRemoteBuildings(string json)
+        {
+            remoteBusy=true;
+            using(var req=new UnityWebRequest(RemoteEndpoint,"PUT"))
+            {
+                req.uploadHandler=new UploadHandlerRaw(Encoding.UTF8.GetBytes("{\\"revision\\":"+remoteRevision+",\\"payload\\":"+json+"}"));
+                req.downloadHandler=new DownloadHandlerBuffer();req.timeout=8;
+                req.SetRequestHeader("Content-Type","application/json");req.SetRequestHeader("Authorization","Bearer "+IslandSurvival.UI.LocalSession.Token);
+                yield return req.SendWebRequest();
+                if(req.result==UnityWebRequest.Result.Success){var result=JsonUtility.FromJson<BuildingSnapshot>(req.downloadHandler.text);if(result!=null&&result.revision>remoteRevision){remoteRevision=result.revision;lastRemotePayload=json;}}
+                else if(req.responseCode==409){remoteReady=false;Debug.LogError("Конфликт сохранения построек");}
+            }
+            remoteBusy=false;
+        }
+        private void LateUpdate()
+        {
+            if(!buildingsReady||!remoteReady||remoteBusy||Time.unscaledTime<nextRemoteSave)return;
+            nextRemoteSave=Time.unscaledTime+5;
+            SaveBuildings();
+            if(!System.IO.File.Exists(BuildingPath))return;
+            string json=System.IO.File.ReadAllText(BuildingPath);
+            if(json!=lastRemotePayload)StartCoroutine(PushRemoteBuildings(json));
+        }
         private void LoadBuildings()
         {
             try
