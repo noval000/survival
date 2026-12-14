@@ -24,6 +24,11 @@ namespace IslandSurvival.Player
             item.Kind = kind; item.Count = count; item.Durability = durability;
             return item;
         }
+        public void ApplyWorldCount(int count)
+        {
+            Count=Mathf.Max(0,count);
+            if(Count==0){gameObject.SetActive(false);Destroy(gameObject);}
+        }
         public bool Take(PlayerInventory inventory)
         {
             if (Expired || Count <= 0 || !inventory) return false;
