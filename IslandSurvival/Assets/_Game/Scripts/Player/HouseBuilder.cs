@@ -434,6 +434,7 @@ namespace IslandSurvival.Player
         }
         private void Update()
         {
+            if(GamePause.Paused)return;
             if (!inventory || !view) return;
             var k = Keyboard.current;
             if (k != null && !inventory.IsOpen && k.bKey.wasPressedThisFrame) Toggle();
@@ -630,6 +631,7 @@ namespace IslandSurvival.Player
         }
         private void OnGUI()
         {
+            if(GamePause.Paused)return;
             if(!inventory || inventory.IsOpen)return;
             Card(ToggleRect,Active?"Выйти [B]":"Строить [B]",Active);
             if(Active) Card(MaintenanceRect,maintenance?"Строительство":"Улучшение / ремонт",maintenance);
