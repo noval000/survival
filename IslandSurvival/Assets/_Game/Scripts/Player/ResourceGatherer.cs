@@ -52,7 +52,7 @@ namespace IslandSurvival.Player
         public void Gather()
         {
             if(GamePause.Paused)return;
-            if (resourcePersistence && !resourcePersistence.Ready) return;
+            if (!inventory.SaveReady || (resourcePersistence && !resourcePersistence.Ready)) return;
             if (GetComponent<HouseBuilder>().Active || inventory.IsOpen || swinging || Time.time < nextGather) return;
             pending = FindTarget(); attackItem = inventory.Equipped;
             swinging = true; impactAt = Time.time + .16f; nextGather = Time.time + .55f;
@@ -73,10 +73,11 @@ namespace IslandSurvival.Player
             int capacity = inventory.FreeFor(node.Kind);
             if (capacity == 0) return;
             bool matching = (node.Kind == ResourceKind.Wood && inventory.Equipped == ResourceKind.StoneAxe) || ((node.Kind == ResourceKind.Stone || node.Kind == ResourceKind.IronOre) && inventory.Equipped == ResourceKind.StonePickaxe);
-            int yield = matching ? 25 : node.Kind == ResourceKind.Stone ? (attackItem == ResourceKind.StoneAxe ? 5 : 2) : node.Kind == ResourceKind.IronOre ? (attackItem == ResourceKind.StoneAxe ? 3 : 1) : 10;
+            bool food=node.Kind==ResourceKind.Berries||node.Kind==ResourceKind.DrinkingWater;
+            int yield = food?1:matching ? 25 : node.Kind == ResourceKind.Stone ? (attackItem == ResourceKind.StoneAxe ? 5 : 2) : node.Kind == ResourceKind.IronOre ? (attackItem == ResourceKind.StoneAxe ? 3 : 1) : 10;
             int amount = node.Harvest(Mathf.Min(yield, capacity));
             inventory.Add(node.Kind, amount);
-            if (amount > 0 && attackItem.HasValue && PlayerInventory.IsTool(attackItem.Value)) inventory.WearTool();
+            if (!food && amount > 0 && attackItem.HasValue && PlayerInventory.IsTool(attackItem.Value)) inventory.WearTool();
             target = FindTarget();
         }
         private void OnGUI()
