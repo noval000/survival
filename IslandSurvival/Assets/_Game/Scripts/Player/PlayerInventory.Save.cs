@@ -10,12 +10,15 @@ namespace IslandSurvival.Player
         [SerializeField] private bool testStarterResources = true;
         private float nextSave;
         private bool saveReady;
+        public bool SaveReady=>saveReady;
         private string SavePath => Path.Combine(Application.persistentDataPath, Authenticated ? "player-"+databasePlayer+"-v1.json" : "player-v1.json");
 
         [Serializable]
         private sealed class SaveData
         {
             public int version = 1;
+            public bool hasVitals;
+            public float health,hunger,thirst,stamina;
             public ResourceKind[] kinds;
             public int[] counts, durability;
             public int selected;
@@ -288,6 +291,12 @@ namespace IslandSurvival.Player
                 transform.SetPositionAndRotation(data.position, Quaternion.Euler(0, data.yaw, 0));
                 if (enabledBefore) motor.enabled = true;
             }
+            if(data.hasVitals)
+            {
+                var vitals=GetComponent<SurvivalVitals>();
+                if(!vitals)vitals=gameObject.AddComponent<SurvivalVitals>();
+                vitals.Restore(data.health,data.hunger,data.thirst,data.stamina);
+            }
             Array.Copy(data.kinds, kinds, Capacity);
             Array.Copy(data.counts, counts, Capacity);
             Array.Copy(data.durability, durability, Capacity);
@@ -334,6 +343,8 @@ namespace IslandSurvival.Player
                     hasPosition = true, position = transform.position,
                     yaw = transform.eulerAngles.y, scene = gameObject.scene.name
                 };
+                var vitals=GetComponent<SurvivalVitals>();
+                if(vitals){data.hasVitals=true;data.health=vitals.Health;data.hunger=vitals.Hunger;data.thirst=vitals.Thirst;data.stamina=vitals.Stamina;}
                 Directory.CreateDirectory(Application.persistentDataPath);
                 string temp = SavePath + ".tmp";
                 File.WriteAllText(temp, JsonUtility.ToJson(data));
