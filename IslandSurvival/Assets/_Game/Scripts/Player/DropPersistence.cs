@@ -80,11 +80,10 @@ namespace IslandSurvival.Player
             var delta=JsonUtility.FromJson<Delta>(json);
             if(delta?.upserts==null||delta.removals==null||delta.upserts.Count+delta.removals.Count>500)return;
             var state=Index(Capture());
-            foreach(var id in delta.removals)if(id!=null)state.Remove(id);
+            // Only the host may remove or reduce existing stacks.
             foreach(var e in delta.upserts)if(Valid(e))
             {
-                if(state.TryGetValue(e.id,out var old))old.count=Mathf.Min(old.count,e.count);
-                else state[e.id]=e;
+                if(!state.ContainsKey(e.id))state[e.id]=e;
             }
             ApplyNetworkDrops(JsonUtility.ToJson(new State{scene=gameObject.scene.name,drops=new List<Entry>(state.Values)}));
         }
