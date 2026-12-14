@@ -563,7 +563,7 @@ namespace IslandSurvival.Player
         private bool CanUseForge => NearStation(forgeStations);
         private bool Research(CraftRecipe recipe)
         {
-            if (!NearStation(researchStations)) { inventoryMessage = "Подойдите к исследовательскому столу"; return false; }
+            if (!researchOpen || !NearStation(researchStations)) { inventoryMessage = "Подойдите к исследовательскому столу"; return false; }
             if (IsLearned(recipe)) return true;
             const int wood = 50, stone = 25;
             if (Count(ResourceKind.Wood) < wood || Count(ResourceKind.Stone) < stone)
@@ -578,7 +578,7 @@ namespace IslandSurvival.Player
         private int craftPage;
         private bool craftOpen;
         private Rect CraftToggleRect => new Rect(ToggleRect.xMax + 8, ToggleRect.y, ToggleRect.width, ToggleRect.height);
-        private void ToggleCraft() { if (expanded && craftOpen) { Toggle(); return; } if (!expanded) Toggle(); activeStorage = null; moveFrom = -1; craftOpen = true; }
+        private void ToggleCraft() { researchOpen=false; if (expanded && craftOpen) { Toggle(); return; } if (!expanded) Toggle(); activeStorage = null; moveFrom = -1; craftOpen = true; }
         private static readonly ResourceKind[] AllCraftItems = {
             ResourceKind.StoneAxe, ResourceKind.StonePickaxe,
             ResourceKind.ResearchTable, ResourceKind.WeaponForge,
@@ -604,7 +604,7 @@ namespace IslandSurvival.Player
             int index = craftPage * 2 + row;
             if (index >= CraftItems.Length) return;
             var recipe = RecipeCatalog.Get(CraftItems[index]);
-            if (!IsLearned(recipe)) { Research(recipe); return; }
+            if (!IsLearned(recipe)) { inventoryMessage="Изучите рецепт за исследовательским столом"; return; }
             if (recipe.Station == CraftStation.Forge && !CanUseForge) { inventoryMessage = "Подойдите к кузнице"; return; }
             inventoryMessage = Craft(recipe.Output) ? "Добавлено в очередь" :
                 jobs.Count >= QueueLimit ? "Очередь заполнена" : "Недостаточно ресурсов";
@@ -764,20 +764,15 @@ namespace IslandSurvival.Player
                 }
             return Mathf.Max(0, amount) - left;
         }
-        public void Toggle() { expanded = !expanded; craftOpen = false; if (!expanded) activeStorage = null; moveFrom = -1; if (!Application.isMobilePlatform) { Cursor.lockState = expanded ? CursorLockMode.None : CursorLockMode.Locked; Cursor.visible = expanded; } }
+        public void Toggle() { expanded = !expanded; craftOpen = false; researchOpen=false; if (!expanded) activeStorage = null; moveFrom = -1; if (!Application.isMobilePlatform) { Cursor.lockState = expanded ? CursorLockMode.None : CursorLockMode.Locked; Cursor.visible = expanded; } }
         public bool HandleTouch(Vector2 point)
         {
             point.y = Screen.height - point.y;
-            if (ToggleRect.Contains(point)) { if (expanded && craftOpen) craftOpen = false; else Toggle(); return true; }
+            if (ToggleRect.Contains(point)) { if (expanded && (craftOpen || researchOpen)) { craftOpen = false; researchOpen=false; } else Toggle(); return true; }
             if (CraftToggleRect.Contains(point)) { ToggleCraft(); return true; }
-            if (expanded && craftOpen && !activeStorage)
-            {
-                for(int i=0;i<CraftCategories.Length;i++) if(CraftCategoryRect(i).Contains(point)) { SelectCraftCategory(i); return true; }
-                if (CraftPageRect.Contains(point)) craftPage = (craftPage + 1) % CraftPages;
-                else if (CraftRect(3).Contains(point)) CancelCraft();
-                else for (int row = 0; row < 2; row++) if (CraftRect(row).Contains(point)) CraftVisible(row);
-                return true;
-            }
+            if(!expanded && ResearchEntry.Contains(point) && NearStation(researchStations)){OpenResearch();return true;}
+            if(expanded && researchOpen){ResearchTouch(point);return true;}
+            if(expanded && craftOpen && !activeStorage){CraftGridTouch(point);return true;}
             for (int i = 0; i < HotbarSize; i++)
                 if (SlotRect(i, false).Contains(point)) { SelectSlot(i); return true; }
             if (pickingTarget && PickRect.Contains(point)) { PickAction(); return true; }
@@ -808,17 +803,20 @@ namespace IslandSurvival.Player
             if (!Application.isMobilePlatform && Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame && expanded) HandleTouch(Mouse.current.position.ReadValue());
             var keyboard = Keyboard.current;
             if (keyboard == null) return;
+            if(researchOpen && !NearStation(researchStations)){Toggle();return;}
+            if(!expanded && keyboard.nKey.wasPressedThisFrame)OpenResearch();
+            if(researchOpen && keyboard.escapeKey.wasPressedThisFrame){Toggle();return;}
             if (!expanded && keyboard.iKey.wasPressedThisFrame) UpgradeLock();
             if (!expanded && keyboard.lKey.wasPressedThisFrame) LockAction();
             if (!expanded && keyboard.yKey.wasPressedThisFrame) StartSmelt();
-            if (keyboard.tabKey.wasPressedThisFrame) { if (expanded && craftOpen) craftOpen = false; else Toggle(); }
+            if (keyboard.tabKey.wasPressedThisFrame) { if (expanded && (craftOpen || researchOpen)) { craftOpen=false; researchOpen=false; } else Toggle(); }
             if (keyboard.cKey.wasPressedThisFrame) ToggleCraft();
             if (!expanded && StationSelected && keyboard.rKey.wasPressedThisFrame) stationYaw = (stationYaw + 90f) % 360f;
             if (!expanded && keyboard.oKey.wasPressedThisFrame) OpenStorage(FindStorage());
             if (!expanded && keyboard.pKey.wasPressedThisFrame) PlaceStation();
             if (!expanded && keyboard.fKey.wasPressedThisFrame) { var item = FindDropped(); if (item) item.Take(this); }
-            if (expanded && !craftOpen && keyboard.deleteKey.wasPressedThisFrame) DropSelected();
-            if (expanded && !craftOpen && keyboard.hKey.wasPressedThisFrame) SplitSelected();
+            if (expanded && !craftOpen && !researchOpen && keyboard.deleteKey.wasPressedThisFrame) DropSelected();
+            if (expanded && !craftOpen && !researchOpen && keyboard.hKey.wasPressedThisFrame) SplitSelected();
             if (expanded && craftOpen && keyboard.zKey.wasPressedThisFrame) Craft(ResourceKind.StoneAxe);
             if (expanded && craftOpen && keyboard.xKey.wasPressedThisFrame) Craft(ResourceKind.StonePickaxe);
             Key[] keys = { Key.Digit1, Key.Digit2, Key.Digit3, Key.Digit4, Key.Digit5, Key.Digit6 };
@@ -843,19 +841,9 @@ namespace IslandSurvival.Player
             if (expanded) Tint(new Rect(0,0,Screen.width,Screen.height),new Color(.045f,.06f,.07f,.88f));
             GUI.Box(ToggleRect, "Инвентарь [Tab]");
             GUI.Box(CraftToggleRect, "Крафт [C]");
-            if (expanded && craftOpen && !activeStorage)
-            {
-                for(int i=0;i<CraftCategories.Length;i++)
-                {
-                    var tab=CraftCategoryRect(i);
-                    Tint(tab,i==craftCategory?new Color(.65f,.45f,.25f):new Color(.16f,.21f,.23f));
-                    GUI.Label(tab,CraftCategories[i],ItemText);
-                }
-                GUI.Box(CraftPageRect, $"Рецепты {craftPage + 1}/{CraftPages}  >");
-                for (int row=0;row<2;row++) DrawCraftTile(row);
-                if (jobs.Count>0) { GUI.Box(CraftRect(2),outputBlocked?"Инвентарь заполнен":$"{ItemCatalog.Get(jobs.Peek().Output).Name}: {craftRemaining:F0} сек. | {jobs.Count}/{QueueLimit}"); GUI.Box(CraftRect(3),"Отменить"); }
-                return;
-            }
+            if(expanded && researchOpen){DrawResearch();return;}
+            if(expanded && craftOpen && !activeStorage){DrawCraftGrid();return;}
+            if(!expanded && NearStation(researchStations))GUI.Box(ResearchEntry,"Исследования [N]");
             if (!expanded && FindStorage()) GUI.Box(StorageOpenRect, claimContainers.ContainsKey(FindStorage()) ? "Открыть сердце [O]" : "Открыть ящик [O]");
             if (!expanded && StationSelected) GUI.Box(StationRect, "Установить [P]\n" + stationStatus);
             if (!expanded) { var item = FindDropped(); if (item) GUI.Box(PickupRect, $"{ItemCatalog.Get(item.Kind).Name} x{item.Count}\nПоднять [F]"); }
