@@ -579,13 +579,26 @@ namespace IslandSurvival.Player
         private bool craftOpen;
         private Rect CraftToggleRect => new Rect(ToggleRect.xMax + 8, ToggleRect.y, ToggleRect.width, ToggleRect.height);
         private void ToggleCraft() { if (expanded && craftOpen) { Toggle(); return; } if (!expanded) Toggle(); activeStorage = null; moveFrom = -1; craftOpen = true; }
-        private static readonly ResourceKind[] CraftItems = {
+        private static readonly ResourceKind[] AllCraftItems = {
             ResourceKind.StoneAxe, ResourceKind.StonePickaxe,
             ResourceKind.ResearchTable, ResourceKind.WeaponForge,
             ResourceKind.BuildingHammer, ResourceKind.WoodenStorage,
             ResourceKind.WoodenSpear, ResourceKind.ClaimCore, ResourceKind.Lockpick, ResourceKind.Furnace
         };
-        private int CraftPages => (CraftItems.Length + 1) / 2;
+        private static readonly string[] CraftCategories = { "Все", "Инструменты", "Оружие", "Станции", "Хранение", "Защита" };
+        private static readonly ResourceKind[][] CategoryItems = {
+            AllCraftItems,
+            new[] { ResourceKind.StoneAxe, ResourceKind.StonePickaxe, ResourceKind.BuildingHammer },
+            new[] { ResourceKind.WoodenSpear },
+            new[] { ResourceKind.ResearchTable, ResourceKind.WeaponForge, ResourceKind.Furnace },
+            new[] { ResourceKind.WoodenStorage },
+            new[] { ResourceKind.ClaimCore, ResourceKind.Lockpick }
+        };
+        private int craftCategory;
+        private ResourceKind[] CraftItems => CategoryItems[craftCategory];
+        private int CraftPages => Mathf.Max(1,(CraftItems.Length + 1) / 2);
+        private Rect CraftCategoryRect(int i) => new Rect(Screen.width*(.08f+i*.14f),Screen.height*.11f,Screen.width*.135f,Screen.height*.075f);
+        private void SelectCraftCategory(int i) { craftCategory=i; craftPage=0; }
         private void CraftVisible(int row)
         {
             int index = craftPage * 2 + row;
@@ -728,7 +741,7 @@ namespace IslandSurvival.Player
         private Rect DropRect => new Rect(SplitRect.xMax + 4, SplitRect.y, Cell * 3, SplitRect.height);
         private Rect EquipmentRect(int i) => new Rect(PanelRect.xMin - Cell * 2 - 8 + (i % 2) * Cell, PanelRect.y + (i / 2) * Cell, Cell - 3, Cell - 3);
         private Rect SplitRect => new Rect(PanelRect.x, PanelRect.yMax + 4, Cell * 3, Cell * .65f);
-        private Rect CraftRect(int i) => new Rect(Screen.width * .25f, Screen.height * .25f + i * Cell * 1.15f, Screen.width * .5f, Cell * 1.1f);
+        private Rect CraftRect(int i) => new Rect(Screen.width * .25f, Screen.height * .32f + i * Cell * 1.15f, Screen.width * .5f, Cell * 1.1f);
         public int FreeFor(ResourceKind kind)
         {
             int free = 0;
@@ -759,6 +772,7 @@ namespace IslandSurvival.Player
             if (CraftToggleRect.Contains(point)) { ToggleCraft(); return true; }
             if (expanded && craftOpen && !activeStorage)
             {
+                for(int i=0;i<CraftCategories.Length;i++) if(CraftCategoryRect(i).Contains(point)) { SelectCraftCategory(i); return true; }
                 if (CraftPageRect.Contains(point)) craftPage = (craftPage + 1) % CraftPages;
                 else if (CraftRect(3).Contains(point)) CancelCraft();
                 else for (int row = 0; row < 2; row++) if (CraftRect(row).Contains(point)) CraftVisible(row);
@@ -831,6 +845,12 @@ namespace IslandSurvival.Player
             GUI.Box(CraftToggleRect, "Крафт [C]");
             if (expanded && craftOpen && !activeStorage)
             {
+                for(int i=0;i<CraftCategories.Length;i++)
+                {
+                    var tab=CraftCategoryRect(i);
+                    Tint(tab,i==craftCategory?new Color(.65f,.45f,.25f):new Color(.16f,.21f,.23f));
+                    GUI.Label(tab,CraftCategories[i],ItemText);
+                }
                 GUI.Box(CraftPageRect, $"Рецепты {craftPage + 1}/{CraftPages}  >");
                 for (int row=0;row<2;row++) DrawCraftTile(row);
                 if (jobs.Count>0) { GUI.Box(CraftRect(2),outputBlocked?"Инвентарь заполнен":$"{ItemCatalog.Get(jobs.Peek().Output).Name}: {craftRemaining:F0} сек. | {jobs.Count}/{QueueLimit}"); GUI.Box(CraftRect(3),"Отменить"); }
