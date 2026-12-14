@@ -102,6 +102,7 @@ namespace IslandSurvival.Player
 
             CheckPickupJournal(before, after);
             CheckBackupRecovery(before, after);
+            CheckBackupSettlement(after);
             Expect(ProfileSource.Conflict); // Legacy v1 with a different receipt.
             AcceptProfile(7, pending);
             StampProfile(pending);
@@ -174,6 +175,40 @@ namespace IslandSurvival.Player
             ValidateInventory(data);
         }
 
+        private void CheckBackupSettlement(string after)
+        {
+            foreach (int amount in new[] { 0, 2, 4 })
+            {
+                var open = JsonUtility.FromJson<SaveData>(after);
+                open.profileRevision = 7;
+                open.profileAttempt = "same";
+                open.pickups[0].RecordOverflow(amount);
+                var closed = JsonUtility.FromJson<SaveData>(JsonUtility.ToJson(open));
+                var receipt = closed.pickups[0];
+                if (!receipt.Settle(receipt.Sequence, amount))
+                    throw new InvalidOperationException("Не удалось подтвердить остаток");
+
+                void Expect(SaveData backup, SaveData payload, long revision, ProfileSource expected)
+                {
+                    var json = JsonUtility.ToJson(backup);
+                    var disk = ReadProfile(path => path == "main" ? "{}" : json, "main", out bool recovered);
+                    var server = ParseDatabaseProfile(JsonUtility.ToJson(
+                        new DatabaseSnapshot { revision = revision, payload = payload }));
+                    if (!recovered || ChooseBackup(disk, server) != expected)
+                        throw new InvalidOperationException($"Ошибка восстановления остатка {amount}, ожидалось {expected}");
+                }
+
+                Expect(open, closed, 8, ProfileSource.Remote);
+                Expect(closed, open, 8, ProfileSource.Conflict);
+                Expect(closed, closed, 8, ProfileSource.Remote);
+                Expect(open, open, 8, ProfileSource.Remote);
+                Expect(closed, open, 7, ProfileSource.Local);
+                Expect(open, closed, 7, ProfileSource.Conflict);
+                open.pickups[0].RecordOverflow(amount == 0 ? 1 : 0);
+                Expect(open, closed, 8, ProfileSource.Conflict);
+            }
+        }
+
         private void CheckBackupRecovery(string before, string after)
         {
             var pending = JsonUtility.FromJson<SaveData>(before);
@@ -237,22 +272,30 @@ namespace IslandSurvival.Player
         // A backup may predate the upload even when both files share an attempt ID.
         private static ProfileSource ChooseBackup(SaveData backup, DatabaseSnapshot remote)
         {
-            if (remote == null || remote.revision <= backup.profileRevision)
+            if (remote == null || remote.revision < backup.profileRevision)
                 return ChooseProfile(backup, remote);
-            if (backup.pickups == null) return ProfileSource.Remote;
-            foreach (var old in backup.pickups)
+
+            // At the base revision the backup may contain unsent progress.
+            // In either direction the selected snapshot must preserve prior acknowledgements.
+            bool newer = remote.revision > backup.profileRevision;
+            var prior = newer ? backup : remote.payload;
+            var selected = newer ? remote.payload : backup;
+            var source = newer ? ProfileSource.Remote : ProfileSource.Local;
+            if (prior.pickups == null) return source;
+            foreach (var old in prior.pickups)
             {
                 if (old == null) return ProfileSource.Conflict;
-                var current = remote.payload.pickups?.Find(entry => entry != null &&
+                var current = selected.pickups?.Find(entry => entry != null &&
                     entry.Endpoint == old.Endpoint && entry.Owner == old.Owner);
                 if (current == null || current.Sequence < old.Sequence) return ProfileSource.Conflict;
                 if (current.Sequence > old.Sequence) continue;
                 if (!current.Matches(old.Sequence, old.Id, old.Kind, old.Capacity) ||
+                    (old.Settled && !current.Settled) ||
                     (!old.Pending && (current.Pending || old.Count != current.Count ||
                     old.Durability != current.Durability || old.Overflow != current.Overflow)))
                     return ProfileSource.Conflict;
             }
-            return ProfileSource.Remote;
+            return source;
         }
 
         private void LoadProfile(DatabaseSnapshot remote, bool online)
