@@ -1139,7 +1139,7 @@ namespace IslandSurvival.Player
                     throw new System.InvalidOperationException($"{failure}. При повторе LAN искажена запись {Key(expected)}");
         }
 
-        private enum BuildingRetry { Single, Accumulate, Undo, HostConflict, HostRemoval }
+        private enum BuildingRetry { Single, Accumulate, Undo, HostConflict, HostRemoval, HostClear }
 
         private void CheckMixedBuildingRoundTrip(BuildingRetry retry)
         {
@@ -1281,7 +1281,8 @@ namespace IslandSurvival.Player
                 }
 
                 var pendingUpdate = retained;
-                bool hostChanged = retry == BuildingRetry.HostConflict || retry == BuildingRetry.HostRemoval;
+                bool hostDeletes = retry == BuildingRetry.HostRemoval || retry == BuildingRetry.HostClear;
+                bool hostChanged = retry == BuildingRetry.HostConflict || hostDeletes;
                 if (retry == BuildingRetry.Undo || hostChanged)
                 {
                     expected = JsonUtility.FromJson<WorldState>(synchronized);
@@ -1303,14 +1304,22 @@ namespace IslandSurvival.Player
                             !worldReady || MissingInitialState() != 0 || sent != 1)
                             throw new System.InvalidOperationException("Повреждённый снимок сбросил ожидающие правки LAN");
 
-                        if (retry == BuildingRetry.HostRemoval)
+                        if (hostDeletes)
                         {
                             // Run the removal on the host's last accepted world, then resume the offline client.
-                            string deletedKey = Key(remote);
-                            if (!expected.pieces.Remove(remote) || !removed.Add(deletedKey) ||
-                                !builder.ApplyNetworkBuildings(synchronized) || builder.NetworkBuildings() != synchronized)
+                            var deletion = new WorldDelta();
+                            foreach (var piece in expected.pieces)
+                            {
+                                if (retry == BuildingRetry.HostRemoval && piece != remote) continue;
+                                string key = Key(piece);
+                                if (!removed.Add(key))
+                                    throw new System.InvalidOperationException("Повторное удаление фундамента LAN");
+                                deletion.removals.Add(key);
+                            }
+                            if (retry == BuildingRetry.HostClear) expected.pieces.Clear();
+                            else expected.pieces.Remove(remote);
+                            if (!builder.ApplyNetworkBuildings(synchronized) || builder.NetworkBuildings() != synchronized)
                                 throw new System.InvalidOperationException("Не подготовлено удаление фундамента хостом LAN");
-                            var deletion = new WorldDelta { removals = { deletedKey } };
                             restored = ApplyAndCheckPublication(JsonUtility.ToJson(deletion));
                             if (!builder.ApplyNetworkBuildings(next) || builder.NetworkBuildings() != next ||
                                 baseline != synchronized)
@@ -1345,13 +1354,24 @@ namespace IslandSurvival.Player
                             throw new System.InvalidOperationException("Ошибка синхронизации после восстановления построек LAN");
                     }
 
-                    // Edit the restored foundation to catch a stale removal in the next delta.
-                    pendingUpdate = expected.pieces.Find(piece => Key(piece) == Key(added));
-                    if (pendingUpdate == null)
-                        throw new System.InvalidOperationException("После восстановления отсутствует фундамент LAN");
-                    pendingUpdate.health = 245;
+                    if (retry == BuildingRetry.HostClear)
+                    {
+                        pendingUpdate = JsonUtility.FromJson<PieceState>(JsonUtility.ToJson(added));
+                        pendingUpdate.position = Vector3.left * 6f;
+                        if (removed.Contains(Key(pendingUpdate)))
+                            throw new System.InvalidOperationException("Новая постройка совпала с удалённой LAN");
+                        expected.pieces.Add(pendingUpdate);
+                    }
+                    else
+                    {
+                        // Edit the restored foundation to catch a stale removal in the next delta.
+                        pendingUpdate = expected.pieces.Find(piece => Key(piece) == Key(added));
+                        if (pendingUpdate == null)
+                            throw new System.InvalidOperationException("После восстановления отсутствует фундамент LAN");
+                        pendingUpdate.health = 245;
+                    }
                     if (!builder.ApplyNetworkBuildings(JsonUtility.ToJson(expected)))
-                        throw new System.InvalidOperationException("Не изменён восстановленный фундамент LAN");
+                        throw new System.InvalidOperationException("Не применена правка после восстановления связи LAN");
                     next = builder.NetworkBuildings();
                 }
 
@@ -1414,7 +1434,7 @@ namespace IslandSurvival.Player
 
                 foreach (int count in new[] { 3, MaxBuildingChanges })
                 foreach (var retry in new[] { BuildingRetry.Single, BuildingRetry.Accumulate, BuildingRetry.Undo,
-                                               BuildingRetry.HostConflict, BuildingRetry.HostRemoval })
+                                               BuildingRetry.HostConflict, BuildingRetry.HostRemoval, BuildingRetry.HostClear })
                 {
                     houses.WithTestFoundations(count, () => client.CheckMixedBuildingRoundTrip(retry));
                     if (houses.NetworkBuildings() != empty || client.baseline != empty)
