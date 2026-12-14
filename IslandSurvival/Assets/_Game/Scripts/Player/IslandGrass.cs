@@ -6,7 +6,10 @@ namespace IslandSurvival.Player
 {
     public sealed class IslandGrass : MonoBehaviour
     {
-        private const int Radius=3, Tile=12, Samples=260;
+        private const int Tile=12;
+        private int Radius=>PlayerPrefs.GetInt("game.graphics",1)==0?1:PlayerPrefs.GetInt("game.graphics",1)==2?4:3;
+        private int Samples=>PlayerPrefs.GetInt("game.graphics",1)==0?100:PlayerPrefs.GetInt("game.graphics",1)==2?340:260;
+        private int lastQuality=-1;
         private readonly Dictionary<Vector2Int,Matrix4x4[]> patches=new Dictionary<Vector2Int,Matrix4x4[]>();
         private readonly List<Vector2Int> remove=new List<Vector2Int>();
         private Mesh mesh;
@@ -38,6 +41,8 @@ namespace IslandSurvival.Player
         {
             if(!mesh||!terrain)return;
             var center=new Vector2Int(Mathf.FloorToInt(transform.position.x/Tile),Mathf.FloorToInt(transform.position.z/Tile));
+            int quality=PlayerPrefs.GetInt("game.graphics",1);
+            if(quality!=lastQuality){patches.Clear();lastQuality=quality;last=new Vector2Int(int.MinValue,int.MinValue);}
             if(center!=last)
             {
                 last=center;remove.Clear();
