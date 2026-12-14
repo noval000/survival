@@ -326,10 +326,10 @@ namespace IslandSurvival.Player
         private static readonly string[] BuildCategories = { "Все", "Фундаменты", "Стены", "Перекрытия", "Двери" };
         private static readonly int[][] BuildCategoryItems = { new[]{0,1,2,3,4}, new[]{0}, new[]{1,2}, new[]{4}, new[]{3} };
         private int buildCategory;
-        private Rect BuildCategoryRect(int i) => new Rect(Screen.width*(.10f+i*.162f),Screen.height*.24f,Screen.width*.15f,Screen.height*.08f);
-        private Rect Button(int i) => new Rect(Screen.width*(.10f+i*.162f),Screen.height*.36f,Screen.width*.15f,Screen.height*.30f);
+        private Rect BuildCategoryRect(int i) => new Rect(Screen.width*.015f,Screen.height*(.13f+i*.083f),Screen.width*.12f,Screen.height*.075f);
+        private Rect Button(int i) => new Rect(Screen.width*.142f,Screen.height*(.13f+i*.083f),Screen.width*.14f,Screen.height*.075f);
         private Rect PickerRect => new Rect(Screen.width*.38f,Screen.height*.10f,Screen.width*.24f,Screen.height*.085f);
-        public bool IsPickerOpen => Active && menu;
+        public bool IsPickerOpen => Active && !Application.isMobilePlatform && (menu || (Keyboard.current != null && (Keyboard.current.leftAltKey.isPressed || Keyboard.current.rightAltKey.isPressed)));
         private Rect ToggleRect => new Rect(Screen.width * .40f, 16, Screen.width * .16f, Screen.height * .07f);
         private Rect PlaceRect => new Rect(Screen.width * .84f, Screen.height * .45f, Screen.width * .13f, Screen.height * .09f);
         private Rect RotateRect => new Rect(Screen.width * .84f, Screen.height * .34f, Screen.width * .13f, Screen.height * .09f);
@@ -351,7 +351,7 @@ namespace IslandSurvival.Player
         {
             Active = !Active;
             CloseMenu();
-            if (Active) OpenPicker();
+            if (Active) buildCategory=0;
             if (!Active && preview) { Destroy(preview); preview = null; }
         }
         private void OpenPicker() { menu=true; if (!Application.isMobilePlatform) { Cursor.lockState=CursorLockMode.None; Cursor.visible=true; } }
@@ -366,18 +366,14 @@ namespace IslandSurvival.Player
         public bool HandleTouch(Vector2 p)
         {
             p.y = Screen.height - p.y;
+            if (!inventory || inventory.IsOpen) return false;
             if (ToggleRect.Contains(p)) { Toggle(); return true; }
             if (!Active && HammerSelected) { if (UpgradeRect.Contains(p)) { HammerAction(0); return true; } if (RepairRect.Contains(p)) { HammerAction(1); return true; } if (DemolishRect.Contains(p)) { HammerAction(2); return true; } }
             if (!Active) { if (Application.isMobilePlatform && RotateRect.Contains(p)) { Interact(); return true; } return false; }
-            if (menu)
-            {
-                for(int i=0;i<BuildCategories.Length;i++) if(BuildCategoryRect(i).Contains(p)) { buildCategory=i; return true; }
-                var items=BuildCategoryItems[buildCategory];
-                for(int i=0;i<items.Length;i++) if(Button(i).Contains(p)) { Select(items[i]); CloseMenu(); return true; }
-                if(PickerRect.Contains(p)) CloseMenu();
-                return true;
-            }
-            if (PickerRect.Contains(p)) { OpenPicker(); return true; }
+            for(int i=0;i<BuildCategories.Length;i++) if(BuildCategoryRect(i).Contains(p)) { buildCategory=i; return true; }
+            var items=BuildCategoryItems[buildCategory];
+            for(int i=0;i<items.Length;i++) if(Button(i).Contains(p)) { Select(items[i]); return true; }
+            if(PickerRect.Contains(p)) return true;
             if (PlaceRect.Contains(p)) { Place(); return true; }
             if (RotateRect.Contains(p)) { rotation = (rotation+1)%4; return true; }
             return false;
@@ -402,10 +398,17 @@ namespace IslandSurvival.Player
                 if (k.tKey.wasPressedThisFrame) Select((selected+1)%5);
                 if (k.rKey.wasPressedThisFrame) rotation = (rotation+1)%4;
             }
-            if(menu) { if(preview) preview.SetActive(false); return; }
+            bool selecting=IsPickerOpen;
+            if(!Application.isMobilePlatform)
+            {
+                Cursor.lockState=selecting?CursorLockMode.None:CursorLockMode.Locked;
+                Cursor.visible=selecting;
+            }
             Refresh();
-            if (k != null && k.eKey.wasPressedThisFrame) Place();
-            if (!Application.isMobilePlatform && Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame && Cursor.lockState == CursorLockMode.Locked) Place();
+            bool clicked= !Application.isMobilePlatform && Mouse.current!=null && Mouse.current.leftButton.wasPressedThisFrame;
+            if(clicked && selecting && HandleTouch(Mouse.current.position.ReadValue())) return;
+            if(k!=null && k.eKey.wasPressedThisFrame) Place();
+            else if(clicked && !selecting) Place();
         }
         private void Refresh()
         {
@@ -581,30 +584,17 @@ namespace IslandSurvival.Player
                 if(Application.isMobilePlatform)Card(RotateRect,"Дверь");
                 return;
             }
-            if(menu)
+            for(int i=0;i<BuildCategories.Length;i++) Card(BuildCategoryRect(i),BuildCategories[i],i==buildCategory);
+            var items=BuildCategoryItems[buildCategory];
+            for(int i=0;i<items.Length;i++)
             {
-                Fill(new Rect(0,Screen.height*.20f,Screen.width,Screen.height*.55f),new Color(.045f,.06f,.07f,.94f));
-                Card(PickerRect,"Закрыть выбор [G]");
-                for(int i=0;i<BuildCategories.Length;i++)
-                {
-                    var tab=BuildCategoryRect(i);
-                    Card(tab,BuildCategories[i],i==buildCategory);
-                    if(!Application.isMobilePlatform && GUI.Button(tab,GUIContent.none,GUIStyle.none))buildCategory=i;
-                }
-                var items=BuildCategoryItems[buildCategory];
-                for(int i=0;i<items.Length;i++)
-                {
-                    int piece=items[i];
-                    var r=Button(i);
-                    Card(r,Names[piece]+"\n\n"+Costs[piece]+" дерева",piece==selected);
-                    if(!Application.isMobilePlatform && GUI.Button(r,GUIContent.none,GUIStyle.none)){Select(piece);CloseMenu();}
-                }
-                return;
+                int piece=items[i];
+                Card(Button(i),Names[piece]+"  "+Costs[piece],piece==selected);
             }
-            Card(PickerRect,Names[selected]+"  •  Выбор [G]",true);
+            Card(PickerRect,Names[selected],true);
             Card(new Rect(Screen.width*.30f,Screen.height*.21f,Screen.width*.40f,Screen.height*.09f),"Дерево: "+inventory.Count(ResourceKind.Wood)+" / "+Costs[selected]+"\n"+reason,valid);
-            if(Application.isMobilePlatform){Card(PlaceRect,"Установить",valid);Card(RotateRect,"Повернуть");}
-            else GUI.Label(new Rect(Screen.width*.35f,Screen.height*.31f,Screen.width*.5f,30),"1–5 выбор | G меню | E поставить | R поворот");
+            Card(PlaceRect,"Установить",valid);Card(RotateRect,"Повернуть");
+            if(!Application.isMobilePlatform) GUI.Label(new Rect(Screen.width*.35f,Screen.height*.31f,Screen.width*.5f,30),"Alt / G — курсор | E — поставить | R — поворот");
         }
         [System.Serializable]
         private sealed class BuildingRecord
