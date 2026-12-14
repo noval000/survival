@@ -1139,6 +1139,93 @@ namespace IslandSurvival.Player
                     throw new System.InvalidOperationException($"{failure}. При повторе LAN искажена запись {Key(expected)}");
         }
 
+        private void CheckMixedBuildingRoundTrip()
+        {
+            string before = builder.NetworkBuildings();
+            var initial = JsonUtility.FromJson<WorldState>(before);
+            var edited = initial.pieces[0];
+            var retained = initial.pieces[1];
+            var added = JsonUtility.FromJson<PieceState>(JsonUtility.ToJson(edited));
+            added.position = Vector3.left * 3f;
+            edited.health = 249;
+            edited.decayFraction = .5f;
+            var expected = new WorldState { pieces = { added, retained, edited } };
+            string current = JsonUtility.ToJson(expected);
+            var removed = new HashSet<string>();
+            for (int i = 2; i < initial.pieces.Count; i++)
+                removed.Add(Key(initial.pieces[i]));
+
+            string previous = baseline;
+            var previousCapture = captureWorldMessage;
+            try
+            {
+                baseline = before;
+                string payload = null;
+                int sent = 0;
+                captureWorldMessage = (name, target, json) =>
+                {
+                    if (name != "sandbox.delta" || target != NetworkManager.ServerClientId)
+                        throw new System.InvalidOperationException("Неверный адрес смешанной дельты LAN");
+                    sent++;
+                    payload = json;
+                };
+                SendBuildingChanges(current);
+                if (sent != 1 || baseline != current || builder.NetworkBuildings() != before)
+                    throw new System.InvalidOperationException("Ошибка отправки смешанной дельты LAN");
+
+                var delta = JsonUtility.FromJson<WorldDelta>(payload);
+                var updates = new Dictionary<string, string>
+                {
+                    [Key(edited)] = JsonUtility.ToJson(edited),
+                    [Key(added)] = JsonUtility.ToJson(added)
+                };
+                if (delta.Count != initial.pieces.Count || delta.upserts.Count != updates.Count ||
+                    !removed.SetEquals(delta.removals))
+                    throw new System.InvalidOperationException("Неверный состав смешанной дельты LAN");
+                foreach (var piece in delta.upserts)
+                {
+                    string key = Key(piece);
+                    if (!updates.TryGetValue(key, out var expectedJson) || expectedJson != JsonUtility.ToJson(piece))
+                        throw new System.InvalidOperationException("Искажено изменение постройки LAN");
+                    updates.Remove(key);
+                }
+
+                int publications = 0;
+                string published = null;
+                AcceptBuildingDelta(payload, () =>
+                {
+                    publications++;
+                    published = builder.NetworkBuildings();
+                });
+                if (publications != 1 || published != builder.NetworkBuildings() ||
+                    !TryIndexBuildings(published, out var result, enforceSnapshotLimits: true) ||
+                    result.Count != expected.pieces.Count || removed.Overlaps(result.Keys))
+                    throw new System.InvalidOperationException("Ошибка публикации смешанной дельты LAN");
+                foreach (var piece in expected.pieces)
+                    if (!result.TryGetValue(Key(piece), out var actual) ||
+                        JsonUtility.ToJson(actual) != JsonUtility.ToJson(piece))
+                        throw new System.InvalidOperationException($"Постройка LAN не совпала с клиентом {Key(piece)}");
+
+                // Force a semantic comparison even if the host happened to use the client order.
+                if (published == current)
+                {
+                    expected.pieces.Reverse();
+                    string reordered = JsonUtility.ToJson(expected);
+                    SendBuildingChanges(reordered);
+                    if (baseline != reordered)
+                        throw new System.InvalidOperationException("Не принята перестановка после обмена LAN");
+                }
+                SendBuildingChanges(published);
+                if (sent != 1 || baseline != published || !worldReady)
+                    throw new System.InvalidOperationException("Повторная отправка применённой дельты LAN");
+            }
+            finally
+            {
+                baseline = previous;
+                captureWorldMessage = previousCapture;
+            }
+        }
+
         private static void CheckBuildingSync(GameObject root, HouseBuilder houses)
         {
             int previousMode = RequestedMode;
@@ -1164,6 +1251,12 @@ namespace IslandSurvival.Player
                 if (client.baseline != empty || client.MissingInitialState() != 0)
                     throw new System.InvalidOperationException("Потерян принятый снимок построек LAN");
 
+                foreach (int count in new[] { 3, MaxBuildingChanges })
+                {
+                    houses.WithTestFoundations(count, client.CheckMixedBuildingRoundTrip);
+                    if (houses.NetworkBuildings() != empty || client.baseline != empty)
+                        throw new System.InvalidOperationException("После проверки обмена постройками LAN остались данные");
+                }
                 houses.WithTestFoundations(MaxBuildingChanges, () => client.CheckHostRemovalLimit(empty));
                 foreach (MixedChangeError error in System.Enum.GetValues(typeof(MixedChangeError)))
                 {
