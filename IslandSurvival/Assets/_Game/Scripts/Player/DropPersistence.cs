@@ -47,20 +47,22 @@ namespace IslandSurvival.Player
                 try
                 {
                     var json=File.ReadAllText(PathName);
-                    state=SandboxNetwork.RequestedMode==1?JsonUtility.FromJson<HostState>(json):JsonUtility.FromJson<State>(json);
+                    if (SandboxNetwork.RequestedMode == 1)
+                    {
+                        state = ReadHostState(json, gameObject.scene.name);
+                        if (state == null)
+                        {
+                            Debug.LogError("Повреждено сохранение предметов или журнал выдач хоста. Запись отключена.");
+                            yield break;
+                        }
+                    }
+                    else state = JsonUtility.FromJson<State>(json);
                 }
                 catch(Exception e){Debug.LogError("Ошибка сохранения предметов: "+e.Message);yield break;}
             }
             if(state!=null)
             {
                 if(state.scene!=gameObject.scene.name||state.drops==null){Debug.LogError("Несовместимое сохранение предметов");yield break;}
-                if(state is HostState host)
-                {
-                    RestoreRetired(host, DateTimeOffset.UtcNow.ToUnixTimeSeconds());
-                    if (host.pickups != null)
-                        foreach (var result in host.pickups)
-                            if (result != null && result.Owner != 0) pickupResults[result.Owner] = result;
-                }
                 foreach(var e in state.drops)
                 {
                     if(e==null||!Enum.IsDefined(typeof(ResourceKind),e.kind)||e.count<=0||e.count>1000||float.IsNaN(e.position.sqrMagnitude)||float.IsInfinity(e.position.sqrMagnitude))continue;
@@ -130,6 +132,28 @@ namespace IslandSurvival.Player
             foreach(var p in old)if(!current.ContainsKey(p.Key))delta.removals.Add(p.Key);
             return delta.upserts.Count+delta.removals.Count==0?null:JsonUtility.ToJson(delta);
         }
+        private HostState ReadHostState(string json, string sceneName)
+        {
+            // Legacy snapshots predate pickups. A present journal must be an array.
+            var fields = System.Text.RegularExpressions.Regex.Matches(json, @"""pickups""\s*:\s*(\[)?");
+            if (fields.Count > 1 || (fields.Count == 1 && !fields[0].Groups[1].Success)) return null;
+
+            var state = JsonUtility.FromJson<HostState>(json);
+            if (state == null || state.scene != sceneName || state.drops == null) return null;
+
+            if (fields.Count == 1 && state.pickups == null) return null;
+            var results = new Dictionary<ulong, PickupTransaction>();
+            if (state.pickups != null)
+                foreach (var record in state.pickups)
+                    if (record == null || !record.IsValidHostRecord() ||
+                        !results.TryAdd(record.Owner, record)) return null;
+
+            RestoreRetired(state, DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+            pickupResults = results;
+            unsavedGrants.Clear();
+            return state;
+        }
+
         private void RestoreRetired(HostState state, long now)
         {
             retired.Clear();
@@ -139,7 +163,7 @@ namespace IslandSurvival.Player
                     retired[entry.id]=entry;
         }
 
-        private readonly Dictionary<ulong, PickupTransaction> pickupResults = new();
+        private Dictionary<ulong, PickupTransaction> pickupResults = new();
 
         internal PickupTransaction GetResult(ulong owner) =>
             pickupResults.TryGetValue(owner, out var result) ? result : null;
@@ -365,6 +389,69 @@ namespace IslandSurvival.Player
             catch(Exception e){Debug.LogWarning("Ошибка записи предметов: "+e.Message);return false;}
         }
 #if UNITY_EDITOR
+        public static void CheckHostJournal()
+        {
+            var obj = new GameObject("Проверка журнала выдач");
+            try
+            {
+                var host = obj.AddComponent<DropPersistence>();
+                const string scene = "Island";
+                string id = Guid.NewGuid().ToString("N");
+                PickupTransaction Request(ulong owner, ulong sequence = 1, string endpoint = null)
+                {
+                    var request = new PickupTransaction(owner, endpoint);
+                    if (!request.Begin(sequence, id, ResourceKind.Wood, 4))
+                        throw new InvalidOperationException("Создание запроса");
+                    return request;
+                }
+                PickupTransaction Miss(ulong owner, ulong sequence = 1, string endpoint = null)
+                {
+                    var result = Request(owner, sequence, endpoint);
+                    result.Resolve(null);
+                    return result;
+                }
+                string SnapshotOf(params PickupTransaction[] records) =>
+                    JsonUtility.ToJson(new HostState { scene = scene, pickups = new List<PickupTransaction>(records) });
+
+                var legacy = JsonUtility.ToJson(new State { scene = scene });
+                var closed = Miss(8);
+                closed.Settle(1, 0);
+                if (host.ReadHostState(legacy, scene) == null ||
+                    host.ReadHostState(SnapshotOf(), scene) == null ||
+                    host.ReadHostState(SnapshotOf(Miss(7), closed), scene) == null ||
+                    host.GetResult(7) == null || host.GetResult(8)?.Settled != true)
+                    throw new InvalidOperationException("Совместимость журнала хоста");
+
+                var original = host.GetResult(7);
+                host.unsavedGrants.Add(7);
+                host.RecordPickup(id, 0, DateTimeOffset.UtcNow.ToUnixTimeSeconds() + 1800);
+                void Reject(string json)
+                {
+                    if (host.ReadHostState(json, scene) != null || host.GetResult(7) != original ||
+                        host.GetResult(9) != null || !host.retired.ContainsKey(id) ||
+                        !host.unsavedGrants.Contains(7) || host.Ready || host.SaveLocal() != null)
+                        throw new InvalidOperationException("Повреждённый журнал изменил состояние хоста");
+                }
+
+                Reject(SnapshotOf(Miss(9), Miss(9, 2)));
+                Reject(SnapshotOf(Miss(9), Miss(0)));
+                Reject(SnapshotOf(Request(9)));
+                Reject(SnapshotOf(Miss(9, 1, "client")));
+                Reject(SnapshotOf(new PickupTransaction(9)));
+                var invalid = Miss(9);
+                invalid.RecordOverflow(1);
+                Reject(SnapshotOf(invalid));
+                var missingExpiry = Request(9);
+                missingExpiry.Complete(1, id, ResourceKind.Wood, 2, 37);
+                Reject(SnapshotOf(missingExpiry));
+                Reject("{\"scene\":\"Island\",\"drops\":[],\"pickups\":null}");
+                Reject("{\"scene\":\"Island\",\"drops\":[],\"pickups\":{}}");
+                Reject("{\"scene\":\"Island\",\"drops\":[],\"pickups\":[],\"pickups\":[]}");
+                Reject(legacy.Replace(scene, "Other"));
+            }
+            finally { DestroyImmediate(obj); }
+        }
+
         public static void CheckGrantRecovery()
         {
             foreach (int capacity in new[] { 4, 10 })
@@ -411,9 +498,8 @@ namespace IslandSurvival.Player
                     if (result == null || attempts != 3 || saved == null || Request(UnexpectedSave) != result)
                         throw new InvalidOperationException("Повтор после сохранения выдачи");
 
-                    var restored = JsonUtility.FromJson<HostState>(saved);
-                    host.RestoreRetired(restored, DateTimeOffset.UtcNow.ToUnixTimeSeconds());
-                    host.pickupResults[7] = restored.pickups[0];
+                    if (host.ReadHostState(saved, obj.scene.name) == null)
+                        throw new InvalidOperationException("Загрузка выдачи");
                     var replay = Request(UnexpectedSave);
                     if (replay == null || replay.Count != capacity || replay.Durability != 37 ||
                         host.retired.ContainsKey(id) != (capacity == 10) ||
@@ -467,9 +553,9 @@ namespace IslandSurvival.Player
                     if (host.CommitReturn(7, 1, amount, () => CaptureAttempt(false)) == null || saved == null)
                         throw new InvalidOperationException("Повтор записи возврата");
 
-                    var restored = JsonUtility.FromJson<HostState>(saved).pickups[0];
-                    host.pickupResults.Clear();
-                    host.pickupResults[restored.Owner] = restored;
+                    if (host.ReadHostState(saved, obj.scene.name) == null)
+                        throw new InvalidOperationException("Загрузка возврата");
+                    var restored = host.GetResult(7);
                     string UnexpectedWrite() => throw new InvalidOperationException("Повторная запись квитанции");
                     if (host.CommitReturn(7, 1, amount, UnexpectedWrite) != restored ||
                         host.CommitReturn(7, 1, amount + 1, UnexpectedWrite) != null ||

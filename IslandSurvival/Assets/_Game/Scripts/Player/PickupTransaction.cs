@@ -55,11 +55,20 @@ namespace IslandSurvival.Player
             capacity > 0 && capacity <= 1000 && System.Guid.TryParseExact(id, "N", out _) &&
             System.Enum.IsDefined(typeof(ResourceKind), kind);
 
-        internal bool IsValidClientRecord() =>
-            Owner != 0 && !string.IsNullOrWhiteSpace(Endpoint) &&
+        private bool HasValidFields() =>
+            Owner != 0 &&
             Sequence != 0 && Sequence != ulong.MaxValue &&
             ValidRequest(Id, Kind, Capacity) && Id == Id.ToLowerInvariant() &&
-            Count >= 0 && Count <= Capacity && Overflow >= 0 && Overflow <= Count &&
+            Count >= 0 && Count <= Capacity && Overflow >= 0 && Overflow <= Count;
+
+        internal bool IsValidHostRecord() =>
+            HasValidFields() && string.IsNullOrEmpty(Endpoint) && !Pending &&
+            (Settled || Overflow == 0) &&
+            (Count == 0 ? Durability == 0 : ExpiresAt > 0) &&
+            !float.IsNaN(Position.sqrMagnitude) && !float.IsInfinity(Position.sqrMagnitude);
+
+        internal bool IsValidClientRecord() =>
+            HasValidFields() && !string.IsNullOrWhiteSpace(Endpoint) &&
             (!Pending || (!Settled && Count == 0 && Durability == 0));
 
         public bool Begin(ulong sequence, string id, ResourceKind kind, int capacity)
