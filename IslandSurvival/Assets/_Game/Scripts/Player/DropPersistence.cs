@@ -74,7 +74,9 @@ namespace IslandSurvival.Player
             }
             ready=true;SaveLocal();
         }
-        public string NetworkDrops()=>ready?Capture():null;
+        // A live ID in any broadcast also acknowledges the client's creation.
+        private readonly HashSet<string> unpublished = new(StringComparer.OrdinalIgnoreCase);
+        public string NetworkDrops()=>ready?Capture(forNetwork: true):null;
         [Serializable] private class Delta {public List<Entry> upserts=new();public List<string> removals=new();}
         [Serializable] private class DropReply : State { public List<string> collected; }
         // Keep the original creation independent of physics, snapshots and reconnect baselines.
@@ -181,6 +183,7 @@ namespace IslandSurvival.Player
             retired = removed;
             pickupResults = results;
             unsavedGrants.Clear();
+            unpublished.Clear();
             return state;
         }
 
@@ -292,10 +295,12 @@ namespace IslandSurvival.Player
 
         private void RecordPickup(string id, int remaining, long expiresAt)
         {
-            if(remaining==0)retired[id]=new RetiredDrop{id=id,expiresAt=expiresAt};
+            if (remaining != 0) return;
+            retired[id] = new RetiredDrop { id = id, expiresAt = expiresAt };
+            unpublished.Add(id);
         }
 
-        private bool MergeCreations(Dictionary<string,Entry> live, Delta delta)
+        private bool MergeCreations(Dictionary<string,Entry> live, Delta delta, List<Entry> additions = null)
         {
             bool changed=false;
             // Only the host may remove or reduce existing stacks.
@@ -304,6 +309,7 @@ namespace IslandSurvival.Player
                 if(!Valid(entry) || retired.ContainsKey(entry.id) || live.ContainsKey(entry.id))continue;
                 if(live.Count>=2000)break;
                 live.Add(entry.id,entry);
+                additions?.Add(entry);
                 changed=true;
             }
             return changed && live.Count<=2000;
@@ -313,21 +319,35 @@ namespace IslandSurvival.Player
         {
             var ids=new List<string>();
             foreach(var entry in delta.upserts)
-                if(Valid(entry) && retired.ContainsKey(entry.id))ids.Add(entry.id);
+                if(Valid(entry) && !unpublished.Contains(entry.id) && retired.ContainsKey(entry.id))ids.Add(entry.id);
             return ids;
         }
 
         public List<string> ApplyDropDelta(string json)
         {
             if(!ready || SandboxNetwork.RequestedMode!=1)return null;
-            var delta=JsonUtility.FromJson<Delta>(json);
-            if(delta?.upserts==null||delta.removals==null||delta.upserts.Count+delta.removals.Count>500)return null;
-            var state=Index(Capture());
-            if(MergeCreations(state,delta))
+            return CommitCreations(json, SaveLocal);
+        }
+
+        private List<string> CommitCreations(string json, Func<string> save)
+        {
+            var delta = JsonUtility.FromJson<Delta>(json);
+            if (delta?.upserts == null || delta.removals == null ||
+                delta.upserts.Count + delta.removals.Count > 500) return null;
+
+            // Include uncommitted stacks in the index so retries cannot spawn them twice.
+            var additions = new List<Entry>();
+            MergeCreations(Index(Capture()), delta, additions);
+            foreach (var entry in additions)
             {
-                ApplyNetworkDrops(JsonUtility.ToJson(new State{scene=gameObject.scene.name,drops=new List<Entry>(state.Values)}));
-                SaveLocal();
+                unpublished.Add(entry.id);
+                var item = DroppedItem.Spawn(entry.position, entry.kind, entry.count,
+                    entry.durability, entry.expiresAt, entry.id);
+                if (item.gameObject.scene != gameObject.scene)
+                    UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(item.gameObject, gameObject.scene);
+                item.transform.rotation = entry.rotation;
             }
+            if (unpublished.Count != 0 && save() == null) return null;
             // A retry can arrive after another player has taken the entire stack.
             return CollectedIds(delta);
         }
@@ -373,7 +393,7 @@ namespace IslandSurvival.Player
             foreach(var item in existing.Values)
                 if(!pending.ContainsKey(item.WorldId))item.ApplyWorldCount(0);
         }
-        private string Capture(bool hostSave=false)
+        private string Capture(bool hostSave=false, bool forNetwork=false)
         {
             State state;
             if(hostSave)
@@ -386,7 +406,8 @@ namespace IslandSurvival.Player
             else state=new State();
             state.scene=gameObject.scene.name;
             foreach(var item in FindObjectsByType<DroppedItem>(FindObjectsSortMode.None))
-                if(item.gameObject.scene==gameObject.scene&&item.Count>0&&!item.Expired)
+                if(item.gameObject.scene==gameObject.scene&&item.Count>0&&!item.Expired &&
+                    (!forNetwork || !unpublished.Contains(item.WorldId)))
                     state.drops.Add(Describe(item));
             state.drops.Sort((a,b)=>{int x=a.position.x.CompareTo(b.position.x);if(x!=0)return x;int y=a.position.y.CompareTo(b.position.y);return y!=0?y:a.position.z.CompareTo(b.position.z);});
             return JsonUtility.ToJson(state);
@@ -402,7 +423,11 @@ namespace IslandSurvival.Player
             string json = Capture(host);
             if (json != lastLocal && !write(json)) return null;
             lastLocal = json;
-            if (host) unsavedGrants.Clear();
+            if (host)
+            {
+                unsavedGrants.Clear();
+                unpublished.Clear();
+            }
             return json;
         }
 
@@ -689,6 +714,10 @@ namespace IslandSurvival.Player
                 if(retry!=first)throw new InvalidOperationException("Изменение повторной отправки");
                 var delta=JsonUtility.FromJson<Delta>(retry);
                 if(host.MergeCreations(live,delta))throw new InvalidOperationException("Повторное создание");
+                // The client replica shares this test scene but is absent on the host.
+                item.gameObject.SetActive(false);
+                host.SaveSnapshot(true, _ => true);
+                item.gameObject.SetActive(true);
                 var reply=WithCollectedIds(empty,host.CollectedIds(delta));
                 client.ConfirmCreations(JsonUtility.FromJson<DropReply>(reply));
                 if(client.PendingDelta()!=null)throw new InvalidOperationException("Нет подтверждения подбора");
@@ -703,6 +732,76 @@ namespace IslandSurvival.Player
             finally
             {
                 DestroyImmediate(item.gameObject);
+                DestroyImmediate(obj);
+            }
+        }
+
+        public static void CheckCreationRecovery()
+        {
+            CheckCreationRecovery(false);
+            CheckCreationRecovery(true);
+        }
+
+        private static void CheckCreationRecovery(bool autosave)
+        {
+            var obj = new GameObject("Проверка записи выброса");
+            string id = Guid.NewGuid().ToString("N");
+            List<DroppedItem> Matches() => new List<DroppedItem>(
+                FindObjectsByType<DroppedItem>(FindObjectsSortMode.None)).FindAll(item => item.WorldId == id);
+            try
+            {
+                var host = obj.AddComponent<DropPersistence>();
+                host.ready = true;
+                var client = obj.AddComponent<DropPersistence>();
+                var entry = new Entry { id = id, count = 8, kind = ResourceKind.Wood,
+                    expiresAt = DateTimeOffset.UtcNow.ToUnixTimeSeconds() + 1800, rotation = Quaternion.identity };
+                client.pending.Add(id, entry);
+                client.sendOrder.Enqueue(id);
+                string wire = client.PendingDelta();
+                int writes = 0;
+                bool writable = false;
+                string disk = null;
+                string Save() => host.SaveSnapshot(true, json =>
+                {
+                    writes++;
+                    if (!writable) return false;
+                    disk = json;
+                    return true;
+                });
+
+                for (int attempt = 0; attempt < 2; attempt++)
+                {
+                    if (host.CommitCreations(wire, Save) != null || Matches().Count != 1)
+                        throw new InvalidOperationException("Сбой записи или повтор выброса");
+                    client.ConfirmCreations(JsonUtility.FromJson<DropReply>(host.NetworkDrops()));
+                    if (client.PendingDelta() != wire || writes != attempt + 1)
+                        throw new InvalidOperationException("Преждевременное подтверждение выброса");
+                }
+                Matches()[0].ApplyWorldCount(3);
+                writable = true;
+                if ((autosave && Save() == null) ||
+                    host.CommitCreations(wire, Save) == null || Index(disk)[id].count != 3 ||
+                    host.CommitCreations(wire, Save) == null || writes != 3 || Matches().Count != 1 ||
+                    Index(host.NetworkDrops())[id].count != 3)
+                    throw new InvalidOperationException("Повтор после автосохранения");
+                client.ConfirmCreations(JsonUtility.FromJson<DropReply>(host.NetworkDrops()));
+                if (client.PendingDelta() != null)
+                    throw new InvalidOperationException("Нет подтверждения записи");
+
+                Matches()[0].ApplyWorldCount(0);
+                host.RecordPickup(id, 0, entry.expiresAt);
+                writable = false;
+                if (host.CommitCreations(wire, Save) != null || Matches().Count != 0)
+                    throw new InvalidOperationException("Подтверждение несохранённого подбора");
+                writable = true;
+                var collected = host.CommitCreations(wire, Save);
+                if (collected == null || collected.Count != 1 || collected[0] != id ||
+                    writes != 5 || Matches().Count != 0 || Index(disk).ContainsKey(id))
+                    throw new InvalidOperationException("Повтор после записи подбора");
+            }
+            finally
+            {
+                foreach (var item in Matches()) DestroyImmediate(item.gameObject);
                 DestroyImmediate(obj);
             }
         }
