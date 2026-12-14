@@ -1139,7 +1139,7 @@ namespace IslandSurvival.Player
                     throw new System.InvalidOperationException($"{failure}. При повторе LAN искажена запись {Key(expected)}");
         }
 
-        private enum BuildingRetry { Single, Accumulate, Undo, HostConflict }
+        private enum BuildingRetry { Single, Accumulate, Undo, HostConflict, HostRemoval }
 
         private void CheckMixedBuildingRoundTrip(BuildingRetry retry)
         {
@@ -1281,14 +1281,15 @@ namespace IslandSurvival.Player
                 }
 
                 var pendingUpdate = retained;
-                if (retry == BuildingRetry.Undo || retry == BuildingRetry.HostConflict)
+                bool hostChanged = retry == BuildingRetry.HostConflict || retry == BuildingRetry.HostRemoval;
+                if (retry == BuildingRetry.Undo || hostChanged)
                 {
                     expected = JsonUtility.FromJson<WorldState>(synchronized);
                     if (!removed.Remove(Key(added)))
                         throw new System.InvalidOperationException("Не найдено локальное удаление LAN");
 
                     string restored;
-                    if (retry == BuildingRetry.HostConflict)
+                    if (hostChanged)
                     {
                         // The host changed the same foundation while the client was offline.
                         var remote = expected.pieces.Find(piece => Key(piece) == Key(retained));
@@ -1302,8 +1303,24 @@ namespace IslandSurvival.Player
                             !worldReady || MissingInitialState() != 0 || sent != 1)
                             throw new System.InvalidOperationException("Повреждённый снимок сбросил ожидающие правки LAN");
 
-                        remote.health = 244;
-                        restored = JsonUtility.ToJson(expected);
+                        if (retry == BuildingRetry.HostRemoval)
+                        {
+                            // Run the removal on the host's last accepted world, then resume the offline client.
+                            string deletedKey = Key(remote);
+                            if (!expected.pieces.Remove(remote) || !removed.Add(deletedKey) ||
+                                !builder.ApplyNetworkBuildings(synchronized) || builder.NetworkBuildings() != synchronized)
+                                throw new System.InvalidOperationException("Не подготовлено удаление фундамента хостом LAN");
+                            var deletion = new WorldDelta { removals = { deletedKey } };
+                            restored = ApplyAndCheckPublication(JsonUtility.ToJson(deletion));
+                            if (!builder.ApplyNetworkBuildings(next) || builder.NetworkBuildings() != next ||
+                                baseline != synchronized)
+                                throw new System.InvalidOperationException("Потеряны правки клиента до приёма удаления LAN");
+                        }
+                        else
+                        {
+                            remote.health = 244;
+                            restored = JsonUtility.ToJson(expected);
+                        }
                         AcceptBuildingSnapshot(restored);
                         if (baseline != restored || builder.NetworkBuildings() != restored || sent != 1)
                             throw new System.InvalidOperationException("Конфликт построек LAN не разрешён в пользу хоста");
@@ -1396,7 +1413,8 @@ namespace IslandSurvival.Player
                     throw new System.InvalidOperationException("Потерян принятый снимок построек LAN");
 
                 foreach (int count in new[] { 3, MaxBuildingChanges })
-                foreach (var retry in new[] { BuildingRetry.Single, BuildingRetry.Accumulate, BuildingRetry.Undo, BuildingRetry.HostConflict })
+                foreach (var retry in new[] { BuildingRetry.Single, BuildingRetry.Accumulate, BuildingRetry.Undo,
+                                               BuildingRetry.HostConflict, BuildingRetry.HostRemoval })
                 {
                     houses.WithTestFoundations(count, () => client.CheckMixedBuildingRoundTrip(retry));
                     if (houses.NetworkBuildings() != empty || client.baseline != empty)
