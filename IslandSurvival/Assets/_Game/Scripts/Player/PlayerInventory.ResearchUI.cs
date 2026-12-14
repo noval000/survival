@@ -95,14 +95,37 @@ namespace IslandSurvival.Player
                 GUI.Label(CraftAction,IsLearned(recipe)?"Создать ×"+craftQuantity:"Требуется исследование",ItemText);
             }
             GUI.Label(new Rect(Screen.width*.06f,Screen.height*.73f,Screen.width*.88f,Screen.height*.06f),inventoryMessage,ItemText);
-            if(jobs.Count>0)
+            DrawQueueStrip(true);
+        }
+        private void DrawMenuTab(Rect rect,string label,bool active)
+        {
+            Tint(rect,active?new Color(.72f,.52f,.30f):new Color(.34f,.39f,.41f));
+            Tint(new Rect(rect.x+2,rect.y+2,rect.width-4,rect.height-4),new Color(.10f,.14f,.16f,.96f));
+            GUI.Label(rect,label,ItemText);
+        }
+        private void DrawQueueStrip(bool full)
+        {
+            if(jobs.Count==0)return;
+            float w=Screen.width,h=Screen.height;
+            float x=full?w*.06f:16f;
+            float y=full?h*.81f:ToggleRect.yMax+8;
+            float size=full?Mathf.Min(w*.115f,h*.15f):Mathf.Min(w*.05f,h*.085f);
+            int i=0;
+            foreach(var job in jobs)
             {
-                var r=new Rect(Screen.width*.06f,Screen.height*.82f,Screen.width*.69f,Screen.height*.08f);
-                Tint(r,new Color(.13f,.17f,.19f));
-                Tint(new Rect(r.x,r.y,r.width*Mathf.Clamp01(1-craftRemaining/jobs.Peek().Seconds),r.height),new Color(.30f,.44f,.29f));
-                GUI.Label(r,outputBlocked?"Инвентарь заполнен":$"{ItemCatalog.Get(jobs.Peek().Output).Name} · {craftRemaining:F0} сек. · {jobs.Count}/{QueueLimit}",ItemText);
-                GUI.Box(QueueCancel,"Отменить");
+                var rect=new Rect(x+i*(size+4),y,size,size);
+                Tint(rect,i==0?new Color(.72f,.52f,.30f):new Color(.30f,.35f,.37f));
+                Tint(new Rect(rect.x+2,rect.y+2,size-4,size-4),new Color(.10f,.14f,.16f,.96f));
+                var art=Art(job.Output);
+                if(art)GUI.DrawTexture(new Rect(rect.x+3,rect.y+3,size-6,size*.62f),art,ScaleMode.ScaleToFit,true);
+                else GUI.Label(new Rect(rect.x,rect.y,size,size*.62f),ItemCatalog.Get(job.Output).Name,ItemText);
+                float progress=i==0?Mathf.Clamp01(1-craftRemaining/Mathf.Max(.01f,job.Seconds)):0;
+                Tint(new Rect(rect.x+3,rect.yMax-6,size-6,3),new Color(.30f,.35f,.37f));
+                Tint(new Rect(rect.x+3,rect.yMax-6,(size-6)*progress,3),new Color(.48f,.72f,.38f));
+                GUI.Label(new Rect(rect.x,rect.y+size*.62f,size,size*.28f),i==0?(outputBlocked?"Нет места":Mathf.CeilToInt(craftRemaining)+"с"):"Ожид.",ItemText);
+                i++;
             }
+            if(full)DrawMenuTab(QueueCancel,"Отменить",false);
         }
     }
 }
