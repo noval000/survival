@@ -916,6 +916,7 @@ namespace IslandSurvival.Player
         {
             if (profileConflict)
                 GUI.Box(new Rect(0, Screen.height - Screen.safeArea.yMax + 8, Screen.width, 48),
+                    recoveryFailed ? "Профиль не восстановлен. Запись и подбор отключены.\nПроверьте соединение и войдите снова." :
                     "Конфликт сохранений. Игра идёт локально.\nПодбор и синхронизация профиля приостановлены.");
             DrawSandboxGrant();
             if(GamePause.Paused)return;

@@ -9,7 +9,7 @@ namespace IslandSurvival.Player
     {
         [SerializeField] private bool testStarterResources = true;
         private float nextSave;
-        private bool saveReady;
+        private bool saveReady, preserveBackup, recoveryFailed;
         public bool SaveReady=>saveReady;
         private string SavePath => Path.Combine(Application.persistentDataPath, (SandboxNetwork.RequestedMode!=0?"sandbox-":"")+(Authenticated ? "player-"+databasePlayer+"-v1.json" : "player-v1.json"));
 
@@ -268,11 +268,7 @@ namespace IslandSurvival.Player
                     {
                         var local = JsonUtility.FromJson<SaveData>(File.ReadAllText(path));
                         Restore(local);
-                        if (TrackProfile)
-                        {
-                            ResumeProfile(local);
-                            profileConflict = local.syncBlocked;
-                        }
+                        preserveBackup = path != SavePath;
                         saveReady = true;
                         EnsureTestSupplies();
                         SaveNow();
@@ -298,7 +294,7 @@ namespace IslandSurvival.Player
             Add(ResourceKind.Stone, Mathf.Max(0, 1000 - Count(ResourceKind.Stone)));
         }
 
-        private void Restore(SaveData data)
+        private List<CraftRecipe> ValidateInventory(SaveData data)
         {
             if (data == null || data.version != 1 || data.kinds == null ||
                 data.counts == null || data.durability == null ||
@@ -329,6 +325,12 @@ namespace IslandSurvival.Player
                     (data.durability[i] < 1 || data.durability[i] > ItemCatalog.Get(data.kinds[i]).Durability))
                     throw new InvalidDataException("Invalid durability");
             }
+            return restoredJobs;
+        }
+
+        private void Restore(SaveData data)
+        {
+            var restoredJobs = ValidateInventory(data);
             if (SandboxNetwork.RequestedMode!=2 && data.scene == gameObject.scene.name) RestoreStations(data.stations);
             pickups = data.pickups ?? new List<PickupTransaction>();
             smelting = data.smelting;
@@ -394,7 +396,7 @@ namespace IslandSurvival.Player
 
         internal bool BeginPickup(string endpoint, DroppedItem item, int capacity)
         {
-            if (profileConflict) return false;
+            if (!saveReady || profileConflict) return false;
             var previous = FindPickup(endpoint);
             if (previous != null && !previous.Settled) return false;
             var request = previous?.Copy() ?? new PickupTransaction(BitConverter.ToUInt64(Guid.NewGuid().ToByteArray(), 0), endpoint);
@@ -498,8 +500,9 @@ namespace IslandSurvival.Player
                 string temp = SavePath + ".tmp";
                 File.WriteAllText(temp, JsonUtility.ToJson(data));
                 if (File.Exists(SavePath))
-                    File.Replace(temp, SavePath, SavePath + ".bak");
+                    File.Replace(temp, SavePath, preserveBackup ? null : SavePath + ".bak");
                 else File.Move(temp, SavePath);
+                preserveBackup = false;
                 return true;
             }
             catch (Exception e) { Debug.LogWarning("Player save failed: " + e.Message); return false; }

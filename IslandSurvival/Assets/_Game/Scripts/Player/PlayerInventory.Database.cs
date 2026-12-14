@@ -100,6 +100,7 @@ namespace IslandSurvival.Player
                     throw new InvalidOperationException("Ошибка выбора профиля " + expected);
             }
 
+            CheckBackupRecovery(before, after);
             Expect(ProfileSource.Conflict); // Legacy v1 with a different receipt.
             AcceptProfile(7, pending);
             StampProfile(pending);
@@ -124,6 +125,36 @@ namespace IslandSurvival.Player
             if (ChooseProfile(granted, null) != ProfileSource.Local)
                 throw new InvalidOperationException("Создание профиля");
         }
+
+        private void CheckBackupRecovery(string before, string after)
+        {
+            var pending = JsonUtility.FromJson<SaveData>(before);
+            var granted = JsonUtility.FromJson<SaveData>(after);
+            pending.profileRevision = granted.profileRevision = 7;
+            pending.profileAttempt = granted.profileAttempt = "same";
+            var server = new DatabaseSnapshot { revision = 8, payload = granted };
+            string backupJson = JsonUtility.ToJson(pending);
+            var disk = ReadProfile(path => path == "main" ? "{}" : backupJson, "main", out bool backup);
+            if (!backup || !disk.pickups[0].Pending || ChooseBackup(disk, server) != ProfileSource.Remote ||
+                ChooseProfile(disk, server) != ProfileSource.Accepted)
+                throw new InvalidOperationException("Резервный запрос вытеснил выдачу");
+            server.payload = pending;
+            if (ChooseBackup(granted, server) != ProfileSource.Conflict)
+                throw new InvalidOperationException("Утеря локальной квитанции");
+            server.revision = 7;
+            if (ChooseBackup(disk, server) != ProfileSource.Local ||
+                ChooseBackup(disk, null) != ProfileSource.Conflict)
+                throw new InvalidOperationException("Ошибка сверки ревизии резервной копии");
+            string Missing(string path) => throw new FileNotFoundException();
+            if (ReadProfile(Missing, "main", out _) != null)
+                throw new InvalidOperationException("Новый профиль");
+            var only = ReadProfile(path => path == "main" ? Missing(path) : backupJson, "main", out backup);
+            if (!backup || only.profileRevision != 7)
+                throw new InvalidOperationException("Отсутствует основной файл");
+            try { ReadProfile(path => throw new IOException(), "main", out _); }
+            catch (InvalidDataException) { return; }
+            throw new InvalidOperationException("Ошибку чтения приняли за новый профиль");
+        }
 #endif
 
         private void StopProfileSync()
@@ -134,17 +165,67 @@ namespace IslandSurvival.Player
             Debug.LogWarning("Конфликт профиля. Локальная копия сохранена, синхронизация остановлена.");
         }
 
-        private void LoadProfile(DatabaseSnapshot remote)
+        private SaveData ReadProfile(Func<string, string> read, string path, out bool backup)
         {
-            SaveData local = null;
-            if (File.Exists(SavePath) || File.Exists(SavePath + ".bak"))
+            backup = false;
+            Exception failure = null;
+            foreach (string candidate in new[] { path, path + ".bak" })
             {
-                if (!File.Exists(SavePath)) throw new InvalidDataException("Есть только резервная копия");
-                local = JsonUtility.FromJson<SaveData>(File.ReadAllText(SavePath));
-                if (local == null || local.version != 1 || local.profileRevision < 0)
-                    throw new InvalidDataException("Некорректный локальный профиль");
+                try
+                {
+                    var data = JsonUtility.FromJson<SaveData>(read(candidate));
+                    ValidateInventory(data);
+                    if (data.profileRevision < 0) throw new InvalidDataException("Некорректная ревизия");
+                    backup = candidate != path;
+                    return data;
+                }
+                catch (FileNotFoundException) { }
+                catch (Exception e) { failure = e; }
             }
-            var source = ChooseProfile(local, remote);
+            if (failure != null) throw new InvalidDataException("Нет исправной локальной копии", failure);
+            return null;
+        }
+
+        // A backup may predate the upload even when both files share an attempt ID.
+        private static ProfileSource ChooseBackup(SaveData backup, DatabaseSnapshot remote)
+        {
+            if (remote == null || remote.revision <= backup.profileRevision)
+                return ChooseProfile(backup, remote);
+            if (backup.pickups == null) return ProfileSource.Remote;
+            foreach (var old in backup.pickups)
+            {
+                if (old == null) return ProfileSource.Conflict;
+                var current = remote.payload.pickups?.Find(entry => entry != null &&
+                    entry.Endpoint == old.Endpoint && entry.Owner == old.Owner);
+                if (current == null || current.Sequence < old.Sequence) return ProfileSource.Conflict;
+                if (current.Sequence > old.Sequence) continue;
+                if (!current.Matches(old.Sequence, old.Id, old.Kind, old.Capacity) ||
+                    (!old.Pending && (current.Pending || old.Count != current.Count ||
+                    old.Durability != current.Durability || old.Overflow != current.Overflow)))
+                    return ProfileSource.Conflict;
+            }
+            return ProfileSource.Remote;
+        }
+
+        private void LoadProfile(DatabaseSnapshot remote, bool online)
+        {
+            var local = ReadProfile(File.ReadAllText, SavePath, out bool backup);
+            if (backup && !online)
+                throw new InvalidDataException("Для проверки резервной копии нужна связь с базой");
+            if (local == null && remote == null)
+            {
+                GrantStarterTool();
+                EnsureTestSupplies();
+                saveReady = true;
+                databaseReady = online;
+                SaveNow();
+                return;
+            }
+            preserveBackup = backup;
+            var source = !online ? ProfileSource.Local :
+                backup ? ChooseBackup(local, remote) : ChooseProfile(local, remote);
+            if (backup && source == ProfileSource.Conflict)
+                throw new InvalidDataException("Резервная копия расходится с базой");
             if (source == ProfileSource.Remote)
             {
                 Restore(remote.payload);
@@ -155,10 +236,10 @@ namespace IslandSurvival.Player
                 Restore(local);
                 ResumeProfile(local);
                 if (source == ProfileSource.Accepted) AcceptProfile(remote.revision, remote.payload);
-                if (source == ProfileSource.Conflict) StopProfileSync();
+                profileConflict = source == ProfileSource.Conflict || (!online && local.syncBlocked);
             }
             saveReady = true;
-            databaseReady = !profileConflict;
+            databaseReady = online && !profileConflict;
             EnsureTestSupplies();
             SaveNow();
         }
@@ -166,6 +247,8 @@ namespace IslandSurvival.Player
         private IEnumerator LoadDatabase()
         {
             databaseBusy = true;
+            DatabaseSnapshot profile = null;
+            bool missing = false;
             using (var request = UnityWebRequest.Get(DatabaseEndpoint))
             {
                 request.timeout = 5;
@@ -179,7 +262,11 @@ namespace IslandSurvival.Player
                         var snapshot = JsonUtility.FromJson<DatabaseSnapshot>(request.downloadHandler.text);
                         if (snapshot == null || snapshot.revision < 1) throw new InvalidDataException("Некорректная версия");
                         if (snapshot.payload == null) throw new InvalidDataException("Пустой профиль");
-                        if (TrackProfile) LoadProfile(snapshot);
+                        if (TrackProfile)
+                        {
+                            ValidateInventory(snapshot.payload);
+                            profile = snapshot;
+                        }
                         else
                         {
                             Restore(snapshot.payload);
@@ -193,17 +280,25 @@ namespace IslandSurvival.Player
                 }
                 else if (request.responseCode == 404)
                 {
-                    InitializeLocalSave();
-                    if (TrackProfile && databaseRevision != 0) StopProfileSync();
-                    else
-                    {
-                        profileConflict = false;
-                        databaseReady = saveReady;
-                    }
+                    missing = true;
                 }
                 else Debug.LogWarning("База недоступна: " + request.error);
             }
-            if (!saveReady) InitializeLocalSave();
+            if (TrackProfile)
+            {
+                try { LoadProfile(profile, missing || profile != null); }
+                catch (Exception e)
+                {
+                    recoveryFailed = profileConflict = true;
+                    saveReady = databaseReady = false;
+                    Debug.LogError("Восстановление профиля остановлено: " + e.Message);
+                }
+            }
+            else if (!saveReady)
+            {
+                InitializeLocalSave();
+                databaseReady = missing && saveReady;
+            }
             databaseBusy = false;
         }
 
