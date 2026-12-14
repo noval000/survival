@@ -1,0 +1,41 @@
+using UnityEngine;
+namespace IslandSurvival.Player
+{
+    public sealed class SurvivalVitals : MonoBehaviour
+    {
+        public float Health=100,Hunger=100,Thirst=100,Stamina=100;
+        private bool exhausted;
+        public bool CanSprint=>!exhausted&&Stamina>0;
+        public void TickMovement(bool sprint,bool jump)
+        {
+            if(sprint)Stamina=Mathf.Max(0,Stamina-Time.deltaTime*12);
+            else Stamina=Mathf.Min(100,Stamina+Time.deltaTime*9);
+            if(jump)Stamina=Mathf.Max(0,Stamina-8);
+            if(Stamina<=0)exhausted=true;
+            if(Stamina>=25)exhausted=false;
+        }
+        private void Update()
+        {
+            if(GamePause.Paused)return;
+            Hunger=Mathf.Max(0,Hunger-Time.deltaTime*.035f);
+            Thirst=Mathf.Max(0,Thirst-Time.deltaTime*.055f);
+            if(Hunger<=0||Thirst<=0)Health=Mathf.Max(1,Health-Time.deltaTime*.5f);
+        }
+        private void OnGUI()
+        {
+            if(GamePause.Paused)return;
+            float w=Mathf.Min(Screen.width*.19f,220),h=Mathf.Max(18,Screen.height*.027f);
+            float x=Screen.safeArea.xMin+12,y=Screen.height-Screen.safeArea.yMax+90;
+            Bar(x,y,w,h,"Здоровье",Health,new Color(.65f,.23f,.22f));
+            Bar(x,y+h+3,w,h,"Голод",Hunger,new Color(.72f,.48f,.23f));
+            Bar(x,y+2*(h+3),w,h,"Жажда",Thirst,new Color(.25f,.53f,.72f));
+            Bar(x,y+3*(h+3),w,h,"Выносливость",Stamina,new Color(.39f,.64f,.35f));
+        }
+        private static void Bar(float x,float y,float w,float h,string label,float value,Color color)
+        {
+            var old=GUI.color;GUI.color=new Color(.08f,.11f,.12f,.85f);GUI.DrawTexture(new Rect(x,y,w,h),Texture2D.whiteTexture);
+            GUI.color=color;GUI.DrawTexture(new Rect(x,y,w*Mathf.Clamp01(value/100),h),Texture2D.whiteTexture);
+            GUI.color=Color.white;GUI.Label(new Rect(x+5,y,w-5,h),label+" "+Mathf.CeilToInt(value));GUI.color=old;
+        }
+    }
+}
