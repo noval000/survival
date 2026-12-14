@@ -330,6 +330,35 @@ namespace IslandSurvival.Player
             inventory.RemoveUnsupportedClaims();
         }
         // Ordinary tools cannot damage structural pieces. Raid damage is reserved for the future explosive system.
+        public bool TryRaidCharge(bool heavy)
+        {
+            if(!buildingsReady||!view||GamePause.Paused)return false;
+            var hits=Physics.RaycastAll(view.transform.position,view.transform.forward,4f);
+            System.Array.Sort(hits,(a,b)=>a.distance.CompareTo(b.distance));
+            foreach(var hit in hits)
+            {
+                if(hit.collider.transform.IsChildOf(transform))continue;
+                Placed target=null;
+                foreach(var p in placed)if(p.Root&&hit.collider.transform.IsChildOf(p.Root)){target=p;break;}
+                if(target==null)return false;
+                Vector3 center=hit.point;
+                float radius=heavy?3f:2f;
+                int damage=heavy?650:180;
+                bool destroyed=false;
+                foreach(var p in placed.ToArray())
+                {
+                    if(!p.Root)continue;
+                    float distance=p==target?0:Vector3.Distance(center,p.Root.position);
+                    if(distance>=radius)continue;
+                    p.Health=Mathf.Max(0,p.Health-Mathf.CeilToInt(damage*(1-distance/radius)));
+                    if(p.Health==0){RemovePiece(p);destroyed=true;}
+                }
+                if(destroyed)CollapseUnsupported();
+                SaveBuildings();
+                return true;
+            }
+            return false;
+        }
         public bool TryDamageTarget(ResourceKind? tool) => false;
         public bool SnapStationToWall(ref Vector3 position,ref Quaternion rotation,Bounds localBounds)
         {
