@@ -1007,7 +1007,7 @@ namespace IslandSurvival.Player
                 throw new System.InvalidOperationException("Неверная публикация мира на границе лимита удалений LAN");
         }
 
-        private enum MixedChangeError { KeyConflict, ExcessHealth, FullDecay, NegativeDecay, OpenFoundation, LockedFoundation, LateExcessHealth, LateDuplicate }
+        private enum MixedChangeError { KeyConflict, ExcessHealth, FullDecay, NegativeDecay, OpenFoundation, LockedFoundation, LateExcessHealth, LateDuplicate, NewExcessHealth }
 
         private void CheckHostMixedChanges(MixedChangeError error)
         {
@@ -1043,9 +1043,22 @@ namespace IslandSurvival.Player
             // Keep the retry independent of the rejected reference-type payload.
             var target = error == MixedChangeError.KeyConflict ? initial[delta.removals[last - 1]] : remaining;
             var update = JsonUtility.FromJson<PieceState>(JsonUtility.ToJson(target));
+            PieceState untouched = null;
             string failure;
             switch (error)
             {
+                case MixedChangeError.NewExcessHealth:
+                    // Reserve one unchanged foundation so the insertion still fits the operation limit.
+                    untouched = initial[delta.removals[last - 1]];
+                    delta.removals.RemoveAt(last - 1);
+                    remaining.health = 249;
+                    delta.upserts.Add(remaining);
+                    update.position = Vector3.left * 3f;
+                    if (initial.ContainsKey(Key(update)))
+                        throw new System.InvalidOperationException("Ключ нового фундамента LAN уже занят");
+                    update.health = 251;
+                    failure = "Прочность 251 у нового фундамента";
+                    break;
                 case MixedChangeError.KeyConflict:
                     update.health = 249;
                     failure = "Конфликт удаления и обновления";
@@ -1096,16 +1109,30 @@ namespace IslandSurvival.Player
                 throw new System.InvalidOperationException($"{failure}. Мир изменился или произошла публикация LAN");
 
             bool checkDecay = error == MixedChangeError.FullDecay || error == MixedChangeError.NegativeDecay;
-            if (checkDecay) remaining.decayFraction = .5f;
-            else remaining.health = 249;
-            delta.upserts[delta.upserts.Count - 1] = remaining;
+            if (error == MixedChangeError.NewExcessHealth)
+            {
+                update.health = 250;
+            }
+            else
+            {
+                if (checkDecay) remaining.decayFraction = .5f;
+                else remaining.health = 249;
+                delta.upserts[delta.upserts.Count - 1] = remaining;
+            }
             AcceptBuildingDelta(JsonUtility.ToJson(delta), RecordPublication);
             if (publications != 1 || published != builder.NetworkBuildings() ||
                 !TryIndexBuildings(published, out var result, enforceSnapshotLimits: true) ||
-                result.Count != delta.upserts.Count || !result.TryGetValue(survivor, out var actual) ||
+                result.Count != delta.upserts.Count + (untouched == null ? 0 : 1) ||
+                !result.TryGetValue(survivor, out var actual) ||
                 actual.open || !string.IsNullOrEmpty(actual.lockData?.owner) ||
                 actual.decayFraction != (checkDecay ? .5f : 0f) || actual.health != (checkDecay ? 250 : 249))
                 throw new System.InvalidOperationException($"{failure}. Неверный результат повтора смешанной дельты LAN");
+            foreach (var removed in delta.removals)
+                if (result.ContainsKey(removed))
+                    throw new System.InvalidOperationException($"{failure}. При повторе LAN осталась постройка {removed}");
+            if (untouched != null && (!result.TryGetValue(Key(untouched), out var retained) ||
+                JsonUtility.ToJson(retained) != JsonUtility.ToJson(untouched)))
+                throw new System.InvalidOperationException($"{failure}. Изменена постройка вне дельты LAN");
             foreach (var expected in delta.upserts)
                 if (!result.TryGetValue(Key(expected), out var applied) ||
                     JsonUtility.ToJson(applied) != JsonUtility.ToJson(expected))
