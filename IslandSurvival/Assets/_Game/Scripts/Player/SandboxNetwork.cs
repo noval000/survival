@@ -64,7 +64,7 @@ namespace IslandSurvival.Player
             if ((missing & 1) != 0 && builder)
             {
                 string current = builder.NetworkBuildings();
-                if (TryIndexBuildings(current, out _)) SendWorld("sandbox.world", sender, current);
+                if (HouseBuilder.IsValidBuildingSnapshot(current)) SendWorld("sandbox.world", sender, current);
             }
             if((missing&2)!=0&&resources)SendWorld("sandbox.resources",sender,resources.NetworkResources());
             if((missing&4)!=0)SendWorld("sandbox.drops",sender,drops.NetworkDrops());
@@ -591,10 +591,17 @@ namespace IslandSurvival.Player
         }
         private void PublishWorld(string current)
         {
-            if (!TryIndexBuildings(current, out _)) return;
+            if (!TryPrepareWorld(current)) return;
+            foreach (var id in net.ConnectedClientsIds)
+                if (id != net.LocalClientId) SendWorld("sandbox.world", id, current);
+        }
+
+        private bool TryPrepareWorld(string current)
+        {
+            if (!HouseBuilder.IsValidBuildingSnapshot(current)) return false;
             baseline = current;
             worldReady = true;
-            foreach(var id in net.ConnectedClientsIds)if(id!=net.LocalClientId)SendWorld("sandbox.world",id,baseline);
+            return true;
         }
         private void ReceiveWorld(ulong sender,FastBufferReader reader)
         {
@@ -648,7 +655,7 @@ namespace IslandSurvival.Player
                 if (!changed.Add(key)) return;
                 state[key] = piece;
             }
-            if (state.Count > 2000 || changed.Count == 0) return;
+            if (state.Count > HouseBuilder.MaxNetworkBuildings || changed.Count == 0) return;
             var merged = new WorldState { pieces = new List<PieceState>(state.Values) };
             if (builder.ApplyNetworkBuildings(JsonUtility.ToJson(merged))) publish();
         }
@@ -795,6 +802,39 @@ namespace IslandSurvival.Player
             finally { DestroyImmediate(houses); }
         }
 
+        private void CheckWorldLimits(string empty)
+        {
+            // Keep the JSON valid and shorter than the character limit on both sides of the byte boundary.
+            const string prefix = "{\"version\":2,\"pieces\":[],\"note\":\"";
+            const string suffix = "\"}";
+            int remaining = MaxWorldBytes - prefix.Length - suffix.Length;
+            string padded = prefix + new string('я', remaining / 2) + new string(' ', remaining % 2);
+            string oversized = padded + "a" + suffix;
+            if (TryPrepareWorld(oversized) || baseline != null || worldReady)
+                throw new System.InvalidOperationException("Превышение лимита байтов открыло мир LAN");
+
+            string boundary = padded + suffix;
+            if (!TryPrepareWorld(boundary) || baseline != boundary || !worldReady)
+                throw new System.InvalidOperationException("Отклонён снимок LAN на границе лимита байтов");
+
+            // Compact records isolate the count limit from the byte limit.
+            var records = new System.Text.StringBuilder("{\"version\":2,\"pieces\":[");
+            for (int i = 0; i < HouseBuilder.MaxNetworkBuildings; i++)
+                records.Append("{\"health\":1,\"position\":{\"x\":").Append(i).Append("}},");
+            string excess = records.ToString() + "{\"health\":1,\"position\":{\"x\":-1}}]}";
+            records.Length--;
+            string reduced = records.Append("]}").ToString();
+            if (!FitsWorldMessage(excess) || TryPrepareWorld(excess) || TryPrepareWorld(oversized) ||
+                baseline != boundary || !worldReady)
+                throw new System.InvalidOperationException("Превышение лимита заменило снимок хоста LAN");
+            if (!TryPrepareWorld(reduced) || baseline != reduced || !worldReady ||
+                !TryPrepareWorld(empty) || baseline != empty)
+                throw new System.InvalidOperationException("Не принят уменьшенный мир хоста LAN");
+
+            baseline = null;
+            worldReady = false;
+        }
+
         private static void CheckBuildingSync(GameObject root, HouseBuilder houses)
         {
             int previousMode = RequestedMode;
@@ -812,6 +852,7 @@ namespace IslandSurvival.Player
                     if (client.baseline != null || client.MissingInitialState() != 1)
                         throw new System.InvalidOperationException("Потерян запрос построек LAN");
                 }
+                client.CheckWorldLimits(empty);
                 client.AcceptBuildingSnapshot(empty);
                 if (client.baseline != empty || client.MissingInitialState() != 0)
                     throw new System.InvalidOperationException("Не принят повторный снимок построек LAN");

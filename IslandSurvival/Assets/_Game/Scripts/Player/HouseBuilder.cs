@@ -905,13 +905,16 @@ namespace IslandSurvival.Player
             return true;
         }
 
+        internal const int MaxNetworkBuildings = 2000;
+        internal static bool IsValidBuildingSnapshot(string json) => ReadBuildingSnapshot(json, out _);
+
         private static bool ReadBuildingSnapshot(string json, out BuildingSave data)
         {
             data = new BuildingSave { version = 0 };
             if (!SandboxNetwork.FitsWorldMessage(json)) return false;
             try { JsonUtility.FromJsonOverwrite(json, data); }
             catch (System.ArgumentException) { return false; }
-            if (data.version != 2 || data.pieces == null || data.pieces.Count > 2000) return false;
+            if (data.version != 2 || data.pieces == null || data.pieces.Count > MaxNetworkBuildings) return false;
 
             var keys = new HashSet<string>();
             foreach (var record in data.pieces)
