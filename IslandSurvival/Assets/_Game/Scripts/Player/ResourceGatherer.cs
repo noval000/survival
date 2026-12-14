@@ -62,6 +62,12 @@ namespace IslandSurvival.Player
         {
             swinging = false;
             if (inventory.IsOpen || inventory.Equipped != attackItem || GetComponent<HouseBuilder>().Active) return;
+            var network=GetComponent<SandboxNetwork>();
+            if(view&&network&&network.TryMelee(new Ray(view.transform.position,view.transform.forward),attackItem))
+            {
+                if(attackItem.HasValue&&PlayerInventory.IsTool(attackItem.Value))inventory.WearTool();
+                return;
+            }
             if (!pending)
             {
                 if (inventory.TryDamageClaim(attackItem) || GetComponent<HouseBuilder>().TryDamageTarget(attackItem)) inventory.WearTool();
