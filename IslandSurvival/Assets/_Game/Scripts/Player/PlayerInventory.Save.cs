@@ -18,6 +18,9 @@ namespace IslandSurvival.Player
         {
             public int version = 1;
             public bool hasVitals;
+            public bool hasBag;
+            public Vector3 bagPosition;
+            public long bagReadyAt;
             public float health,hunger,thirst,stamina;
             public ResourceKind[] kinds;
             public int[] counts, durability;
@@ -291,6 +294,7 @@ namespace IslandSurvival.Player
                 transform.SetPositionAndRotation(data.position, Quaternion.Euler(0, data.yaw, 0));
                 if (enabledBefore) motor.enabled = true;
             }
+            if(data.scene==gameObject.scene.name&&data.hasBag)GetComponent<PlayerController>().RestoreBag(data.bagPosition,data.bagReadyAt);
             if(data.hasVitals)
             {
                 var vitals=GetComponent<SurvivalVitals>();
@@ -343,6 +347,8 @@ namespace IslandSurvival.Player
                     hasPosition = true, position = transform.position,
                     yaw = transform.eulerAngles.y, scene = gameObject.scene.name
                 };
+                var controller=GetComponent<PlayerController>();
+                if(controller){data.hasBag=controller.HasBag;data.bagPosition=controller.BagPosition;data.bagReadyAt=controller.BagReadyAt;}
                 var vitals=GetComponent<SurvivalVitals>();
                 if(vitals){data.hasVitals=true;data.health=vitals.Health;data.hunger=vitals.Hunger;data.thirst=vitals.Thirst;data.stamina=vitals.Stamina;}
                 Directory.CreateDirectory(Application.persistentDataPath);
