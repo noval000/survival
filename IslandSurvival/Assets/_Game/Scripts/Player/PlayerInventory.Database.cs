@@ -16,6 +16,9 @@ namespace IslandSurvival.Player
         [SerializeField] private string databaseToken = "local-survival-test";
         private bool databaseReady, databaseBusy;
         private long databaseRevision;
+        private bool TrackProfile => Authenticated && databaseWorld == "sandbox-01";
+        private string profileAttempt, syncedPickups;
+        private bool profileConflict;
         private bool Authenticated => IslandSurvival.UI.LocalSession.Active;
         private string DatabaseEndpoint => Authenticated ? databaseUrl.TrimEnd('/') + "/v2/saves/" + UnityWebRequest.EscapeURL(databaseWorld) + "/player" : databaseUrl.TrimEnd('/') + "/v1/saves/" +
             UnityWebRequest.EscapeURL(databaseWorld) + "/" +
@@ -26,6 +29,138 @@ namespace IslandSurvival.Player
         {
             public long revision;
             public SaveData payload;
+        }
+
+        [Serializable]
+        private sealed class PickupList
+        {
+            public System.Collections.Generic.List<PickupTransaction> entries;
+        }
+
+        private static string PickupStamp(SaveData data) =>
+            data.pickups == null || data.pickups.Count == 0 ? "empty" :
+            Hash128.Compute(JsonUtility.ToJson(new PickupList { entries = data.pickups })).ToString();
+
+        // One attempt per base revision. A timeout can leave any retry of this
+        // revision on the server while later receipts already exist on disk.
+        private void StampProfile(SaveData data)
+        {
+            profileAttempt ??= Guid.NewGuid().ToString("N");
+            data.syncBlocked = profileConflict;
+            data.profileRevision = databaseRevision;
+            data.profileAttempt = profileAttempt;
+            data.syncedPickups = syncedPickups;
+        }
+
+        private void ResumeProfile(SaveData local)
+        {
+            databaseRevision = local.profileRevision;
+            profileAttempt = string.IsNullOrEmpty(local.profileAttempt) ? null : local.profileAttempt;
+            syncedPickups = local.syncedPickups;
+        }
+
+        private void AcceptProfile(long revision, SaveData uploaded)
+        {
+            databaseRevision = revision;
+            profileAttempt = null;
+            syncedPickups = PickupStamp(uploaded);
+        }
+
+        private static bool OwnWrite(SaveData local, DatabaseSnapshot remote) =>
+            remote?.payload != null && remote.revision == local.profileRevision + 1 &&
+            !string.IsNullOrEmpty(local.profileAttempt) && local.profileAttempt == remote.payload.profileAttempt;
+
+        private enum ProfileSource { Local, Remote, Accepted, Conflict }
+
+        private static ProfileSource ChooseProfile(SaveData local, DatabaseSnapshot remote)
+        {
+            if (local == null) return ProfileSource.Remote;
+            if (OwnWrite(local, remote)) return ProfileSource.Accepted;
+            long revision = remote?.revision ?? 0;
+            if (local.profileRevision == revision) return ProfileSource.Local;
+            if (local.profileRevision > revision) return ProfileSource.Conflict;
+            // Old v1 files have no baseline. Preserve differing local receipts.
+            bool dirty = string.IsNullOrEmpty(local.syncedPickups)
+                ? local.pickups?.Count > 0 && PickupStamp(local) != PickupStamp(remote.payload)
+                : PickupStamp(local) != local.syncedPickups;
+            return dirty ? ProfileSource.Conflict : ProfileSource.Remote;
+        }
+
+#if UNITY_EDITOR
+        private void CheckProfileRecovery(string before, string after)
+        {
+            var pending = JsonUtility.FromJson<SaveData>(before);
+            var granted = JsonUtility.FromJson<SaveData>(after);
+            var server = new DatabaseSnapshot { revision = 7, payload = pending };
+            void Expect(ProfileSource expected)
+            {
+                var disk = JsonUtility.FromJson<SaveData>(JsonUtility.ToJson(granted));
+                var response = JsonUtility.FromJson<DatabaseSnapshot>(JsonUtility.ToJson(server));
+                if (ChooseProfile(disk, response) != expected)
+                    throw new InvalidOperationException("Ошибка выбора профиля " + expected);
+            }
+
+            Expect(ProfileSource.Conflict); // Legacy v1 with a different receipt.
+            AcceptProfile(7, pending);
+            StampProfile(pending);
+            StampProfile(granted);
+            Expect(ProfileSource.Local);
+            server.revision = 8;
+            Expect(ProfileSource.Accepted); // PUT succeeded before grant, response lost.
+            string attempt = granted.profileAttempt;
+            AcceptProfile(8, pending);
+            StampProfile(granted);
+            if (granted.profileAttempt == attempt || granted.syncedPickups == PickupStamp(granted))
+                throw new InvalidOperationException("Выдача во время отправки ошибочно подтверждена");
+            Expect(ProfileSource.Local);
+            server.revision = 9;
+            Expect(ProfileSource.Conflict); // Another writer advanced the revision.
+            if (ChooseProfile(granted, null) != ProfileSource.Conflict)
+                throw new InvalidOperationException("Потеря ревизии при отсутствии профиля");
+            AcceptProfile(8, granted);
+            StampProfile(granted);
+            Expect(ProfileSource.Remote);
+            granted.profileRevision = 0;
+            if (ChooseProfile(granted, null) != ProfileSource.Local)
+                throw new InvalidOperationException("Создание профиля");
+        }
+#endif
+
+        private void StopProfileSync()
+        {
+            databaseReady = false;
+            profileConflict = true;
+            if (saveReady) SaveNow();
+            Debug.LogWarning("Конфликт профиля. Локальная копия сохранена, синхронизация остановлена.");
+        }
+
+        private void LoadProfile(DatabaseSnapshot remote)
+        {
+            SaveData local = null;
+            if (File.Exists(SavePath) || File.Exists(SavePath + ".bak"))
+            {
+                if (!File.Exists(SavePath)) throw new InvalidDataException("Есть только резервная копия");
+                local = JsonUtility.FromJson<SaveData>(File.ReadAllText(SavePath));
+                if (local == null || local.version != 1 || local.profileRevision < 0)
+                    throw new InvalidDataException("Некорректный локальный профиль");
+            }
+            var source = ChooseProfile(local, remote);
+            if (source == ProfileSource.Remote)
+            {
+                Restore(remote.payload);
+                AcceptProfile(remote.revision, remote.payload);
+            }
+            else
+            {
+                Restore(local);
+                ResumeProfile(local);
+                if (source == ProfileSource.Accepted) AcceptProfile(remote.revision, remote.payload);
+                if (source == ProfileSource.Conflict) StopProfileSync();
+            }
+            saveReady = true;
+            databaseReady = !profileConflict;
+            EnsureTestSupplies();
+            SaveNow();
         }
 
         private IEnumerator LoadDatabase()
@@ -43,18 +178,28 @@ namespace IslandSurvival.Player
                     {
                         var snapshot = JsonUtility.FromJson<DatabaseSnapshot>(request.downloadHandler.text);
                         if (snapshot == null || snapshot.revision < 1) throw new InvalidDataException("Некорректная версия");
-                        Restore(snapshot.payload);
-                        databaseRevision = snapshot.revision;
-                        saveReady = databaseReady = true;
-                        EnsureTestSupplies();
-                        SaveNow();
+                        if (snapshot.payload == null) throw new InvalidDataException("Пустой профиль");
+                        if (TrackProfile) LoadProfile(snapshot);
+                        else
+                        {
+                            Restore(snapshot.payload);
+                            databaseRevision = snapshot.revision;
+                            saveReady = databaseReady = true;
+                            EnsureTestSupplies();
+                            SaveNow();
+                        }
                     }
                     catch (Exception e) { Debug.LogWarning("Ошибка загрузки из базы: " + e.Message); }
                 }
                 else if (request.responseCode == 404)
                 {
                     InitializeLocalSave();
-                    databaseReady = saveReady;
+                    if (TrackProfile && databaseRevision != 0) StopProfileSync();
+                    else
+                    {
+                        profileConflict = false;
+                        databaseReady = saveReady;
+                    }
                 }
                 else Debug.LogWarning("База недоступна: " + request.error);
             }
@@ -66,9 +211,10 @@ namespace IslandSurvival.Player
         {
             databaseBusy = true;
             string body;
+            SaveData payload;
             try
             {
-                var payload = JsonUtility.FromJson<SaveData>(File.ReadAllText(SavePath));
+                payload = JsonUtility.FromJson<SaveData>(File.ReadAllText(SavePath));
                 body = JsonUtility.ToJson(new DatabaseSnapshot { revision = databaseRevision, payload = payload });
             }
             catch (Exception e)
@@ -88,18 +234,57 @@ namespace IslandSurvival.Player
                 yield return request.SendWebRequest();
                 if (request.result == UnityWebRequest.Result.Success)
                 {
-                    var result = JsonUtility.FromJson<DatabaseSnapshot>(request.downloadHandler.text);
-                    if (result != null && result.revision > databaseRevision) databaseRevision = result.revision;
-                    else databaseReady = false;
+                    try
+                    {
+                        var result = JsonUtility.FromJson<DatabaseSnapshot>(request.downloadHandler.text);
+                        if (result == null || result.revision != databaseRevision + 1)
+                            throw new InvalidDataException("Некорректная ревизия ответа");
+                        if (TrackProfile)
+                        {
+                            AcceptProfile(result.revision, payload);
+                            SaveNow(); // Capture current slots, never restore the in-flight PUT.
+                        }
+                        else databaseRevision = result.revision;
+                    }
+                    catch (Exception e) { Debug.LogWarning("Ошибка подтверждения записи: " + e.Message); }
                 }
                 else if (request.responseCode == 409)
                 {
-                    databaseReady = false;
-                    Debug.LogError("Конфликт сохранений. Запись в базу остановлена.");
+                    if (TrackProfile) yield return VerifyProfileWrite(payload);
+                    else
+                    {
+                        databaseReady = false;
+                        Debug.LogError("Конфликт сохранений. Запись в базу остановлена.");
+                    }
                 }
                 else Debug.LogWarning("Ошибка записи в базу: " + request.error);
             }
             databaseBusy = false;
+        }
+
+        private IEnumerator VerifyProfileWrite(SaveData sent)
+        {
+            using (var request = UnityWebRequest.Get(DatabaseEndpoint))
+            {
+                request.timeout = 5;
+                request.SetRequestHeader("Authorization", "Bearer " + IslandSurvival.UI.LocalSession.Token);
+                yield return request.SendWebRequest();
+                if (request.result == UnityWebRequest.Result.Success)
+                {
+                    try
+                    {
+                        var remote = JsonUtility.FromJson<DatabaseSnapshot>(request.downloadHandler.text);
+                        if (OwnWrite(sent, remote))
+                        {
+                            AcceptProfile(remote.revision, remote.payload);
+                            SaveNow();
+                            yield break;
+                        }
+                    }
+                    catch (Exception e) { Debug.LogWarning("Ошибка сверки профиля: " + e.Message); }
+                }
+                StopProfileSync();
+            }
         }
     }
 }

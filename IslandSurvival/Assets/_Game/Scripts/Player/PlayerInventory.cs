@@ -914,6 +914,9 @@ namespace IslandSurvival.Player
         }
         private void OnGUI()
         {
+            if (profileConflict)
+                GUI.Box(new Rect(0, Screen.height - Screen.safeArea.yMax + 8, Screen.width, 48),
+                    "Конфликт сохранений. Игра идёт локально.\nПодбор и синхронизация профиля приостановлены.");
             DrawSandboxGrant();
             if(GamePause.Paused)return;
             DrawClaimStatus();

@@ -17,6 +17,9 @@ namespace IslandSurvival.Player
         private sealed class SaveData
         {
             public int version = 1;
+            public bool syncBlocked;
+            public long profileRevision;
+            public string profileAttempt, syncedPickups;
             public List<PickupTransaction> pickups;
             public bool hasVitals;
             public float bleeding;
@@ -263,7 +266,13 @@ namespace IslandSurvival.Player
                     if (!File.Exists(path)) continue;
                     try
                     {
-                        Restore(JsonUtility.FromJson<SaveData>(File.ReadAllText(path)));
+                        var local = JsonUtility.FromJson<SaveData>(File.ReadAllText(path));
+                        Restore(local);
+                        if (TrackProfile)
+                        {
+                            ResumeProfile(local);
+                            profileConflict = local.syncBlocked;
+                        }
                         saveReady = true;
                         EnsureTestSupplies();
                         SaveNow();
@@ -368,7 +377,7 @@ namespace IslandSurvival.Player
         {
             if (Time.unscaledTime < nextSave) return;
             nextSave = Time.unscaledTime + 5f;
-            SaveNow();
+            if (!SaveNow()) return;
             if (useDatabase && databaseReady && !databaseBusy) StartCoroutine(PushDatabase());
         }
 
@@ -377,6 +386,7 @@ namespace IslandSurvival.Player
 
         internal PickupTransaction FindPickup(string endpoint)
         {
+            if (profileConflict) return null;
             foreach (var entry in pickups)
                 if (entry != null && entry.Endpoint == endpoint) return entry;
             return null;
@@ -384,6 +394,7 @@ namespace IslandSurvival.Player
 
         internal bool BeginPickup(string endpoint, DroppedItem item, int capacity)
         {
+            if (profileConflict) return false;
             var previous = FindPickup(endpoint);
             if (previous != null && !previous.Settled) return false;
             var request = previous?.Copy() ?? new PickupTransaction(BitConverter.ToUInt64(Guid.NewGuid().ToByteArray(), 0), endpoint);
@@ -446,6 +457,7 @@ namespace IslandSurvival.Player
                     !inventory.ApplyPickup(restored, 1, id, kind, 4, -1, () => { after = Snapshot(); return true; }))
                     throw new InvalidOperationException("Разрыв до записи");
 
+                inventory.CheckProfileRecovery(before, after);
                 var saved = JsonUtility.FromJson<SaveData>(after);
                 inventory.pickups = saved.pickups;
                 saved.counts.CopyTo(inventory.counts, 0);
@@ -481,6 +493,7 @@ namespace IslandSurvival.Player
                 if(controller){data.hasBag=controller.HasBag;data.bagPosition=controller.BagPosition;data.bagReadyAt=controller.BagReadyAt;}
                 var vitals=GetComponent<SurvivalVitals>();
                 if(vitals){data.hasVitals=true;data.bleeding=vitals.Bleeding;data.health=vitals.Health;data.hunger=vitals.Hunger;data.thirst=vitals.Thirst;data.stamina=vitals.Stamina;}
+                if (TrackProfile) StampProfile(data);
                 Directory.CreateDirectory(Application.persistentDataPath);
                 string temp = SavePath + ".tmp";
                 File.WriteAllText(temp, JsonUtility.ToJson(data));
