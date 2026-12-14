@@ -1007,7 +1007,9 @@ namespace IslandSurvival.Player
                 throw new System.InvalidOperationException("Неверная публикация мира на границе лимита удалений LAN");
         }
 
-        private void CheckHostMixedChanges(bool conflictingKey)
+        private enum MixedChangeError { KeyConflict, ExcessHealth, FullDecay, NegativeDecay }
+
+        private void CheckHostMixedChanges(MixedChangeError error)
         {
             string before = builder.NetworkBuildings();
             if (!TryIndexBuildings(before, out var initial, enforceSnapshotLimits: true) ||
@@ -1020,11 +1022,30 @@ namespace IslandSurvival.Player
             string survivor = delta.removals[last];
             delta.removals.RemoveAt(last);
             var remaining = initial[survivor];
-            if (remaining.tier != 1 || remaining.health != 250)
+            if (remaining.tier != 1 || remaining.health != 250 || remaining.decayFraction != 0f)
                 throw new System.InvalidOperationException("Для проверки LAN нужен целый фундамент первого уровня");
 
-            var update = conflictingKey ? initial[delta.removals[last - 1]] : remaining;
-            update.health = conflictingKey ? 249 : 251;
+            var update = remaining;
+            string failure;
+            switch (error)
+            {
+                case MixedChangeError.KeyConflict:
+                    update = initial[delta.removals[last - 1]];
+                    update.health = 249;
+                    failure = "Конфликт удаления и обновления";
+                    break;
+                case MixedChangeError.ExcessHealth:
+                    update.health = 251;
+                    failure = "Прочность 251";
+                    break;
+                case MixedChangeError.FullDecay:
+                case MixedChangeError.NegativeDecay:
+                    update.decayFraction = error == MixedChangeError.FullDecay ? 1f : -.5f;
+                    failure = $"Дробный износ {update.decayFraction}";
+                    break;
+                default:
+                    throw new System.ArgumentOutOfRangeException(nameof(error));
+            }
             delta.upserts.Add(update);
             string rejected = JsonUtility.ToJson(delta);
             if (delta.Count != MaxBuildingChanges || !FitsWorldMessage(rejected))
@@ -1040,16 +1061,17 @@ namespace IslandSurvival.Player
 
             AcceptBuildingDelta(rejected, RecordPublication);
             if (publications != 0 || builder.NetworkBuildings() != before)
-                throw new System.InvalidOperationException(conflictingKey
-                    ? "Конфликт удаления и обновления изменил мир или вызвал публикацию LAN"
-                    : "Прочность 251 изменила мир или вызвала публикацию LAN");
+                throw new System.InvalidOperationException($"{failure}. Мир изменился или произошла публикация LAN");
 
-            remaining.health = 249;
+            bool checkDecay = error == MixedChangeError.FullDecay || error == MixedChangeError.NegativeDecay;
+            if (checkDecay) remaining.decayFraction = .5f;
+            else remaining.health = 249;
             delta.upserts[0] = remaining;
             AcceptBuildingDelta(JsonUtility.ToJson(delta), RecordPublication);
             if (publications != 1 || published != builder.NetworkBuildings() ||
                 !TryIndexBuildings(published, out var result, enforceSnapshotLimits: true) ||
                 result.Count != 1 || !result.TryGetValue(survivor, out var actual) ||
+                (checkDecay && (actual.decayFraction != .5f || actual.health != 250)) ||
                 JsonUtility.ToJson(actual) != JsonUtility.ToJson(remaining))
                 throw new System.InvalidOperationException("Неверный результат повтора смешанной дельты LAN");
         }
@@ -1080,8 +1102,12 @@ namespace IslandSurvival.Player
                     throw new System.InvalidOperationException("Потерян принятый снимок построек LAN");
 
                 houses.WithTestFoundations(MaxBuildingChanges, () => client.CheckHostRemovalLimit(empty));
-                houses.WithTestFoundations(MaxBuildingChanges, () => client.CheckHostMixedChanges(conflictingKey: true));
-                houses.WithTestFoundations(MaxBuildingChanges, () => client.CheckHostMixedChanges(conflictingKey: false));
+                foreach (MixedChangeError error in System.Enum.GetValues(typeof(MixedChangeError)))
+                {
+                    houses.WithTestFoundations(MaxBuildingChanges, () => client.CheckHostMixedChanges(error));
+                    if (houses.NetworkBuildings() != empty)
+                        throw new System.InvalidOperationException("После проверки смешанной дельты LAN остались постройки");
+                }
                 int publications = 0;
                 client.AcceptBuildingDelta(JsonUtility.ToJson(new WorldDelta()), () => publications++);
                 if (publications != 0 || houses.NetworkBuildings() != empty)
