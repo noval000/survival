@@ -4,13 +4,14 @@ namespace IslandSurvival.Player
 {
     public sealed class DroppedItem : MonoBehaviour
     {
+        public string WorldId { get; private set; }
         public ResourceKind Kind { get; private set; }
         public int Count { get; private set; }
         public int Durability { get; private set; }
         public long ExpiresAt {get; private set;}
         public bool Expired=>System.DateTimeOffset.UtcNow.ToUnixTimeSeconds()>=ExpiresAt;
         private void Update(){if(Expired){gameObject.SetActive(false);Destroy(gameObject);}}
-        public static DroppedItem Spawn(Vector3 position, ResourceKind kind, int count, int durability,long expiresAt=0)
+        public static DroppedItem Spawn(Vector3 position, ResourceKind kind, int count, int durability,long expiresAt=0,string worldId=null)
         {
             var obj = GameObject.CreatePrimitive(PrimitiveType.Cube);
             obj.name = "Dropped " + ItemCatalog.Get(kind).Id;
@@ -18,6 +19,7 @@ namespace IslandSurvival.Player
             obj.transform.localScale = Vector3.one * .25f;
             obj.AddComponent<Rigidbody>();
             var item = obj.AddComponent<DroppedItem>();
+            item.WorldId=string.IsNullOrEmpty(worldId)?System.Guid.NewGuid().ToString("N"):worldId;
             item.ExpiresAt=expiresAt>0?expiresAt:System.DateTimeOffset.UtcNow.ToUnixTimeSeconds()+1800;
             item.Kind = kind; item.Count = count; item.Durability = durability;
             return item;
