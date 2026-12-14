@@ -68,6 +68,47 @@ namespace IslandSurvival.Player
         }
         public string NetworkDrops()=>ready?Capture():null;
         [Serializable] private class Delta {public List<Entry> upserts=new();public List<string> removals=new();}
+        [Serializable] private class DropReply : State { public List<string> collected; }
+        // Keep the original creation independent of physics, snapshots and reconnect baselines.
+        private readonly Dictionary<string,Entry> pending = new(StringComparer.OrdinalIgnoreCase);
+        private readonly Queue<string> sendOrder = new();
+
+        private static Entry Describe(DroppedItem item) => new Entry
+        {
+            id=item.WorldId, kind=item.Kind, count=item.Count, durability=item.Durability,
+            expiresAt=item.ExpiresAt, position=item.transform.position, rotation=item.transform.rotation
+        };
+
+        public void TrackCreation(DroppedItem item)
+        {
+            if(pending.TryAdd(item.WorldId,Describe(item)))sendOrder.Enqueue(item.WorldId);
+        }
+
+        public string PendingDelta()
+        {
+            if(sendOrder.Count==0)return null;
+            var delta=new Delta();
+            int remaining=sendOrder.Count;
+            while(remaining-- > 0 && delta.upserts.Count<64)
+            {
+                string id=sendOrder.Dequeue();
+                if(!pending.TryGetValue(id,out var entry))continue;
+                if(!Valid(entry)){pending.Remove(id);continue;}
+                delta.upserts.Add(entry);
+                sendOrder.Enqueue(id);
+            }
+            return delta.upserts.Count==0?null:JsonUtility.ToJson(delta);
+        }
+
+        private void ConfirmCreations(DropReply reply)
+        {
+            foreach(var entry in reply.drops)
+                if(Valid(entry))pending.Remove(entry.id);
+            if(reply.collected!=null)
+                foreach(var id in reply.collected)
+                    if(id!=null)pending.Remove(id);
+        }
+
         private static Dictionary<string,Entry> Index(string json)
         {
             var result=new Dictionary<string,Entry>(StringComparer.OrdinalIgnoreCase);
@@ -111,38 +152,67 @@ namespace IslandSurvival.Player
             foreach(var entry in delta.upserts)
             {
                 if(!Valid(entry) || retired.ContainsKey(entry.id) || live.ContainsKey(entry.id))continue;
+                if(live.Count>=2000)break;
                 live.Add(entry.id,entry);
                 changed=true;
             }
             return changed && live.Count<=2000;
         }
 
-        public void ApplyDropDelta(string json)
+        private List<string> CollectedIds(Delta delta)
         {
-            if(!ready || SandboxNetwork.RequestedMode!=1)return;
+            var ids=new List<string>();
+            foreach(var entry in delta.upserts)
+                if(Valid(entry) && retired.ContainsKey(entry.id))ids.Add(entry.id);
+            return ids;
+        }
+
+        public List<string> ApplyDropDelta(string json)
+        {
+            if(!ready || SandboxNetwork.RequestedMode!=1)return null;
             var delta=JsonUtility.FromJson<Delta>(json);
-            if(delta?.upserts==null||delta.removals==null||delta.upserts.Count+delta.removals.Count>500)return;
+            if(delta?.upserts==null||delta.removals==null||delta.upserts.Count+delta.removals.Count>500)return null;
             var state=Index(Capture());
-            if(!MergeCreations(state,delta))return;
-            ApplyNetworkDrops(JsonUtility.ToJson(new State{scene=gameObject.scene.name,drops=new List<Entry>(state.Values)}));
-            SaveLocal();
+            if(MergeCreations(state,delta))
+            {
+                ApplyNetworkDrops(JsonUtility.ToJson(new State{scene=gameObject.scene.name,drops=new List<Entry>(state.Values)}));
+                SaveLocal();
+            }
+            // A retry can arrive after another player has taken the entire stack.
+            return CollectedIds(delta);
+        }
+
+        public static string WithCollectedIds(string snapshot,List<string> ids)
+        {
+            if(ids.Count==0)return snapshot;
+            var reply=JsonUtility.FromJson<DropReply>(snapshot);
+            reply.collected=ids;
+            return JsonUtility.ToJson(reply);
         }
         private static bool Valid(Entry e)=>e!=null&&Guid.TryParseExact(e.id,"N",out _)&&Enum.IsDefined(typeof(ResourceKind),e.kind)&&e.count>0&&e.count<=1000&&e.expiresAt>DateTimeOffset.UtcNow.ToUnixTimeSeconds()&&!float.IsNaN(e.position.sqrMagnitude)&&!float.IsInfinity(e.position.sqrMagnitude);
-        public void ApplyNetworkDrops(string json)
+        public bool ApplyNetworkDrops(string json)
         {
-            if(!ready)return;
-            var state=JsonUtility.FromJson<State>(json);
-            if(state?.drops==null||state.scene!=gameObject.scene.name||state.drops.Count>2000)return;
-            var existing=new Dictionary<string,DroppedItem>();
+            if(!ready)return false;
+            var state=JsonUtility.FromJson<DropReply>(json);
+            if(state?.drops==null||state.scene!=gameObject.scene.name||state.drops.Count>2000)return false;
+            var existing=new Dictionary<string,DroppedItem>(StringComparer.OrdinalIgnoreCase);
             foreach(var item in FindObjectsByType<DroppedItem>(FindObjectsSortMode.None))
                 if(item.gameObject.scene==gameObject.scene&&!string.IsNullOrEmpty(item.WorldId))existing[item.WorldId]=item;
+            Reconcile(state,existing);
+            return true;
+        }
+
+        private void Reconcile(DropReply state, Dictionary<string,DroppedItem> existing)
+        {
+            if(pending.Count>0)ConfirmCreations(state);
             foreach(var e in state.drops)
             {
                 if(!Valid(e))continue;
                 if(existing.TryGetValue(e.id,out var item)){item.ApplyWorldCount(e.count);existing.Remove(e.id);}
                 else {item=DroppedItem.Spawn(e.position,e.kind,e.count,e.durability,e.expiresAt,e.id);item.transform.rotation=e.rotation;}
             }
-            foreach(var item in existing.Values)item.ApplyWorldCount(0);
+            foreach(var item in existing.Values)
+                if(!pending.ContainsKey(item.WorldId))item.ApplyWorldCount(0);
         }
         private string Capture(bool hostSave=false)
         {
@@ -158,7 +228,7 @@ namespace IslandSurvival.Player
             state.scene=gameObject.scene.name;
             foreach(var item in FindObjectsByType<DroppedItem>(FindObjectsSortMode.None))
                 if(item.gameObject.scene==gameObject.scene&&item.Count>0&&!item.Expired)
-                    state.drops.Add(new Entry{id=item.WorldId,kind=item.Kind,count=item.Count,durability=item.Durability,expiresAt=item.ExpiresAt,position=item.transform.position,rotation=item.transform.rotation});
+                    state.drops.Add(Describe(item));
             state.drops.Sort((a,b)=>{int x=a.position.x.CompareTo(b.position.x);if(x!=0)return x;int y=a.position.y.CompareTo(b.position.y);return y!=0?y:a.position.z.CompareTo(b.position.z);});
             return JsonUtility.ToJson(state);
         }
@@ -171,6 +241,51 @@ namespace IslandSurvival.Player
             catch(Exception e){Debug.LogWarning("Ошибка записи предметов: "+e.Message);return null;}
         }
 #if UNITY_EDITOR
+        public static void CheckPendingDrops()
+        {
+            var obj=new GameObject("Проверка очереди выбросов");
+            var item=DroppedItem.Spawn(Vector3.zero,ResourceKind.Wood,10,-1);
+            try
+            {
+                var client=obj.AddComponent<DropPersistence>();
+                var host=obj.AddComponent<DropPersistence>();
+                var existing=new Dictionary<string,DroppedItem>{{item.WorldId,item}};
+                client.TrackCreation(item);
+                var empty=JsonUtility.ToJson(new State());
+                client.Reconcile(JsonUtility.FromJson<DropReply>(empty),existing);
+                string first=client.PendingDelta();
+                if(item.Count!=10 || first==null)
+                    throw new InvalidOperationException("Снимок до первой отправки");
+
+                var live=Index(empty);
+                if(!host.MergeCreations(live,JsonUtility.FromJson<Delta>(first)))
+                    throw new InvalidOperationException("Хост не принял выброс");
+                // Lose the first reply. A different player takes everything.
+                live.Clear();
+                host.RecordPickup(item.WorldId,0,item.ExpiresAt);
+                client.Reconcile(JsonUtility.FromJson<DropReply>(empty),existing);
+                string retry=client.PendingDelta();
+                if(retry!=first)throw new InvalidOperationException("Изменение повторной отправки");
+                var delta=JsonUtility.FromJson<Delta>(retry);
+                if(host.MergeCreations(live,delta))throw new InvalidOperationException("Повторное создание");
+                var reply=WithCollectedIds(empty,host.CollectedIds(delta));
+                client.ConfirmCreations(JsonUtility.FromJson<DropReply>(reply));
+                if(client.PendingDelta()!=null)throw new InvalidOperationException("Нет подтверждения подбора");
+
+                client.TrackCreation(item);
+                var partial=Describe(item);
+                partial.count=3;
+                client.Reconcile(new DropReply{drops=new List<Entry>{partial}},existing);
+                if(item.Count!=3 || client.PendingDelta()!=null)
+                    throw new InvalidOperationException("Подтверждение после частичного подбора");
+            }
+            finally
+            {
+                DestroyImmediate(item.gameObject);
+                DestroyImmediate(obj);
+            }
+        }
+
         public static void CheckDropReplay()
         {
             var obj=new GameObject("Проверка повторного создания предметов");

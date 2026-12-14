@@ -13,6 +13,7 @@ public static class PickupTransactionChecks
     public static void Run()
     {
         DropPersistence.CheckDropReplay();
+        DropPersistence.CheckPendingDrops();
         const ResourceKind kind = ResourceKind.Wood;
         var item = DroppedItem.Spawn(Vector3.zero, kind, 10, -1);
         try

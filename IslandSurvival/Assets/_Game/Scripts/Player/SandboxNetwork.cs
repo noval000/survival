@@ -382,7 +382,7 @@ namespace IslandSurvival.Player
             int added = inventory.Add(kind, count, durability);
             if (added < count)
             {
-                // A local overflow drop could disappear under the next host snapshot.
+                // Return overflow to the host under the original pickup transaction.
                 using var writer = new FastBufferWriter(12, Allocator.Temp);
                 writer.WriteValueSafe(sequence);
                 writer.WriteValueSafe(count - added);
@@ -414,7 +414,7 @@ namespace IslandSurvival.Player
             reader.ReadValueSafe(out string json);
             if(!drops)drops=GetComponent<DropPersistence>();
             if(!drops||!drops.Ready)return;
-            try{drops.ApplyNetworkDrops(json);dropBaseline=drops.NetworkDrops();}
+            try{if(drops.ApplyNetworkDrops(json))dropBaseline=json;}
             catch(System.Exception e){Debug.LogWarning("LAN drops: "+e.Message);}
         }
         private void ReceiveDropDelta(ulong sender,FastBufferReader reader)
@@ -422,7 +422,21 @@ namespace IslandSurvival.Player
             if(!net.IsServer||!drops||!drops.Ready)return;
             reader.ReadValueSafe(out string json);
             if(json.Length>120000)return;
-            try{drops.ApplyDropDelta(json);PublishDrops();}
+            try
+            {
+                var collected=drops.ApplyDropDelta(json);
+                if(collected==null)return;
+                var snapshot=drops.NetworkDrops();
+                if(snapshot==null)return;
+                bool changed=dropBaseline==null || drops.BuildDelta(dropBaseline,snapshot)!=null;
+                dropBaseline=snapshot;
+                foreach(var id in net.ConnectedClientsIds)
+                {
+                    if(id==net.LocalClientId)continue;
+                    if(id==sender)SendWorld("sandbox.drops",id,DropPersistence.WithCollectedIds(snapshot,collected));
+                    else if(changed)SendWorld("sandbox.drops",id,snapshot);
+                }
+            }
             catch(System.Exception e){Debug.LogWarning("LAN drops: "+e.Message);}
         }
         private void TickDrops()
@@ -431,11 +445,15 @@ namespace IslandSurvival.Player
             nextDrops=Time.unscaledTime+.5f;
             if(!drops)drops=GetComponent<DropPersistence>();
             if(!drops||!drops.Ready)return;
-            var current=drops.NetworkDrops();if(current==null)return;
-            if(net.IsServer){if(dropBaseline==null||drops.BuildDelta(dropBaseline,current)!=null)PublishDrops();return;}
+            if(net.IsServer)
+            {
+                var current=drops.NetworkDrops();
+                if(dropBaseline==null||drops.BuildDelta(dropBaseline,current)!=null)PublishDrops();
+                return;
+            }
             if(dropBaseline==null)return;
-            var delta=drops.BuildDelta(dropBaseline,current);
-            if(delta!=null){SendWorld("sandbox.dropDelta",NetworkManager.ServerClientId,delta);dropBaseline=current;}
+            var delta=drops.PendingDelta();
+            if(delta!=null)SendWorld("sandbox.dropDelta",NetworkManager.ServerClientId,delta);
         }
         private ResourcePersistence resources;
         private string resourceBaseline;

@@ -6,6 +6,13 @@ namespace IslandSurvival.Player
 {
     public sealed partial class PlayerInventory : MonoBehaviour
     {
+        private void SpawnInventoryDrop(Vector3 position, ResourceKind kind, int count, int durability)
+        {
+            var item = DroppedItem.Spawn(position, kind, count, durability);
+            if (SandboxNetwork.RequestedMode == 2)
+                GetComponent<DropPersistence>().TrackCreation(item);
+        }
+
         private const int Capacity = 30, HotbarSize = 6;
         private readonly ResourceKind[] kinds = new ResourceKind[Capacity];
         private readonly int[] counts = new int[Capacity];
@@ -314,7 +321,7 @@ namespace IslandSurvival.Player
                     if (contents.counts[i] <= 0) continue;
                     float angle = i * 2.399963f;
                     Vector3 offset = new Vector3(Mathf.Cos(angle), 0, Mathf.Sin(angle)) * (.35f + .035f * i);
-                    DroppedItem.Spawn(core.transform.position + Vector3.up * .5f + offset,
+                    SpawnInventoryDrop(core.transform.position + Vector3.up * .5f + offset,
                         contents.kinds[i], contents.counts[i], contents.durability[i]);
                     contents.counts[i] = 0;
                 }
@@ -730,7 +737,7 @@ namespace IslandSurvival.Player
                 if(counts[i]<=0)continue;
                 float angle=i*2.399963f;
                 var offset=new Vector3(Mathf.Cos(angle),0,Mathf.Sin(angle))*(.4f+.08f*i);
-                DroppedItem.Spawn(transform.position+Vector3.up+offset,kinds[i],counts[i],durability[i]);
+                SpawnInventoryDrop(transform.position+Vector3.up+offset,kinds[i],counts[i],durability[i]);
                 counts[i]=0;durability[i]=0;
             }
             jobs.Clear();craftRemaining=0;outputBlocked=false;moveFrom=-1;selected=0;
@@ -745,7 +752,7 @@ namespace IslandSurvival.Player
             Vector3 position = camera.transform.position + camera.transform.forward * 1.4f;
             if (Physics.Raycast(camera.transform.position, camera.transform.forward, out var hit, 1.4f, ~0, QueryTriggerInteraction.Ignore))
                 position = hit.point + hit.normal * .2f;
-            DroppedItem.Spawn(position, kinds[slot], counts[slot], durability[slot]);
+            SpawnInventoryDrop(position, kinds[slot], counts[slot], durability[slot]);
             counts[slot] = 0; durability[slot] = 0; moveFrom = -1;
             inventoryMessage = "Предмет выброшен";
             return true;
