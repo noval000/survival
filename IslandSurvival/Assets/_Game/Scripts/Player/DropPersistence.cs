@@ -15,7 +15,7 @@ namespace IslandSurvival.Player
         [Serializable] private class State {public string scene;public List<Entry> drops=new List<Entry>();}
         [Serializable] private class RetiredDrop { public string id; public long expiresAt; }
         [Serializable] private class HostState : State { public List<RetiredDrop> retired; public List<PickupTransaction> pickups; }
-        private readonly Dictionary<string,RetiredDrop> retired = new(StringComparer.OrdinalIgnoreCase);
+        private Dictionary<string,RetiredDrop> retired = new(StringComparer.OrdinalIgnoreCase);
         [Serializable] private class Snapshot {public long revision;public State payload;}
         private bool ready,busy,remote;
         private long revision;
@@ -132,35 +132,56 @@ namespace IslandSurvival.Player
             foreach(var p in old)if(!current.ContainsKey(p.Key))delta.removals.Add(p.Key);
             return delta.upserts.Count+delta.removals.Count==0?null:JsonUtility.ToJson(delta);
         }
-        private HostState ReadHostState(string json, string sceneName)
+        private static bool CheckArray(string json, string name, out bool present)
         {
-            // Legacy snapshots predate pickups. A present journal must be an array.
-            var fields = System.Text.RegularExpressions.Regex.Matches(json, @"""pickups""\s*:\s*(\[)?");
-            if (fields.Count > 1 || (fields.Count == 1 && !fields[0].Groups[1].Success)) return null;
+            var fields = System.Text.RegularExpressions.Regex.Matches(json, $@"""{name}""\s*:\s*(\[)?");
+            present = fields.Count != 0;
+            return !present || (fields.Count == 1 && fields[0].Groups[1].Success);
+        }
+
+        private HostState ReadHostState(string json, string sceneName, long? timestamp = null)
+        {
+            if (!CheckArray(json, "drops", out bool drops) || !drops ||
+                !CheckArray(json, "retired", out bool history) ||
+                !CheckArray(json, "pickups", out bool journal)) return null;
 
             var state = JsonUtility.FromJson<HostState>(json);
-            if (state == null || state.scene != sceneName || state.drops == null) return null;
+            if (state == null || state.scene != sceneName || state.drops == null ||
+                (history && state.retired == null) || (journal && state.pickups == null)) return null;
 
-            if (fields.Count == 1 && state.pickups == null) return null;
+            long now = timestamp ?? DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            var removed = new Dictionary<string, RetiredDrop>(StringComparer.OrdinalIgnoreCase);
+            var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (state.retired != null)
+                foreach (var entry in state.retired)
+                {
+                    if (entry == null || !ValidId(entry.id) || entry.expiresAt <= 0 ||
+                        !ids.Add(entry.id)) return null;
+                    if (entry.expiresAt > now) removed.Add(entry.id, entry);
+                }
+
+            // Before stable world IDs, the entire file lacked IDs and both histories.
+            bool legacy = !history && !journal &&
+                !System.Text.RegularExpressions.Regex.IsMatch(json, @"""id""\s*:");
+            ids.Clear();
+            foreach (var entry in state.drops)
+            {
+                if (!ValidStack(entry)) return null;
+                if (legacy && string.IsNullOrEmpty(entry.id)) entry.id = Guid.NewGuid().ToString("N");
+                if (!ValidId(entry.id) || !ids.Add(entry.id) ||
+                    (entry.expiresAt > now && removed.ContainsKey(entry.id))) return null;
+            }
+
             var results = new Dictionary<ulong, PickupTransaction>();
             if (state.pickups != null)
                 foreach (var record in state.pickups)
                     if (record == null || !record.IsValidHostRecord() ||
                         !results.TryAdd(record.Owner, record)) return null;
 
-            RestoreRetired(state, DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+            retired = removed;
             pickupResults = results;
             unsavedGrants.Clear();
             return state;
-        }
-
-        private void RestoreRetired(HostState state, long now)
-        {
-            retired.Clear();
-            if(state.retired==null)return; // Older host saves contain only live drops.
-            foreach(var entry in state.retired)
-                if(entry!=null && entry.expiresAt>now && Guid.TryParseExact(entry.id,"N",out _))
-                    retired[entry.id]=entry;
         }
 
         private Dictionary<ulong, PickupTransaction> pickupResults = new();
@@ -318,7 +339,16 @@ namespace IslandSurvival.Player
             reply.collected=ids;
             return JsonUtility.ToJson(reply);
         }
-        private static bool Valid(Entry e)=>e!=null&&Guid.TryParseExact(e.id,"N",out _)&&Enum.IsDefined(typeof(ResourceKind),e.kind)&&e.count>0&&e.count<=1000&&e.expiresAt>DateTimeOffset.UtcNow.ToUnixTimeSeconds()&&!float.IsNaN(e.position.sqrMagnitude)&&!float.IsInfinity(e.position.sqrMagnitude);
+        private static bool ValidId(string id) =>
+            id != null && id.Length == 32 && Guid.TryParseExact(id, "N", out var value) && value != Guid.Empty;
+
+        private static bool ValidStack(Entry entry) =>
+            entry != null && entry.count > 0 && entry.count <= 1000 && entry.expiresAt > 0 &&
+            Enum.IsDefined(typeof(ResourceKind), entry.kind) &&
+            !float.IsNaN(entry.position.sqrMagnitude) && !float.IsInfinity(entry.position.sqrMagnitude);
+
+        private static bool Valid(Entry entry) =>
+            ValidStack(entry) && ValidId(entry.id) && entry.expiresAt > DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         public bool ApplyNetworkDrops(string json)
         {
             if(!ready)return false;
@@ -389,6 +419,65 @@ namespace IslandSurvival.Player
             catch(Exception e){Debug.LogWarning("Ошибка записи предметов: "+e.Message);return false;}
         }
 #if UNITY_EDITOR
+        public static void CheckHostDrops()
+        {
+            var obj = new GameObject("Проверка восстановления стопок");
+            try
+            {
+                var host = obj.AddComponent<DropPersistence>();
+                const long now = 100;
+                const string scene = "Island";
+                const string id = "abcdef0123456789abcdef0123456789";
+                string upper = id.ToUpperInvariant();
+                string Stack(string key, int count = 4) =>
+                    "{"+ (key == null ? "" : "\"id\":\"" + key + "\",") +
+                    "\"kind\":" + (int)ResourceKind.Wood + ",\"count\":" + count + ",\"expiresAt\":200}";
+                string Removed(string key, long expiry = 200) =>
+                    "{\"id\":\"" + key + "\",\"expiresAt\":" + expiry + "}";
+                string FileOf(string stacks, string history = null) =>
+                    "{\"scene\":\"Island\",\"drops\":[" + stacks + "]" +
+                    (history == null ? "" : ",\"retired\":[" + history + "]") + "}";
+
+                var legacy = host.ReadHostState(FileOf(Stack(null) + "," + Stack(null)), scene, now);
+                if (legacy == null || legacy.drops.Count != 2 || !ValidId(legacy.drops[0].id) ||
+                    !ValidId(legacy.drops[1].id) || legacy.drops[0].id == legacy.drops[1].id ||
+                    host.ReadHostState(FileOf(Stack(id)), scene, now)?.drops[0].id != id ||
+                    host.ReadHostState(FileOf(Stack(id), Removed(upper, now)), scene, now) == null ||
+                    host.retired.Count != 0)
+                    throw new InvalidOperationException("Старые стопки и истёкшая история");
+
+                if (host.ReadHostState(FileOf("", Removed(id)), scene, now) == null)
+                    throw new InvalidOperationException("Восстановление истории");
+                var original = host.retired[id];
+                void Reject(string json)
+                {
+                    if (host.ReadHostState(json, scene, now) != null || host.retired.Count != 1 ||
+                        host.retired[id] != original || host.Ready || host.SaveLocal() != null)
+                        throw new InvalidOperationException("Принят повреждённый снимок стопок");
+                }
+
+                Reject(FileOf(Stack(id) + "," + Stack(upper)));
+                Reject(FileOf(Stack(id) + "," + Stack(null)));
+                Reject(FileOf(Stack(null), ""));
+                Reject(FileOf(Stack(id), Removed(upper)));
+                Reject(FileOf("", Removed(id) + "," + Removed(upper, now)));
+                Reject(FileOf("", Removed(id, 0)));
+                Reject(FileOf(Stack(id, 0)));
+                Reject(FileOf(Stack(id, 1001)));
+                foreach (string key in new[] { "", "bad", id + " ", Guid.Empty.ToString("N") })
+                {
+                    Reject(FileOf(Stack(key)));
+                    Reject(FileOf("", Removed(key)));
+                }
+                Reject("{\"scene\":\"Island\"}");
+                Reject("{\"scene\":\"Island\",\"drops\":null}");
+                Reject("{\"scene\":\"Island\",\"drops\":[],\"drops\":[]}");
+                Reject("{\"scene\":\"Island\",\"drops\":[],\"retired\":{}}");
+                Reject("{\"scene\":\"Island\",\"drops\":[],\"retired\":[],\"retired\":[]}");
+            }
+            finally { DestroyImmediate(obj); }
+        }
+
         public static void CheckHostJournal()
         {
             var obj = new GameObject("Проверка журнала выдач");
@@ -631,7 +720,8 @@ namespace IslandSurvival.Player
                 delta.upserts.Add(entry);
                 string wire=JsonUtility.ToJson(delta);
                 var live=Index(JsonUtility.ToJson(new State()));
-                host.RestoreRetired(JsonUtility.FromJson<HostState>(JsonUtility.ToJson(new State())),now);
+                if (host.ReadHostState(JsonUtility.ToJson(new State { scene = obj.scene.name }), obj.scene.name, now) == null)
+                    throw new InvalidOperationException("Старое сохранение");
                 if(!host.MergeCreations(live,JsonUtility.FromJson<Delta>(wire)))
                     throw new InvalidOperationException("Создание после загрузки старого сохранения");
                 live[id].count=6;
@@ -643,12 +733,14 @@ namespace IslandSurvival.Player
                 if(host.MergeCreations(live,JsonUtility.FromJson<Delta>(wire)) || live.Count!=0)
                     throw new InvalidOperationException("Повтор после полного подбора");
 
-                var saved=JsonUtility.FromJson<HostState>(host.Capture(true));
-                host.RestoreRetired(saved,now);
+                var saved = host.Capture(true);
+                if (host.ReadHostState(saved, obj.scene.name, now) == null)
+                    throw new InvalidOperationException("Загрузка истории подбора");
                 entry.id=id.ToUpperInvariant();
                 if(host.MergeCreations(live,delta) || host.retired.Count!=1)
                     throw new InvalidOperationException("Повтор после загрузки или смены регистра");
-                host.RestoreRetired(saved,entry.expiresAt);
+                if (host.ReadHostState(saved, obj.scene.name, entry.expiresAt) == null)
+                    throw new InvalidOperationException("Загрузка истёкшей истории");
                 entry.expiresAt=now;
                 if(host.retired.Count!=0 || host.MergeCreations(live,delta))
                     throw new InvalidOperationException("Истечение срока жизни стопки");
