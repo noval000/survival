@@ -326,24 +326,8 @@ namespace IslandSurvival.Player
             } while (changed);
             inventory.RemoveUnsupportedClaims();
         }
-        public bool TryDamageTarget(ResourceKind? tool)
-        {
-            if (!tool.HasValue) return false;
-            var p = HammerTarget();
-            if (p == null) return false;
-            int damage;
-            switch (tool.Value)
-            {
-                case ResourceKind.StoneAxe: damage = p.Tier >= 2 ? 1 : 12; break;
-                case ResourceKind.StonePickaxe: damage = p.Tier == 4 ? 1 : p.Tier == 3 ? 2 : p.Tier == 2 ? 8 : 5; break;
-                case ResourceKind.WoodenSpear: damage = p.Tier >= 2 ? 1 : 4; break;
-                default: return false;
-            }
-            p.Health = Mathf.Max(0, p.Health - damage);
-            if (p.Health == 0) { RemovePiece(p); CollapseUnsupported(); }
-            SaveBuildings();
-            return true;
-        }
+        // Ordinary tools cannot damage structural pieces. Raid damage is reserved for the future explosive system.
+        public bool TryDamageTarget(ResourceKind? tool) => false;
         private readonly List<Placed> placed = new List<Placed>();
         private PlayerInventory inventory;
         private Camera view;
