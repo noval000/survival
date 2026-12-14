@@ -11,7 +11,7 @@ namespace IslandSurvival.Player
         private float nextSave;
         private bool saveReady;
         public bool SaveReady=>saveReady;
-        private string SavePath => Path.Combine(Application.persistentDataPath, Authenticated ? "player-"+databasePlayer+"-v1.json" : "player-v1.json");
+        private string SavePath => Path.Combine(Application.persistentDataPath, (SandboxNetwork.RequestedMode!=0?"sandbox-":"")+(Authenticated ? "player-"+databasePlayer+"-v1.json" : "player-v1.json"));
 
         [Serializable]
         private sealed class SaveData
@@ -320,6 +320,7 @@ namespace IslandSurvival.Player
         {
             if(Authenticated){databasePlayer=IslandSurvival.UI.LocalSession.PlayerId;databaseUrl=IslandSurvival.UI.LocalSession.Url;useDatabase=true;}
             else if(SandboxNetwork.RequestedMode!=0)useDatabase=false;
+            if(SandboxNetwork.RequestedMode!=0)databaseWorld="sandbox-01";
             if (useDatabase) StartCoroutine(LoadDatabase());
             else InitializeLocalSave();
         }
