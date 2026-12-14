@@ -576,6 +576,9 @@ namespace IslandSurvival.Player
             return true;
         }
         private int craftPage;
+        private bool craftOpen;
+        private Rect CraftToggleRect => new Rect(ToggleRect.xMax + 8, ToggleRect.y, ToggleRect.width, ToggleRect.height);
+        private void ToggleCraft() { if (expanded && craftOpen) { Toggle(); return; } if (!expanded) Toggle(); activeStorage = null; moveFrom = -1; craftOpen = true; }
         private static readonly ResourceKind[] CraftItems = {
             ResourceKind.StoneAxe, ResourceKind.StonePickaxe,
             ResourceKind.ResearchTable, ResourceKind.WeaponForge,
@@ -725,7 +728,7 @@ namespace IslandSurvival.Player
         private Rect DropRect => new Rect(SplitRect.xMax + 4, SplitRect.y, Cell * 3, SplitRect.height);
         private Rect EquipmentRect(int i) => new Rect(PanelRect.xMin - Cell * 2 - 8 + (i % 2) * Cell, PanelRect.y + (i / 2) * Cell, Cell - 3, Cell - 3);
         private Rect SplitRect => new Rect(PanelRect.x, PanelRect.yMax + 4, Cell * 3, Cell * .65f);
-        private Rect CraftRect(int i) => new Rect(PanelRect.xMax + 8, PanelRect.y + i * Cell, Cell * 2.6f, Cell - 4);
+        private Rect CraftRect(int i) => new Rect(Screen.width * .25f, Screen.height * .25f + i * Cell * 1.15f, Screen.width * .5f, Cell * 1.1f);
         public int FreeFor(ResourceKind kind)
         {
             int free = 0;
@@ -748,11 +751,19 @@ namespace IslandSurvival.Player
                 }
             return Mathf.Max(0, amount) - left;
         }
-        public void Toggle() { expanded = !expanded; if (!expanded) activeStorage = null; moveFrom = -1; if (!Application.isMobilePlatform) { Cursor.lockState = expanded ? CursorLockMode.None : CursorLockMode.Locked; Cursor.visible = expanded; } }
+        public void Toggle() { expanded = !expanded; craftOpen = false; if (!expanded) activeStorage = null; moveFrom = -1; if (!Application.isMobilePlatform) { Cursor.lockState = expanded ? CursorLockMode.None : CursorLockMode.Locked; Cursor.visible = expanded; } }
         public bool HandleTouch(Vector2 point)
         {
             point.y = Screen.height - point.y;
-            if (ToggleRect.Contains(point)) { Toggle(); return true; }
+            if (ToggleRect.Contains(point)) { if (expanded && craftOpen) craftOpen = false; else Toggle(); return true; }
+            if (CraftToggleRect.Contains(point)) { ToggleCraft(); return true; }
+            if (expanded && craftOpen && !activeStorage)
+            {
+                if (CraftPageRect.Contains(point)) craftPage = (craftPage + 1) % CraftPages;
+                else if (CraftRect(3).Contains(point)) CancelCraft();
+                else for (int row = 0; row < 2; row++) if (CraftRect(row).Contains(point)) CraftVisible(row);
+                return true;
+            }
             for (int i = 0; i < HotbarSize; i++)
                 if (SlotRect(i, false).Contains(point)) { SelectSlot(i); return true; }
             if (pickingTarget && PickRect.Contains(point)) { PickAction(); return true; }
@@ -766,11 +777,7 @@ namespace IslandSurvival.Player
                 if (SplitRect.Contains(point)) { SplitSelected(); return true; }
                 for (int i = HotbarSize; i < Capacity; i++)
                     if (SlotRect(i, true).Contains(point)) { SelectSlot(i); return true; }
-                if (activeStorage) return true;
-                if (CraftPageRect.Contains(point)) { craftPage = (craftPage + 1) % CraftPages; return true; }
-                for (int i = 0; i < 2; i++)
-                    if (CraftRect(i).Contains(point)) { CraftVisible(i); return true; }
-                if (CraftRect(3).Contains(point)) { CancelCraft(); return true; }
+                return true;
             }
             if (!expanded && StationSelected && StationRect.Contains(point)) { PlaceStation(); return true; }
             if (!expanded && PickupRect.Contains(point)) { var item = FindDropped(); if (item) { item.Take(this); return true; } }
@@ -790,15 +797,16 @@ namespace IslandSurvival.Player
             if (!expanded && keyboard.iKey.wasPressedThisFrame) UpgradeLock();
             if (!expanded && keyboard.lKey.wasPressedThisFrame) LockAction();
             if (!expanded && keyboard.yKey.wasPressedThisFrame) StartSmelt();
-            if (keyboard.tabKey.wasPressedThisFrame) Toggle();
+            if (keyboard.tabKey.wasPressedThisFrame) { if (expanded && craftOpen) craftOpen = false; else Toggle(); }
+            if (keyboard.cKey.wasPressedThisFrame) ToggleCraft();
             if (!expanded && StationSelected && keyboard.rKey.wasPressedThisFrame) stationYaw = (stationYaw + 90f) % 360f;
             if (!expanded && keyboard.oKey.wasPressedThisFrame) OpenStorage(FindStorage());
             if (!expanded && keyboard.pKey.wasPressedThisFrame) PlaceStation();
             if (!expanded && keyboard.fKey.wasPressedThisFrame) { var item = FindDropped(); if (item) item.Take(this); }
-            if (expanded && keyboard.deleteKey.wasPressedThisFrame) DropSelected();
-            if (expanded && keyboard.hKey.wasPressedThisFrame) SplitSelected();
-            if (expanded && keyboard.zKey.wasPressedThisFrame) Craft(ResourceKind.StoneAxe);
-            if (expanded && keyboard.xKey.wasPressedThisFrame) Craft(ResourceKind.StonePickaxe);
+            if (expanded && !craftOpen && keyboard.deleteKey.wasPressedThisFrame) DropSelected();
+            if (expanded && !craftOpen && keyboard.hKey.wasPressedThisFrame) SplitSelected();
+            if (expanded && craftOpen && keyboard.zKey.wasPressedThisFrame) Craft(ResourceKind.StoneAxe);
+            if (expanded && craftOpen && keyboard.xKey.wasPressedThisFrame) Craft(ResourceKind.StonePickaxe);
             Key[] keys = { Key.Digit1, Key.Digit2, Key.Digit3, Key.Digit4, Key.Digit5, Key.Digit6 };
             for (int i = 0; i < HotbarSize; i++)
                 if (keyboard[keys[i]].wasPressedThisFrame) selected = i;
@@ -818,11 +826,20 @@ namespace IslandSurvival.Player
             DrawClaimStatus();
             DrawLock();
             DrawPicking();
+            if (expanded) Tint(new Rect(0,0,Screen.width,Screen.height),new Color(.045f,.06f,.07f,.88f));
             GUI.Box(ToggleRect, "Инвентарь [Tab]");
+            GUI.Box(CraftToggleRect, "Крафт [C]");
+            if (expanded && craftOpen && !activeStorage)
+            {
+                GUI.Box(CraftPageRect, $"Рецепты {craftPage + 1}/{CraftPages}  >");
+                for (int row=0;row<2;row++) DrawCraftTile(row);
+                if (jobs.Count>0) { GUI.Box(CraftRect(2),outputBlocked?"Инвентарь заполнен":$"{ItemCatalog.Get(jobs.Peek().Output).Name}: {craftRemaining:F0} сек. | {jobs.Count}/{QueueLimit}"); GUI.Box(CraftRect(3),"Отменить"); }
+                return;
+            }
             if (!expanded && FindStorage()) GUI.Box(StorageOpenRect, claimContainers.ContainsKey(FindStorage()) ? "Открыть сердце [O]" : "Открыть ящик [O]");
             if (!expanded && StationSelected) GUI.Box(StationRect, "Установить [P]\n" + stationStatus);
             if (!expanded) { var item = FindDropped(); if (item) GUI.Box(PickupRect, $"{ItemCatalog.Get(item.Kind).Name} x{item.Count}\nПоднять [F]"); }
-            if (expanded) { GUI.Box(PanelRect, ""); for (int i = 0; i < EquipmentNames.Length; i++) GUI.Box(EquipmentRect(i), EquipmentNames[i] + "\nЗакрыто"); GUI.Box(SplitRect, "Разделить [H]"); GUI.Box(DropRect, "Выбросить [Del]"); GUI.Label(new Rect(PanelRect.x, PanelRect.y - Cell * .5f, Cell * 6, Cell * .5f), inventoryMessage); if (activeStorage) DrawStorage(); else { GUI.Box(CraftPageRect, $"Крафт {craftPage + 1}/{CraftPages} >"); for (int row = 0; row < 2; row++) DrawCraftTile(row); if (jobs.Count > 0) { GUI.Box(CraftRect(2), outputBlocked ? "Инвентарь заполнен" : $"{ItemCatalog.Get(jobs.Peek().Output).Name}: {craftRemaining:F0} сек.\nОчередь: {jobs.Count}/{QueueLimit}"); GUI.Box(CraftRect(3), "Отменить"); } } }
+            if (expanded) { GUI.Box(PanelRect, ""); for (int i = 0; i < EquipmentNames.Length; i++) GUI.Box(EquipmentRect(i), EquipmentNames[i] + "\nЗакрыто"); GUI.Box(SplitRect, "Разделить [H]"); GUI.Box(DropRect, "Выбросить [Del]"); GUI.Label(new Rect(PanelRect.x, PanelRect.y - Cell * .5f, Cell * 6, Cell * .5f), inventoryMessage); if (activeStorage) DrawStorage(); }
             for (int i = expanded ? HotbarSize : 0; i < (expanded ? Capacity : HotbarSize); i++)
                 DrawSlot(i, expanded);
             if (expanded)
