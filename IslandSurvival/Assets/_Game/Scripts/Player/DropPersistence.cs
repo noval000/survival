@@ -57,6 +57,54 @@ namespace IslandSurvival.Player
             }
             ready=true;SaveLocal();
         }
+        public string NetworkDrops()=>ready?Capture():null;
+        [Serializable] private class Delta {public List<Entry> upserts=new();public List<string> removals=new();}
+        private static Dictionary<string,Entry> Index(string json)
+        {
+            var result=new Dictionary<string,Entry>();
+            var state=JsonUtility.FromJson<State>(json);
+            if(state?.drops!=null)foreach(var e in state.drops)if(e!=null&&!string.IsNullOrEmpty(e.id))result[e.id]=e;
+            return result;
+        }
+        public string BuildDelta(string before,string after)
+        {
+            var old=Index(before);var current=Index(after);var delta=new Delta();
+            foreach(var p in current)
+                if(!old.TryGetValue(p.Key,out var e)||e.count!=p.Value.count)delta.upserts.Add(p.Value);
+            foreach(var p in old)if(!current.ContainsKey(p.Key))delta.removals.Add(p.Key);
+            return delta.upserts.Count+delta.removals.Count==0?null:JsonUtility.ToJson(delta);
+        }
+        public void ApplyDropDelta(string json)
+        {
+            if(!ready)return;
+            var delta=JsonUtility.FromJson<Delta>(json);
+            if(delta?.upserts==null||delta.removals==null||delta.upserts.Count+delta.removals.Count>500)return;
+            var state=Index(Capture());
+            foreach(var id in delta.removals)if(id!=null)state.Remove(id);
+            foreach(var e in delta.upserts)if(Valid(e))
+            {
+                if(state.TryGetValue(e.id,out var old))old.count=Mathf.Min(old.count,e.count);
+                else state[e.id]=e;
+            }
+            ApplyNetworkDrops(JsonUtility.ToJson(new State{scene=gameObject.scene.name,drops=new List<Entry>(state.Values)}));
+        }
+        private static bool Valid(Entry e)=>e!=null&&Guid.TryParseExact(e.id,"N",out _)&&Enum.IsDefined(typeof(ResourceKind),e.kind)&&e.count>0&&e.count<=1000&&e.expiresAt>DateTimeOffset.UtcNow.ToUnixTimeSeconds()&&!float.IsNaN(e.position.sqrMagnitude)&&!float.IsInfinity(e.position.sqrMagnitude);
+        public void ApplyNetworkDrops(string json)
+        {
+            if(!ready)return;
+            var state=JsonUtility.FromJson<State>(json);
+            if(state?.drops==null||state.scene!=gameObject.scene.name||state.drops.Count>2000)return;
+            var existing=new Dictionary<string,DroppedItem>();
+            foreach(var item in FindObjectsByType<DroppedItem>(FindObjectsSortMode.None))
+                if(item.gameObject.scene==gameObject.scene&&!string.IsNullOrEmpty(item.WorldId))existing[item.WorldId]=item;
+            foreach(var e in state.drops)
+            {
+                if(!Valid(e))continue;
+                if(existing.TryGetValue(e.id,out var item)){item.ApplyWorldCount(e.count);existing.Remove(e.id);}
+                else {item=DroppedItem.Spawn(e.position,e.kind,e.count,e.durability,e.expiresAt,e.id);item.transform.rotation=e.rotation;}
+            }
+            foreach(var item in existing.Values)item.ApplyWorldCount(0);
+        }
         private string Capture()
         {
             var state=new State{scene=gameObject.scene.name};
