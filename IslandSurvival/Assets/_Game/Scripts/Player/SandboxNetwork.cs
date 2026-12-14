@@ -257,7 +257,12 @@ namespace IslandSurvival.Player
         }
         [System.Serializable] private class WorldState { public int version = 2; public List<PieceState> pieces=new(); }
         [System.Serializable] private class PieceState { public int kind,rotation,tier,health; public float decayFraction; public Vector3 position; public bool open; public PlayerInventory.LockData lockData; }
-        [System.Serializable] private class WorldDelta { public List<PieceState> upserts=new(); public List<string> removals=new(); }
+        [System.Serializable] private class WorldDelta
+        {
+            public List<PieceState> upserts = new();
+            public List<string> removals = new();
+            public int Count => upserts.Count + removals.Count;
+        }
         private string baseline;
         private PlayerInventory stationInventory;
         private string stationBaseline;
@@ -641,7 +646,7 @@ namespace IslandSurvival.Player
             var delta = new WorldDelta { upserts = null, removals = null };
             JsonUtility.FromJsonOverwrite(json, delta);
             if (delta.upserts == null || delta.removals == null ||
-                delta.upserts.Count + delta.removals.Count > MaxBuildingChanges) return;
+                delta.Count == 0 || delta.Count > MaxBuildingChanges) return;
             if (!TryIndexBuildings(builder.NetworkBuildings(), out var state)) return;
             var changed = new HashSet<string>();
             foreach (var key in delta.removals)
@@ -657,7 +662,7 @@ namespace IslandSurvival.Player
                 if (!changed.Add(key)) return;
                 state[key] = piece;
             }
-            if (state.Count > HouseBuilder.MaxNetworkBuildings || changed.Count == 0) return;
+            if (state.Count > HouseBuilder.MaxNetworkBuildings) return;
             var merged = new WorldState { pieces = new List<PieceState>(state.Values) };
             if (builder.ApplyNetworkBuildings(JsonUtility.ToJson(merged))) publish();
         }
@@ -683,7 +688,13 @@ namespace IslandSurvival.Player
             var delta = new WorldDelta();
             foreach(var p in now)if(!old.TryGetValue(p.Key,out var previous)||JsonUtility.ToJson(previous)!=JsonUtility.ToJson(p.Value))delta.upserts.Add(p.Value);
             foreach(var p in old)if(!now.ContainsKey(p.Key))delta.removals.Add(p.Key);
-            if (delta.upserts.Count + delta.removals.Count > MaxBuildingChanges) return;
+            // Cache an equivalent ordering so the next tick can skip both indexes.
+            if (delta.Count == 0)
+            {
+                baseline = current;
+                return;
+            }
+            if (delta.Count > MaxBuildingChanges) return;
             if (SendWorld("sandbox.delta", NetworkManager.ServerClientId, JsonUtility.ToJson(delta)))
                 baseline = current;
         }
@@ -816,6 +827,36 @@ namespace IslandSurvival.Player
             return records.Append("]}").ToString();
         }
 
+        private void CheckBuildingOrder()
+        {
+            var left = new PieceState { position = Vector3.left, health = 40 };
+            var right = new PieceState { position = Vector3.right, health = 30 };
+            baseline = JsonUtility.ToJson(new WorldState { pieces = { left, right } });
+            var reversed = new WorldState { pieces = { right, left } };
+            string reordered = JsonUtility.ToJson(reversed);
+            int sent = 0;
+            captureWorldMessage = (name, target, json) =>
+            {
+                var delta = JsonUtility.FromJson<WorldDelta>(json);
+                if (name != "sandbox.delta" || target != NetworkManager.ServerClientId ||
+                    delta.removals.Count != 0 || delta.upserts.Count != 1 ||
+                    delta.upserts[0].position != Vector3.left || delta.upserts[0].health != 39)
+                    throw new System.InvalidOperationException("Лишние изменения после перестановки построек LAN");
+                sent++;
+            };
+            SendBuildingChanges(reordered);
+            SendBuildingChanges(reordered);
+            if (sent != 0 || baseline != reordered || !worldReady)
+                throw new System.InvalidOperationException("Ошибка обработки перестановки построек LAN");
+
+            left.health = 39;
+            string edited = JsonUtility.ToJson(reversed);
+            SendBuildingChanges(edited);
+            SendBuildingChanges(edited);
+            if (sent != 1 || baseline != edited || !worldReady)
+                throw new System.InvalidOperationException("Ошибка отправки правки после перестановки построек LAN");
+        }
+
         private void CheckClientWorldLimits()
         {
             string boundary = CompactBuildingSnapshot(out string excess);
@@ -902,6 +943,9 @@ namespace IslandSurvival.Player
                     throw new System.InvalidOperationException("Потерян принятый снимок построек LAN");
 
                 int publications = 0;
+                client.AcceptBuildingDelta(JsonUtility.ToJson(new WorldDelta()), () => publications++);
+                if (publications != 0 || houses.NetworkBuildings() != empty)
+                    throw new System.InvalidOperationException("Опубликована пустая дельта построек LAN");
                 var delta = new WorldDelta { upserts = { new PieceState { tier = 0, health = 51 } } };
                 client.AcceptBuildingDelta(JsonUtility.ToJson(delta), () => publications++);
                 if (publications != 0 || houses.NetworkBuildings() != empty)
@@ -1015,6 +1059,7 @@ namespace IslandSurvival.Player
                 }
                 if (resourcesSent != 1 || buildingsSent != 1 || client.resourceBaseline != changed || client.baseline != reduced)
                     throw new System.InvalidOperationException("Ошибка повтора изменений мира");
+                client.CheckBuildingOrder();
                 client.CheckClientWorldLimits();
             }
             finally { DestroyImmediate(client); }
