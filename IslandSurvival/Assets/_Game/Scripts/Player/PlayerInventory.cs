@@ -719,6 +719,20 @@ namespace IslandSurvival.Player
             inventoryMessage = "Нет свободного места";
             return false;
         }
+        public void DropOnDeath()
+        {
+            if(expanded)Toggle();
+            for(int i=0;i<Capacity;i++)
+            {
+                if(counts[i]<=0)continue;
+                float angle=i*2.399963f;
+                var offset=new Vector3(Mathf.Cos(angle),0,Mathf.Sin(angle))*(.4f+.08f*i);
+                DroppedItem.Spawn(transform.position+Vector3.up+offset,kinds[i],counts[i],durability[i]);
+                counts[i]=0;durability[i]=0;
+            }
+            jobs.Clear();craftRemaining=0;outputBlocked=false;moveFrom=-1;selected=0;
+            Add(ResourceKind.StoneAxe,1);
+        }
         public bool DropSelected()
         {
             int slot = moveFrom;
