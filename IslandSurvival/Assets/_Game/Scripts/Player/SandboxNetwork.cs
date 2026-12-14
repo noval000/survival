@@ -81,6 +81,8 @@ namespace IslandSurvival.Player
         }
         private readonly Dictionary<ulong,Vector3> peerPositions=new();
         private readonly Dictionary<ulong,Quaternion> peerRotations=new();
+        private readonly Dictionary<ulong,float> peerHealth=new();
+        private float LocalHealth=>GetComponent<SurvivalVitals>() is SurvivalVitals v?Mathf.Clamp(v.Health,0,100):100;
         private void SmoothPeers()
         {
             float blend=1-Mathf.Exp(-15f*Time.unscaledDeltaTime);
@@ -95,7 +97,7 @@ namespace IslandSurvival.Player
         private void RemovePeer(ulong id)
         {
             if(peers.TryGetValue(id,out var avatar)&&avatar)Destroy(avatar);
-            peers.Remove(id);peerPositions.Remove(id);peerRotations.Remove(id);nextMelee.Remove(id);
+            peers.Remove(id);peerPositions.Remove(id);peerRotations.Remove(id);peerHealth.Remove(id);nextMelee.Remove(id);
         }
         private void PeerDisconnected(ulong id)
         {
@@ -565,9 +567,12 @@ namespace IslandSurvival.Player
             reader.ReadValueSafe(out ulong id);
             reader.ReadValueSafe(out Vector3 position);
             reader.ReadValueSafe(out Quaternion rotation);
+            reader.ReadValueSafe(out float health);
+            if(float.IsNaN(health)||float.IsInfinity(health))return;
+            health=Mathf.Clamp(health,0,100);
             if(float.IsNaN(position.sqrMagnitude)||float.IsInfinity(position.sqrMagnitude))return;
             if(float.IsNaN(rotation.x)||float.IsNaN(rotation.y)||float.IsNaN(rotation.z)||float.IsNaN(rotation.w)||float.IsInfinity(rotation.x)||float.IsInfinity(rotation.y)||float.IsInfinity(rotation.z)||float.IsInfinity(rotation.w))return;
-            if(net.IsServer)id=sender;
+            if(net.IsServer){if(!net.ConnectedClients.ContainsKey(sender))return;id=sender;}
             else if(sender!=NetworkManager.ServerClientId)return;
             if(id==net.LocalClientId)return;
             if(!peers.TryGetValue(id,out var avatar))
@@ -579,12 +584,13 @@ namespace IslandSurvival.Player
                 avatar.transform.SetPositionAndRotation(position+Vector3.up,rotation);
             }
             peerPositions[id]=position+Vector3.up;peerRotations[id]=rotation;
-            if(net.IsServer)Broadcast(id,position,rotation);
+            peerHealth[id]=health;
+            if(net.IsServer)Broadcast(id,position,rotation,health);
         }
-        private void Broadcast(ulong id,Vector3 position,Quaternion rotation)
+        private void Broadcast(ulong id,Vector3 position,Quaternion rotation,float health)
         {
             using var writer=new FastBufferWriter(64,Allocator.Temp);
-            writer.WriteValueSafe(id);writer.WriteValueSafe(position);writer.WriteValueSafe(rotation);
+            writer.WriteValueSafe(id);writer.WriteValueSafe(position);writer.WriteValueSafe(rotation);writer.WriteValueSafe(health);
             foreach(var client in net.ConnectedClientsIds)
                 if(client!=id&&client!=net.LocalClientId)
                     net.CustomMessagingManager.SendNamedMessage("sandbox.pose",client,writer,NetworkDelivery.UnreliableSequenced);
@@ -601,11 +607,11 @@ namespace IslandSurvival.Player
             TickStations();
             TickAtmosphere();
             TickInitialSync();
-            if(net.IsServer)Broadcast(net.LocalClientId,transform.position,transform.rotation);
+            if(net.IsServer)Broadcast(net.LocalClientId,transform.position,transform.rotation,LocalHealth);
             else
             {
                 using var writer=new FastBufferWriter(64,Allocator.Temp);
-                writer.WriteValueSafe(net.LocalClientId);writer.WriteValueSafe(transform.position);writer.WriteValueSafe(transform.rotation);
+                writer.WriteValueSafe(net.LocalClientId);writer.WriteValueSafe(transform.position);writer.WriteValueSafe(transform.rotation);writer.WriteValueSafe(LocalHealth);
                 net.CustomMessagingManager.SendNamedMessage("sandbox.pose",NetworkManager.ServerClientId,writer,NetworkDelivery.UnreliableSequenced);
             }
         }
@@ -619,7 +625,7 @@ namespace IslandSurvival.Player
             GUILayout.Label(net.IsConnectedClient?"LAN: подключено":net.IsListening?"LAN: подключение":RequestedMode==2?"LAN: повторное подключение":"LAN: нет соединения");
             if(!InitialSyncReady)GUILayout.Label("Загрузка состояния острова…");
             GUILayout.Label("Вы: "+Square(transform.position));
-            foreach(var p in peers)if(p.Value)GUILayout.Label("Игрок "+p.Key+": "+Square(p.Value.transform.position)+" • "+Mathf.RoundToInt(Vector3.Distance(transform.position,p.Value.transform.position))+" м");
+            foreach(var p in peers)if(p.Value)GUILayout.Label("Игрок "+p.Key+": "+Square(p.Value.transform.position)+" • "+Mathf.RoundToInt(Vector3.Distance(transform.position,p.Value.transform.position))+" м • "+(peerHealth.TryGetValue(p.Key,out var hp)?Mathf.RoundToInt(hp).ToString():"—")+" ОЗ");
             GUILayout.EndArea();
         }
         private void OnDestroy()
