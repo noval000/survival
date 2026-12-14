@@ -1190,24 +1190,29 @@ namespace IslandSurvival.Player
                     updates.Remove(key);
                 }
 
-                int publications = 0;
-                string published = null;
-                AcceptBuildingDelta(payload, () =>
+                string ApplyAndCheckPublication(string message)
                 {
-                    publications++;
-                    published = builder.NetworkBuildings();
-                });
-                if (publications != 1 || published != builder.NetworkBuildings() ||
-                    !TryIndexBuildings(published, out var result, enforceSnapshotLimits: true) ||
-                    result.Count != expected.pieces.Count || removed.Overlaps(result.Keys))
-                    throw new System.InvalidOperationException("Ошибка публикации смешанной дельты LAN");
-                foreach (var piece in expected.pieces)
-                    if (!result.TryGetValue(Key(piece), out var actual) ||
-                        JsonUtility.ToJson(actual) != JsonUtility.ToJson(piece))
-                        throw new System.InvalidOperationException($"Постройка LAN не совпала с клиентом {Key(piece)}");
+                    int publications = 0;
+                    string published = null;
+                    AcceptBuildingDelta(message, () =>
+                    {
+                        publications++;
+                        published = builder.NetworkBuildings();
+                    });
+                    if (publications != 1 || published != builder.NetworkBuildings() ||
+                        !TryIndexBuildings(published, out var result, enforceSnapshotLimits: true) ||
+                        result.Count != expected.pieces.Count || removed.Overlaps(result.Keys))
+                        throw new System.InvalidOperationException("Ошибка публикации смешанной дельты LAN");
+                    foreach (var piece in expected.pieces)
+                        if (!result.TryGetValue(Key(piece), out var actual) ||
+                            JsonUtility.ToJson(actual) != JsonUtility.ToJson(piece))
+                            throw new System.InvalidOperationException($"Постройка LAN не совпала с клиентом {Key(piece)}");
+                    return published;
+                }
 
+                string publishedWorld = ApplyAndCheckPublication(payload);
                 // Force a semantic comparison even if the host happened to use the client order.
-                if (published == current)
+                if (publishedWorld == current)
                 {
                     expected.pieces.Reverse();
                     string reordered = JsonUtility.ToJson(expected);
@@ -1215,8 +1220,8 @@ namespace IslandSurvival.Player
                     if (baseline != reordered)
                         throw new System.InvalidOperationException("Не принята перестановка после обмена LAN");
                 }
-                SendBuildingChanges(published);
-                if (sent != 1 || baseline != published || !worldReady)
+                SendBuildingChanges(publishedWorld);
+                if (sent != 1 || baseline != publishedWorld || !worldReady)
                     throw new System.InvalidOperationException("Повторная отправка применённой дельты LAN");
 
                 // Reuse the isolated builder as a second client with an unsent local edit.
@@ -1227,15 +1232,15 @@ namespace IslandSurvival.Player
                 if (!builder.ApplyNetworkBuildings(divergent) || builder.NetworkBuildings() != divergent)
                     throw new System.InvalidOperationException("Не подготовлено локальное расхождение LAN");
 
-                var damaged = JsonUtility.FromJson<WorldState>(published);
+                var damaged = JsonUtility.FromJson<WorldState>(publishedWorld);
                 damaged.pieces[2].health = 251;
                 AcceptBuildingSnapshot(JsonUtility.ToJson(damaged));
                 if (baseline != before || builder.NetworkBuildings() != divergent || !worldReady || sent != 1)
                     throw new System.InvalidOperationException("Повреждённый снимок изменил состояние клиента LAN");
 
-                AcceptBuildingSnapshot(published);
+                AcceptBuildingSnapshot(publishedWorld);
                 string synchronized = builder.NetworkBuildings();
-                if (synchronized != published || baseline != synchronized || !worldReady || MissingInitialState() != 0)
+                if (synchronized != publishedWorld || baseline != synchronized || !worldReady || MissingInitialState() != 0)
                     throw new System.InvalidOperationException("Клиент LAN не принял исправленный мир хоста");
                 SendBuildingChanges(synchronized);
                 if (sent != 1)
@@ -1247,7 +1252,19 @@ namespace IslandSurvival.Player
                 if (!builder.ApplyNetworkBuildings(JsonUtility.ToJson(expected)))
                     throw new System.InvalidOperationException("Не применена следующая локальная правка LAN");
                 string next = builder.NetworkBuildings();
+
+                // Exercise SendWorld's disconnected path without dispatching to a live session.
+                if (net || next == synchronized)
+                    throw new System.InvalidOperationException("Не подготовлен отказ отправки построек LAN");
+                var connectedCapture = captureWorldMessage;
+                captureWorldMessage = null;
                 SendBuildingChanges(next);
+                if (baseline != synchronized || builder.NetworkBuildings() != next ||
+                    !worldReady || MissingInitialState() != 0 || sent != 1)
+                    throw new System.InvalidOperationException("При отказе отправки потеряно состояние построек LAN");
+
+                captureWorldMessage = connectedCapture;
+                SendBuildingChanges(builder.NetworkBuildings());
                 if (sent != 2 || baseline != next)
                     throw new System.InvalidOperationException("Ошибка отправки следующей правки LAN");
                 var followUp = JsonUtility.FromJson<WorldDelta>(payload);
@@ -1257,6 +1274,17 @@ namespace IslandSurvival.Player
                 SendBuildingChanges(next);
                 if (sent != 2)
                     throw new System.InvalidOperationException("Повторная отправка следующей правки LAN");
+
+                // Restore the host before replay so a missing update cannot pass on client state.
+                if (!builder.ApplyNetworkBuildings(synchronized) || builder.NetworkBuildings() != synchronized)
+                    throw new System.InvalidOperationException("Не восстановлен мир хоста перед повтором LAN");
+                string confirmed = ApplyAndCheckPublication(payload);
+                AcceptBuildingSnapshot(confirmed);
+                if (baseline != confirmed || !worldReady)
+                    throw new System.InvalidOperationException("Не принят снимок хоста после повтора LAN");
+                SendBuildingChanges(builder.NetworkBuildings());
+                if (baseline != confirmed || builder.NetworkBuildings() != confirmed || sent != 2)
+                    throw new System.InvalidOperationException("Ошибка синхронизации после повтора правки LAN");
             }
             finally
             {
