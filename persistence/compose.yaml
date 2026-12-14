@@ -18,7 +18,7 @@ services:
       DATABASE_URL: postgresql://survival:local-dev-only@db:5432/survival
       DEV_TOKEN: local-survival-test
     ports:
-      - "127.0.0.1:8010:8010"
+      - "${SURVIVAL_BIND_IP:-127.0.0.1}:8010:8010"
     depends_on:
       db:
         condition: service_healthy
