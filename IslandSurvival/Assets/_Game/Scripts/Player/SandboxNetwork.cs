@@ -15,8 +15,25 @@ namespace IslandSurvival.Player
         private float next;
         private readonly Dictionary<ulong,GameObject> peers=new();
         private bool registered;
+        private float retryConnectionAt;
+        private void ResetClientSync()
+        {
+            worldReady=false;baseline=null;resourceBaseline=null;dropBaseline=null;stationBaseline=null;
+            nextInitialSync=0;
+            foreach(var key in new List<ulong>(peers.Keys))RemovePeer(key);
+        }
+        private void TickReconnect()
+        {
+            if(RequestedMode!=2||!net||net.IsConnectedClient||net.IsListening||net.ShutdownInProgress||Time.unscaledTime<retryConnectionAt)return;
+            retryConnectionAt=Time.unscaledTime+5f;
+            ResetClientSync();
+            net.OnClientDisconnectCallback-=PeerDisconnected;
+            net.OnClientConnectedCallback-=ClientJoined;
+            registered=false;
+            Connect(false);
+        }
         private float nextInitialSync;
-        public bool InitialSyncReady=>RequestedMode!=2||(worldReady&&resourceBaseline!=null&&dropBaseline!=null&&stationBaseline!=null);
+        public bool InitialSyncReady=>RequestedMode!=2||(net&&net.IsConnectedClient&&worldReady&&resourceBaseline!=null&&dropBaseline!=null&&stationBaseline!=null);
         private void TickInitialSync()
         {
             if(net.IsServer||InitialSyncReady||Time.unscaledTime<nextInitialSync)return;
@@ -84,8 +101,9 @@ namespace IslandSurvival.Player
         {
             RemovePeer(id);
             if(!net)return;
-            if(id==net.LocalClientId)
+            if(RequestedMode==2&&(id==net.LocalClientId||!net.IsConnectedClient))
             {
+                ResetClientSync();retryConnectionAt=Time.unscaledTime+5f;
                 foreach(var key in new List<ulong>(peers.Keys))RemovePeer(key);
                 return;
             }
@@ -469,6 +487,7 @@ namespace IslandSurvival.Player
             var transport=root.AddComponent<UnityTransport>();
             net=root.AddComponent<NetworkManager>();
             net.NetworkConfig=new NetworkConfig { NetworkTransport=transport, EnableSceneManagement=false };
+            retryConnectionAt=Time.unscaledTime+5f;
             Connect(RequestedMode==1);
         }
         private void Connect(bool host)
@@ -529,6 +548,7 @@ namespace IslandSurvival.Player
         private void Update()
         {
             SmoothPeers();
+            TickReconnect();
             if(!registered||!net||!net.IsConnectedClient||Time.unscaledTime<next)return;
             next=Time.unscaledTime+.1f;
             TickWorld();
@@ -552,7 +572,7 @@ namespace IslandSurvival.Player
             if(GUI.Button(new Rect(Screen.width*.65f,8,150,42),mapOpen?"Закрыть карту":"Карта • "+Square(transform.position))){mapOpen=!mapOpen;}
             if(mapOpen)DrawMap();
             GUILayout.BeginArea(new Rect(Screen.width*.35f,8,Screen.width*.3f,150),GUI.skin.box);
-            GUILayout.Label(net.IsConnectedClient?"LAN: подключено":net.IsListening?"LAN: подключение":"LAN: нет соединения");
+            GUILayout.Label(net.IsConnectedClient?"LAN: подключено":net.IsListening?"LAN: подключение":RequestedMode==2?"LAN: повторное подключение":"LAN: нет соединения");
             if(!InitialSyncReady)GUILayout.Label("Загрузка состояния острова…");
             GUILayout.Label("Вы: "+Square(transform.position));
             foreach(var p in peers)if(p.Value)GUILayout.Label("Игрок "+p.Key+": "+Square(p.Value.transform.position)+" • "+Mathf.RoundToInt(Vector3.Distance(transform.position,p.Value.transform.position))+" м");
