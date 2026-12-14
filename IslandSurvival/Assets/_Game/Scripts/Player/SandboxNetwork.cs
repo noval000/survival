@@ -15,6 +15,80 @@ namespace IslandSurvival.Player
         private float next;
         private readonly Dictionary<ulong,GameObject> peers=new();
         private bool registered;
+        [System.Serializable] private class WorldState { public List<PieceState> pieces=new(); }
+        [System.Serializable] private class PieceState { public int kind,rotation,tier,health; public float decayFraction; public Vector3 position; public bool open; public PlayerInventory.LockData lockData; }
+        [System.Serializable] private class WorldDelta { public List<PieceState> upserts=new(); public List<string> removals=new(); }
+        private string baseline;
+        private float nextWorld;
+        private HouseBuilder builder;
+        private bool worldReady;
+        private static string Key(PieceState p)=>FormattableKey(p);
+        private static string FormattableKey(PieceState p)=>System.FormattableString.Invariant($"{p.kind}:{p.rotation}:{p.position.x:F2}:{p.position.y:F2}:{p.position.z:F2}");
+        private static Dictionary<string,PieceState> Index(string json)
+        {
+            var result=new Dictionary<string,PieceState>();
+            var state=JsonUtility.FromJson<WorldState>(json);
+            if(state?.pieces!=null)foreach(var p in state.pieces)if(p!=null)result[Key(p)]=p;
+            return result;
+        }
+        private void SendWorld(string name,ulong target,string json)
+        {
+            int bytes=System.Text.Encoding.UTF8.GetByteCount(json);
+            if(bytes>120000)return;
+            using var writer=new FastBufferWriter(bytes*2+32,Allocator.Temp);
+            writer.WriteValueSafe(json);
+            net.CustomMessagingManager.SendNamedMessage(name,target,writer,NetworkDelivery.ReliableFragmentedSequenced);
+        }
+        private void PublishWorld()
+        {
+            baseline=builder.NetworkBuildings();
+            if(baseline==null)return;
+            foreach(var id in net.ConnectedClientsIds)if(id!=net.LocalClientId)SendWorld("sandbox.world",id,baseline);
+        }
+        private void ReceiveWorld(ulong sender,FastBufferReader reader)
+        {
+            if(net.IsServer||sender!=NetworkManager.ServerClientId||!builder)return;
+            reader.ReadValueSafe(out string json);
+            builder.ApplyNetworkBuildings(json);
+            baseline=builder.NetworkBuildings();worldReady=baseline!=null;
+        }
+        private void ReceiveDelta(ulong sender,FastBufferReader reader)
+        {
+            if(!net.IsServer||!builder||!worldReady)return;
+            reader.ReadValueSafe(out string json);
+            if(json.Length>120000)return;
+            try{
+                var delta=JsonUtility.FromJson<WorldDelta>(json);
+                if(delta?.upserts==null||delta.removals==null||delta.upserts.Count+delta.removals.Count>200)return;
+                var state=Index(builder.NetworkBuildings());
+                foreach(var key in delta.removals)if(key!=null)state.Remove(key);
+                foreach(var p in delta.upserts){
+                    if(p==null||p.kind<0||p.kind>4||p.rotation<0||p.rotation>3||p.tier<0||p.tier>4||float.IsNaN(p.position.sqrMagnitude)||float.IsInfinity(p.position.sqrMagnitude))return;
+                    state[Key(p)]=p;
+                }
+                if(state.Count>2000)return;
+                builder.ApplyNetworkBuildings(JsonUtility.ToJson(new WorldState{pieces=new List<PieceState>(state.Values)}));
+                PublishWorld();
+            }catch(System.Exception e){Debug.LogWarning("LAN: "+e.Message);}
+        }
+        private void TickWorld()
+        {
+            if(Time.unscaledTime<nextWorld)return;
+            nextWorld=Time.unscaledTime+.25f;
+            if(!builder)builder=GetComponent<HouseBuilder>();
+            if(!builder)return;
+            string current=builder.NetworkBuildings();if(current==null)return;
+            if(net.IsServer){if(!worldReady||current!=baseline){worldReady=true;PublishWorld();}return;}
+            if(!worldReady||current==baseline)return;
+            var old=Index(baseline);var now=Index(current);var delta=new WorldDelta();
+            foreach(var p in now)if(!old.TryGetValue(p.Key,out var previous)||JsonUtility.ToJson(previous)!=JsonUtility.ToJson(p.Value))delta.upserts.Add(p.Value);
+            foreach(var p in old)if(!now.ContainsKey(p.Key))delta.removals.Add(p.Key);
+            SendWorld("sandbox.delta",NetworkManager.ServerClientId,JsonUtility.ToJson(delta));baseline=current;
+        }
+        private void ClientJoined(ulong id)
+        {
+            if(net.IsServer&&id!=net.LocalClientId&&builder){var json=builder.NetworkBuildings();if(json!=null)SendWorld("sandbox.world",id,json);}
+        }
         private bool mapOpen;
         private Texture2D mapTexture;
         private Terrain terrain;
@@ -71,6 +145,9 @@ namespace IslandSurvival.Player
             if(host?net.StartHost():net.StartClient())
             {
                 net.CustomMessagingManager.RegisterNamedMessageHandler("sandbox.pose",Receive);
+                net.CustomMessagingManager.RegisterNamedMessageHandler("sandbox.world",ReceiveWorld);
+                net.CustomMessagingManager.RegisterNamedMessageHandler("sandbox.delta",ReceiveDelta);
+                net.OnClientConnectedCallback+=ClientJoined;
                 registered=true;
             }
         }
@@ -103,6 +180,7 @@ namespace IslandSurvival.Player
         {
             if(!registered||!net||!net.IsConnectedClient||Time.unscaledTime<next)return;
             next=Time.unscaledTime+.1f;
+            TickWorld();
             if(net.IsServer)Broadcast(net.LocalClientId,transform.position,transform.rotation);
             else
             {
