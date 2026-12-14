@@ -9,17 +9,22 @@ namespace IslandSurvival.Player
     public sealed class SandboxNetwork : MonoBehaviour
     {
         private NetworkManager net;
-        private string address="192.168.0.121";
+        public static int RequestedMode { get; set; }
+        public static string RequestedAddress { get; set; } = "192.168.0.121";
+        private string address;
         private float next;
         private readonly Dictionary<ulong,GameObject> peers=new();
         private bool registered;
         private void Start()
         {
-            if(NetworkManager.Singleton)return;
+            if(RequestedMode==0)return;
+            address=RequestedAddress;
+            if(NetworkManager.Singleton){Debug.LogError("LAN: NetworkManager уже существует");return;}
             var root=new GameObject("Sandbox LAN");
             var transport=root.AddComponent<UnityTransport>();
             net=root.AddComponent<NetworkManager>();
             net.NetworkConfig=new NetworkConfig { NetworkTransport=transport, EnableSceneManagement=false };
+            Connect(RequestedMode==1);
         }
         private void Connect(bool host)
         {
@@ -72,13 +77,7 @@ namespace IslandSurvival.Player
         {
             if(!net)return;
             GUILayout.BeginArea(new Rect(Screen.width*.35f,8,Screen.width*.3f,150),GUI.skin.box);
-            if(!net.IsListening)
-            {
-                address=GUILayout.TextField(address);
-                if(GUILayout.Button("Создать LAN"))Connect(true);
-                if(GUILayout.Button("Подключиться LAN"))Connect(false);
-            }
-            else GUILayout.Label(net.IsConnectedClient?"LAN: подключено":"LAN: подключение");
+            GUILayout.Label(net.IsConnectedClient?"LAN: подключено":net.IsListening?"LAN: подключение":"LAN: нет соединения");
             GUILayout.EndArea();
         }
         private void OnDestroy()
