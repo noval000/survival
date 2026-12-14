@@ -18,6 +18,9 @@ namespace IslandSurvival.Player
         {
             switch (kind)
             {
+                case ResourceKind.Berries: return new ItemDefinition("berries","Ягоды",20);
+                case ResourceKind.DrinkingWater: return new ItemDefinition("drinking_water","Питьевая вода",10);
+                case ResourceKind.Bandage: return new ItemDefinition("bandage","Бинт",10);
                 case ResourceKind.Lockpick: return Lockpick;
                 case ResourceKind.IronOre: return new ItemDefinition("iron_ore", "Железная руда", 500);
                 case ResourceKind.Metal: return new ItemDefinition("metal", "Металлический слиток", 500);
@@ -76,6 +79,7 @@ namespace IslandSurvival.Player
         {
             switch (kind)
             {
+                case ResourceKind.Bandage: return new CraftRecipe(kind,20,0,seconds:5f);
                 case ResourceKind.Furnace: return Furnace;
                 case ResourceKind.Lockpick: return Lockpick;
                 case ResourceKind.StoneAxe: return Axe;
