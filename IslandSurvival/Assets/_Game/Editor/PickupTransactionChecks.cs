@@ -1,0 +1,46 @@
+using IslandSurvival.Player;
+using UnityEditor;
+using UnityEngine;
+
+public static class PickupTransactionChecks
+{
+    private static void Check(bool condition, string scenario)
+    {
+        if (!condition) throw new System.InvalidOperationException(scenario);
+    }
+
+    [MenuItem("Island Survival/Проверить подбор в LAN")]
+    public static void Run()
+    {
+        const ResourceKind kind = ResourceKind.Wood;
+        var item = DroppedItem.Spawn(Vector3.zero, kind, 10, -1);
+        try
+        {
+            string id = item.WorldId;
+            var host = new PickupTransaction();
+            var client = new PickupTransaction();
+            Check(!host.Begin(0, id, kind, 4) && !host.Begin(1, id, kind, 1001), "Границы запроса");
+            Check(host.Begin(1, id, kind, 4) && client.Begin(1, id, kind, 4), "Первый запрос");
+            Check(!client.Begin(2, id, kind, 4), "Запрос во время ожидания");
+            host.Resolve(item);
+            Check(!host.Begin(1, id, kind, 4) && host.Matches(1, id, kind, 4), "Повтор запроса");
+            Check(!host.Matches(1, id, kind, 5), "Подмена вместимости");
+            host.Resolve(item);
+            Check(item.Count == 6 && host.Count == 4, "Однократное списание");
+            Check(!client.Complete(1, id, kind, 5, -1), "Превышение вместимости");
+            Check(!client.Complete(1, id, ResourceKind.Stone, 4, -1), "Подмена предмета");
+            Check(client.Complete(1, id, kind, 4, -1) && !client.Complete(1, id, kind, 4, -1), "Повтор выдачи");
+            Check(!host.TryReturn(1, 5) && host.TryReturn(1, 2) && !host.TryReturn(1, 2), "Возврат остатка");
+            Check(host.Begin(2, id, kind, 2) && client.Begin(2, id, kind, 2), "Повторный подбор той же стопки");
+            Check(!client.Complete(1, id, kind, 2, -1), "Запоздалая выдача");
+            host.Resolve(null);
+            Check(host.Count == 0 && client.Complete(2, id, kind, 0, 0) && !client.Pending, "Отказ хоста");
+            Check(!host.Begin(1, id, kind, 4) && !host.TryReturn(1, 1), "Устаревший запрос");
+            Debug.Log("Проверки подбора в LAN пройдены");
+        }
+        finally
+        {
+            Object.DestroyImmediate(item.gameObject);
+        }
+    }
+}

@@ -19,7 +19,7 @@ namespace IslandSurvival.Player
         private void ResetClientSync()
         {
             worldReady=false;baseline=null;resourceBaseline=null;dropBaseline=null;stationBaseline=null;
-            nextInitialSync=0;pendingPickup=null;
+            nextInitialSync=0;pickup = new PickupTransaction();
             foreach(var key in new List<ulong>(peers.Keys))RemovePeer(key);
         }
         private void TickReconnect()
@@ -101,6 +101,7 @@ namespace IslandSurvival.Player
         }
         private void PeerDisconnected(ulong id)
         {
+            pickupResults.Remove(id);
             RemovePeer(id);
             if(!net)return;
             if(RequestedMode==2&&(id==net.LocalClientId||!net.IsConnectedClient))
@@ -291,47 +292,110 @@ namespace IslandSurvival.Player
         private DropPersistence drops;
         private string dropBaseline;
         private float nextDrops;
-        private string pendingPickup;
+        private readonly Dictionary<ulong, PickupTransaction> pickupResults = new();
+        private PickupTransaction pickup = new();
         private float pickupDeadline;
-        public bool RequestPickup(DroppedItem item,PlayerInventory inventory)
+
+        public bool RequestPickup(DroppedItem item, PlayerInventory inventory)
         {
-            if(RequestedMode!=2||!InitialSyncReady||!item||!inventory)return false;
-            if(pendingPickup!=null&&Time.unscaledTime<pickupDeadline)return false;
-            int capacity=inventory.FreeFor(item.Kind);
-            if(capacity<=0)return false;
-            pendingPickup=item.WorldId;pickupDeadline=Time.unscaledTime+5f;
-            using var writer=new FastBufferWriter(128,Allocator.Temp);
-            writer.WriteValueSafe(item.WorldId);writer.WriteValueSafe(capacity);
-            net.CustomMessagingManager.SendNamedMessage("sandbox.pickup",NetworkManager.ServerClientId,writer,NetworkDelivery.ReliableSequenced);
+            if (RequestedMode != 2 || !InitialSyncReady || !item || item.Expired || !inventory || !inventory.SaveReady)
+                return false;
+            int capacity = Mathf.Min(1000, item.Count, inventory.FreeFor(item.Kind));
+            if (!pickup.Begin(pickup.Sequence + 1, item.WorldId, item.Kind, capacity)) return false;
+            SendPickup();
             return true;
         }
-        private void ReceivePickup(ulong sender,FastBufferReader reader)
+
+        // Fixed-size messages avoid allocating based on an incoming string length.
+        private static void WritePickup(FastBufferWriter writer, PickupTransaction transaction, int amount)
         {
-            if(!net.IsServer||!net.ConnectedClients.ContainsKey(sender))return;
-            reader.ReadValueSafe(out string id);reader.ReadValueSafe(out int capacity);
-            if(!System.Guid.TryParseExact(id,"N",out _)||capacity<=0||!peerPositions.TryGetValue(sender,out var position))return;
-            foreach(var item in FindObjectsByType<DroppedItem>(FindObjectsSortMode.None))
-            {
-                if(item.WorldId!=id||item.Expired||item.Count<=0||(item.transform.position-position).sqrMagnitude>16f)continue;
-                int count=Mathf.Min(capacity,item.Count);
-                using var writer=new FastBufferWriter(128,Allocator.Temp);
-                writer.WriteValueSafe(id);writer.WriteValueSafe((int)item.Kind);writer.WriteValueSafe(count);writer.WriteValueSafe(item.Durability);
-                item.ApplyWorldCount(item.Count-count);
-                net.CustomMessagingManager.SendNamedMessage("sandbox.pickupGrant",sender,writer,NetworkDelivery.ReliableSequenced);
-                if(drops&&drops.Ready)PublishDrops();
-                return;
-            }
+            writer.WriteValueSafe(transaction.Sequence);
+            writer.WriteValueSafe(System.Convert.ToUInt64(transaction.Id.Substring(0, 16), 16));
+            writer.WriteValueSafe(System.Convert.ToUInt64(transaction.Id.Substring(16), 16));
+            writer.WriteValueSafe((int)transaction.Kind);
+            writer.WriteValueSafe(amount);
         }
-        private void ReceivePickupGrant(ulong sender,FastBufferReader reader)
+
+        private static string ReadPickup(FastBufferReader reader, out ulong sequence, out ResourceKind kind, out int amount)
         {
-            if(net.IsServer||sender!=NetworkManager.ServerClientId)return;
-            reader.ReadValueSafe(out string id);reader.ReadValueSafe(out int kind);reader.ReadValueSafe(out int count);reader.ReadValueSafe(out int durability);
-            if(!System.Guid.TryParseExact(id,"N",out _)||!System.Enum.IsDefined(typeof(ResourceKind),kind)||count<=0||count>1000)return;
-            if(pendingPickup==id)pendingPickup=null;
-            var inventory=GetComponent<PlayerInventory>();if(!inventory)return;
-            int added=inventory.Add((ResourceKind)kind,count,durability);
-            if(added<count)DroppedItem.Spawn(transform.position+transform.forward*1.5f+Vector3.up,(ResourceKind)kind,count-added,durability);
+            reader.ReadValueSafe(out sequence);
+            reader.ReadValueSafe(out ulong high);
+            reader.ReadValueSafe(out ulong low);
+            reader.ReadValueSafe(out int value);
+            reader.ReadValueSafe(out amount);
+            kind = (ResourceKind)value;
+            return $"{high:x16}{low:x16}";
+        }
+
+        private void SendPickup()
+        {
+            pickupDeadline = Time.unscaledTime + 3f;
+            using var writer = new FastBufferWriter(32, Allocator.Temp);
+            WritePickup(writer, pickup, pickup.Capacity);
+            net.CustomMessagingManager.SendNamedMessage("sandbox.pickup2", NetworkManager.ServerClientId, writer, NetworkDelivery.ReliableSequenced);
+        }
+
+        private void ReceivePickup(ulong sender, FastBufferReader reader)
+        {
+            if (!net.IsServer || sender == net.LocalClientId || !net.ConnectedClients.ContainsKey(sender) ||
+                reader.Length - reader.Position != 32) return;
+            string id = ReadPickup(reader, out ulong sequence, out ResourceKind kind, out int capacity);
+            if (!pickupResults.TryGetValue(sender, out var result))
+                pickupResults[sender] = result = new PickupTransaction();
+
+            if (result.Begin(sequence, id, kind, capacity))
+            {
+                DroppedItem match = null;
+                if (drops && drops.Ready && peerPositions.TryGetValue(sender, out var position))
+                {
+                    foreach (var item in FindObjectsByType<DroppedItem>(FindObjectsSortMode.None))
+                    {
+                        if (item.gameObject.scene != gameObject.scene || !string.Equals(item.WorldId, id, System.StringComparison.OrdinalIgnoreCase) ||
+                            !((item.transform.position - position).sqrMagnitude <= 16f)) continue;
+                        match = item;
+                        break;
+                    }
+                }
+                result.Resolve(match);
+                if (result.Count > 0) PublishDrops();
+            }
+            else if (!result.Matches(sequence, id, kind, capacity)) return;
+
+            using var writer = new FastBufferWriter(36, Allocator.Temp);
+            WritePickup(writer, result, result.Count);
+            writer.WriteValueSafe(result.Durability);
+            net.CustomMessagingManager.SendNamedMessage("sandbox.pickupGrant2", sender, writer, NetworkDelivery.ReliableSequenced);
+        }
+
+        private void ReceivePickupGrant(ulong sender, FastBufferReader reader)
+        {
+            if (net.IsServer || sender != NetworkManager.ServerClientId || reader.Length - reader.Position != 36) return;
+            string id = ReadPickup(reader, out ulong sequence, out ResourceKind kind, out int count);
+            reader.ReadValueSafe(out int durability);
+            var inventory = GetComponent<PlayerInventory>();
+            if (!inventory || !inventory.SaveReady || !pickup.Complete(sequence, id, kind, count, durability) || count == 0) return;
+
+            int added = inventory.Add(kind, count, durability);
+            if (added < count)
+            {
+                // A local overflow drop could disappear under the next host snapshot.
+                using var writer = new FastBufferWriter(12, Allocator.Temp);
+                writer.WriteValueSafe(sequence);
+                writer.WriteValueSafe(count - added);
+                net.CustomMessagingManager.SendNamedMessage("sandbox.pickupReturn2", sender, writer, NetworkDelivery.ReliableSequenced);
+            }
             inventory.SaveForExit();
+        }
+
+        private void ReceivePickupReturn(ulong sender, FastBufferReader reader)
+        {
+            if (!net.IsServer || reader.Length - reader.Position != 12 ||
+                !pickupResults.TryGetValue(sender, out var result)) return;
+            reader.ReadValueSafe(out ulong sequence);
+            reader.ReadValueSafe(out int amount);
+            if (!result.TryReturn(sequence, amount)) return;
+            DroppedItem.Spawn(result.Position, result.Kind, amount, result.Durability, result.ExpiresAt);
+            PublishDrops();
         }
         private void PublishDrops()
         {
@@ -556,8 +620,9 @@ namespace IslandSurvival.Player
                 net.CustomMessagingManager.RegisterNamedMessageHandler("sandbox.melee",ReceiveMelee);
                 net.CustomMessagingManager.RegisterNamedMessageHandler("sandbox.clock",ReceiveClock);
                 net.CustomMessagingManager.RegisterNamedMessageHandler("sandbox.initialSync",ReceiveInitialSync);
-                net.CustomMessagingManager.RegisterNamedMessageHandler("sandbox.pickup",ReceivePickup);
-                net.CustomMessagingManager.RegisterNamedMessageHandler("sandbox.pickupGrant",ReceivePickupGrant);
+                net.CustomMessagingManager.RegisterNamedMessageHandler("sandbox.pickup2",ReceivePickup);
+                net.CustomMessagingManager.RegisterNamedMessageHandler("sandbox.pickupGrant2",ReceivePickupGrant);
+                net.CustomMessagingManager.RegisterNamedMessageHandler("sandbox.pickupReturn2",ReceivePickupReturn);
                 net.OnClientConnectedCallback+=ClientJoined;
                 registered=true;
             }
@@ -607,6 +672,7 @@ namespace IslandSurvival.Player
             TickStations();
             TickAtmosphere();
             TickInitialSync();
+            if (!net.IsServer && pickup.Pending && Time.unscaledTime >= pickupDeadline) SendPickup();
             if(net.IsServer)Broadcast(net.LocalClientId,transform.position,transform.rotation,LocalHealth);
             else
             {
