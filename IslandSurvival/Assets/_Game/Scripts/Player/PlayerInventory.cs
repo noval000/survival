@@ -822,7 +822,7 @@ namespace IslandSurvival.Player
             if (!expanded && FindStorage()) GUI.Box(StorageOpenRect, claimContainers.ContainsKey(FindStorage()) ? "Открыть сердце [O]" : "Открыть ящик [O]");
             if (!expanded && StationSelected) GUI.Box(StationRect, "Установить [P]\n" + stationStatus);
             if (!expanded) { var item = FindDropped(); if (item) GUI.Box(PickupRect, $"{ItemCatalog.Get(item.Kind).Name} x{item.Count}\nПоднять [F]"); }
-            if (expanded) { GUI.Box(PanelRect, ""); for (int i = 0; i < EquipmentNames.Length; i++) GUI.Box(EquipmentRect(i), EquipmentNames[i] + "\nЗакрыто"); GUI.Box(SplitRect, "Разделить [H]"); GUI.Box(DropRect, "Выбросить [Del]"); GUI.Label(new Rect(PanelRect.x, PanelRect.y - Cell * .5f, Cell * 6, Cell * .5f), inventoryMessage); if (activeStorage) DrawStorage(); else { GUI.Box(CraftPageRect, $"Крафт {craftPage + 1}/{CraftPages} >"); for (int row = 0; row < 2; row++) GUI.Box(CraftRect(row), CraftLabel(row)); if (jobs.Count > 0) { GUI.Box(CraftRect(2), outputBlocked ? "Инвентарь заполнен" : $"{ItemCatalog.Get(jobs.Peek().Output).Name}: {craftRemaining:F0} сек.\nОчередь: {jobs.Count}/{QueueLimit}"); GUI.Box(CraftRect(3), "Отменить"); } } }
+            if (expanded) { GUI.Box(PanelRect, ""); for (int i = 0; i < EquipmentNames.Length; i++) GUI.Box(EquipmentRect(i), EquipmentNames[i] + "\nЗакрыто"); GUI.Box(SplitRect, "Разделить [H]"); GUI.Box(DropRect, "Выбросить [Del]"); GUI.Label(new Rect(PanelRect.x, PanelRect.y - Cell * .5f, Cell * 6, Cell * .5f), inventoryMessage); if (activeStorage) DrawStorage(); else { GUI.Box(CraftPageRect, $"Крафт {craftPage + 1}/{CraftPages} >"); for (int row = 0; row < 2; row++) DrawCraftTile(row); if (jobs.Count > 0) { GUI.Box(CraftRect(2), outputBlocked ? "Инвентарь заполнен" : $"{ItemCatalog.Get(jobs.Peek().Output).Name}: {craftRemaining:F0} сек.\nОчередь: {jobs.Count}/{QueueLimit}"); GUI.Box(CraftRect(3), "Отменить"); } } }
             for (int i = expanded ? HotbarSize : 0; i < (expanded ? Capacity : HotbarSize); i++)
                 DrawSlot(i, expanded);
             if (expanded)
@@ -830,11 +830,7 @@ namespace IslandSurvival.Player
         }
         private void DrawSlot(int i, bool grid)
         {
-            var old = GUI.color;
-            if (i == moveFrom) GUI.color = Color.green;
-            else if (i == selected) GUI.color = new Color(1f, .85f, .45f);
-            GUI.Box(SlotRect(i, grid), counts[i] > 0 ? (IsTool(kinds[i]) ? $"{ItemCatalog.Get(kinds[i]).Name}\n{durability[i]}/{ItemCatalog.Get(kinds[i]).Durability}" : $"{ItemCatalog.Get(kinds[i]).Name}\n{counts[i]}") : (i < HotbarSize ? (i + 1).ToString() : ""));
-            GUI.color = old;
+            DrawItemTile(SlotRect(i,grid),kinds[i],counts[i],durability[i],counts[i]>0,i==selected,i==moveFrom);
         }
     }
 }
