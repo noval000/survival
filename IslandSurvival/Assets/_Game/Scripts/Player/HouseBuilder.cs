@@ -463,6 +463,7 @@ namespace IslandSurvival.Player
         public void Interact() { if (view && Physics.Raycast(view.transform.position, view.transform.forward, out var hit, 4f)) { var door = hit.collider.GetComponentInParent<WoodDoor>(); if (door && inventory.CanOpenLock(door.gameObject)) { door.Toggle(); SaveBuildings(); } } }
         public bool HandleTouch(Vector2 p)
         {
+            if(SandboxNetwork.RequestedMode==2 && (!GetComponent<SandboxNetwork>() || !GetComponent<SandboxNetwork>().InitialSyncReady))return true;
             p.y = Screen.height - p.y;
             if (!inventory || inventory.IsOpen) return false;
             if (ToggleRect.Contains(p)) { Toggle(); return true; }
@@ -480,6 +481,7 @@ namespace IslandSurvival.Player
         }
         private void Update()
         {
+            if(SandboxNetwork.RequestedMode==2 && (!GetComponent<SandboxNetwork>() || !GetComponent<SandboxNetwork>().InitialSyncReady))return;
             if(GamePause.Paused)return;
             if (!inventory || !view) return;
             var k = Keyboard.current;
