@@ -10,7 +10,8 @@ namespace IslandSurvival.Player
         private bool confirm;
         private float oldScale=1;
         private Rect ButtonRect=>new Rect(Screen.safeArea.xMax-110,Screen.height-Screen.safeArea.yMax+8,100,36);
-        private void Start(){Application.targetFrameRate=PlayerPrefs.GetInt("game.fps",30);}
+        private void Start(){Application.targetFrameRate=PlayerPrefs.GetInt("game.fps",30);ApplyGraphics(PlayerPrefs.GetInt("game.graphics",1));}
+        private void ApplyGraphics(int level){PlayerPrefs.SetInt("game.graphics",level);var cam=GetComponentInChildren<Camera>();if(cam)cam.farClipPlane=level==0?900:level==1?1800:4500;QualitySettings.lodBias=level==0?.65f:level==1?1f:1.5f;}
         private void Update()
         {
             if(Keyboard.current!=null&&Keyboard.current.escapeKey.wasPressedThisFrame)
@@ -44,6 +45,12 @@ namespace IslandSurvival.Player
             GUILayout.Label("Чувствительность");
             float sensitivity=PlayerPrefs.GetFloat("game.sensitivity",.12f);
             float next=GUILayout.HorizontalSlider(sensitivity,.04f,.35f);if(next!=sensitivity)PlayerPrefs.SetFloat("game.sensitivity",next);
+            GUILayout.Label("Качество графики");
+            GUILayout.BeginHorizontal();
+            if(GUILayout.Button("Низкое"))ApplyGraphics(0);
+            if(GUILayout.Button("Среднее"))ApplyGraphics(1);
+            if(GUILayout.Button("Высокое"))ApplyGraphics(2);
+            GUILayout.EndHorizontal();
             GUILayout.Label("Частота кадров");
             GUILayout.BeginHorizontal();
             if(GUILayout.Button("30 FPS")){Application.targetFrameRate=30;PlayerPrefs.SetInt("game.fps",30);}
