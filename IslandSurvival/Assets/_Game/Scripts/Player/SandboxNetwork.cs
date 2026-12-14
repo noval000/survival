@@ -1139,7 +1139,8 @@ namespace IslandSurvival.Player
                     throw new System.InvalidOperationException($"{failure}. При повторе LAN искажена запись {Key(expected)}");
         }
 
-        private enum BuildingRetry { Single, Accumulate, Undo, HostConflict, HostRemoval, HostClear }
+        private enum BuildingRetry { Single, Accumulate, Undo, HostConflict, HostRemoval, HostClear,
+                                     RetryAfterClear, CancelAfterClear }
 
         private void CheckMixedBuildingRoundTrip(BuildingRetry retry)
         {
@@ -1262,6 +1263,8 @@ namespace IslandSurvival.Player
                 captureWorldMessage = null;
                 void CheckFailedSend(string pending)
                 {
+                    if (net || captureWorldMessage != null || pending == synchronized || baseline != synchronized)
+                        throw new System.InvalidOperationException("Не подготовлена несохранённая правка LAN");
                     SendBuildingChanges(pending);
                     if (baseline != synchronized || builder.NetworkBuildings() != pending ||
                         !worldReady || MissingInitialState() != 0 || sent != 1)
@@ -1281,7 +1284,9 @@ namespace IslandSurvival.Player
                 }
 
                 var pendingUpdate = retained;
-                bool hostDeletes = retry == BuildingRetry.HostRemoval || retry == BuildingRetry.HostClear;
+                bool retryCreation = retry == BuildingRetry.RetryAfterClear || retry == BuildingRetry.CancelAfterClear;
+                bool hostClears = retry == BuildingRetry.HostClear || retryCreation;
+                bool hostDeletes = retry == BuildingRetry.HostRemoval || hostClears;
                 bool hostChanged = retry == BuildingRetry.HostConflict || hostDeletes;
                 if (retry == BuildingRetry.Undo || hostChanged)
                 {
@@ -1316,7 +1321,7 @@ namespace IslandSurvival.Player
                                     throw new System.InvalidOperationException("Повторное удаление фундамента LAN");
                                 deletion.removals.Add(key);
                             }
-                            if (retry == BuildingRetry.HostClear) expected.pieces.Clear();
+                            if (hostClears) expected.pieces.Clear();
                             else expected.pieces.Remove(remote);
                             if (!builder.ApplyNetworkBuildings(synchronized) || builder.NetworkBuildings() != synchronized)
                                 throw new System.InvalidOperationException("Не подготовлено удаление фундамента хостом LAN");
@@ -1354,7 +1359,7 @@ namespace IslandSurvival.Player
                             throw new System.InvalidOperationException("Ошибка синхронизации после восстановления построек LAN");
                     }
 
-                    if (retry == BuildingRetry.HostClear)
+                    if (hostClears)
                     {
                         pendingUpdate = JsonUtility.FromJson<PieceState>(JsonUtility.ToJson(added));
                         pendingUpdate.position = Vector3.left * 6f;
@@ -1373,6 +1378,38 @@ namespace IslandSurvival.Player
                     if (!builder.ApplyNetworkBuildings(JsonUtility.ToJson(expected)))
                         throw new System.InvalidOperationException("Не применена правка после восстановления связи LAN");
                     next = builder.NetworkBuildings();
+                    if (retryCreation)
+                    {
+                        captureWorldMessage = null;
+                        CheckFailedSend(next);
+                        string firstCreation = next;
+                        if (retry == BuildingRetry.CancelAfterClear)
+                        {
+                            expected.pieces.Clear();
+                            if (!builder.ApplyNetworkBuildings(synchronized) || builder.NetworkBuildings() != synchronized)
+                                throw new System.InvalidOperationException("Не отменено локальное строительство LAN");
+                            captureWorldMessage = connectedCapture;
+                            for (int tick = 0; tick < 2; tick++)
+                            {
+                                SendBuildingChanges(builder.NetworkBuildings());
+                                if (sent != 1 || baseline != synchronized || !worldReady || MissingInitialState() != 0)
+                                    throw new System.InvalidOperationException("Отменённая постройка отправлена хосту LAN");
+                            }
+
+                            // A later build must neither recreate nor remove the cancelled foundation.
+                            removed.Add(Key(pendingUpdate));
+                            pendingUpdate.position = Vector3.left * 9f;
+                            expected.pieces.Add(pendingUpdate);
+                        }
+                        pendingUpdate.health = 243;
+                        pendingUpdate.decayFraction = .375f;
+                        if (!builder.ApplyNetworkBuildings(JsonUtility.ToJson(expected)))
+                            throw new System.InvalidOperationException("Не применены изменения новой постройки LAN");
+                        next = builder.NetworkBuildings();
+                        if (next == firstCreation || next == synchronized || baseline != synchronized)
+                            throw new System.InvalidOperationException("Неверное состояние перед повтором строительства LAN");
+                        if (retry == BuildingRetry.RetryAfterClear) CheckFailedSend(next);
+                    }
                 }
 
                 captureWorldMessage = connectedCapture;
@@ -1433,8 +1470,7 @@ namespace IslandSurvival.Player
                     throw new System.InvalidOperationException("Потерян принятый снимок построек LAN");
 
                 foreach (int count in new[] { 3, MaxBuildingChanges })
-                foreach (var retry in new[] { BuildingRetry.Single, BuildingRetry.Accumulate, BuildingRetry.Undo,
-                                               BuildingRetry.HostConflict, BuildingRetry.HostRemoval, BuildingRetry.HostClear })
+                foreach (BuildingRetry retry in System.Enum.GetValues(typeof(BuildingRetry)))
                 {
                     houses.WithTestFoundations(count, () => client.CheckMixedBuildingRoundTrip(retry));
                     if (houses.NetworkBuildings() != empty || client.baseline != empty)
