@@ -609,7 +609,10 @@ namespace IslandSurvival.Player
                 record.checksum != record.Checksum())
                 throw new InvalidDataException("Повреждён журнал локального подбора");
             install(Path.Combine(Path.GetDirectoryName(profile), record.file), record.world, false);
-            install(profile, record.player, record.keepBackup);
+            // Neither profile copy may predate the debit once the journal is gone.
+            // Keep the old backup until the primary is installed, including on replay.
+            install(profile, record.player, true);
+            install(profile + ".bak", record.player, true);
             File.Delete(journal);
         }
 
@@ -659,7 +662,7 @@ namespace IslandSurvival.Player
 #if UNITY_EDITOR
         public static void CheckLocalHostRecovery()
         {
-            foreach (int failedWrite in new[] { 1, 2, 3 })
+            foreach (int failedWrite in new[] { 1, 2, 3, 4 })
             {
                 string directory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
                 Directory.CreateDirectory(directory);
@@ -669,6 +672,7 @@ namespace IslandSurvival.Player
                     const string file = "sandbox-drops-test.json";
                     string world = Path.Combine(directory, file);
                     File.WriteAllText(profile, "before-player");
+                    if (failedWrite != 1) File.WriteAllText(profile + ".bak", "older-player");
                     File.WriteAllText(world, "before-world");
                     var record = new HostPickup { file = file, player = "after-player", world = "after-world" };
                     PublishHostPickup(profile, record);
@@ -677,7 +681,7 @@ namespace IslandSurvival.Player
                     {
                         if (++writes == failedWrite) throw new IOException("Сбой записи");
                         InstallSnapshot(path, json, keep);
-                        if (failedWrite == 3 && writes == 2) throw new IOException("Сбой перед очисткой");
+                        if (failedWrite == 4 && writes == 3) throw new IOException("Сбой перед очисткой");
                     }
                     try
                     {
@@ -685,10 +689,12 @@ namespace IslandSurvival.Player
                         throw new InvalidOperationException("Пропущен сбой подбора");
                     }
                     catch (IOException) { }
+                    if (!File.Exists(profile + ".pickup"))
+                        throw new InvalidOperationException("Журнал удалён до завершения записи");
                     ReplayHostPickup(profile, InstallSnapshot);
                     ReplayHostPickup(profile, (_, _, _) => throw new InvalidOperationException("Повтор записи"));
                     if (File.Exists(profile + ".pickup") || File.ReadAllText(profile) != record.player ||
-                        File.ReadAllText(world) != record.world || File.ReadAllText(profile + ".bak") != "before-player" ||
+                        File.ReadAllText(world) != record.world || File.ReadAllText(profile + ".bak") != record.player ||
                         File.ReadAllText(world + ".bak") != "before-world")
                         throw new InvalidOperationException("Ошибка восстановления локального подбора");
                 }

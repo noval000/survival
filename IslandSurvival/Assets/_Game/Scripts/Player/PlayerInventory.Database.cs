@@ -165,6 +165,42 @@ namespace IslandSurvival.Player
             CheckHostProfileRecovery(before);
         }
 
+        private void CheckHostBackupAfterPickup(SaveData prior, SaveData collected)
+        {
+            string directory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(directory);
+            try
+            {
+                string path = Path.Combine(directory, "player.json");
+                collected = JsonUtility.FromJson<SaveData>(JsonUtility.ToJson(collected));
+                collected.kinds[0] = ResourceKind.Wood;
+                collected.counts[0] = 3;
+                string old = JsonUtility.ToJson(prior);
+                File.WriteAllText(path, old);
+                File.WriteAllText(path + ".bak", old);
+                var record = new HostPickup
+                {
+                    file = "sandbox-drops-test.json", world = "after-world",
+                    player = JsonUtility.ToJson(collected)
+                };
+                PublishHostPickup(path, record);
+                ReplayHostPickup(path, InstallSnapshot);
+                File.WriteAllText(path, "{}");
+                var recovered = ReadProfile(File.ReadAllText, path, out bool backup);
+                var server = new DatabaseSnapshot { revision = prior.profileRevision, payload = prior };
+                if (!backup || File.Exists(path + ".pickup") ||
+                    File.ReadAllText(path + ".bak") != record.player ||
+                    recovered.kinds[0] != ResourceKind.Wood || recovered.counts[0] != 3 ||
+                    recovered.hostReceipt != collected.hostReceipt ||
+                    ChooseBackup(recovered, server) != ProfileSource.Local)
+                    throw new InvalidOperationException("Откат подбора после повреждения профиля");
+                server.revision++;
+                if (ChooseBackup(recovered, server) != ProfileSource.Conflict)
+                    throw new InvalidOperationException("База вытеснила резервную копию с подбором");
+            }
+            finally { Directory.Delete(directory, true); }
+        }
+
         private void CheckHostProfileRecovery(string snapshot)
         {
             var sent = JsonUtility.FromJson<SaveData>(snapshot);
@@ -182,6 +218,7 @@ namespace IslandSurvival.Player
             }
 
             var first = Collect();
+            CheckHostBackupAfterPickup(sent, first);
             var second = Collect();
             ResumeProfile(second);
             if (ChooseProfile(second, server) != ProfileSource.Accepted ||
