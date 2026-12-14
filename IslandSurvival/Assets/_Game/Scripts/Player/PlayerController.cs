@@ -76,8 +76,10 @@ namespace IslandSurvival.Player
                 }
                 if (mouse != null)
                 {
-                    if (mouse.leftButton.wasPressedThisFrame) LockCursor();
-                    if (Cursor.lockState == CursorLockMode.Locked) look += mouse.delta.ReadValue();
+                    var builder = GetComponent<HouseBuilder>();
+                    bool selecting = builder && builder.IsPickerOpen;
+                    if (!selecting && mouse.leftButton.wasPressedThisFrame) LockCursor();
+                    if (!selecting && Cursor.lockState == CursorLockMode.Locked) look += mouse.delta.ReadValue();
                 }
             }
             if (menu) { move = look = Vector2.zero; jump = sprint = false; }
