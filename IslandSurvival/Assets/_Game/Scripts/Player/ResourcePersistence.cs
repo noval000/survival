@@ -25,6 +25,7 @@ namespace IslandSurvival.Player
         public bool Ready=>ready;
         private IEnumerator Start()
         {
+            IslandFoodSources.Generate();
             foreach(var node in FindObjectsByType<ResourceNode>(FindObjectsInactive.Include,FindObjectsSortMode.None))
             {
                 if(node.gameObject.scene!=gameObject.scene)continue;
