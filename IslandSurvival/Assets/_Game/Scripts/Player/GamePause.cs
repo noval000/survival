@@ -10,6 +10,7 @@ namespace IslandSurvival.Player
         private bool confirm;
         private float oldScale=1;
         private Rect ButtonRect=>new Rect(Screen.safeArea.xMax-110,Screen.height-Screen.safeArea.yMax+8,100,36);
+        private void Start(){Application.targetFrameRate=PlayerPrefs.GetInt("game.fps",30);}
         private void Update()
         {
             if(Keyboard.current!=null&&Keyboard.current.escapeKey.wasPressedThisFrame)
@@ -43,6 +44,11 @@ namespace IslandSurvival.Player
             GUILayout.Label("Чувствительность");
             float sensitivity=PlayerPrefs.GetFloat("game.sensitivity",.12f);
             float next=GUILayout.HorizontalSlider(sensitivity,.04f,.35f);if(next!=sensitivity)PlayerPrefs.SetFloat("game.sensitivity",next);
+            GUILayout.Label("Частота кадров");
+            GUILayout.BeginHorizontal();
+            if(GUILayout.Button("30 FPS")){Application.targetFrameRate=30;PlayerPrefs.SetInt("game.fps",30);}
+            if(GUILayout.Button("60 FPS")){Application.targetFrameRate=60;PlayerPrefs.SetInt("game.fps",60);}
+            GUILayout.EndHorizontal();
             if(GUILayout.Button("Сохранить настройки",GUILayout.Height(h)))PlayerPrefs.Save();
             if(GUILayout.Button("Выйти в главное меню",GUILayout.Height(h)))confirm=true;
             if(confirm){GUILayout.Label("Локальный прогресс будет сохранён.");if(GUILayout.Button("Подтвердить выход",GUILayout.Height(h))){GetComponent<PlayerInventory>().SaveForExit();GetComponent<HouseBuilder>().SaveBuildings();PlayerPrefs.Save();Toggle();SceneManager.LoadScene(0);}}
