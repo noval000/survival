@@ -15,6 +15,11 @@ namespace IslandSurvival.Player
             kind = type;
             remaining = Mathf.Max(0, amount);
         }
+        public void RestoreRemaining(int amount)
+        {
+            remaining=Mathf.Clamp(amount,0,remaining);
+            gameObject.SetActive(remaining>0);
+        }
         public int Harvest(int amount)
         {
             int taken = Mathf.Clamp(amount, 0, remaining);
