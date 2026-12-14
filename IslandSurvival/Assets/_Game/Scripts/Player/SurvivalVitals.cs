@@ -42,7 +42,7 @@ namespace IslandSurvival.Player
         {
             var inventory=GetComponent<PlayerInventory>();
             var drops=GetComponent<DropPersistence>();
-            if(drops&&!drops.Ready)return;
+            if((drops && !drops.Ready) || (!drops && SandboxNetwork.RequestedMode == 1))return;
             inventory.DropOnDeath();
             GetComponent<PlayerController>().RespawnAtStart();
             Restore(100,65,65,100);Bleeding=0;

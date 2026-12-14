@@ -729,6 +729,12 @@ namespace IslandSurvival.Player
             inventoryMessage = "Нет свободного места";
             return false;
         }
+        private bool CanSpawnInventoryDrop()
+        {
+            if (SandboxNetwork.RequestedMode != 1) return true;
+            var drops = GetComponent<DropPersistence>();
+            return drops && drops.Ready;
+        }
         public void DropOnDeath()
         {
             if(expanded)Toggle();
@@ -745,6 +751,11 @@ namespace IslandSurvival.Player
         }
         public bool DropSelected()
         {
+            if (!CanSpawnInventoryDrop())
+            {
+                inventoryMessage = "Предметы острова не загружены";
+                return false;
+            }
             int slot = moveFrom;
             if (slot < 0 || counts[slot] <= 0) return false;
             var camera = GetComponentInChildren<Camera>();

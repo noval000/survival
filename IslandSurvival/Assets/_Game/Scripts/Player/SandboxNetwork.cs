@@ -33,7 +33,7 @@ namespace IslandSurvival.Player
             Connect(false);
         }
         private float nextInitialSync;
-        public bool InitialSyncReady=>RequestedMode!=2||(net&&net.IsConnectedClient&&worldReady&&resourceBaseline!=null&&dropBaseline!=null&&stationBaseline!=null);
+        public bool InitialSyncReady=>RequestedMode==1 ? registered && net && net.IsListening && drops && drops.Ready : RequestedMode!=2||(net&&net.IsConnectedClient&&worldReady&&resourceBaseline!=null&&dropBaseline!=null&&stationBaseline!=null);
         private void TickInitialSync()
         {
             if(net.IsServer||InitialSyncReady||Time.unscaledTime<nextInitialSync)return;
@@ -51,13 +51,17 @@ namespace IslandSurvival.Player
         {
             if(!net.IsServer||sender==net.LocalClientId||!net.ConnectedClients.ContainsKey(sender))return;
             reader.ReadValueSafe(out byte missing);
+            SendInitialState(sender, missing);
+        }
+        private void SendInitialState(ulong sender, byte missing)
+        {
+            if (!drops || !drops.Ready) return;
             if(!builder)builder=GetComponent<HouseBuilder>();
             if(!resources)resources=GetComponent<ResourcePersistence>();
-            if(!drops)drops=GetComponent<DropPersistence>();
             if(!stationInventory)stationInventory=GetComponent<PlayerInventory>();
             if((missing&1)!=0&&builder)SendWorld("sandbox.world",sender,builder.NetworkBuildings());
             if((missing&2)!=0&&resources)SendWorld("sandbox.resources",sender,resources.NetworkResources());
-            if((missing&4)!=0&&drops)SendWorld("sandbox.drops",sender,drops.NetworkDrops());
+            if((missing&4)!=0)SendWorld("sandbox.drops",sender,drops.NetworkDrops());
             if((missing&8)!=0&&stationInventory)SendWorld("sandbox.stations",sender,stationInventory.NetworkStations());
         }
         private float nextAtmosphere;
@@ -573,10 +577,7 @@ namespace IslandSurvival.Player
         }
         private void ClientJoined(ulong id)
         {
-            if(net.IsServer&&id!=net.LocalClientId&&stationInventory&&stationInventory.SaveReady){var state=stationInventory.NetworkStations();if(state!=null)SendWorld("sandbox.stations",id,state);}
-            if(net.IsServer&&id!=net.LocalClientId&&drops&&drops.Ready){var state=drops.NetworkDrops();if(state!=null)SendWorld("sandbox.drops",id,state);}
-            if(net.IsServer&&id!=net.LocalClientId&&resources&&resources.Ready){var state=resources.NetworkResources();if(state!=null)SendWorld("sandbox.resources",id,state);}
-            if(net.IsServer&&id!=net.LocalClientId&&builder){var json=builder.NetworkBuildings();if(json!=null)SendWorld("sandbox.world",id,json);}
+            if(net.IsServer && id!=net.LocalClientId) SendInitialState(id, 15);
         }
         private bool mapOpen;
         private Texture2D mapTexture;
@@ -616,9 +617,67 @@ namespace IslandSurvival.Player
             Marker(rect,transform.position,"Вы • "+Square(transform.position),Color.yellow);
             foreach(var p in peers)if(p.Value)Marker(rect,p.Value.transform.position,"Игрок "+p.Key+" • "+Square(p.Value.transform.position),Color.green);
         }
-        private void Start()
+        private bool hostLoadBlocked;
+        private System.Collections.IEnumerator Start() => StartSession(RequestedMode, OpenSession);
+
+        private System.Collections.IEnumerator StartSession(int mode, System.Action<bool> open)
         {
-            if(RequestedMode==0)return;
+            if (mode == 0) yield break;
+            if (mode == 1)
+            {
+                // Host recovery runs synchronously in DropPersistence.Start, in either component order.
+                yield return null;
+                if (!isActiveAndEnabled || RequestedMode != mode) yield break;
+                drops = GetComponent<DropPersistence>();
+                if (!drops || !drops.Ready)
+                {
+                    hostLoadBlocked = true;
+                    yield break;
+                }
+            }
+            open(mode == 1);
+        }
+
+#if UNITY_EDITOR
+        internal static void CheckSessionStartup(GameObject root, bool ready)
+        {
+            int previous = RequestedMode;
+            var network = root.AddComponent<SandboxNetwork>();
+            try
+            {
+                RequestedMode = 1;
+                int calls = 0;
+                bool hosting = false;
+                void Record(bool host) { calls++; hosting = host; }
+                var startup = network.StartSession(1, Record);
+                if (!startup.MoveNext() || calls != 0 || network.InitialSyncReady)
+                    throw new System.InvalidOperationException("Преждевременный запуск LAN");
+                if (startup.MoveNext() || calls != (ready ? 1 : 0) || hosting != ready ||
+                    network.hostLoadBlocked == ready)
+                    throw new System.InvalidOperationException("Ошибка допуска хоста LAN");
+                if (!ready)
+                {
+                    network.SendInitialState(1, 15);
+                    if (network.net || network.registered || network.InitialSyncReady)
+                        throw new System.InvalidOperationException("Доступ к незагруженному миру");
+                }
+                calls = 0;
+                RequestedMode = 0;
+                if (network.StartSession(0, Record).MoveNext() || calls != 0)
+                    throw new System.InvalidOperationException("Запуск LAN в одиночной игре");
+                RequestedMode = 2;
+                if (network.StartSession(2, Record).MoveNext() || calls != 1 || hosting)
+                    throw new System.InvalidOperationException("Заблокирован запуск клиента LAN");
+            }
+            finally
+            {
+                RequestedMode = previous;
+                DestroyImmediate(network);
+            }
+        }
+#endif
+        private void OpenSession(bool host)
+        {
             address=RequestedAddress;
             pickupEndpoint = address + "/" + gameObject.scene.name;
             if(NetworkManager.Singleton){Debug.LogError("LAN: NetworkManager уже существует");return;}
@@ -627,7 +686,7 @@ namespace IslandSurvival.Player
             net=root.AddComponent<NetworkManager>();
             net.NetworkConfig=new NetworkConfig { NetworkTransport=transport, EnableSceneManagement=false };
             retryConnectionAt=Time.unscaledTime+5f;
-            Connect(RequestedMode==1);
+            Connect(host);
         }
         private void Connect(bool host)
         {
@@ -719,6 +778,12 @@ namespace IslandSurvival.Player
         }
         private void OnGUI()
         {
+            if (hostLoadBlocked)
+            {
+                GUI.Box(new Rect(Screen.width*.1f, 8, Screen.width*.8f, 60),
+                    "LAN: сервер не запущен.\nНе удалось загрузить предметы острова.");
+                return;
+            }
             if(!net)return;
             if(!terrain)terrain=Terrain.activeTerrain;
             if(GUI.Button(new Rect(Screen.width*.65f,8,150,42),mapOpen?"Закрыть карту":"Карта • "+Square(transform.position))){mapOpen=!mapOpen;}

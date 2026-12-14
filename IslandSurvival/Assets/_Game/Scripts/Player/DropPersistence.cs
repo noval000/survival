@@ -513,6 +513,7 @@ namespace IslandSurvival.Player
             var item = DroppedItem.Spawn(Vector3.zero, ResourceKind.Wood, 7, -1);
             try
             {
+                SandboxNetwork.CheckSessionStartup(root, false);
                 var host = root.AddComponent<DropPersistence>();
                 string path = Path.Combine(directory, "sandbox-drops-test.json");
                 string scene = root.scene.name;
@@ -528,6 +529,7 @@ namespace IslandSurvival.Player
                         throw new InvalidOperationException("Принята устаревшая копия мира");
                     }
                     catch (InvalidDataException) { }
+                    SandboxNetwork.CheckSessionStartup(root, false);
                     if (host.Ready || host.SaveLocal() != null || File.ReadAllText(path + ".bak") != before)
                         throw new InvalidOperationException("Изменена копия после отказа загрузки");
                 }
@@ -552,6 +554,10 @@ namespace IslandSurvival.Player
                             throw new InvalidOperationException("Откат подбора при восстановлении мира");
                     }
                 }
+
+                host.ready = true;
+                try { SandboxNetwork.CheckSessionStartup(root, true); }
+                finally { host.ready = false; }
 
                 WriteSnapshot(path, before, true);
                 if (File.Exists(path + ".hash") || host.LoadHostWorld(path, scene) == null)
