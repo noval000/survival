@@ -66,7 +66,7 @@ namespace IslandSurvival.Player
                     var builder = GetComponent<HouseBuilder>();
                     if (builder && builder.HandleTouch(p)) continue;
                     if (inventory && inventory.IsOpen) continue;
-                    if (GatherRect.Contains(p)) { if (attackId < 0) attackId = id; }
+                    if (GatherRect.Contains(p) && (!builder || !builder.Active)) { if (attackId < 0) attackId = id; }
                     else if (JumpRect.Contains(p)) player.Jump();
                     else if (SprintRect.Contains(p) && sprintId < 0) sprintId = id;
                     else if (p.x < Screen.width * .45f && moveId < 0)
@@ -118,7 +118,8 @@ namespace IslandSurvival.Player
             Vector2 knob=center+movement*Radius*.65f;
             Draw(new Rect(knob.x-Radius*.35f,knob.y-Radius*.35f,Radius*.7f,Radius*.7f),"",moveId>=0);
             Draw(JumpRect,"Прыжок",false);
-            Draw(GatherRect,"Удар",attackId>=0);
+            var builder=GetComponent<HouseBuilder>();
+            if(!builder || !builder.Active) Draw(GatherRect,"Удар",attackId>=0);
             Draw(SprintRect,"Бег",sprintId>=0);
         }
         private void Draw(Rect rect,string label,bool pressed)
