@@ -24,6 +24,9 @@ namespace IslandSurvival.Player
         [SerializeField] private GameObject researchTableModel, weaponForgeModel;
         private bool StationSelected => Equipped == ResourceKind.ResearchTable || Equipped == ResourceKind.WeaponForge || Equipped == ResourceKind.WoodenStorage || Equipped == ResourceKind.ClaimCore || Equipped == ResourceKind.Furnace;
         private Rect StationRect => new Rect(Screen.width * .68f, Screen.height * .57f, Cell * 2.2f, Cell * .7f);
+        private bool stationMagnet=true;
+        private Rect MagnetRect=>new Rect(StationRect.x,StationRect.yMax+4,StationRect.width,StationRect.height);
+        private Rect StationRotateRect=>new Rect(StationRect.x,MagnetRect.yMax+4,StationRect.width,StationRect.height);
         private GameObject stationGhost;
         private Material stationGhostMaterial;
         private ResourceKind ghostKind;
@@ -431,6 +434,7 @@ namespace IslandSurvival.Player
             stationGhost.SetActive(true);
             var position = found ? hit.point : ray.GetPoint(3f);
             var rotation = Quaternion.Euler(0, stationYaw, 0);
+            bool snapped=stationMagnet&&found&&hit.normal.y>=.8f&&builder&&builder.SnapStationToWall(ref position,ref rotation,ghostLocalBounds);
             stationGhost.transform.SetPositionAndRotation(position, rotation);
             var delta = position - transform.position; delta.y = 0;
             stationStatus = !found ? "Наведитесь на землю" : hit.normal.y < .8f ? "Неровная поверхность" :
@@ -447,7 +451,7 @@ namespace IslandSurvival.Player
             if (stationStatus == "")
             {
                 var half = ghostLocalBounds.extents;
-                half.x += .08f; half.z += .08f;
+                half.x += snapped?.005f:.08f; half.z += snapped?.005f:.08f;
                 half.y = Mathf.Max(.01f, half.y - .06f);
                 var center = position + rotation * ghostLocalBounds.center + Vector3.up * .06f;
                 Physics.SyncTransforms();
@@ -455,7 +459,7 @@ namespace IslandSurvival.Player
                     stationStatus = "Место занято";
             }
             stationValid = stationStatus == "";
-            if (stationValid) stationStatus = "Можно установить";
+            if (stationValid) stationStatus = snapped?"Привязано к стене":"Можно установить";
             stationGhostMaterial.SetColor("_BaseColor", stationValid ? new Color(.15f,1f,.2f,.45f) : new Color(1f,.15f,.1f,.45f));
         }
         private void PlaceStation()
@@ -788,6 +792,8 @@ namespace IslandSurvival.Player
                     if (SlotRect(i, true).Contains(point)) { SelectSlot(i); return true; }
                 return true;
             }
+            if(!expanded && StationSelected && MagnetRect.Contains(point)){stationMagnet=!stationMagnet;return true;}
+            if(!expanded && StationSelected && StationRotateRect.Contains(point)){stationYaw=(stationYaw+90)%360;return true;}
             if (!expanded && StationSelected && StationRect.Contains(point)) { PlaceStation(); return true; }
             if (!expanded && PickupRect.Contains(point)) { var item = FindDropped(); if (item) { item.Take(this); return true; } }
             return expanded;
@@ -811,6 +817,7 @@ namespace IslandSurvival.Player
             if (!expanded && keyboard.yKey.wasPressedThisFrame) StartSmelt();
             if (keyboard.tabKey.wasPressedThisFrame) { if (expanded && (craftOpen || researchOpen)) { craftOpen=false; researchOpen=false; } else Toggle(); }
             if (keyboard.cKey.wasPressedThisFrame) ToggleCraft();
+            if(!expanded && StationSelected && keyboard.mKey.wasPressedThisFrame)stationMagnet=!stationMagnet;
             if (!expanded && StationSelected && keyboard.rKey.wasPressedThisFrame) stationYaw = (stationYaw + 90f) % 360f;
             if (!expanded && keyboard.oKey.wasPressedThisFrame) OpenStorage(FindStorage());
             if (!expanded && keyboard.pKey.wasPressedThisFrame) PlaceStation();
@@ -839,13 +846,14 @@ namespace IslandSurvival.Player
             DrawLock();
             DrawPicking();
             if (expanded) Tint(new Rect(0,0,Screen.width,Screen.height),new Color(.045f,.06f,.07f,.88f));
-            GUI.Box(ToggleRect, "Инвентарь [Tab]");
-            GUI.Box(CraftToggleRect, "Крафт [C]");
+            DrawMenuTab(ToggleRect,Application.isMobilePlatform?"Инвентарь":"Инвентарь [Tab]",expanded&&!craftOpen&&!researchOpen);
+            DrawMenuTab(CraftToggleRect,Application.isMobilePlatform?"Крафт":"Крафт [C]",craftOpen);
+            if(!expanded)DrawQueueStrip(false);
             if(expanded && researchOpen){DrawResearch();return;}
             if(expanded && craftOpen && !activeStorage){DrawCraftGrid();return;}
             if(!expanded && NearStation(researchStations))GUI.Box(ResearchEntry,"Исследования [N]");
             if (!expanded && FindStorage()) GUI.Box(StorageOpenRect, claimContainers.ContainsKey(FindStorage()) ? "Открыть сердце [O]" : "Открыть ящик [O]");
-            if (!expanded && StationSelected) GUI.Box(StationRect, "Установить [P]\n" + stationStatus);
+            if (!expanded && StationSelected) { GUI.Box(StationRect, "Установить [P]\n" + stationStatus); Tint(MagnetRect,stationMagnet?new Color(.38f,.50f,.28f):new Color(.25f,.30f,.32f)); GUI.Label(MagnetRect,stationMagnet?"Магнит: вкл. [M]":"Магнит: выкл. [M]",ItemText); GUI.Box(StationRotateRect,"Повернуть [R]"); }
             if (!expanded) { var item = FindDropped(); if (item) GUI.Box(PickupRect, $"{ItemCatalog.Get(item.Kind).Name} x{item.Count}\nПоднять [F]"); }
             if (expanded) { GUI.Box(PanelRect, ""); for (int i = 0; i < EquipmentNames.Length; i++) GUI.Box(EquipmentRect(i), EquipmentNames[i] + "\nЗакрыто"); GUI.Box(SplitRect, "Разделить [H]"); GUI.Box(DropRect, "Выбросить [Del]"); GUI.Label(new Rect(PanelRect.x, PanelRect.y - Cell * .5f, Cell * 6, Cell * .5f), inventoryMessage); if (activeStorage) DrawStorage(); }
             for (int i = expanded ? HotbarSize : 0; i < (expanded ? Capacity : HotbarSize); i++)
