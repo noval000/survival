@@ -5,6 +5,9 @@ namespace IslandSurvival.Player
     {
         public float Health=100,Hunger=100,Thirst=100,Stamina=100;
         private bool exhausted;
+        private static float Valid(float v,float min=0)=>float.IsNaN(v)||float.IsInfinity(v)?100:Mathf.Clamp(v,min,100);
+        public void Restore(float health,float hunger,float thirst,float stamina){Health=Valid(health,1);Hunger=Valid(hunger);Thirst=Valid(thirst);Stamina=Valid(stamina);exhausted=Stamina<25;}
+        public void Nourish(float food,float water,float healing){Hunger=Valid(Hunger+food);Thirst=Valid(Thirst+water);Health=Valid(Health+healing,1);}
         public bool CanSprint=>!exhausted&&Stamina>0;
         public void TickMovement(bool sprint,bool jump)
         {
@@ -16,7 +19,7 @@ namespace IslandSurvival.Player
         }
         private void Update()
         {
-            if(GamePause.Paused)return;
+            if(GamePause.Paused||!GetComponent<PlayerInventory>().SaveReady)return;
             Hunger=Mathf.Max(0,Hunger-Time.deltaTime*.035f);
             Thirst=Mathf.Max(0,Thirst-Time.deltaTime*.055f);
             if(Hunger<=0||Thirst<=0)Health=Mathf.Max(1,Health-Time.deltaTime*.5f);
