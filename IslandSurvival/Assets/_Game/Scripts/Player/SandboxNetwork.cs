@@ -15,6 +15,34 @@ namespace IslandSurvival.Player
         private float next;
         private readonly Dictionary<ulong,GameObject> peers=new();
         private bool registered;
+        private float nextInitialSync;
+        public bool InitialSyncReady=>RequestedMode!=2||(worldReady&&resourceBaseline!=null&&dropBaseline!=null&&stationBaseline!=null);
+        private void TickInitialSync()
+        {
+            if(net.IsServer||InitialSyncReady||Time.unscaledTime<nextInitialSync)return;
+            nextInitialSync=Time.unscaledTime+2f;
+            byte missing=0;
+            if(!worldReady)missing|=1;
+            if(resourceBaseline==null)missing|=2;
+            if(dropBaseline==null)missing|=4;
+            if(stationBaseline==null)missing|=8;
+            using var writer=new FastBufferWriter(8,Allocator.Temp);
+            writer.WriteValueSafe(missing);
+            net.CustomMessagingManager.SendNamedMessage("sandbox.initialSync",NetworkManager.ServerClientId,writer,NetworkDelivery.ReliableSequenced);
+        }
+        private void ReceiveInitialSync(ulong sender,FastBufferReader reader)
+        {
+            if(!net.IsServer||sender==net.LocalClientId||!net.ConnectedClients.ContainsKey(sender))return;
+            reader.ReadValueSafe(out byte missing);
+            if(!builder)builder=GetComponent<HouseBuilder>();
+            if(!resources)resources=GetComponent<ResourcePersistence>();
+            if(!drops)drops=GetComponent<DropPersistence>();
+            if(!stationInventory)stationInventory=GetComponent<PlayerInventory>();
+            if((missing&1)!=0&&builder)SendWorld("sandbox.world",sender,builder.NetworkBuildings());
+            if((missing&2)!=0&&resources)SendWorld("sandbox.resources",sender,resources.NetworkResources());
+            if((missing&4)!=0&&drops)SendWorld("sandbox.drops",sender,drops.NetworkDrops());
+            if((missing&8)!=0&&stationInventory)SendWorld("sandbox.stations",sender,stationInventory.NetworkStations());
+        }
         private float nextAtmosphere;
         private void TickAtmosphere()
         {
@@ -332,6 +360,7 @@ namespace IslandSurvival.Player
         }
         private void SendWorld(string name,ulong target,string json)
         {
+            if(string.IsNullOrEmpty(json))return;
             int bytes=System.Text.Encoding.UTF8.GetByteCount(json);
             if(bytes>120000)return;
             using var writer=new FastBufferWriter(bytes*2+32,Allocator.Temp);
@@ -346,10 +375,12 @@ namespace IslandSurvival.Player
         }
         private void ReceiveWorld(ulong sender,FastBufferReader reader)
         {
-            if(net.IsServer||sender!=NetworkManager.ServerClientId||!builder)return;
+            if(net.IsServer||sender!=NetworkManager.ServerClientId)return;
+            if(!builder)builder=GetComponent<HouseBuilder>();
+            if(!builder||builder.NetworkBuildings()==null)return;
             reader.ReadValueSafe(out string json);
-            builder.ApplyNetworkBuildings(json);
-            baseline=builder.NetworkBuildings();worldReady=baseline!=null;
+            try{builder.ApplyNetworkBuildings(json);baseline=builder.NetworkBuildings();worldReady=baseline!=null;}
+            catch(System.Exception e){Debug.LogWarning("LAN world: "+e.Message);}
         }
         private void ReceiveDelta(ulong sender,FastBufferReader reader)
         {
@@ -461,6 +492,7 @@ namespace IslandSurvival.Player
                 net.OnClientDisconnectCallback+=PeerDisconnected;
                 net.CustomMessagingManager.RegisterNamedMessageHandler("sandbox.melee",ReceiveMelee);
                 net.CustomMessagingManager.RegisterNamedMessageHandler("sandbox.clock",ReceiveClock);
+                net.CustomMessagingManager.RegisterNamedMessageHandler("sandbox.initialSync",ReceiveInitialSync);
                 net.OnClientConnectedCallback+=ClientJoined;
                 registered=true;
             }
@@ -504,6 +536,7 @@ namespace IslandSurvival.Player
             TickDrops();
             TickStations();
             TickAtmosphere();
+            TickInitialSync();
             if(net.IsServer)Broadcast(net.LocalClientId,transform.position,transform.rotation);
             else
             {
@@ -520,6 +553,7 @@ namespace IslandSurvival.Player
             if(mapOpen)DrawMap();
             GUILayout.BeginArea(new Rect(Screen.width*.35f,8,Screen.width*.3f,150),GUI.skin.box);
             GUILayout.Label(net.IsConnectedClient?"LAN: подключено":net.IsListening?"LAN: подключение":"LAN: нет соединения");
+            if(!InitialSyncReady)GUILayout.Label("Загрузка состояния острова…");
             GUILayout.Label("Вы: "+Square(transform.position));
             foreach(var p in peers)if(p.Value)GUILayout.Label("Игрок "+p.Key+": "+Square(p.Value.transform.position)+" • "+Mathf.RoundToInt(Vector3.Distance(transform.position,p.Value.transform.position))+" м");
             GUILayout.EndArea();
