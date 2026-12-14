@@ -11,7 +11,7 @@ namespace IslandSurvival.Player
 {
     public sealed class DropPersistence : MonoBehaviour
     {
-        [Serializable] private class Entry {public ResourceKind kind;public int count,durability;public Vector3 position;public Quaternion rotation;}
+        [Serializable] private class Entry {public ResourceKind kind;public int count,durability;public long expiresAt;public Vector3 position;public Quaternion rotation;}
         [Serializable] private class State {public string scene;public List<Entry> drops=new List<Entry>();}
         [Serializable] private class Snapshot {public long revision;public State payload;}
         private bool ready,busy,remote;
@@ -50,7 +50,8 @@ namespace IslandSurvival.Player
                 foreach(var e in state.drops)
                 {
                     if(e==null||!Enum.IsDefined(typeof(ResourceKind),e.kind)||e.count<=0||e.count>1000||float.IsNaN(e.position.sqrMagnitude)||float.IsInfinity(e.position.sqrMagnitude))continue;
-                    var item=DroppedItem.Spawn(e.position,e.kind,e.count,e.durability);
+                    if(e.expiresAt>0&&e.expiresAt<=DateTimeOffset.UtcNow.ToUnixTimeSeconds())continue;
+                    var item=DroppedItem.Spawn(e.position,e.kind,e.count,e.durability,e.expiresAt);
                     item.transform.rotation=e.rotation;
                 }
             }
@@ -60,8 +61,8 @@ namespace IslandSurvival.Player
         {
             var state=new State{scene=gameObject.scene.name};
             foreach(var item in FindObjectsByType<DroppedItem>(FindObjectsSortMode.None))
-                if(item.gameObject.scene==gameObject.scene&&item.Count>0)
-                    state.drops.Add(new Entry{kind=item.Kind,count=item.Count,durability=item.Durability,position=item.transform.position,rotation=item.transform.rotation});
+                if(item.gameObject.scene==gameObject.scene&&item.Count>0&&!item.Expired)
+                    state.drops.Add(new Entry{kind=item.Kind,count=item.Count,durability=item.Durability,expiresAt=item.ExpiresAt,position=item.transform.position,rotation=item.transform.rotation});
             state.drops.Sort((a,b)=>{int x=a.position.x.CompareTo(b.position.x);if(x!=0)return x;int y=a.position.y.CompareTo(b.position.y);return y!=0?y:a.position.z.CompareTo(b.position.z);});
             return JsonUtility.ToJson(state);
         }
