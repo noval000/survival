@@ -490,17 +490,24 @@ namespace IslandSurvival.Player
         {
             if(net.IsServer||sender!=NetworkManager.ServerClientId)return;
             reader.ReadValueSafe(out string json);
-            if(!resources)resources=GetComponent<ResourcePersistence>();
-            if(!resources||!resources.Ready)return;
-            try{resources.ApplyNetworkResources(json,false);resourceBaseline=resources.NetworkResources();}
+            AcceptResourceSnapshot(json);
+        }
+        private void AcceptResourceSnapshot(string json)
+        {
+            if (!resources) resources = GetComponent<ResourcePersistence>();
+            try
+            {
+                if (resources && resources.ApplyNetworkResources(json, false))
+                    resourceBaseline = resources.NetworkResources();
+            }
             catch(System.Exception e){Debug.LogWarning("LAN resources: "+e.Message);}
         }
         private void ReceiveResourceChanges(ulong sender,FastBufferReader reader)
         {
             if(!net.IsServer)return;
             reader.ReadValueSafe(out string json);
-            if(json.Length>120000||!resources||!resources.Ready)return;
-            try{resources.ApplyNetworkResources(json,true);PublishResources();}
+            if (!resources) return;
+            try { if (resources.ApplyNetworkResources(json, true)) PublishResources(); }
             catch(System.Exception e){Debug.LogWarning("LAN resources: "+e.Message);}
         }
         private void PublishResources()
@@ -724,6 +731,7 @@ namespace IslandSurvival.Player
                 try
                 {
                     nodes.CheckResourceLoad();
+                    CheckResourceSync(root, nodes);
                     CheckAdmission(root, "профиль и станции");
                     var profile = new GameObject("Проверка допуска профиля LAN");
                     profile.SetActive(false); // Avoid Awake and access to the real save.
@@ -733,6 +741,30 @@ namespace IslandSurvival.Player
                 finally { DestroyImmediate(nodes); }
             }
             finally { DestroyImmediate(houses); }
+        }
+
+        private static void CheckResourceSync(GameObject root, ResourcePersistence store)
+        {
+            var client = root.AddComponent<SandboxNetwork>();
+            try
+            {
+                client.worldReady = true;
+                client.dropBaseline = client.stationBaseline = "{}";
+                store.CheckResourceSnapshots((json, accepted) =>
+                {
+                    string previous = client.resourceBaseline;
+                    client.AcceptResourceSnapshot(json);
+                    if (client.resourceBaseline != (accepted ? store.NetworkResources() : previous) ||
+                        client.MissingInitialState() != (accepted ? 0 : 2))
+                        throw new System.InvalidOperationException("Ошибка повторного запроса ресурсов LAN");
+                    if (!accepted) return;
+                    previous = client.resourceBaseline;
+                    client.AcceptResourceSnapshot("{}");
+                    if (client.resourceBaseline != previous || client.MissingInitialState() != 0)
+                        throw new System.InvalidOperationException("Потерян принятый снимок ресурсов LAN");
+                });
+            }
+            finally { DestroyImmediate(client); }
         }
 
         internal static void CheckWorldChanges(GameObject root)

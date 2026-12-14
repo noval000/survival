@@ -79,19 +79,86 @@ namespace IslandSurvival.Player
         private void RestoreHostResources(string json)
         {
             if (json == null) { RestoreResources(null); return; }
+            RestoreResources(ReadResources(json, false));
+        }
+
+        private State ReadResources(string json, bool network)
+        {
             var state = new State();
             JsonUtility.FromJsonOverwrite(json, state);
             if (state.scene != gameObject.scene.name || state.nodes == null)
                 throw new InvalidDataException("Несовместимое сохранение ресурсов");
             var seen = new HashSet<string>();
             foreach (var entry in state.nodes)
+            {
                 if (entry == null || string.IsNullOrWhiteSpace(entry.id) || !seen.Add(entry.id) ||
                     entry.remaining < 0 || entry.respawnAt < 0)
                     throw new InvalidDataException("Повреждённая или повторная запись ресурса");
-            RestoreResources(state);
+                // Старые файлы могут содержать узлы из предыдущей версии острова.
+                if (network && (!nodes.TryGetValue(entry.id, out var node) || !node ||
+                    entry.remaining > initial[entry.id] || (entry.remaining == 0) != (entry.respawnAt > 0)))
+                    throw new InvalidDataException("Несовместимый узел ресурсов LAN");
+            }
+            return state;
         }
 
 #if UNITY_EDITOR
+        internal void CheckResourceSnapshots(Action<string, bool> receive)
+        {
+            var obj = new GameObject("Проверка ресурсов LAN");
+            try
+            {
+                var node = obj.AddComponent<ResourceNode>();
+                node.Configure(ResourceKind.Wood, 3);
+                nodes.Add("test", node);
+                initial.Add("test", 5);
+                var first = new Entry { id = "test", remaining = 1 };
+                var state = new State { scene = gameObject.scene.name, nodes = new List<Entry> { first } };
+                void Reject(string json)
+                {
+                    receive(json, false);
+                    if (ApplyNetworkResources(json, true) || node.Remaining != 3 || node.RespawnAt != 0)
+                        throw new InvalidOperationException("Отказ LAN изменил ресурс");
+                }
+                Reject(null);
+                Reject("{");
+                Reject("{}");
+                Reject(JsonUtility.ToJson(state).Insert(1, "\"padding\":\"" + new string('я', 60000) + "\","));
+                state.scene += "-other";
+                Reject(JsonUtility.ToJson(state));
+                state.scene = gameObject.scene.name;
+                state.nodes.Add(first);
+                Reject(JsonUtility.ToJson(state));
+                state.nodes[1] = new Entry { id = "unknown", remaining = 2 };
+                Reject(JsonUtility.ToJson(state));
+                state.nodes.RemoveAt(1);
+                foreach (int value in new[] { -1, 6, 0 })
+                {
+                    first.remaining = value;
+                    Reject(JsonUtility.ToJson(state));
+                }
+                first.respawnAt = -1;
+                Reject(JsonUtility.ToJson(state));
+                first.respawnAt = 123;
+                receive(JsonUtility.ToJson(state), true);
+                if (node.Remaining != 0 || node.RespawnAt != 123 || obj.activeSelf)
+                    throw new InvalidOperationException("Не восстановлено истощение ресурса");
+                first.respawnAt = 456;
+                if (!ApplyNetworkResources(JsonUtility.ToJson(state), true) || node.RespawnAt != 123)
+                    throw new InvalidOperationException("Повтор изменил срок восстановления на хосте");
+                state.nodes.Clear();
+                receive(JsonUtility.ToJson(state), true);
+                if (node.Remaining != 5 || node.RespawnAt != 0 || !obj.activeSelf)
+                    throw new InvalidOperationException("Пустой снимок не восстановил ресурс");
+            }
+            finally
+            {
+                nodes.Remove("test");
+                initial.Remove("test");
+                DestroyImmediate(obj);
+            }
+        }
+
         internal void CheckResourceLoad()
         {
             var entry = new Entry { id = "test", remaining = 1 };
@@ -114,15 +181,26 @@ namespace IslandSurvival.Player
         }
 #endif
         public string NetworkResources()=>ready?Capture():null;
-        public void ApplyNetworkResources(string json,bool merge)
+        public bool ApplyNetworkResources(string json, bool merge)
         {
-            if(!ready)return;
-            var state=JsonUtility.FromJson<State>(json);
-            if(state?.nodes==null||state.scene!=gameObject.scene.name)return;
-            if(!merge)foreach(var pair in nodes)if(pair.Value)pair.Value.RestoreRemaining(initial[pair.Key]);
-            foreach(var e in state.nodes)if(e!=null&&e.id!=null&&nodes.TryGetValue(e.id,out var node)&&node)
-                node.RestoreRemaining(Mathf.Clamp(merge?Mathf.Min(node.Remaining,e.remaining):e.remaining,0,initial[e.id]),e.respawnAt);
+            if (!ready || !SandboxNetwork.FitsWorldMessage(json)) return false;
+            State state;
+            try { state = ReadResources(json, true); }
+            catch (ArgumentException) { return false; }
+            catch (InvalidDataException) { return false; }
+
+            if (!merge)
+                foreach (var pair in nodes)
+                    if (pair.Value) pair.Value.RestoreRemaining(initial[pair.Key]);
+            foreach (var entry in state.nodes)
+            {
+                var node = nodes[entry.id];
+                if (merge && node.Remaining <= entry.remaining) continue;
+                node.RestoreRemaining(entry.remaining, entry.respawnAt);
+            }
+            return true;
         }
+
         private string Capture()
         {
             var state=new State{scene=gameObject.scene.name,nodes=new List<Entry>()};
