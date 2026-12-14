@@ -95,18 +95,20 @@ namespace IslandSurvival.Player
             return result;
         }
         public string NetworkStations()=>saveReady?JsonUtility.ToJson(new StationWorld{stations=CaptureStations()}):null;
+        private const int MaxStationChanges = 100;
         public string StationChanges(string before,string after)
         {
             var old=StationIndex(before);var current=StationIndex(after);var delta=new StationDelta();
             foreach(var p in current)if(!old.TryGetValue(p.Key,out var r)||JsonUtility.ToJson(r)!=JsonUtility.ToJson(p.Value))delta.upserts.Add(p.Value);
             foreach(var p in old)if(!current.ContainsKey(p.Key))delta.removals.Add(p.Key);
-            return delta.upserts.Count+delta.removals.Count==0?null:JsonUtility.ToJson(delta);
+            int count = delta.upserts.Count + delta.removals.Count;
+            return count == 0 || count > MaxStationChanges ? null : JsonUtility.ToJson(delta);
         }
         public void ApplyStationChanges(string json)
         {
             if(!saveReady)return;
             var delta=JsonUtility.FromJson<StationDelta>(json);
-            if(delta?.upserts==null||delta.removals==null||delta.upserts.Count+delta.removals.Count>100)return;
+            if(delta?.upserts==null||delta.removals==null||delta.upserts.Count+delta.removals.Count>MaxStationChanges)return;
             var state=StationIndex(NetworkStations());
             foreach(var key in delta.removals)if(key!=null)state.Remove(key);
             foreach(var r in delta.upserts)if(r!=null)state[StationKey(r)]=r;

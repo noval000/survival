@@ -300,9 +300,15 @@ namespace IslandSurvival.Player
             var current=stationInventory.NetworkStations();
             if(current==null)return;
             if(net.IsServer){if(current!=stationBaseline)PublishStations();return;}
+            SendStationChanges(current);
+        }
+
+        private void SendStationChanges(string current)
+        {
             if(stationBaseline==null||current==stationBaseline)return;
             var delta=stationInventory.StationChanges(stationBaseline,current);
-            if(delta!=null){SendWorld("sandbox.stationDelta",NetworkManager.ServerClientId,delta);stationBaseline=current;}
+            if (SendWorld("sandbox.stationDelta", NetworkManager.ServerClientId, delta))
+                stationBaseline = current;
         }
         private DropPersistence drops;
         private string dropBaseline;
@@ -534,14 +540,25 @@ namespace IslandSurvival.Player
             !string.IsNullOrEmpty(json) && json.Length <= MaxWorldBytes &&
             System.Text.Encoding.UTF8.GetByteCount(json) <= MaxWorldBytes;
 
-        private void SendWorld(string name,ulong target,string json)
+#if UNITY_EDITOR
+        private System.Action<string, ulong, string> captureWorldMessage;
+#endif
+        // Success means local dispatch only. The host may still reject the change.
+        private bool SendWorld(string name, ulong target, string json)
         {
-            if(string.IsNullOrEmpty(json))return;
-            int bytes=System.Text.Encoding.UTF8.GetByteCount(json);
-            if(bytes>MaxWorldBytes)return;
-            using var writer=new FastBufferWriter(bytes*2+32,Allocator.Temp);
+            if (!FitsWorldMessage(json)) return false;
+            using var writer = new FastBufferWriter(json.Length * 2 + 32, Allocator.Temp);
             writer.WriteValueSafe(json);
-            net.CustomMessagingManager.SendNamedMessage(name,target,writer,NetworkDelivery.ReliableFragmentedSequenced);
+#if UNITY_EDITOR
+            if (captureWorldMessage != null)
+            {
+                captureWorldMessage(name, target, json);
+                return true;
+            }
+#endif
+            if (!net || !net.IsListening || net.CustomMessagingManager == null) return false;
+            net.CustomMessagingManager.SendNamedMessage(name, target, writer, NetworkDelivery.ReliableFragmentedSequenced);
+            return true;
         }
         private void PublishWorld()
         {
@@ -741,6 +758,36 @@ namespace IslandSurvival.Player
                 client.AcceptStationSnapshot("{}");
                 if (client.stationBaseline != accepted || client.MissingInitialState() != 0)
                     throw new System.InvalidOperationException("Потерян принятый снимок станций");
+
+                int sent = 0;
+                string payload = null;
+                client.captureWorldMessage = (name, target, json) =>
+                {
+                    if (name != "sandbox.stationDelta" || target != NetworkManager.ServerClientId)
+                        throw new System.InvalidOperationException("Неверный адрес дельты станций");
+                    sent++;
+                    payload = json;
+                };
+                string large = "{\"stations\":[" + records[0].Substring(0, records[0].Length - 1) + ",\"access\":{\"owner\":\"" +
+                    new string('я', MaxWorldBytes / 2) + "\"}}]}";
+                string oversized = inventory.StationChanges(accepted, large);
+                if (string.IsNullOrEmpty(oversized) || FitsWorldMessage(oversized))
+                    throw new System.InvalidOperationException("Не создана большая дельта станций");
+                client.SendStationChanges(large);
+                string Batch(int count) => "{\"stations\":[" + string.Join(",", records, 0, count) + "]}";
+                if (inventory.StationChanges(accepted, Batch(100)) == null ||
+                    inventory.StationChanges(accepted, Batch(101)) != null)
+                    throw new System.InvalidOperationException("Неверный предел числа изменений станций");
+                client.SendStationChanges(Batch(101));
+                if (sent != 0 || client.stationBaseline != accepted)
+                    throw new System.InvalidOperationException("Отказ отправки изменил снимок станций");
+
+                string reduced = "{\"stations\":[" + records[0] + "]}";
+                client.SendStationChanges(reduced);
+                client.SendStationChanges(reduced);
+                if (sent != 1 || payload != inventory.StationChanges(accepted, reduced) ||
+                    client.stationBaseline != reduced)
+                    throw new System.InvalidOperationException("Ошибка повтора дельты станций");
             }
             finally { DestroyImmediate(client); }
         }
