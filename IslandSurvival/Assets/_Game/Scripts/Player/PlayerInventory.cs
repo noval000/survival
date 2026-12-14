@@ -835,7 +835,7 @@ namespace IslandSurvival.Player
             if(GamePause.Paused)return;
             RefreshStationGhost();
             TickCraft();
-            TickSmelt();
+            if (SandboxNetwork.RequestedMode != 2) TickSmelt();
             TickPicking();
             TickUpkeep();
             TickSave();
