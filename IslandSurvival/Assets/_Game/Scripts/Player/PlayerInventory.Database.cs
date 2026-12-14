@@ -16,7 +16,8 @@ namespace IslandSurvival.Player
         [SerializeField] private string databaseToken = "local-survival-test";
         private bool databaseReady, databaseBusy;
         private long databaseRevision;
-        private string DatabaseEndpoint => databaseUrl.TrimEnd('/') + "/v1/saves/" +
+        private bool Authenticated => IslandSurvival.UI.LocalSession.Active;
+        private string DatabaseEndpoint => Authenticated ? databaseUrl.TrimEnd('/') + "/v2/saves/" + UnityWebRequest.EscapeURL(databaseWorld) + "/player" : databaseUrl.TrimEnd('/') + "/v1/saves/" +
             UnityWebRequest.EscapeURL(databaseWorld) + "/" +
             UnityWebRequest.EscapeURL(databasePlayer) + "/player";
 
@@ -33,7 +34,8 @@ namespace IslandSurvival.Player
             using (var request = UnityWebRequest.Get(DatabaseEndpoint))
             {
                 request.timeout = 5;
-                request.SetRequestHeader("X-Dev-Token", databaseToken);
+                if(Authenticated)request.SetRequestHeader("Authorization","Bearer "+IslandSurvival.UI.LocalSession.Token);
+                else request.SetRequestHeader("X-Dev-Token", databaseToken);
                 yield return request.SendWebRequest();
                 if (request.result == UnityWebRequest.Result.Success)
                 {
@@ -80,7 +82,8 @@ namespace IslandSurvival.Player
                 request.uploadHandler = new UploadHandlerRaw(Encoding.UTF8.GetBytes(body));
                 request.downloadHandler = new DownloadHandlerBuffer();
                 request.SetRequestHeader("Content-Type", "application/json");
-                request.SetRequestHeader("X-Dev-Token", databaseToken);
+                if(Authenticated)request.SetRequestHeader("Authorization","Bearer "+IslandSurvival.UI.LocalSession.Token);
+                else request.SetRequestHeader("X-Dev-Token", databaseToken);
                 request.timeout = 5;
                 yield return request.SendWebRequest();
                 if (request.result == UnityWebRequest.Result.Success)
