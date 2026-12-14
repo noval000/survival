@@ -84,13 +84,17 @@ namespace IslandSurvival.Player
                     ? ProfileSource.Remote : ProfileSource.Conflict;
             }
             long revision = remote?.revision ?? 0;
-            if (local.profileRevision == revision) return ProfileSource.Local;
+            if (local.profileRevision == revision)
+                return remote == null || PreservesPickups(remote.payload.pickups, local.pickups)
+                    ? ProfileSource.Local : ProfileSource.Conflict;
             if (local.profileRevision > revision) return ProfileSource.Conflict;
             // Old v1 files have no baseline. Preserve differing local receipts.
             bool dirty = string.IsNullOrEmpty(local.syncedPickups)
                 ? local.pickups?.Count > 0 && PickupStamp(local) != PickupStamp(remote.payload)
                 : PickupStamp(local) != local.syncedPickups;
-            return dirty ? ProfileSource.Conflict : ProfileSource.Remote;
+            // A clean baseline only proves that this device has no unsent pickups.
+            return !dirty && PreservesPickups(local.pickups, remote.payload.pickups)
+                ? ProfileSource.Remote : ProfileSource.Conflict;
         }
 
 #if UNITY_EDITOR
@@ -111,6 +115,7 @@ namespace IslandSurvival.Player
             CheckBackupRecovery(before, after);
             CheckBackupSettlement(after);
             CheckOwnWriteRecovery(before, after);
+            CheckOtherWriteRecovery(before, after);
             Expect(ProfileSource.Conflict); // Legacy v1 with a different receipt.
             AcceptProfile(7, pending);
             StampProfile(pending);
@@ -130,7 +135,7 @@ namespace IslandSurvival.Player
                 throw new InvalidOperationException("Потеря ревизии при отсутствии профиля");
             AcceptProfile(8, granted);
             StampProfile(granted);
-            Expect(ProfileSource.Remote);
+            Expect(ProfileSource.Conflict); // A clean grant cannot revert to a pending request.
             granted.profileRevision = 0;
             if (ChooseProfile(granted, null) != ProfileSource.Local)
                 throw new InvalidOperationException("Создание профиля");
@@ -181,6 +186,59 @@ namespace IslandSurvival.Player
             if (!receipt.Settle(receipt.Sequence, receipt.Count))
                 throw new InvalidOperationException("Подтверждение полного остатка");
             ValidateInventory(data);
+        }
+
+        private void CheckOtherWriteRecovery(string before, string after)
+        {
+            void Expect(SaveData local, SaveData payload, long revision, ProfileSource expected)
+            {
+                local.profileRevision = 7;
+                local.profileAttempt = "local";
+                local.syncedPickups = PickupStamp(local);
+                payload.profileAttempt = "other";
+                payload.profileRevision = revision - 1;
+                var disk = ReadProfile(path => JsonUtility.ToJson(local), "main", out bool backup);
+                var remote = ParseDatabaseProfile(JsonUtility.ToJson(
+                    new DatabaseSnapshot { revision = revision, payload = payload }));
+                if (backup || ChooseProfile(disk, remote) != expected)
+                    throw new InvalidOperationException($"Ошибка выбора профиля другого устройства, ревизия {revision}, ожидалось {expected}");
+            }
+
+            var pending = JsonUtility.FromJson<SaveData>(before);
+            var open = JsonUtility.FromJson<SaveData>(after);
+            Expect(pending, open, 8, ProfileSource.Remote);
+            Expect(open, pending, 9, ProfileSource.Conflict);
+            Expect(pending, open, 7, ProfileSource.Conflict);
+            Expect(open, pending, 7, ProfileSource.Local);
+            foreach (int amount in new[] { 0, 2, 4 })
+            {
+                open.pickups[0].RecordOverflow(amount);
+                var closed = JsonUtility.FromJson<SaveData>(JsonUtility.ToJson(open));
+                var receipt = closed.pickups[0];
+                if (!receipt.Settle(receipt.Sequence, amount))
+                    throw new InvalidOperationException("Ошибка подготовки подтверждения возврата");
+                Expect(open, closed, 9, ProfileSource.Remote);
+                Expect(closed, open, 8, ProfileSource.Conflict);
+                Expect(open, closed, 7, ProfileSource.Conflict);
+                Expect(closed, open, 7, ProfileSource.Local);
+                open.pickups[0].RecordOverflow(amount == 0 ? 1 : 0);
+                Expect(open, closed, 8, ProfileSource.Conflict);
+            }
+
+            var multiple = JsonUtility.FromJson<SaveData>(after);
+            var second = new PickupTransaction(43, "second");
+            if (!second.Begin(1, Guid.NewGuid().ToString("N"), open.pickups[0].Kind, 4))
+                throw new InvalidOperationException("Ошибка подготовки второго адреса");
+            multiple.pickups.Add(second);
+            var single = JsonUtility.FromJson<SaveData>(after);
+            Expect(multiple, single, 8, ProfileSource.Conflict);
+            Expect(single, multiple, 8, ProfileSource.Remote);
+            Expect(single, multiple, 7, ProfileSource.Conflict);
+            if (!single.pickups[0].Begin(2, Guid.NewGuid().ToString("N"), second.Kind, 4))
+                throw new InvalidOperationException("Ошибка подготовки следующего запроса");
+            Expect(single, pending, 9, ProfileSource.Conflict);
+            Expect(pending, single, 9, ProfileSource.Remote);
+            Expect(multiple, single, 9, ProfileSource.Conflict);
         }
 
         private void CheckOwnWriteRecovery(string before, string after)
