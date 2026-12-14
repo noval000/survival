@@ -544,13 +544,15 @@ namespace IslandSurvival.Player
         private static string Key(PieceState p) => BuildingKey(p.kind, p.rotation, p.position);
         internal static string BuildingKey(int kind, int rotation, Vector3 position) =>
             System.FormattableString.Invariant($"{kind}:{rotation}:{position.x:F2}:{position.y:F2}:{position.z:F2}");
-        private static bool TryIndexBuildings(string json, out Dictionary<string, PieceState> index)
+        private static bool TryIndexBuildings(string json, out Dictionary<string, PieceState> index,
+            bool enforceSnapshotLimits = false)
         {
             index = null;
-            if (string.IsNullOrEmpty(json)) return false;
+            if (enforceSnapshotLimits ? !FitsWorldMessage(json) : string.IsNullOrEmpty(json)) return false;
             var state = new WorldState { version = 0, pieces = null };
             JsonUtility.FromJsonOverwrite(json, state);
-            if (state.version != 2 || state.pieces == null) return false;
+            if (state.version != 2 || state.pieces == null ||
+                (enforceSnapshotLimits && state.pieces.Count > HouseBuilder.MaxNetworkBuildings)) return false;
 
             // Distinct positions can share a key after rounding to centimetres.
             var result = new Dictionary<string, PieceState>(state.pieces.Count);
@@ -676,7 +678,8 @@ namespace IslandSurvival.Player
         private void SendBuildingChanges(string current)
         {
             if (!worldReady || baseline == null || current == baseline) return;
-            if (!TryIndexBuildings(baseline, out var old) || !TryIndexBuildings(current, out var now)) return;
+            if (!TryIndexBuildings(current, out var now, enforceSnapshotLimits: true) ||
+                !TryIndexBuildings(baseline, out var old)) return;
             var delta = new WorldDelta();
             foreach(var p in now)if(!old.TryGetValue(p.Key,out var previous)||JsonUtility.ToJson(previous)!=JsonUtility.ToJson(p.Value))delta.upserts.Add(p.Value);
             foreach(var p in old)if(!now.ContainsKey(p.Key))delta.removals.Add(p.Key);
@@ -802,6 +805,50 @@ namespace IslandSurvival.Player
             finally { DestroyImmediate(houses); }
         }
 
+        private static string CompactBuildingSnapshot(out string excess)
+        {
+            // Compact records isolate the count limit from the byte limit.
+            var records = new System.Text.StringBuilder("{\"version\":2,\"pieces\":[");
+            for (int i = 0; i < HouseBuilder.MaxNetworkBuildings; i++)
+                records.Append("{\"health\":1,\"position\":{\"x\":").Append(i).Append("}},");
+            excess = records.ToString() + "{\"health\":1,\"position\":{\"x\":-1}}]}";
+            records.Length--;
+            return records.Append("]}").ToString();
+        }
+
+        private void CheckClientWorldLimits()
+        {
+            string boundary = CompactBuildingSnapshot(out string excess);
+            // Only the first building differs from the accepted snapshot.
+            int health = boundary.IndexOf("\"health\":1", System.StringComparison.Ordinal) + "\"health\":".Length;
+            string initial = boundary.Remove(health, 1).Insert(health, "2");
+            string prefix = boundary.Substring(0, boundary.Length - 1) + ",\"note\":\"";
+            const string suffix = "\"}";
+            int padding = MaxWorldBytes - prefix.Length - suffix.Length;
+            string padded = prefix + new string('я', padding / 2) + new string(' ', padding % 2);
+            string reduced = padded + suffix;
+            string oversized = padded + "a" + suffix;
+            baseline = initial;
+            int sent = 0;
+            captureWorldMessage = (name, target, json) =>
+            {
+                var delta = JsonUtility.FromJson<WorldDelta>(json);
+                if (name != "sandbox.delta" || target != NetworkManager.ServerClientId ||
+                    delta.removals.Count != 0 || delta.upserts.Count != 1 ||
+                    delta.upserts[0].position != Vector3.zero || delta.upserts[0].health != 1)
+                    throw new System.InvalidOperationException("Неверная дельта после уменьшения мира LAN");
+                sent++;
+            };
+            SendBuildingChanges(excess);
+            SendBuildingChanges(oversized);
+            if (sent != 0 || baseline != initial || !worldReady)
+                throw new System.InvalidOperationException("Превышение лимита изменило снимок клиента LAN");
+            SendBuildingChanges(reduced);
+            SendBuildingChanges(reduced);
+            if (sent != 1 || baseline != reduced || !worldReady)
+                throw new System.InvalidOperationException("Ошибка повтора на границе лимитов мира LAN");
+        }
+
         private void CheckWorldLimits(string empty)
         {
             // Keep the JSON valid and shorter than the character limit on both sides of the byte boundary.
@@ -817,13 +864,7 @@ namespace IslandSurvival.Player
             if (!TryPrepareWorld(boundary) || baseline != boundary || !worldReady)
                 throw new System.InvalidOperationException("Отклонён снимок LAN на границе лимита байтов");
 
-            // Compact records isolate the count limit from the byte limit.
-            var records = new System.Text.StringBuilder("{\"version\":2,\"pieces\":[");
-            for (int i = 0; i < HouseBuilder.MaxNetworkBuildings; i++)
-                records.Append("{\"health\":1,\"position\":{\"x\":").Append(i).Append("}},");
-            string excess = records.ToString() + "{\"health\":1,\"position\":{\"x\":-1}}]}";
-            records.Length--;
-            string reduced = records.Append("]}").ToString();
+            string reduced = CompactBuildingSnapshot(out string excess);
             if (!FitsWorldMessage(excess) || TryPrepareWorld(excess) || TryPrepareWorld(oversized) ||
                 baseline != boundary || !worldReady)
                 throw new System.InvalidOperationException("Превышение лимита заменило снимок хоста LAN");
@@ -974,6 +1015,7 @@ namespace IslandSurvival.Player
                 }
                 if (resourcesSent != 1 || buildingsSent != 1 || client.resourceBaseline != changed || client.baseline != reduced)
                     throw new System.InvalidOperationException("Ошибка повтора изменений мира");
+                client.CheckClientWorldLimits();
             }
             finally { DestroyImmediate(client); }
         }
