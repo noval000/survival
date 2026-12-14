@@ -34,15 +34,20 @@ namespace IslandSurvival.Player
         }
         private float nextInitialSync;
         public bool InitialSyncReady=>RequestedMode==1 ? registered && net && net.IsListening && HostLoadFailure == null : RequestedMode!=2||(net&&net.IsConnectedClient&&worldReady&&resourceBaseline!=null&&dropBaseline!=null&&stationBaseline!=null);
-        private void TickInitialSync()
+        private byte MissingInitialState()
         {
-            if(net.IsServer||InitialSyncReady||Time.unscaledTime<nextInitialSync)return;
-            nextInitialSync=Time.unscaledTime+2f;
             byte missing=0;
             if(!worldReady)missing|=1;
             if(resourceBaseline==null)missing|=2;
             if(dropBaseline==null)missing|=4;
             if(stationBaseline==null)missing|=8;
+            return missing;
+        }
+        private void TickInitialSync()
+        {
+            if(net.IsServer||InitialSyncReady||Time.unscaledTime<nextInitialSync)return;
+            nextInitialSync=Time.unscaledTime+2f;
+            byte missing = MissingInitialState();
             using var writer=new FastBufferWriter(8,Allocator.Temp);
             writer.WriteValueSafe(missing);
             net.CustomMessagingManager.SendNamedMessage("sandbox.initialSync",NetworkManager.ServerClientId,writer,NetworkDelivery.ReliableSequenced);
@@ -263,17 +268,26 @@ namespace IslandSurvival.Player
         private void ReceiveStations(ulong sender,FastBufferReader reader)
         {
             if(net.IsServer||sender!=NetworkManager.ServerClientId)return;
-            reader.ReadValueSafe(out string json);
-            if(!stationInventory)stationInventory=GetComponent<PlayerInventory>();
-            if(!stationInventory||!stationInventory.SaveReady)return;
-            try{stationInventory.ApplyNetworkStations(json);stationBaseline=stationInventory.NetworkStations();}
-            catch(System.Exception e){Debug.LogWarning("LAN stations: "+e.Message);}
+            try
+            {
+                reader.ReadValueSafe(out string json);
+                AcceptStationSnapshot(json);
+            }
+            catch (System.Exception e) { Debug.LogWarning("Ошибка приёма станций LAN. " + e.Message); }
+        }
+
+        private void AcceptStationSnapshot(string json)
+        {
+            if (!stationInventory) stationInventory = GetComponent<PlayerInventory>();
+            if (!stationInventory || !stationInventory.ApplyNetworkStations(json)) return;
+            // Compare future changes against the normalized state after restoration.
+            stationBaseline = stationInventory.NetworkStations();
         }
         private void ReceiveStationDelta(ulong sender,FastBufferReader reader)
         {
             if(!net.IsServer||!stationInventory||!stationInventory.SaveReady)return;
             reader.ReadValueSafe(out string json);
-            if(json.Length>120000)return;
+            if(!FitsWorldMessage(json))return;
             try{stationInventory.ApplyStationChanges(json);PublishStations();}
             catch(System.Exception e){Debug.LogWarning("LAN stations: "+e.Message);}
         }
@@ -515,11 +529,16 @@ namespace IslandSurvival.Player
             if(state?.pieces!=null)foreach(var p in state.pieces)if(p!=null)result[Key(p)]=p;
             return result;
         }
+        private const int MaxWorldBytes = 120000;
+        internal static bool FitsWorldMessage(string json) =>
+            !string.IsNullOrEmpty(json) && json.Length <= MaxWorldBytes &&
+            System.Text.Encoding.UTF8.GetByteCount(json) <= MaxWorldBytes;
+
         private void SendWorld(string name,ulong target,string json)
         {
             if(string.IsNullOrEmpty(json))return;
             int bytes=System.Text.Encoding.UTF8.GetByteCount(json);
-            if(bytes>120000)return;
+            if(bytes>MaxWorldBytes)return;
             using var writer=new FastBufferWriter(bytes*2+32,Allocator.Temp);
             writer.WriteValueSafe(json);
             net.CustomMessagingManager.SendNamedMessage(name,target,writer,NetworkDelivery.ReliableFragmentedSequenced);
@@ -686,6 +705,44 @@ namespace IslandSurvival.Player
                 finally { DestroyImmediate(nodes); }
             }
             finally { DestroyImmediate(houses); }
+        }
+
+        internal static void CheckStationSync(GameObject root, PlayerInventory inventory)
+        {
+            var client = root.AddComponent<SandboxNetwork>();
+            try
+            {
+                client.stationInventory = inventory;
+                client.worldReady = true;
+                client.resourceBaseline = client.dropBaseline = "{}";
+                const string empty = "{\"stations\":[]}";
+                void Reject(string json)
+                {
+                    client.AcceptStationSnapshot(json);
+                    if (client.stationBaseline != null || client.MissingInitialState() != 8)
+                        throw new System.InvalidOperationException("Пропущен повторный запрос станций");
+                }
+
+                Reject(null);
+                Reject("{}");
+                Reject("{");
+                Reject("{\"stations\":[{\"kind\":-1}]}");
+                var records = new string[501];
+                for (int i = 0; i < records.Length; i++)
+                    records[i] = "{\"kind\":" + (int)ResourceKind.ResearchTable + ",\"position\":{\"x\":" + i + "}}";
+                Reject("{\"stations\":[" + records[0] + "," + records[0] + "]}");
+                Reject("{\"stations\":[" + string.Join(",", records) + "]}");
+                Reject("{\"stations\":[],\"padding\":\"" + new string('я', MaxWorldBytes / 2) + "\"}");
+                client.AcceptStationSnapshot(empty);
+                if (client.stationBaseline == null || client.stationBaseline != inventory.NetworkStations() ||
+                    client.MissingInitialState() != 0)
+                    throw new System.InvalidOperationException("Не принят повторный снимок станций");
+                string accepted = client.stationBaseline;
+                client.AcceptStationSnapshot("{}");
+                if (client.stationBaseline != accepted || client.MissingInitialState() != 0)
+                    throw new System.InvalidOperationException("Потерян принятый снимок станций");
+            }
+            finally { DestroyImmediate(client); }
         }
 
         internal static void CheckAdmission(GameObject root, string failure,

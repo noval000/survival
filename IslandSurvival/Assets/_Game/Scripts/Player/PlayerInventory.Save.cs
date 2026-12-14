@@ -27,6 +27,7 @@ namespace IslandSurvival.Player
             recoveryFailed = false;
             databaseBusy = true;
             SandboxNetwork.CheckAdmission(host, null, this, () => saveReady = true);
+            SandboxNetwork.CheckStationSync(host, this);
             // A background PUT must not close a valid session.
             SandboxNetwork.CheckAdmission(host, null, this);
             databaseBusy = false;
@@ -113,12 +114,24 @@ namespace IslandSurvival.Player
             RestoreStations(new List<StationRecord>(state.Values).ToArray());
             SaveNow();
         }
-        public void ApplyNetworkStations(string json)
+        public bool ApplyNetworkStations(string json)
         {
-            if(!saveReady)return;
-            var state=JsonUtility.FromJson<StationWorld>(json);
-            if(state?.stations==null||state.stations.Length>500)return;
-            RestoreStations(state.stations);
+            if (!saveReady || !SandboxNetwork.FitsWorldMessage(json)) return false;
+            try
+            {
+                var state = JsonUtility.FromJson<StationWorld>(json);
+                if (state?.stations == null || state.stations.Length > 500) return false;
+
+                // StationChanges indexes by this key and would silently merge duplicates.
+                var keys = new HashSet<string>();
+                foreach (var record in state.stations)
+                    if (record == null || !keys.Add(StationKey(record))) return false;
+
+                RestoreStations(state.stations);
+                return true;
+            }
+            catch (ArgumentException) { return false; }
+            catch (InvalidDataException) { return false; }
         }
         private StationRecord[] CaptureStations()
         {
