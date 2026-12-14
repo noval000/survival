@@ -15,12 +15,16 @@ namespace IslandSurvival.Player
         private CharacterController motor;
         private PlayerInventory inventory;
         private float vertical, pitch;
+        private Vector3 initialSpawn;
+        private Quaternion initialRotation;
+        public void RespawnAtStart(){motor.enabled=false;transform.SetPositionAndRotation(initialSpawn,initialRotation);vertical=0;pitch=0;mobileMove=mobileLook=Vector2.zero;mobileJump=mobileSprint=false;motor.enabled=true;}
         private Vector2 mobileMove, mobileLook;
         private bool mobileSprint, mobileJump;
 
         private void Awake()
         {
             motor = GetComponent<CharacterController>();
+            initialSpawn=transform.position;initialRotation=transform.rotation;
             if(!GetComponent<GamePause>())gameObject.AddComponent<GamePause>();
             if(!GetComponent<SurvivalVitals>())gameObject.AddComponent<SurvivalVitals>();
             if (!view && GetComponentInChildren<Camera>())
