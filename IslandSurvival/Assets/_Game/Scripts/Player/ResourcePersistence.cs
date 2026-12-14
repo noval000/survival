@@ -20,7 +20,7 @@ namespace IslandSurvival.Player
         private long revision;
         private float next;
         private string lastLocal,lastRemote;
-        private string PathName=>Path.Combine(Application.persistentDataPath,"resources-"+(LocalSession.Active?LocalSession.PlayerId+"-":"")+gameObject.scene.name+".json");
+        private string PathName=>Path.Combine(Application.persistentDataPath,(SandboxNetwork.RequestedMode!=0?"sandbox-":"")+"resources-"+(LocalSession.Active?LocalSession.PlayerId+"-":"")+gameObject.scene.name+".json");
         private string Endpoint=>LocalSession.Url+"/v2/saves/test-island/resources";
         public bool Ready=>ready;
         private IEnumerator Start()
@@ -35,7 +35,7 @@ namespace IslandSurvival.Player
                 nodes.Add(id,node);initial.Add(id,node.Remaining);
             }
             State state=null;
-            if(LocalSession.Active)
+            if(SandboxNetwork.RequestedMode==0&&LocalSession.Active)
             {
                 using(var req=UnityWebRequest.Get(Endpoint))
                 {
@@ -50,7 +50,7 @@ namespace IslandSurvival.Player
                     else if(req.responseCode==404)remote=true;
                 }
             }
-            if(state==null&&File.Exists(PathName))
+            if(SandboxNetwork.RequestedMode!=2&&state==null&&File.Exists(PathName))
             {
                 try{state=JsonUtility.FromJson<State>(File.ReadAllText(PathName));}
                 catch(Exception e){Debug.LogError("Ошибка сохранения ресурсов: "+e.Message);yield break;}
@@ -62,6 +62,16 @@ namespace IslandSurvival.Player
             }
             ready=true;SaveLocal();
         }
+        public string NetworkResources()=>ready?Capture():null;
+        public void ApplyNetworkResources(string json,bool merge)
+        {
+            if(!ready)return;
+            var state=JsonUtility.FromJson<State>(json);
+            if(state?.nodes==null||state.scene!=gameObject.scene.name)return;
+            if(!merge)foreach(var pair in nodes)if(pair.Value)pair.Value.RestoreRemaining(initial[pair.Key]);
+            foreach(var e in state.nodes)if(e!=null&&e.id!=null&&nodes.TryGetValue(e.id,out var node)&&node)
+                node.RestoreRemaining(Mathf.Clamp(merge?Mathf.Min(node.Remaining,e.remaining):e.remaining,0,initial[e.id]),e.respawnAt);
+        }
         private string Capture()
         {
             var state=new State{scene=gameObject.scene.name};
@@ -71,7 +81,7 @@ namespace IslandSurvival.Player
         }
         private string SaveLocal()
         {
-            if(!ready)return null;
+            if(!ready||SandboxNetwork.RequestedMode==2)return null;
             string json=Capture();
             if(json==lastLocal)return json;
             try{File.WriteAllText(PathName+".tmp",json);if(File.Exists(PathName))File.Replace(PathName+".tmp",PathName,PathName+".bak");else File.Move(PathName+".tmp",PathName);lastLocal=json;return json;}
@@ -79,7 +89,7 @@ namespace IslandSurvival.Player
         }
         private void Update()
         {
-            if(!ready||Time.unscaledTime<next)return;
+            if(!ready||SandboxNetwork.RequestedMode==2||Time.unscaledTime<next)return;
             next=Time.unscaledTime+5;
             long now=DateTimeOffset.UtcNow.ToUnixTimeSeconds();
             foreach(var pair in nodes)
