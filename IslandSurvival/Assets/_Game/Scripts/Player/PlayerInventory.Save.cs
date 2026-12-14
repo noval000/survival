@@ -53,6 +53,43 @@ namespace IslandSurvival.Player
             public ClaimStock claimStock;
         }
 
+        [Serializable] private sealed class StationWorld {public StationRecord[] stations;}
+        [Serializable] private sealed class StationDelta {public List<StationRecord> upserts=new();public List<string> removals=new();}
+        private static string StationKey(StationRecord r)=>FormattableString.Invariant($"{(int)r.kind}:{r.position.x:F2}:{r.position.y:F2}:{r.position.z:F2}");
+        private static Dictionary<string,StationRecord> StationIndex(string json)
+        {
+            var result=new Dictionary<string,StationRecord>();
+            var world=JsonUtility.FromJson<StationWorld>(json);
+            if(world?.stations!=null)foreach(var r in world.stations)if(r!=null)result[StationKey(r)]=r;
+            return result;
+        }
+        public string NetworkStations()=>saveReady?JsonUtility.ToJson(new StationWorld{stations=CaptureStations()}):null;
+        public string StationChanges(string before,string after)
+        {
+            var old=StationIndex(before);var current=StationIndex(after);var delta=new StationDelta();
+            foreach(var p in current)if(!old.TryGetValue(p.Key,out var r)||JsonUtility.ToJson(r)!=JsonUtility.ToJson(p.Value))delta.upserts.Add(p.Value);
+            foreach(var p in old)if(!current.ContainsKey(p.Key))delta.removals.Add(p.Key);
+            return delta.upserts.Count+delta.removals.Count==0?null:JsonUtility.ToJson(delta);
+        }
+        public void ApplyStationChanges(string json)
+        {
+            if(!saveReady)return;
+            var delta=JsonUtility.FromJson<StationDelta>(json);
+            if(delta?.upserts==null||delta.removals==null||delta.upserts.Count+delta.removals.Count>100)return;
+            var state=StationIndex(NetworkStations());
+            foreach(var key in delta.removals)if(key!=null)state.Remove(key);
+            foreach(var r in delta.upserts)if(r!=null)state[StationKey(r)]=r;
+            if(state.Count>500)return;
+            RestoreStations(new List<StationRecord>(state.Values).ToArray());
+            SaveNow();
+        }
+        public void ApplyNetworkStations(string json)
+        {
+            if(!saveReady)return;
+            var state=JsonUtility.FromJson<StationWorld>(json);
+            if(state?.stations==null||state.stations.Length>500)return;
+            RestoreStations(state.stations);
+        }
         private StationRecord[] CaptureStations()
         {
             var records = new List<StationRecord>();
@@ -282,7 +319,7 @@ namespace IslandSurvival.Player
                     (data.durability[i] < 1 || data.durability[i] > ItemCatalog.Get(data.kinds[i]).Durability))
                     throw new InvalidDataException("Invalid durability");
             }
-            if (data.scene == gameObject.scene.name) RestoreStations(data.stations);
+            if (SandboxNetwork.RequestedMode!=2 && data.scene == gameObject.scene.name) RestoreStations(data.stations);
             smelting = data.smelting;
             smeltRemaining = float.IsNaN(data.smeltRemaining) || float.IsInfinity(data.smeltRemaining) ? 30f : Mathf.Clamp(data.smeltRemaining,0,30f);
             if (data.hasPosition && data.scene == gameObject.scene.name &&
@@ -346,7 +383,7 @@ namespace IslandSurvival.Player
                 {
                     kinds = kinds, counts = counts, durability = durability,
                     learned = new List<ResourceKind>(learnedRecipes).ToArray(),
-                    stations = CaptureStations(), smelting = smelting, smeltRemaining = smeltRemaining,
+                    stations = SandboxNetwork.RequestedMode==2 ? null : CaptureStations(), smelting = smelting, smeltRemaining = smeltRemaining,
                     selected = selected, queue = queue.ToArray(), legacyLockpick=legacyLockpick.ToArray(), remaining = craftRemaining,
                     hasPosition = true, position = transform.position,
                     yaw = transform.eulerAngles.y, scene = gameObject.scene.name
