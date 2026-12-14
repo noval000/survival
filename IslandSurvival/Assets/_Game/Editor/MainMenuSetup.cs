@@ -1,0 +1,51 @@
+using System.Linq;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using IslandSurvival.UI;
+
+namespace IslandSurvival.Editor
+{
+    public static class MainMenuSetup
+    {
+        [MenuItem("Island Survival/Generate Main Menu")]
+        public static void Generate()
+        {
+            string island=EditorSceneManager.GetActiveScene().path;
+            if(!island.StartsWith("Assets/_Game/Generated/Island") || !island.EndsWith(".unity"))
+            { EditorUtility.DisplayDialog("Island Survival","Сначала откройте существующую сцену острова.","OK"); return; }
+            if(!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
+            const string folder="Assets/_Game/Scenes";
+            if(!AssetDatabase.IsValidFolder(folder)) AssetDatabase.CreateFolder("Assets/_Game","Scenes");
+            var scene=EditorSceneManager.NewScene(NewSceneSetup.EmptyScene,NewSceneMode.Single);
+            var camera=new GameObject("Menu Camera").AddComponent<Camera>();
+            camera.clearFlags=CameraClearFlags.SolidColor;
+            camera.backgroundColor=new Color(.09f,.11f,.12f);
+            camera.gameObject.AddComponent<AudioListener>();
+            var menu=new GameObject("Main Menu").AddComponent<MainMenu>();
+            menu.islandScene=island;
+            menu.background=ImportSprite("Assets/_Game/UI/Backgrounds/main_menu_background.png",2048);
+            menu.logo=ImportSprite("Assets/_Game/UI/Logos/island_survival_logo.png",1024);
+            string path=folder+"/MainMenu.unity";
+            if(!EditorSceneManager.SaveScene(scene,path)) return;
+            EditorBuildSettings.scenes=new[]{new EditorBuildSettingsScene(path,true),new EditorBuildSettingsScene(island,true)};
+            AssetDatabase.SaveAssets();
+            Debug.Log("Main menu generated. Build order: "+path+" -> "+island);
+        }
+        private static Sprite ImportSprite(string path,int size)
+        {
+            if(AssetImporter.GetAtPath(path) is TextureImporter importer)
+            {
+                importer.textureType=TextureImporterType.Sprite;
+                importer.spriteImportMode=SpriteImportMode.Single;
+                importer.mipmapEnabled=false;
+                importer.alphaIsTransparency=true;
+                importer.maxTextureSize=size;
+                importer.SaveAndReimport();
+            }
+            var sprite=AssetDatabase.LoadAssetAtPath<Sprite>(path);
+            if(!sprite) Debug.LogWarning("Missing menu sprite: "+path);
+            return sprite;
+        }
+    }
+}
