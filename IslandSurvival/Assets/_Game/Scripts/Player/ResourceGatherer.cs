@@ -51,14 +51,13 @@ namespace IslandSurvival.Player
                 if (inventory.TryDamageClaim(attackItem) || GetComponent<HouseBuilder>().TryDamageTarget(attackItem)) inventory.WearTool();
                 return;
             }
-            if (!pending.gameObject.activeInHierarchy || Vector3.Distance(view.transform.position, pending.transform.position) > 6f) return;
+            if (!pending.gameObject.activeInHierarchy || FindTarget() != pending) return;
             var node = pending;
             if (!node || node.Remaining <= 0) return;
-            if (node.Kind == ResourceKind.IronOre && attackItem != ResourceKind.StonePickaxe) return;
             int capacity = inventory.FreeFor(node.Kind);
             if (capacity == 0) return;
             bool matching = (node.Kind == ResourceKind.Wood && inventory.Equipped == ResourceKind.StoneAxe) || ((node.Kind == ResourceKind.Stone || node.Kind == ResourceKind.IronOre) && inventory.Equipped == ResourceKind.StonePickaxe);
-            int yield = matching ? 25 : node.Kind == ResourceKind.Stone && attackItem == ResourceKind.StoneAxe ? 15 : 10;
+            int yield = matching ? 25 : node.Kind == ResourceKind.Stone ? (attackItem == ResourceKind.StoneAxe ? 5 : 2) : node.Kind == ResourceKind.IronOre ? (attackItem == ResourceKind.StoneAxe ? 3 : 1) : 10;
             int amount = node.Harvest(Mathf.Min(yield, capacity));
             inventory.Add(node.Kind, amount);
             if (amount > 0 && attackItem.HasValue && PlayerInventory.IsTool(attackItem.Value)) inventory.WearTool();
