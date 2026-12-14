@@ -319,6 +319,7 @@ namespace IslandSurvival.Player
         private void InitializeSave()
         {
             if(Authenticated){databasePlayer=IslandSurvival.UI.LocalSession.PlayerId;databaseUrl=IslandSurvival.UI.LocalSession.Url;useDatabase=true;}
+            else if(SandboxNetwork.RequestedMode!=0)useDatabase=false;
             if (useDatabase) StartCoroutine(LoadDatabase());
             else InitializeLocalSave();
         }
