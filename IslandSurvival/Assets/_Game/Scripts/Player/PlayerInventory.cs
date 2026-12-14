@@ -587,7 +587,7 @@ namespace IslandSurvival.Player
             ResourceKind.StoneAxe, ResourceKind.StonePickaxe,
             ResourceKind.ResearchTable, ResourceKind.WeaponForge,
             ResourceKind.BuildingHammer, ResourceKind.WoodenStorage,
-            ResourceKind.WoodenSpear, ResourceKind.ClaimCore, ResourceKind.Lockpick, ResourceKind.Furnace, ResourceKind.Bandage, ResourceKind.SleepingBag
+            ResourceKind.WoodenSpear, ResourceKind.ClaimCore, ResourceKind.Lockpick, ResourceKind.Furnace, ResourceKind.Bandage, ResourceKind.SleepingBag, ResourceKind.RaidGrenade, ResourceKind.RaidCharge
         };
         private static readonly string[] CraftCategories = { "Все", "Инструменты", "Оружие", "Станции", "Хранение", "Защита" };
         private static readonly ResourceKind[][] CategoryItems = {
@@ -783,14 +783,15 @@ namespace IslandSurvival.Player
             return Mathf.Max(0, amount) - left;
         }
         public void Toggle() { expanded = !expanded; craftOpen = false; researchOpen=false; if (!expanded) activeStorage = null; moveFrom = -1; if (!Application.isMobilePlatform) { Cursor.lockState = expanded ? CursorLockMode.None : CursorLockMode.Locked; Cursor.visible = expanded; } }
-        private bool ConsumableSelected=>Equipped==ResourceKind.SleepingBag||Equipped==ResourceKind.Berries||Equipped==ResourceKind.DrinkingWater||Equipped==ResourceKind.Bandage;
+        private bool ConsumableSelected=>Equipped==ResourceKind.RaidGrenade||Equipped==ResourceKind.RaidCharge||Equipped==ResourceKind.SleepingBag||Equipped==ResourceKind.Berries||Equipped==ResourceKind.DrinkingWater||Equipped==ResourceKind.Bandage;
         private Rect ConsumeRect=>new Rect(Screen.width*.68f,Screen.height*.68f,Cell*2,Cell);
         private void ConsumeSelected()
         {
             if(!saveReady||!ConsumableSelected)return;
             var v=GetComponent<SurvivalVitals>();if(!v)return;
             var k=Equipped.Value;
-            if(k==ResourceKind.SleepingBag){if(!GetComponent<PlayerController>().PlaceSpawnBag())return;}
+            if(k==ResourceKind.RaidGrenade||k==ResourceKind.RaidCharge){if(!GetComponent<HouseBuilder>().TryRaidCharge(k==ResourceKind.RaidCharge))return;}
+            else if(k==ResourceKind.SleepingBag){if(!GetComponent<PlayerController>().PlaceSpawnBag())return;}
             else if(k==ResourceKind.Berries){if(v.Hunger>=100)return;v.Nourish(15,3,0);}
             else if(k==ResourceKind.DrinkingWater){if(v.Thirst>=100)return;v.Nourish(0,30,0);}
             else {if(!v.Bandage())return;}
