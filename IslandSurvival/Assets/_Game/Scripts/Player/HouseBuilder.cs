@@ -328,6 +328,32 @@ namespace IslandSurvival.Player
         }
         // Ordinary tools cannot damage structural pieces. Raid damage is reserved for the future explosive system.
         public bool TryDamageTarget(ResourceKind? tool) => false;
+        public bool SnapStationToWall(ref Vector3 position,ref Quaternion rotation,Bounds localBounds)
+        {
+            float best=.65f;
+            Vector3 result=position;
+            Quaternion facing=rotation;
+            bool found=false;
+            foreach(var p in placed)
+            {
+                if(!p.Root||p.Kind!=Piece.Wall)continue;
+                var local=p.Root.InverseTransformPoint(position);
+                if(local.y<-.15f||local.y>2.7f)continue;
+                float side=local.z>=0?1f:-1f;
+                var candidateRotation=p.Root.rotation*Quaternion.Euler(0,side>0?0:180,0);
+                float half=localBounds.extents.z;
+                float thickness=p.Tier==4?.12f:p.Tier==2?.10f:.12f;
+                float desired=side*(thickness+half+.025f);
+                if(Mathf.Abs(local.x)+localBounds.extents.x>1.5f)continue;
+                float distance=Mathf.Abs(local.z-desired);
+                if(distance>=best)continue;
+                local.z=desired;
+                result=p.Root.TransformPoint(local)-candidateRotation*new Vector3(localBounds.center.x,0,localBounds.center.z);
+                facing=candidateRotation;best=distance;found=true;
+            }
+            if(found){position=result;rotation=facing;}
+            return found;
+        }
         private readonly List<Placed> placed = new List<Placed>();
         private PlayerInventory inventory;
         private Camera view;
