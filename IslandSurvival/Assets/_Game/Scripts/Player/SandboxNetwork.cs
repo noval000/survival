@@ -1218,6 +1218,45 @@ namespace IslandSurvival.Player
                 SendBuildingChanges(published);
                 if (sent != 1 || baseline != published || !worldReady)
                     throw new System.InvalidOperationException("Повторная отправка применённой дельты LAN");
+
+                // Reuse the isolated builder as a second client with an unsent local edit.
+                baseline = before;
+                var local = JsonUtility.FromJson<WorldState>(before);
+                local.pieces[0].health = 248;
+                string divergent = JsonUtility.ToJson(local);
+                if (!builder.ApplyNetworkBuildings(divergent) || builder.NetworkBuildings() != divergent)
+                    throw new System.InvalidOperationException("Не подготовлено локальное расхождение LAN");
+
+                var damaged = JsonUtility.FromJson<WorldState>(published);
+                damaged.pieces[2].health = 251;
+                AcceptBuildingSnapshot(JsonUtility.ToJson(damaged));
+                if (baseline != before || builder.NetworkBuildings() != divergent || !worldReady || sent != 1)
+                    throw new System.InvalidOperationException("Повреждённый снимок изменил состояние клиента LAN");
+
+                AcceptBuildingSnapshot(published);
+                string synchronized = builder.NetworkBuildings();
+                if (synchronized != published || baseline != synchronized || !worldReady || MissingInitialState() != 0)
+                    throw new System.InvalidOperationException("Клиент LAN не принял исправленный мир хоста");
+                SendBuildingChanges(synchronized);
+                if (sent != 1)
+                    throw new System.InvalidOperationException("Клиент LAN отправил снимок обратно хосту");
+
+                // Change only the foundation untouched by the original delta.
+                retained.health = 247;
+                retained.decayFraction = .25f;
+                if (!builder.ApplyNetworkBuildings(JsonUtility.ToJson(expected)))
+                    throw new System.InvalidOperationException("Не применена следующая локальная правка LAN");
+                string next = builder.NetworkBuildings();
+                SendBuildingChanges(next);
+                if (sent != 2 || baseline != next)
+                    throw new System.InvalidOperationException("Ошибка отправки следующей правки LAN");
+                var followUp = JsonUtility.FromJson<WorldDelta>(payload);
+                if (followUp.removals.Count != 0 || followUp.upserts.Count != 1 ||
+                    JsonUtility.ToJson(followUp.upserts[0]) != JsonUtility.ToJson(retained))
+                    throw new System.InvalidOperationException("В следующую дельту LAN попали прежние изменения");
+                SendBuildingChanges(next);
+                if (sent != 2)
+                    throw new System.InvalidOperationException("Повторная отправка следующей правки LAN");
             }
             finally
             {
