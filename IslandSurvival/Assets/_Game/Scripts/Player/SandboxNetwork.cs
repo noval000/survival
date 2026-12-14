@@ -1007,7 +1007,7 @@ namespace IslandSurvival.Player
                 throw new System.InvalidOperationException("Неверная публикация мира на границе лимита удалений LAN");
         }
 
-        private void CheckHostMixedChanges()
+        private void CheckHostMixedChanges(bool conflictingKey)
         {
             string before = builder.NetworkBuildings();
             if (!TryIndexBuildings(before, out var initial, enforceSnapshotLimits: true) ||
@@ -1019,12 +1019,16 @@ namespace IslandSurvival.Player
             int last = delta.removals.Count - 1;
             string survivor = delta.removals[last];
             delta.removals.RemoveAt(last);
-            var update = initial[delta.removals[last - 1]];
-            update.health--;
+            var remaining = initial[survivor];
+            if (remaining.tier != 1 || remaining.health != 250)
+                throw new System.InvalidOperationException("Для проверки LAN нужен целый фундамент первого уровня");
+
+            var update = conflictingKey ? initial[delta.removals[last - 1]] : remaining;
+            update.health = conflictingKey ? 249 : 251;
             delta.upserts.Add(update);
-            string conflict = JsonUtility.ToJson(delta);
-            if (delta.Count != MaxBuildingChanges || !FitsWorldMessage(conflict))
-                throw new System.InvalidOperationException("Не изолирован конфликт ключей смешанной дельты LAN");
+            string rejected = JsonUtility.ToJson(delta);
+            if (delta.Count != MaxBuildingChanges || !FitsWorldMessage(rejected))
+                throw new System.InvalidOperationException("Смешанная дельта LAN выходит за пределы проверки");
 
             int publications = 0;
             string published = null;
@@ -1034,12 +1038,13 @@ namespace IslandSurvival.Player
                 published = builder.NetworkBuildings();
             }
 
-            AcceptBuildingDelta(conflict, RecordPublication);
+            AcceptBuildingDelta(rejected, RecordPublication);
             if (publications != 0 || builder.NetworkBuildings() != before)
-                throw new System.InvalidOperationException("Конфликт удаления и обновления изменил мир LAN");
+                throw new System.InvalidOperationException(conflictingKey
+                    ? "Конфликт удаления и обновления изменил мир или вызвал публикацию LAN"
+                    : "Прочность 251 изменила мир или вызвала публикацию LAN");
 
-            var remaining = initial[survivor];
-            remaining.health--;
+            remaining.health = 249;
             delta.upserts[0] = remaining;
             AcceptBuildingDelta(JsonUtility.ToJson(delta), RecordPublication);
             if (publications != 1 || published != builder.NetworkBuildings() ||
@@ -1075,7 +1080,8 @@ namespace IslandSurvival.Player
                     throw new System.InvalidOperationException("Потерян принятый снимок построек LAN");
 
                 houses.WithTestFoundations(MaxBuildingChanges, () => client.CheckHostRemovalLimit(empty));
-                houses.WithTestFoundations(MaxBuildingChanges, client.CheckHostMixedChanges);
+                houses.WithTestFoundations(MaxBuildingChanges, () => client.CheckHostMixedChanges(conflictingKey: true));
+                houses.WithTestFoundations(MaxBuildingChanges, () => client.CheckHostMixedChanges(conflictingKey: false));
                 int publications = 0;
                 client.AcceptBuildingDelta(JsonUtility.ToJson(new WorldDelta()), () => publications++);
                 if (publications != 0 || houses.NetworkBuildings() != empty)
