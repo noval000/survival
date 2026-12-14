@@ -674,7 +674,7 @@ namespace IslandSurvival.Player
         }
         private bool buildingsReady;
         private string BuildingPath => System.IO.Path.Combine(Application.persistentDataPath,
-            "buildings-" + gameObject.scene.name + ".json");
+            "buildings-" + (IslandSurvival.UI.LocalSession.Active ? IslandSurvival.UI.LocalSession.PlayerId + "-" : "") + gameObject.scene.name + ".json");
         private void LoadBuildings()
         {
             try
