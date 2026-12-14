@@ -820,7 +820,17 @@ namespace IslandSurvival.Player
 
         private void CreateBuilding(BuildingRecord record, bool legacy)
         {
-            var root = Model((Piece)record.kind, false);
+            GameObject root;
+#if UNITY_EDITOR
+            // The LAN editor check runs before Start initializes building materials.
+            if (testFoundationParent && record.kind == (int)Piece.Foundation)
+            {
+                root = new GameObject("Фундамент");
+                root.transform.SetParent(testFoundationParent, false);
+            }
+            else
+#endif
+                root = Model((Piece)record.kind, false);
             root.transform.SetPositionAndRotation(record.position, Quaternion.Euler(0, record.rotation * 90, 0));
             var door = root.GetComponent<WoodDoor>();
             if (door) { door.Initialize(record.open); inventory.RestoreLock(root, record.lockData); }
@@ -833,10 +843,15 @@ namespace IslandSurvival.Player
                 Health = legacy ? 250 : Mathf.Clamp(record.health, 1, MaxHealth[tier])
             };
             placed.Add(piece);
+#if UNITY_EDITOR
+            if (testFoundationParent && piece.Kind == Piece.Foundation) return;
+#endif
             ApplyTier(piece);
         }
 
 #if UNITY_EDITOR
+        private Transform testFoundationParent;
+
         internal void WithTestFoundations(int count, System.Action check)
         {
             if (placed.Count != 0) throw new System.InvalidOperationException("Для проверки нужен пустой мир");
@@ -846,17 +861,15 @@ namespace IslandSurvival.Player
             try
             {
                 inventory = root.AddComponent<PlayerInventory>();
+                testFoundationParent = root.transform;
                 for (int i = 0; i < count; i++)
-                {
-                    var child = new GameObject("Фундамент").transform;
-                    child.SetParent(root.transform, false);
-                    child.position = Vector3.right * (3 * i);
-                    placed.Add(new Placed { Root = child, Position = child.position, Kind = Piece.Foundation });
-                }
+                    CreateBuilding(new BuildingRecord { kind = (int)Piece.Foundation,
+                        position = Vector3.right * (3 * i) }, false);
                 check();
             }
             finally
             {
+                testFoundationParent = null;
                 foreach (var piece in placed)
                     if (piece.Root && !piece.Root.IsChildOf(root.transform)) DestroyImmediate(piece.Root.gameObject);
                 placed.Clear();
