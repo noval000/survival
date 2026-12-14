@@ -100,6 +100,7 @@ namespace IslandSurvival.Player
                     throw new InvalidOperationException("Ошибка выбора профиля " + expected);
             }
 
+            CheckPickupJournal(before, after);
             CheckBackupRecovery(before, after);
             Expect(ProfileSource.Conflict); // Legacy v1 with a different receipt.
             AcceptProfile(7, pending);
@@ -124,6 +125,53 @@ namespace IslandSurvival.Player
             granted.profileRevision = 0;
             if (ChooseProfile(granted, null) != ProfileSource.Local)
                 throw new InvalidOperationException("Создание профиля");
+        }
+
+        private void CheckPickupJournal(string before, string after)
+        {
+            void Reject(SaveData invalid)
+            {
+                string json = JsonUtility.ToJson(invalid);
+                ReadProfile(path => path == "main" ? json : before, "main", out bool backup);
+                if (!backup) throw new InvalidOperationException("Принят повреждённый локальный журнал");
+                var server = new DatabaseSnapshot { revision = 2, payload = invalid };
+                try { ParseDatabaseProfile(JsonUtility.ToJson(server)); }
+                catch (InvalidDataException) { return; }
+                throw new InvalidOperationException("Принят повреждённый серверный журнал");
+            }
+
+            var data = JsonUtility.FromJson<SaveData>(before);
+            data.pickups = null;
+            ValidateInventory(data);
+            data = JsonUtility.FromJson<SaveData>(before);
+            ParseDatabaseProfile(JsonUtility.ToJson(new DatabaseSnapshot { revision = 1, payload = data }));
+            data.pickups.Add(data.pickups[0].Copy());
+            Reject(data);
+            data.pickups.RemoveAt(1);
+            data.pickups[0] = new PickupTransaction();
+            Reject(data);
+            foreach (string patch in new[] {
+                "{\"savedSequence\":18446744073709551615}",
+                "{\"savedSequence\":0}", "{\"owner\":0}", "{\"endpoint\":\" \"}",
+                "{\"savedId\":\"bad\"}", "{\"savedCapacity\":1001}",
+                "{\"returned\":true}", "{\"savedCount\":1}"
+            })
+            {
+                data = JsonUtility.FromJson<SaveData>(before);
+                JsonUtility.FromJsonOverwrite(patch, data.pickups[0]);
+                Reject(data);
+            }
+            data = JsonUtility.FromJson<SaveData>(after);
+            var receipt = data.pickups[0];
+            receipt.RecordOverflow(-1);
+            Reject(data);
+            receipt.RecordOverflow(receipt.Count + 1);
+            Reject(data);
+            receipt.RecordOverflow(receipt.Count);
+            ValidateInventory(data);
+            if (!receipt.Settle(receipt.Sequence, receipt.Count))
+                throw new InvalidOperationException("Подтверждение полного остатка");
+            ValidateInventory(data);
         }
 
         private void CheckBackupRecovery(string before, string after)
@@ -244,11 +292,20 @@ namespace IslandSurvival.Player
             SaveNow();
         }
 
+        private DatabaseSnapshot ParseDatabaseProfile(string json)
+        {
+            var snapshot = JsonUtility.FromJson<DatabaseSnapshot>(json);
+            if (snapshot == null || snapshot.revision < 1)
+                throw new InvalidDataException("Некорректная версия");
+            ValidateInventory(snapshot.payload);
+            return snapshot;
+        }
+
         private IEnumerator LoadDatabase()
         {
             databaseBusy = true;
             DatabaseSnapshot profile = null;
-            bool missing = false;
+            bool missing = false, invalidProfile = false;
             using (var request = UnityWebRequest.Get(DatabaseEndpoint))
             {
                 request.timeout = 5;
@@ -259,12 +316,9 @@ namespace IslandSurvival.Player
                 {
                     try
                     {
-                        var snapshot = JsonUtility.FromJson<DatabaseSnapshot>(request.downloadHandler.text);
-                        if (snapshot == null || snapshot.revision < 1) throw new InvalidDataException("Некорректная версия");
-                        if (snapshot.payload == null) throw new InvalidDataException("Пустой профиль");
+                        var snapshot = ParseDatabaseProfile(request.downloadHandler.text);
                         if (TrackProfile)
                         {
-                            ValidateInventory(snapshot.payload);
                             profile = snapshot;
                         }
                         else
@@ -276,7 +330,11 @@ namespace IslandSurvival.Player
                             SaveNow();
                         }
                     }
-                    catch (Exception e) { Debug.LogWarning("Ошибка загрузки из базы: " + e.Message); }
+                    catch (Exception e)
+                    {
+                        invalidProfile = true;
+                        Debug.LogWarning("Ошибка загрузки из базы: " + e.Message);
+                    }
                 }
                 else if (request.responseCode == 404)
                 {
@@ -286,7 +344,11 @@ namespace IslandSurvival.Player
             }
             if (TrackProfile)
             {
-                try { LoadProfile(profile, missing || profile != null); }
+                try
+                {
+                    if (invalidProfile) throw new InvalidDataException("Повреждён серверный профиль");
+                    LoadProfile(profile, missing || profile != null);
+                }
                 catch (Exception e)
                 {
                     recoveryFailed = profileConflict = true;
@@ -310,6 +372,7 @@ namespace IslandSurvival.Player
             try
             {
                 payload = JsonUtility.FromJson<SaveData>(File.ReadAllText(SavePath));
+                ValidateInventory(payload);
                 body = JsonUtility.ToJson(new DatabaseSnapshot { revision = databaseRevision, payload = payload });
             }
             catch (Exception e)
@@ -368,7 +431,7 @@ namespace IslandSurvival.Player
                 {
                     try
                     {
-                        var remote = JsonUtility.FromJson<DatabaseSnapshot>(request.downloadHandler.text);
+                        var remote = ParseDatabaseProfile(request.downloadHandler.text);
                         if (OwnWrite(sent, remote))
                         {
                             AcceptProfile(remote.revision, remote.payload);

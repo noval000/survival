@@ -301,6 +301,14 @@ namespace IslandSurvival.Player
                 data.kinds.Length != Capacity || data.counts.Length != Capacity ||
                 data.durability.Length != Capacity)
                 throw new InvalidDataException("Invalid inventory format");
+            // Older v1 saves have no pickup journal.
+            if (data.pickups != null && data.pickups.Count > 0)
+            {
+                var endpoints = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var entry in data.pickups)
+                    if (entry == null || !entry.IsValidClientRecord() || !endpoints.Add(entry.Endpoint))
+                        throw new InvalidDataException("Повреждён журнал подбора");
+            }
             var restoredJobs = new List<CraftRecipe>();
             if (data.queue != null)
             {
@@ -396,7 +404,7 @@ namespace IslandSurvival.Player
 
         internal bool BeginPickup(string endpoint, DroppedItem item, int capacity)
         {
-            if (!saveReady || profileConflict) return false;
+            if (!saveReady || profileConflict || string.IsNullOrWhiteSpace(endpoint)) return false;
             var previous = FindPickup(endpoint);
             if (previous != null && !previous.Settled) return false;
             var request = previous?.Copy() ?? new PickupTransaction(BitConverter.ToUInt64(Guid.NewGuid().ToByteArray(), 0), endpoint);

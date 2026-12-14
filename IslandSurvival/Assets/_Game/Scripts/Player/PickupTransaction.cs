@@ -51,10 +51,21 @@ namespace IslandSurvival.Player
 
         public void RecordOverflow(int amount) => overflow = amount;
 
+        private static bool ValidRequest(string id, ResourceKind kind, int capacity) =>
+            capacity > 0 && capacity <= 1000 && System.Guid.TryParseExact(id, "N", out _) &&
+            System.Enum.IsDefined(typeof(ResourceKind), kind);
+
+        internal bool IsValidClientRecord() =>
+            Owner != 0 && !string.IsNullOrWhiteSpace(Endpoint) &&
+            Sequence != 0 && Sequence != ulong.MaxValue &&
+            ValidRequest(Id, Kind, Capacity) && Id == Id.ToLowerInvariant() &&
+            Count >= 0 && Count <= Capacity && Overflow >= 0 && Overflow <= Count &&
+            (!Pending || (!Settled && Count == 0 && Durability == 0));
+
         public bool Begin(ulong sequence, string id, ResourceKind kind, int capacity)
         {
-            if (Pending || sequence == 0 || sequence <= Sequence || capacity <= 0 || capacity > 1000 ||
-                !System.Guid.TryParseExact(id, "N", out _) || !System.Enum.IsDefined(typeof(ResourceKind), kind))
+            if (Pending || sequence == 0 || sequence <= Sequence || sequence == ulong.MaxValue ||
+                !ValidRequest(id, kind, capacity))
                 return false;
 
             Sequence = sequence;
