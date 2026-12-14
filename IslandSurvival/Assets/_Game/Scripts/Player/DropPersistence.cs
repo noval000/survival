@@ -18,13 +18,13 @@ namespace IslandSurvival.Player
         private long revision;
         private float next;
         private string lastLocal,lastRemote;
-        private string PathName=>Path.Combine(Application.persistentDataPath,"drops-"+(LocalSession.Active?LocalSession.PlayerId+"-":"")+gameObject.scene.name+".json");
+        private string PathName=>Path.Combine(Application.persistentDataPath,(SandboxNetwork.RequestedMode!=0?"sandbox-":"")+"drops-"+(LocalSession.Active?LocalSession.PlayerId+"-":"")+gameObject.scene.name+".json");
         private string Endpoint=>LocalSession.Url+"/v2/saves/test-island/drops";
         public bool Ready=>ready;
         private IEnumerator Start()
         {
             State state=null;
-            if(LocalSession.Active)
+            if(SandboxNetwork.RequestedMode==0&&LocalSession.Active)
             {
                 using(var req=UnityWebRequest.Get(Endpoint))
                 {
@@ -39,7 +39,7 @@ namespace IslandSurvival.Player
                     else if(req.responseCode==404)remote=true;
                 }
             }
-            if(state==null&&File.Exists(PathName))
+            if(SandboxNetwork.RequestedMode!=2&&state==null&&File.Exists(PathName))
             {
                 try{state=JsonUtility.FromJson<State>(File.ReadAllText(PathName));}
                 catch(Exception e){Debug.LogError("Ошибка сохранения предметов: "+e.Message);yield break;}
@@ -68,7 +68,7 @@ namespace IslandSurvival.Player
         }
         private string SaveLocal()
         {
-            if(!ready)return null;
+            if(!ready||SandboxNetwork.RequestedMode==2)return null;
             string json=Capture();
             if(json==lastLocal)return json;
             try{File.WriteAllText(PathName+".tmp",json);if(File.Exists(PathName))File.Replace(PathName+".tmp",PathName,PathName+".bak");else File.Move(PathName+".tmp",PathName);lastLocal=json;return json;}
