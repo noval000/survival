@@ -17,7 +17,13 @@ namespace IslandSurvival.Player
         private float vertical, pitch;
         private Vector3 initialSpawn;
         private Quaternion initialRotation;
-        public void RespawnAtStart(){motor.enabled=false;transform.SetPositionAndRotation(initialSpawn,initialRotation);vertical=0;pitch=0;mobileMove=mobileLook=Vector2.zero;mobileJump=mobileSprint=false;motor.enabled=true;}
+        public bool HasBag {get;private set;}
+        public Vector3 BagPosition {get;private set;}
+        public long BagReadyAt {get;private set;}
+        private GameObject bagVisual;
+        public bool PlaceSpawnBag(){if(HasBag||!motor.isGrounded)return false;var p=transform.position+transform.forward*1.5f;if(!Physics.Raycast(p+Vector3.up*2,Vector3.down,out var hit,4f)||hit.normal.y<.85f)return false;RestoreBag(hit.point,0);return true;}
+        public void RestoreBag(Vector3 p,long ready){if(float.IsNaN(p.sqrMagnitude)||float.IsInfinity(p.sqrMagnitude))return;HasBag=true;BagPosition=p;BagReadyAt=ready;if(bagVisual)Destroy(bagVisual);bagVisual=GameObject.CreatePrimitive(PrimitiveType.Cube);bagVisual.name="Спальный мешок";bagVisual.transform.position=p+Vector3.up*.08f;bagVisual.transform.localScale=new Vector3(.8f,.16f,1.8f);Destroy(bagVisual.GetComponent<Collider>());bagVisual.GetComponent<Renderer>().material.color=new Color(.27f,.34f,.19f);}
+        public void RespawnAtStart(){motor.enabled=false;long now=System.DateTimeOffset.UtcNow.ToUnixTimeSeconds();bool useBag=HasBag&&now>=BagReadyAt;transform.SetPositionAndRotation(useBag?BagPosition+Vector3.up*.3f:initialSpawn,initialRotation);if(useBag)BagReadyAt=now+300;vertical=0;pitch=0;mobileMove=mobileLook=Vector2.zero;mobileJump=mobileSprint=false;motor.enabled=true;}
         private Vector2 mobileMove, mobileLook;
         private bool mobileSprint, mobileJump;
 
