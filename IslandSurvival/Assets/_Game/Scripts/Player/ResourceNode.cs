@@ -10,21 +10,24 @@ namespace IslandSurvival.Player
         [SerializeField] private int remaining = 100;
         public ResourceKind Kind => kind;
         public int Remaining => remaining;
+        public long RespawnAt {get; private set;}
+        public long NewDeadline()=>System.DateTimeOffset.UtcNow.ToUnixTimeSeconds()+(kind==ResourceKind.Wood?900:kind==ResourceKind.IronOre?1800:1200);
         public void Configure(ResourceKind type, int amount)
         {
             kind = type;
             remaining = Mathf.Max(0, amount);
         }
-        public void RestoreRemaining(int amount)
+        public void RestoreRemaining(int amount,long deadline=0)
         {
-            remaining=Mathf.Clamp(amount,0,remaining);
+            remaining=Mathf.Max(0,amount);
+            RespawnAt=remaining==0?(deadline>0?deadline:NewDeadline()):0;
             gameObject.SetActive(remaining>0);
         }
         public int Harvest(int amount)
         {
             int taken = Mathf.Clamp(amount, 0, remaining);
             remaining -= taken;
-            if (remaining == 0) gameObject.SetActive(false);
+            if (remaining == 0) {if(taken>0)RespawnAt=NewDeadline();gameObject.SetActive(false);}
             return taken;
         }
     }
