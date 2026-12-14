@@ -828,6 +828,31 @@ namespace IslandSurvival.Player
         }
 
 #if UNITY_EDITOR
+        internal void WithConflictingBuildings(System.Action check)
+        {
+            var previous = inventory;
+            var root = new GameObject("Проверка совпадения ключей построек");
+            root.SetActive(false);
+            var first = new Placed { Root = root.transform };
+            var second = new Placed { Root = new GameObject("Вторая постройка").transform,
+                Position = Vector3.right * .001f, Health = 140 };
+            second.Root.SetParent(root.transform, false);
+            try
+            {
+                inventory = root.AddComponent<PlayerInventory>();
+                placed.Add(first);
+                placed.Add(second);
+                check();
+            }
+            finally
+            {
+                placed.Remove(first);
+                placed.Remove(second);
+                inventory = previous;
+                DestroyImmediate(root);
+            }
+        }
+
         internal void CheckBuildingLoad()
         {
             foreach (string json in new[] { "{}", "{\"version\":2,\"pieces\":[{\"kind\":0},{\"kind\":99}]}" })

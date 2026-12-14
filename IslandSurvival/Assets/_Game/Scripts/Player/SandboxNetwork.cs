@@ -61,7 +61,11 @@ namespace IslandSurvival.Player
         private void SendInitialState(ulong sender, byte missing)
         {
             if (!CanProcessHostMessages) return;
-            if((missing&1)!=0&&builder)SendWorld("sandbox.world",sender,builder.NetworkBuildings());
+            if ((missing & 1) != 0 && builder)
+            {
+                string current = builder.NetworkBuildings();
+                if (TryIndexBuildings(current, out _)) SendWorld("sandbox.world", sender, current);
+            }
             if((missing&2)!=0&&resources)SendWorld("sandbox.resources",sender,resources.NetworkResources());
             if((missing&4)!=0)SendWorld("sandbox.drops",sender,drops.NetworkDrops());
             if((missing&8)!=0&&stationInventory)SendWorld("sandbox.stations",sender,stationInventory.NetworkStations());
@@ -540,12 +544,20 @@ namespace IslandSurvival.Player
         private static string Key(PieceState p) => BuildingKey(p.kind, p.rotation, p.position);
         internal static string BuildingKey(int kind, int rotation, Vector3 position) =>
             System.FormattableString.Invariant($"{kind}:{rotation}:{position.x:F2}:{position.y:F2}:{position.z:F2}");
-        private static Dictionary<string,PieceState> Index(string json)
+        private static bool TryIndexBuildings(string json, out Dictionary<string, PieceState> index)
         {
-            var result=new Dictionary<string,PieceState>();
-            var state=JsonUtility.FromJson<WorldState>(json);
-            if(state?.pieces!=null)foreach(var p in state.pieces)if(p!=null)result[Key(p)]=p;
-            return result;
+            index = null;
+            if (string.IsNullOrEmpty(json)) return false;
+            var state = new WorldState { version = 0, pieces = null };
+            JsonUtility.FromJsonOverwrite(json, state);
+            if (state.version != 2 || state.pieces == null) return false;
+
+            // Distinct positions can share a key after rounding to centimetres.
+            var result = new Dictionary<string, PieceState>(state.pieces.Count);
+            foreach (var piece in state.pieces)
+                if (piece == null || !result.TryAdd(Key(piece), piece)) return false;
+            index = result;
+            return true;
         }
         private const int MaxBuildingChanges = 200;
         private const int MaxWorldBytes = 120000;
@@ -575,8 +587,13 @@ namespace IslandSurvival.Player
         }
         private void PublishWorld()
         {
-            baseline=builder.NetworkBuildings();
-            if(baseline==null)return;
+            PublishWorld(builder.NetworkBuildings());
+        }
+        private void PublishWorld(string current)
+        {
+            if (!TryIndexBuildings(current, out _)) return;
+            baseline = current;
+            worldReady = true;
             foreach(var id in net.ConnectedClientsIds)if(id!=net.LocalClientId)SendWorld("sandbox.world",id,baseline);
         }
         private void ReceiveWorld(ulong sender,FastBufferReader reader)
@@ -616,7 +633,7 @@ namespace IslandSurvival.Player
             JsonUtility.FromJsonOverwrite(json, delta);
             if (delta.upserts == null || delta.removals == null ||
                 delta.upserts.Count + delta.removals.Count > MaxBuildingChanges) return;
-            var state = Index(builder.NetworkBuildings());
+            if (!TryIndexBuildings(builder.NetworkBuildings(), out var state)) return;
             var changed = new HashSet<string>();
             foreach (var key in delta.removals)
             {
@@ -642,13 +659,18 @@ namespace IslandSurvival.Player
             if(!builder)builder=GetComponent<HouseBuilder>();
             if(!builder)return;
             string current=builder.NetworkBuildings();if(current==null)return;
-            if(net.IsServer){if(!worldReady||current!=baseline){worldReady=true;PublishWorld();}return;}
+            if (net.IsServer)
+            {
+                if (!worldReady || current != baseline) PublishWorld(current);
+                return;
+            }
             SendBuildingChanges(current);
         }
         private void SendBuildingChanges(string current)
         {
             if (!worldReady || baseline == null || current == baseline) return;
-            var old=Index(baseline);var now=Index(current);var delta=new WorldDelta();
+            if (!TryIndexBuildings(baseline, out var old) || !TryIndexBuildings(current, out var now)) return;
+            var delta = new WorldDelta();
             foreach(var p in now)if(!old.TryGetValue(p.Key,out var previous)||JsonUtility.ToJson(previous)!=JsonUtility.ToJson(p.Value))delta.upserts.Add(p.Value);
             foreach(var p in old)if(!now.ContainsKey(p.Key))delta.removals.Add(p.Key);
             if (delta.upserts.Count + delta.removals.Count > MaxBuildingChanges) return;
@@ -804,6 +826,14 @@ namespace IslandSurvival.Player
                     throw new System.InvalidOperationException("Опубликованы отклонённые постройки LAN");
                 delta.upserts.Clear();
                 delta.removals.Add(Key(new PieceState()));
+                houses.WithConflictingBuildings(() =>
+                {
+                    string before = houses.NetworkBuildings();
+                    client.PublishWorld();
+                    client.AcceptBuildingDelta(JsonUtility.ToJson(delta), () => publications++);
+                    if (publications != 0 || client.baseline != empty || houses.NetworkBuildings() != before)
+                        throw new System.InvalidOperationException("Изменён мир хоста при конфликте ключей LAN");
+                });
                 client.AcceptBuildingDelta(JsonUtility.ToJson(delta), () => publications++);
                 if (publications != 1)
                     throw new System.InvalidOperationException("Не опубликовано повторное удаление LAN");
@@ -880,6 +910,16 @@ namespace IslandSurvival.Player
                 };
                 string large = new string('я', MaxWorldBytes / 2);
                 client.SendResourceChanges(changed.Replace("\"a\"", "\"" + large + "\""));
+                var nearby = new PieceState { position = original.position + Vector3.right * .001f };
+                string ambiguous = JsonUtility.ToJson(new WorldState { pieces = { original, nearby } });
+                client.SendBuildingChanges(ambiguous);
+                if (client.baseline != accepted || buildingsSent != 0)
+                    throw new System.InvalidOperationException("Отправлен конфликтующий мир LAN");
+                client.baseline = ambiguous;
+                client.SendBuildingChanges(reduced);
+                if (client.baseline != ambiguous || buildingsSent != 0)
+                    throw new System.InvalidOperationException("Заменён конфликтующий исходный снимок LAN");
+                client.baseline = accepted;
                 client.SendBuildingChanges(tooMany);
                 var piece = new PieceState { lockData = new PlayerInventory.LockData { owner = large } };
                 client.SendBuildingChanges(JsonUtility.ToJson(new WorldState { pieces = { piece } }));
