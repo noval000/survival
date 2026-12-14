@@ -1,0 +1,53 @@
+using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.SceneManagement;
+namespace IslandSurvival.Player
+{
+    [DefaultExecutionOrder(-100)]
+    public sealed class GamePause : MonoBehaviour
+    {
+        public static bool Paused {get;private set;}
+        private bool confirm;
+        private float oldScale=1;
+        private Rect ButtonRect=>new Rect(Screen.safeArea.xMax-110,Screen.height-Screen.safeArea.yMax+8,100,36);
+        private void Update()
+        {
+            if(Keyboard.current!=null&&Keyboard.current.escapeKey.wasPressedThisFrame)
+            {
+                var inv=GetComponent<PlayerInventory>();
+                if(Paused||!inv||!inv.IsOpen)Toggle();
+            }
+        }
+        public bool HandleTouch(Vector2 p)
+        {
+            p.y=Screen.height-p.y;
+            if(Paused)return true;
+            if(ButtonRect.Contains(p)){Toggle();return true;}
+            return false;
+        }
+        private void Toggle()
+        {
+            if(!Paused){oldScale=Time.timeScale;Paused=true;Time.timeScale=0;Cursor.lockState=CursorLockMode.None;Cursor.visible=true;}
+            else {Paused=false;confirm=false;Time.timeScale=oldScale;if(!Application.isMobilePlatform){Cursor.lockState=CursorLockMode.Locked;Cursor.visible=false;}}
+        }
+        private void OnGUI()
+        {
+            if(!Paused){if(!Application.isMobilePlatform&&GUI.Button(ButtonRect,"Меню"))Toggle();else if(Application.isMobilePlatform)GUI.Box(ButtonRect,"Меню");return;}
+            var old=GUI.color;GUI.color=new Color(0,0,0,.8f);GUI.DrawTexture(new Rect(0,0,Screen.width,Screen.height),Texture2D.whiteTexture);GUI.color=old;
+            float w=Mathf.Min(420,Screen.width*.75f),h=Mathf.Min(48,Screen.height*.085f);
+            GUILayout.BeginArea(new Rect((Screen.width-w)/2,Screen.height*.13f,w,Screen.height*.8f),GUI.skin.box);
+            GUILayout.Label("ПАУЗА");
+            if(GUILayout.Button("Продолжить",GUILayout.Height(h)))Toggle();
+            GUILayout.Label("Громкость");
+            float volume=GUILayout.HorizontalSlider(AudioListener.volume,0,1);if(volume!=AudioListener.volume){AudioListener.volume=volume;PlayerPrefs.SetFloat("menu.volume",volume);}
+            GUILayout.Label("Чувствительность");
+            float sensitivity=PlayerPrefs.GetFloat("game.sensitivity",.12f);
+            float next=GUILayout.HorizontalSlider(sensitivity,.04f,.35f);if(next!=sensitivity)PlayerPrefs.SetFloat("game.sensitivity",next);
+            if(GUILayout.Button("Сохранить настройки",GUILayout.Height(h)))PlayerPrefs.Save();
+            if(GUILayout.Button("Выйти в главное меню",GUILayout.Height(h)))confirm=true;
+            if(confirm){GUILayout.Label("Локальный прогресс будет сохранён.");if(GUILayout.Button("Подтвердить выход",GUILayout.Height(h))){GetComponent<PlayerInventory>().SaveForExit();GetComponent<HouseBuilder>().SaveBuildings();PlayerPrefs.Save();Toggle();SceneManager.LoadScene(0);}}
+            GUILayout.EndArea();
+        }
+        private void OnDestroy(){if(Paused){Paused=false;Time.timeScale=oldScale;}}
+    }
+}
