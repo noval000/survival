@@ -15,6 +15,44 @@ namespace IslandSurvival.Player
         private float next;
         private readonly Dictionary<ulong,GameObject> peers=new();
         private bool registered;
+        private bool mapOpen;
+        private Texture2D mapTexture;
+        private Terrain terrain;
+        private string Square(Vector3 p)
+        {
+            if(!terrain)return "—";
+            var v=p-terrain.transform.position;var s=terrain.terrainData.size;
+            return ((char)('A'+Mathf.Clamp(Mathf.FloorToInt(v.x/s.x*10),0,9))).ToString()+(Mathf.Clamp(Mathf.FloorToInt((1-v.z/s.z)*10),0,9)+1);
+        }
+        private void BuildMap()
+        {
+            terrain=Terrain.activeTerrain;if(!terrain)return;
+            mapTexture=new Texture2D(256,256,TextureFormat.RGB24,false);
+            var d=terrain.terrainData;var pixels=new Color[256*256];
+            for(int y=0;y<256;y++)for(int x=0;x<256;x++){
+                float h=d.GetInterpolatedHeight(x/255f,y/255f)+terrain.transform.position.y;
+                pixels[y*256+x]=h<22?new Color(.16f,.32f,.42f):h<28?new Color(.72f,.65f,.45f):Color.Lerp(new Color(.22f,.39f,.20f),new Color(.68f,.69f,.64f),Mathf.InverseLerp(30,150,h));
+            }
+            mapTexture.SetPixels(pixels);mapTexture.Apply();
+        }
+        private void Marker(Rect rect,Vector3 p,string label,Color color)
+        {
+            var v=p-terrain.transform.position;var s=terrain.terrainData.size;
+            float x=rect.x+Mathf.Clamp01(v.x/s.x)*rect.width,y=rect.y+(1-Mathf.Clamp01(v.z/s.z))*rect.height;
+            var old=GUI.color;GUI.color=color;GUI.DrawTexture(new Rect(x-5,y-5,10,10),Texture2D.whiteTexture);GUI.Label(new Rect(x+7,y-12,180,25),label);GUI.color=old;
+        }
+        private void DrawMap()
+        {
+            if(!mapTexture)BuildMap();if(!mapTexture)return;
+            float size=Mathf.Min(Screen.height*.76f,Screen.width*.65f);var rect=new Rect((Screen.width-size)/2,(Screen.height-size)/2,size,size);
+            GUI.Box(new Rect(rect.x-30,rect.y-30,size+60,size+60),"");GUI.DrawTexture(rect,mapTexture);
+            var old=GUI.color;GUI.color=new Color(1,1,1,.35f);
+            for(int i=0;i<=10;i++){float k=i*size/10;GUI.DrawTexture(new Rect(rect.x+k,rect.y,1,size),Texture2D.whiteTexture);GUI.DrawTexture(new Rect(rect.x,rect.y+k,size,1),Texture2D.whiteTexture);}
+            GUI.color=old;
+            for(int i=0;i<10;i++){GUI.Label(new Rect(rect.x+(i+.4f)*size/10,rect.y-23,30,22),((char)('A'+i)).ToString());GUI.Label(new Rect(rect.x-25,rect.y+i*size/10,25,22),(i+1).ToString());}
+            Marker(rect,transform.position,"Вы • "+Square(transform.position),Color.yellow);
+            foreach(var p in peers)if(p.Value)Marker(rect,p.Value.transform.position,"Игрок "+p.Key+" • "+Square(p.Value.transform.position),Color.green);
+        }
         private void Start()
         {
             if(RequestedMode==0)return;
@@ -76,12 +114,18 @@ namespace IslandSurvival.Player
         private void OnGUI()
         {
             if(!net)return;
+            if(!terrain)terrain=Terrain.activeTerrain;
+            if(GUI.Button(new Rect(Screen.width*.65f,8,150,42),mapOpen?"Закрыть карту":"Карта • "+Square(transform.position))){mapOpen=!mapOpen;}
+            if(mapOpen)DrawMap();
             GUILayout.BeginArea(new Rect(Screen.width*.35f,8,Screen.width*.3f,150),GUI.skin.box);
             GUILayout.Label(net.IsConnectedClient?"LAN: подключено":net.IsListening?"LAN: подключение":"LAN: нет соединения");
+            GUILayout.Label("Вы: "+Square(transform.position));
+            foreach(var p in peers)if(p.Value)GUILayout.Label("Игрок "+p.Key+": "+Square(p.Value.transform.position)+" • "+Mathf.RoundToInt(Vector3.Distance(transform.position,p.Value.transform.position))+" м");
             GUILayout.EndArea();
         }
         private void OnDestroy()
         {
+            if(mapTexture)Destroy(mapTexture);
             foreach(var avatar in peers.Values)if(avatar)Destroy(avatar);
             if(net){net.Shutdown();Destroy(net.gameObject);}
         }
