@@ -1,0 +1,100 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.IO;
+using System.Text;
+using UnityEngine;
+using UnityEngine.Networking;
+using IslandSurvival.UI;
+
+namespace IslandSurvival.Player
+{
+    public sealed class DropPersistence : MonoBehaviour
+    {
+        [Serializable] private class Entry {public ResourceKind kind;public int count,durability;public Vector3 position;public Quaternion rotation;}
+        [Serializable] private class State {public string scene;public List<Entry> drops=new List<Entry>();}
+        [Serializable] private class Snapshot {public long revision;public State payload;}
+        private bool ready,busy,remote;
+        private long revision;
+        private float next;
+        private string lastLocal,lastRemote;
+        private string PathName=>Path.Combine(Application.persistentDataPath,"drops-"+(LocalSession.Active?LocalSession.PlayerId+"-":"")+gameObject.scene.name+".json");
+        private string Endpoint=>LocalSession.Url+"/v2/saves/test-island/drops";
+        public bool Ready=>ready;
+        private IEnumerator Start()
+        {
+            State state=null;
+            if(LocalSession.Active)
+            {
+                using(var req=UnityWebRequest.Get(Endpoint))
+                {
+                    req.timeout=8;req.SetRequestHeader("Authorization","Bearer "+LocalSession.Token);
+                    yield return req.SendWebRequest();
+                    if(req.result==UnityWebRequest.Result.Success)
+                    {
+                        try{var s=JsonUtility.FromJson<Snapshot>(req.downloadHandler.text);
+                            if(s!=null&&s.revision>0&&s.payload!=null&&s.payload.scene==gameObject.scene.name&&s.payload.drops!=null){state=s.payload;revision=s.revision;remote=true;}
+                        }catch(Exception e){Debug.LogWarning(e.Message);}
+                    }
+                    else if(req.responseCode==404)remote=true;
+                }
+            }
+            if(state==null&&File.Exists(PathName))
+            {
+                try{state=JsonUtility.FromJson<State>(File.ReadAllText(PathName));}
+                catch(Exception e){Debug.LogError("Ошибка сохранения предметов: "+e.Message);yield break;}
+            }
+            if(state!=null)
+            {
+                if(state.scene!=gameObject.scene.name||state.drops==null){Debug.LogError("Несовместимое сохранение предметов");yield break;}
+                foreach(var e in state.drops)
+                {
+                    if(e==null||!Enum.IsDefined(typeof(ResourceKind),e.kind)||e.count<=0||e.count>1000||float.IsNaN(e.position.sqrMagnitude)||float.IsInfinity(e.position.sqrMagnitude))continue;
+                    var item=DroppedItem.Spawn(e.position,e.kind,e.count,e.durability);
+                    item.transform.rotation=e.rotation;
+                }
+            }
+            ready=true;SaveLocal();
+        }
+        private string Capture()
+        {
+            var state=new State{scene=gameObject.scene.name};
+            foreach(var item in FindObjectsByType<DroppedItem>(FindObjectsSortMode.None))
+                if(item.gameObject.scene==gameObject.scene&&item.Count>0)
+                    state.drops.Add(new Entry{kind=item.Kind,count=item.Count,durability=item.Durability,position=item.transform.position,rotation=item.transform.rotation});
+            state.drops.Sort((a,b)=>{int x=a.position.x.CompareTo(b.position.x);if(x!=0)return x;int y=a.position.y.CompareTo(b.position.y);return y!=0?y:a.position.z.CompareTo(b.position.z);});
+            return JsonUtility.ToJson(state);
+        }
+        private string SaveLocal()
+        {
+            if(!ready)return null;
+            string json=Capture();
+            if(json==lastLocal)return json;
+            try{File.WriteAllText(PathName+".tmp",json);if(File.Exists(PathName))File.Replace(PathName+".tmp",PathName,PathName+".bak");else File.Move(PathName+".tmp",PathName);lastLocal=json;return json;}
+            catch(Exception e){Debug.LogWarning("Ошибка записи предметов: "+e.Message);return null;}
+        }
+        private void Update()
+        {
+            if(!ready||Time.unscaledTime<next)return;
+            next=Time.unscaledTime+5;
+            string json=SaveLocal();
+            if(remote&&!busy&&json!=null&&json!=lastRemote)StartCoroutine(Push(json));
+        }
+        private IEnumerator Push(string json)
+        {
+            busy=true;
+            using(var req=new UnityWebRequest(Endpoint,"PUT"))
+            {
+                req.uploadHandler=new UploadHandlerRaw(Encoding.UTF8.GetBytes(JsonUtility.ToJson(new Snapshot{revision=revision,payload=JsonUtility.FromJson<State>(json)})));
+                req.downloadHandler=new DownloadHandlerBuffer();req.timeout=8;
+                req.SetRequestHeader("Content-Type","application/json");req.SetRequestHeader("Authorization","Bearer "+LocalSession.Token);
+                yield return req.SendWebRequest();
+                if(req.result==UnityWebRequest.Result.Success){var s=JsonUtility.FromJson<Snapshot>(req.downloadHandler.text);if(s!=null&&s.revision>revision){revision=s.revision;lastRemote=json;}}
+                else if(req.responseCode==409){remote=false;Debug.LogError("Конфликт сохранения предметов");}
+            }
+            busy=false;
+        }
+        private void OnApplicationPause(bool paused){if(paused)SaveLocal();}
+        private void OnApplicationQuit(){SaveLocal();}
+    }
+}
