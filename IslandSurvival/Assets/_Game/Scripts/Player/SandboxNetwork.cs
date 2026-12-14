@@ -19,6 +19,44 @@ namespace IslandSurvival.Player
         [System.Serializable] private class PieceState { public int kind,rotation,tier,health; public float decayFraction; public Vector3 position; public bool open; public PlayerInventory.LockData lockData; }
         [System.Serializable] private class WorldDelta { public List<PieceState> upserts=new(); public List<string> removals=new(); }
         private string baseline;
+        private DropPersistence drops;
+        private string dropBaseline;
+        private float nextDrops;
+        private void PublishDrops()
+        {
+            dropBaseline=drops.NetworkDrops();
+            if(dropBaseline==null)return;
+            foreach(var id in net.ConnectedClientsIds)if(id!=net.LocalClientId)SendWorld("sandbox.drops",id,dropBaseline);
+        }
+        private void ReceiveDrops(ulong sender,FastBufferReader reader)
+        {
+            if(net.IsServer||sender!=NetworkManager.ServerClientId)return;
+            reader.ReadValueSafe(out string json);
+            if(!drops)drops=GetComponent<DropPersistence>();
+            if(!drops||!drops.Ready)return;
+            try{drops.ApplyNetworkDrops(json);dropBaseline=drops.NetworkDrops();}
+            catch(System.Exception e){Debug.LogWarning("LAN drops: "+e.Message);}
+        }
+        private void ReceiveDropDelta(ulong sender,FastBufferReader reader)
+        {
+            if(!net.IsServer||!drops||!drops.Ready)return;
+            reader.ReadValueSafe(out string json);
+            if(json.Length>120000)return;
+            try{drops.ApplyDropDelta(json);PublishDrops();}
+            catch(System.Exception e){Debug.LogWarning("LAN drops: "+e.Message);}
+        }
+        private void TickDrops()
+        {
+            if(Time.unscaledTime<nextDrops)return;
+            nextDrops=Time.unscaledTime+.5f;
+            if(!drops)drops=GetComponent<DropPersistence>();
+            if(!drops||!drops.Ready)return;
+            var current=drops.NetworkDrops();if(current==null)return;
+            if(net.IsServer){if(dropBaseline==null||drops.BuildDelta(dropBaseline,current)!=null)PublishDrops();return;}
+            if(dropBaseline==null)return;
+            var delta=drops.BuildDelta(dropBaseline,current);
+            if(delta!=null){SendWorld("sandbox.dropDelta",NetworkManager.ServerClientId,delta);dropBaseline=current;}
+        }
         private ResourcePersistence resources;
         private string resourceBaseline;
         private float nextResources;
@@ -127,6 +165,7 @@ namespace IslandSurvival.Player
         }
         private void ClientJoined(ulong id)
         {
+            if(net.IsServer&&id!=net.LocalClientId&&drops&&drops.Ready){var state=drops.NetworkDrops();if(state!=null)SendWorld("sandbox.drops",id,state);}
             if(net.IsServer&&id!=net.LocalClientId&&resources&&resources.Ready){var state=resources.NetworkResources();if(state!=null)SendWorld("sandbox.resources",id,state);}
             if(net.IsServer&&id!=net.LocalClientId&&builder){var json=builder.NetworkBuildings();if(json!=null)SendWorld("sandbox.world",id,json);}
         }
@@ -190,6 +229,8 @@ namespace IslandSurvival.Player
                 net.CustomMessagingManager.RegisterNamedMessageHandler("sandbox.delta",ReceiveDelta);
                 net.CustomMessagingManager.RegisterNamedMessageHandler("sandbox.resources",ReceiveResources);
                 net.CustomMessagingManager.RegisterNamedMessageHandler("sandbox.resourceChanges",ReceiveResourceChanges);
+                net.CustomMessagingManager.RegisterNamedMessageHandler("sandbox.drops",ReceiveDrops);
+                net.CustomMessagingManager.RegisterNamedMessageHandler("sandbox.dropDelta",ReceiveDropDelta);
                 net.OnClientConnectedCallback+=ClientJoined;
                 registered=true;
             }
@@ -225,6 +266,7 @@ namespace IslandSurvival.Player
             next=Time.unscaledTime+.1f;
             TickWorld();
             TickResources();
+            TickDrops();
             if(net.IsServer)Broadcast(net.LocalClientId,transform.position,transform.rotation);
             else
             {
