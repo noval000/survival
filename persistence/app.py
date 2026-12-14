@@ -1,6 +1,8 @@
 """Local development snapshot storage, not an authoritative game server."""
 import os
 import secrets
+import hashlib
+import uuid
 from contextlib import asynccontextmanager
 from typing import Annotated, Literal
 
@@ -24,6 +26,21 @@ async def lifespan(app):
                 payload jsonb NOT NULL,
                 updated_at timestamptz NOT NULL DEFAULT now(),
                 PRIMARY KEY (world_id, owner_id, kind)
+            )
+        """)
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS accounts (
+                id uuid PRIMARY KEY,
+                username text UNIQUE NOT NULL,
+                password_hash text NOT NULL,
+                created_at timestamptz NOT NULL DEFAULT now()
+            )
+        """)
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS sessions (
+                token_hash text PRIMARY KEY,
+                account_id uuid NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+                expires_at timestamptz NOT NULL DEFAULT now() + interval '7 days'
             )
         """)
     yield
@@ -76,3 +93,54 @@ def save(world: str, owner: str, kind: Kind, body: Snapshot):
         if row is None:
             raise HTTPException(409, "Revision conflict")
     return {"revision": row[0]}
+
+class Credentials(BaseModel):
+    username: str = Field(min_length=3, max_length=40, pattern=r"^[a-zA-Z0-9_-]+$")
+    password: str = Field(min_length=10, max_length=128)
+
+def password_hash(password, salt):
+    return hashlib.scrypt(password.encode(), salt=bytes.fromhex(salt), n=16384, r=8, p=1).hex()
+
+def session(db, account):
+    token = secrets.token_urlsafe(32)
+    db.execute("INSERT INTO sessions(token_hash,account_id) VALUES (%s,%s)",
+               (hashlib.sha256(token.encode()).hexdigest(), account))
+    return {"player_id": str(account), "token": token}
+
+@app.post("/v2/register", status_code=201)
+def register(body: Credentials):
+    salt = secrets.token_hex(16)
+    digest = salt + ":" + password_hash(body.password, salt)
+    with connect() as db:
+        row = db.execute("INSERT INTO accounts(id,username,password_hash) VALUES (%s,%s,%s) ON CONFLICT DO NOTHING RETURNING id",
+                         (uuid.uuid4(), body.username.lower(), digest)).fetchone()
+        if row is None:
+            raise HTTPException(409, "Username unavailable")
+        return session(db, row[0])
+
+@app.post("/v2/login")
+def login(body: Credentials):
+    with connect() as db:
+        row = db.execute("SELECT id,password_hash FROM accounts WHERE username=%s", (body.username.lower(),)).fetchone()
+        salt, expected = row[1].split(":") if row else ("00"*16, "00"*64)
+        if not secrets.compare_digest(password_hash(body.password, salt), expected) or row is None:
+            raise HTTPException(401, "Invalid credentials")
+        return session(db, row[0])
+
+def authenticated(authorization: Annotated[str, Header()] = ""):
+    if not authorization.startswith("Bearer "):
+        raise HTTPException(401, "Unauthorized")
+    digest = hashlib.sha256(authorization[7:].encode()).hexdigest()
+    with connect() as db:
+        row = db.execute("SELECT account_id FROM sessions WHERE token_hash=%s AND expires_at>now()", (digest,)).fetchone()
+    if row is None:
+        raise HTTPException(401, "Invalid session")
+    return str(row[0])
+
+@app.get("/v2/saves/{world}/{kind}")
+def load_owned(world: str, kind: Kind, owner: str = Depends(authenticated)):
+    return load(world, owner, kind)
+
+@app.put("/v2/saves/{world}/{kind}")
+def save_owned(world: str, kind: Kind, body: Snapshot, owner: str = Depends(authenticated)):
+    return save(world, owner, kind, body)
