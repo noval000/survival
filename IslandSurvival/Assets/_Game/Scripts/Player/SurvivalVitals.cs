@@ -4,11 +4,20 @@ namespace IslandSurvival.Player
     public sealed class SurvivalVitals : MonoBehaviour
     {
         public float Health=100,Hunger=100,Thirst=100,Stamina=100;
+        public float Bleeding {get;private set;}
+        public void RestoreBleeding(float value){Bleeding=float.IsNaN(value)||float.IsInfinity(value)?0:Mathf.Clamp(value,0,3);}
+        public void Damage(float amount,bool wound=false)
+        {
+            if(GamePause.Paused||Health<=0||!GetComponent<PlayerInventory>().SaveReady||float.IsNaN(amount)||float.IsInfinity(amount)||amount<=0)return;
+            Health=Mathf.Max(0,Health-amount);
+            if(wound&&Health>0)Bleeding=Mathf.Min(3,Bleeding+.5f);
+        }
+        public bool Bandage(){if(Health<=0||(Health>=100&&Bleeding<=0))return false;Bleeding=0;Nourish(0,0,25);return true;}
         private bool exhausted;
         private float deathNoticeUntil;
         private static float Valid(float v,float min=0)=>float.IsNaN(v)||float.IsInfinity(v)?100:Mathf.Clamp(v,min,100);
         public void Restore(float health,float hunger,float thirst,float stamina){Health=Valid(health,1);Hunger=Valid(hunger);Thirst=Valid(thirst);Stamina=Valid(stamina);exhausted=Stamina<25;}
-        public void Nourish(float food,float water,float healing){Hunger=Valid(Hunger+food);Thirst=Valid(Thirst+water);Health=Valid(Health+healing,1);}
+        public void Nourish(float food,float water,float healing){Hunger=Valid(Hunger+food);Thirst=Valid(Thirst+water);if(Health>0)Health=Valid(Health+healing,0);}
         public bool CanSprint=>!exhausted&&Stamina>0;
         public void TickMovement(bool sprint,bool jump)
         {
@@ -25,6 +34,7 @@ namespace IslandSurvival.Player
             Hunger=Mathf.Max(0,Hunger-Time.deltaTime*.035f);
             Thirst=Mathf.Max(0,Thirst-Time.deltaTime*.055f);
             if(Hunger<=0||Thirst<=0)Health=Mathf.Max(0,Health-Time.deltaTime*.5f);
+            if(Bleeding>0)Damage(Bleeding*Time.deltaTime);
             if(Health<=0)Respawn();
         }
         private void Respawn()
@@ -34,7 +44,7 @@ namespace IslandSurvival.Player
             if(drops&&!drops.Ready)return;
             inventory.DropOnDeath();
             GetComponent<PlayerController>().RespawnAtStart();
-            Restore(100,65,65,100);
+            Restore(100,65,65,100);Bleeding=0;
             deathNoticeUntil=Time.unscaledTime+8;
             inventory.SaveForExit();
         }
@@ -48,6 +58,7 @@ namespace IslandSurvival.Player
             Bar(x,y+h+3,w,h,"Голод",Hunger,new Color(.72f,.48f,.23f));
             Bar(x,y+2*(h+3),w,h,"Жажда",Thirst,new Color(.25f,.53f,.72f));
             Bar(x,y+3*(h+3),w,h,"Выносливость",Stamina,new Color(.39f,.64f,.35f));
+            if(Bleeding>0)GUI.Box(new Rect(x,y+4*(h+3),w,h+8),"Кровотечение");
         }
         private static void Bar(float x,float y,float w,float h,string label,float value,Color color)
         {
