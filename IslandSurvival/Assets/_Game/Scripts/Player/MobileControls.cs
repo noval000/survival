@@ -50,6 +50,7 @@ namespace IslandSurvival.Player
         private void Update()
         {
             if (!active) return;
+            if(GamePause.Paused){ResetInput();return;}
             if (!inventory) inventory = GetComponent<PlayerInventory>();
             if (!gatherer) gatherer = GetComponent<ResourceGatherer>();
             if (inventory && inventory.IsOpen) ResetInput();
@@ -62,6 +63,7 @@ namespace IslandSurvival.Player
                     touch.phase == UnityEngine.InputSystem.TouchPhase.Canceled) continue;
                 if (touch.phase == UnityEngine.InputSystem.TouchPhase.Began)
                 {
+                    var pause=GetComponent<GamePause>();if(pause&&pause.HandleTouch(p))continue;
                     if (inventory && inventory.HandleTouch(p)) continue;
                     var builder = GetComponent<HouseBuilder>();
                     if (builder && builder.HandleTouch(p)) continue;
@@ -112,7 +114,7 @@ namespace IslandSurvival.Player
         private void OnDestroy(){if(circle) Destroy(circle);}
         private void OnGUI()
         {
-            if (!active || (inventory && inventory.IsOpen)) return;
+            if (GamePause.Paused || !active || (inventory && inventory.IsOpen)) return;
             Vector2 center=moveId>=0?origin:Home;
             Draw(new Rect(center.x-Radius,center.y-Radius,Radius*2,Radius*2),"",false);
             Vector2 knob=center+movement*Radius*.65f;
