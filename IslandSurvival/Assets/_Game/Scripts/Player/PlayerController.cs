@@ -57,6 +57,7 @@ namespace IslandSurvival.Player
 
         private void Update()
         {
+            if(SandboxNetwork.RequestedMode==2 && (!GetComponent<SandboxNetwork>() || !GetComponent<SandboxNetwork>().InitialSyncReady))return;
             if(GamePause.Paused)return;
             sensitivity=PlayerPrefs.GetFloat("game.sensitivity",.12f);
             if (!motor || !motor.enabled || !motor.gameObject.activeInHierarchy)
