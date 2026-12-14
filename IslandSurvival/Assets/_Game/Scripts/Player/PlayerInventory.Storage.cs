@@ -91,12 +91,11 @@ namespace IslandSurvival.Player
             if (furnaceStates.TryGetValue(activeStorage,out var state))
             {
                 GUI.Box(FurnaceToggleRect, (state.enabled ? "Остановить загрузку" : "Запустить") + (state.running ? $" | {state.remaining:F0} сек." : ""));
-                for (int i=0;i<4;i++) GUI.Box(StorageSlotRect(i), ItemCatalog.Get(FurnaceKinds[i]).Name + "\n" + storage.counts[i]);
+                for (int i=0;i<4;i++) DrawItemTile(StorageSlotRect(i),FurnaceKinds[i],storage.counts[i],0,true);
                 return;
             }
             for (int i = 0; i < storage.counts.Length; i++)
-                GUI.Box(StorageSlotRect(i), storage.counts[i] > 0 ?
-                    ItemCatalog.Get(storage.kinds[i]).Name + "\n" + (IsTool(storage.kinds[i]) ? storage.durability[i] + "/" + ItemCatalog.Get(storage.kinds[i]).Durability : storage.counts[i].ToString()) : "");
+                DrawItemTile(StorageSlotRect(i),storage.kinds[i],storage.counts[i],storage.durability[i],storage.counts[i]>0);
         }
         private static GameObject CreateStorageVisual()
         {
