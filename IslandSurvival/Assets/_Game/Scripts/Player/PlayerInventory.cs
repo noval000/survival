@@ -793,7 +793,7 @@ namespace IslandSurvival.Player
             if(k==ResourceKind.SleepingBag){if(!GetComponent<PlayerController>().PlaceSpawnBag())return;}
             else if(k==ResourceKind.Berries){if(v.Hunger>=100)return;v.Nourish(15,3,0);}
             else if(k==ResourceKind.DrinkingWater){if(v.Thirst>=100)return;v.Nourish(0,30,0);}
-            else {if(v.Health>=100)return;v.Nourish(0,0,25);}
+            else {if(!v.Bandage())return;}
             counts[selected]--;SaveNow();
         }
         public bool HandleTouch(Vector2 point)
