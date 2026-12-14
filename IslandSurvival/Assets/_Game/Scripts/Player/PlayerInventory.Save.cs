@@ -18,6 +18,7 @@ namespace IslandSurvival.Player
         {
             public int version = 1;
             public bool hasVitals;
+            public float bleeding;
             public bool hasBag;
             public Vector3 bagPosition;
             public long bagReadyAt;
@@ -300,6 +301,7 @@ namespace IslandSurvival.Player
                 var vitals=GetComponent<SurvivalVitals>();
                 if(!vitals)vitals=gameObject.AddComponent<SurvivalVitals>();
                 vitals.Restore(data.health,data.hunger,data.thirst,data.stamina);
+                vitals.RestoreBleeding(data.bleeding);
             }
             Array.Copy(data.kinds, kinds, Capacity);
             Array.Copy(data.counts, counts, Capacity);
@@ -350,7 +352,7 @@ namespace IslandSurvival.Player
                 var controller=GetComponent<PlayerController>();
                 if(controller){data.hasBag=controller.HasBag;data.bagPosition=controller.BagPosition;data.bagReadyAt=controller.BagReadyAt;}
                 var vitals=GetComponent<SurvivalVitals>();
-                if(vitals){data.hasVitals=true;data.health=vitals.Health;data.hunger=vitals.Hunger;data.thirst=vitals.Thirst;data.stamina=vitals.Stamina;}
+                if(vitals){data.hasVitals=true;data.bleeding=vitals.Bleeding;data.health=vitals.Health;data.hunger=vitals.Hunger;data.thirst=vitals.Thirst;data.stamina=vitals.Stamina;}
                 Directory.CreateDirectory(Application.persistentDataPath);
                 string temp = SavePath + ".tmp";
                 File.WriteAllText(temp, JsonUtility.ToJson(data));
