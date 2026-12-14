@@ -112,6 +112,11 @@ namespace IslandSurvival.UI
             if(authBusy)yield break;
             string url=address.text.Trim().TrimEnd('/');
             if(!System.Uri.TryCreate(url,System.UriKind.Absolute,out var uri)||(uri.Scheme!="http"&&uri.Scheme!="https")){authStatus.text="Некорректный адрес";yield break;}
+            string login=username.text.Trim();
+            if(!System.Text.RegularExpressions.Regex.IsMatch(login,@"\A[a-zA-Z0-9_-]{3,40}\z"))
+            {authStatus.text="Логин: 3–40 символов, латиница, цифры, дефис или подчёркивание";yield break;}
+            if(password.text.Length<10||password.text.Length>128)
+            {authStatus.text="Пароль должен содержать от 10 до 128 символов";yield break;}
             authBusy=true;authStatus.text="Подключение...";
             using(var req=new UnityWebRequest(url+(register?"/v2/register":"/v2/login"),"POST"))
             {
@@ -128,7 +133,10 @@ namespace IslandSurvival.UI
                     }
                     else authStatus.text="Некорректный ответ сервера";
                 }
-                else authStatus.text="Ошибка входа: "+req.responseCode+" "+req.error;
+                else if(req.responseCode==422)authStatus.text="Сервер отклонил данные. Проверьте логин и пароль.";
+                else if(req.responseCode==409)authStatus.text="Этот логин уже занят";
+                else if(req.responseCode==401)authStatus.text="Неверный логин или пароль";
+                else authStatus.text="Ошибка подключения: "+req.responseCode+" "+req.error;
             }
             authBusy=false;
         }
