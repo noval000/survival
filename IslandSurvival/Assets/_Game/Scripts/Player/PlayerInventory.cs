@@ -587,7 +587,7 @@ namespace IslandSurvival.Player
             ResourceKind.StoneAxe, ResourceKind.StonePickaxe,
             ResourceKind.ResearchTable, ResourceKind.WeaponForge,
             ResourceKind.BuildingHammer, ResourceKind.WoodenStorage,
-            ResourceKind.WoodenSpear, ResourceKind.ClaimCore, ResourceKind.Lockpick, ResourceKind.Furnace
+            ResourceKind.WoodenSpear, ResourceKind.ClaimCore, ResourceKind.Lockpick, ResourceKind.Furnace, ResourceKind.Bandage
         };
         private static readonly string[] CraftCategories = { "Все", "Инструменты", "Оружие", "Станции", "Хранение", "Защита" };
         private static readonly ResourceKind[][] CategoryItems = {
@@ -596,7 +596,7 @@ namespace IslandSurvival.Player
             new[] { ResourceKind.WoodenSpear },
             new[] { ResourceKind.ResearchTable, ResourceKind.WeaponForge, ResourceKind.Furnace },
             new[] { ResourceKind.WoodenStorage },
-            new[] { ResourceKind.ClaimCore, ResourceKind.Lockpick }
+            new[] { ResourceKind.ClaimCore, ResourceKind.Lockpick, ResourceKind.Bandage }
         };
         private int craftCategory;
         private ResourceKind[] CraftItems => CategoryItems[craftCategory];
@@ -783,9 +783,22 @@ namespace IslandSurvival.Player
             return Mathf.Max(0, amount) - left;
         }
         public void Toggle() { expanded = !expanded; craftOpen = false; researchOpen=false; if (!expanded) activeStorage = null; moveFrom = -1; if (!Application.isMobilePlatform) { Cursor.lockState = expanded ? CursorLockMode.None : CursorLockMode.Locked; Cursor.visible = expanded; } }
+        private bool ConsumableSelected=>Equipped==ResourceKind.Berries||Equipped==ResourceKind.DrinkingWater||Equipped==ResourceKind.Bandage;
+        private Rect ConsumeRect=>new Rect(Screen.width*.68f,Screen.height*.68f,Cell*2,Cell);
+        private void ConsumeSelected()
+        {
+            if(!saveReady||!ConsumableSelected)return;
+            var v=GetComponent<SurvivalVitals>();if(!v)return;
+            var k=Equipped.Value;
+            if(k==ResourceKind.Berries){if(v.Hunger>=100)return;v.Nourish(15,3,0);}
+            else if(k==ResourceKind.DrinkingWater){if(v.Thirst>=100)return;v.Nourish(0,30,0);}
+            else {if(v.Health>=100)return;v.Nourish(0,0,25);}
+            counts[selected]--;SaveNow();
+        }
         public bool HandleTouch(Vector2 point)
         {
             point.y = Screen.height - point.y;
+            if(!expanded&&ConsumableSelected&&ConsumeRect.Contains(point)){ConsumeSelected();return true;}
             if (ToggleRect.Contains(point)) { if (expanded && (craftOpen || researchOpen)) { craftOpen = false; researchOpen=false; } else Toggle(); return true; }
             if (CraftToggleRect.Contains(point)) { ToggleCraft(); return true; }
             if(!expanded && ResearchEntry.Contains(point) && NearStation(researchStations)){OpenResearch();return true;}
@@ -836,6 +849,7 @@ namespace IslandSurvival.Player
             if (!expanded && StationSelected && keyboard.rKey.wasPressedThisFrame) stationYaw = (stationYaw + 90f) % 360f;
             if (!expanded && keyboard.oKey.wasPressedThisFrame) OpenStorage(FindStorage());
             if (!expanded && keyboard.pKey.wasPressedThisFrame) PlaceStation();
+            if(!expanded&&keyboard.vKey.wasPressedThisFrame)ConsumeSelected();
             if (!expanded && keyboard.fKey.wasPressedThisFrame) { var item = FindDropped(); if (item) item.Take(this); }
             if (expanded && !craftOpen && !researchOpen && keyboard.deleteKey.wasPressedThisFrame) DropSelected();
             if (expanded && !craftOpen && !researchOpen && keyboard.hKey.wasPressedThisFrame) SplitSelected();
@@ -870,6 +884,7 @@ namespace IslandSurvival.Player
             if(!expanded && NearStation(researchStations))GUI.Box(ResearchEntry,"Исследования [N]");
             if (!expanded && FindStorage()) GUI.Box(StorageOpenRect, claimContainers.ContainsKey(FindStorage()) ? "Открыть сердце [O]" : "Открыть ящик [O]");
             if (!expanded && StationSelected) { GUI.Box(StationRect, "Установить [P]\n" + stationStatus); Tint(MagnetRect,stationMagnet?new Color(.38f,.50f,.28f):new Color(.25f,.30f,.32f)); GUI.Label(MagnetRect,stationMagnet?"Магнит: вкл. [M]":"Магнит: выкл. [M]",ItemText); GUI.Box(StationRotateRect,"Повернуть [R]"); }
+            if(!expanded&&ConsumableSelected)GUI.Box(ConsumeRect,"Использовать [V]");
             if (!expanded) { var item = FindDropped(); if (item) GUI.Box(PickupRect, $"{ItemCatalog.Get(item.Kind).Name} x{item.Count}\nПоднять [F]"); }
             if (expanded) { GUI.Box(PanelRect, ""); for (int i = 0; i < EquipmentNames.Length; i++) GUI.Box(EquipmentRect(i), EquipmentNames[i] + "\nЗакрыто"); GUI.Box(SplitRect, "Разделить [H]"); GUI.Box(DropRect, "Выбросить [Del]"); GUI.Label(new Rect(PanelRect.x, PanelRect.y - Cell * .5f, Cell * 6, Cell * .5f), inventoryMessage); if (activeStorage) DrawStorage(); }
             for (int i = expanded ? HotbarSize : 0; i < (expanded ? Capacity : HotbarSize); i++)
