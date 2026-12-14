@@ -1007,7 +1007,7 @@ namespace IslandSurvival.Player
                 throw new System.InvalidOperationException("Неверная публикация мира на границе лимита удалений LAN");
         }
 
-        private enum MixedChangeError { KeyConflict, ExcessHealth, FullDecay, NegativeDecay, OpenFoundation, LockedFoundation }
+        private enum MixedChangeError { KeyConflict, ExcessHealth, FullDecay, NegativeDecay, OpenFoundation, LockedFoundation, LateExcessHealth, LateDuplicate }
 
         private void CheckHostMixedChanges(MixedChangeError error)
         {
@@ -1026,6 +1026,20 @@ namespace IslandSurvival.Player
                 remaining.open || !string.IsNullOrEmpty(remaining.lockData?.owner))
                 throw new System.InvalidOperationException("Для проверки LAN нужен целый фундамент первого уровня");
 
+            if (error == MixedChangeError.LateExcessHealth || error == MixedChangeError.LateDuplicate)
+            {
+                // Both earlier updates must survive the retry, but neither may leak on rejection.
+                for (int i = 0; i < 2; i++)
+                {
+                    int index = delta.removals.Count - 1;
+                    var earlier = initial[delta.removals[index]];
+                    delta.removals.RemoveAt(index);
+                    earlier.health = 248 - i;
+                    earlier.decayFraction = (i + 1) * .25f;
+                    delta.upserts.Add(earlier);
+                }
+            }
+
             // Keep the retry independent of the rejected reference-type payload.
             var target = error == MixedChangeError.KeyConflict ? initial[delta.removals[last - 1]] : remaining;
             var update = JsonUtility.FromJson<PieceState>(JsonUtility.ToJson(target));
@@ -1036,9 +1050,15 @@ namespace IslandSurvival.Player
                     update.health = 249;
                     failure = "Конфликт удаления и обновления";
                     break;
+                case MixedChangeError.LateDuplicate:
+                    update.position = delta.upserts[0].position;
+                    update.health = 249;
+                    failure = "Повтор ключа первого обновления в последней записи";
+                    break;
+                case MixedChangeError.LateExcessHealth:
                 case MixedChangeError.ExcessHealth:
                     update.health = 251;
-                    failure = "Прочность 251";
+                    failure = $"Прочность 251 в обновлении №{delta.upserts.Count + 1}";
                     break;
                 case MixedChangeError.OpenFoundation:
                     update.open = true;
@@ -1078,15 +1098,18 @@ namespace IslandSurvival.Player
             bool checkDecay = error == MixedChangeError.FullDecay || error == MixedChangeError.NegativeDecay;
             if (checkDecay) remaining.decayFraction = .5f;
             else remaining.health = 249;
-            delta.upserts[0] = remaining;
+            delta.upserts[delta.upserts.Count - 1] = remaining;
             AcceptBuildingDelta(JsonUtility.ToJson(delta), RecordPublication);
             if (publications != 1 || published != builder.NetworkBuildings() ||
                 !TryIndexBuildings(published, out var result, enforceSnapshotLimits: true) ||
-                result.Count != 1 || !result.TryGetValue(survivor, out var actual) ||
+                result.Count != delta.upserts.Count || !result.TryGetValue(survivor, out var actual) ||
                 actual.open || !string.IsNullOrEmpty(actual.lockData?.owner) ||
-                actual.decayFraction != (checkDecay ? .5f : 0f) || actual.health != (checkDecay ? 250 : 249) ||
-                JsonUtility.ToJson(actual) != JsonUtility.ToJson(remaining))
+                actual.decayFraction != (checkDecay ? .5f : 0f) || actual.health != (checkDecay ? 250 : 249))
                 throw new System.InvalidOperationException($"{failure}. Неверный результат повтора смешанной дельты LAN");
+            foreach (var expected in delta.upserts)
+                if (!result.TryGetValue(Key(expected), out var applied) ||
+                    JsonUtility.ToJson(applied) != JsonUtility.ToJson(expected))
+                    throw new System.InvalidOperationException($"{failure}. При повторе LAN искажена запись {Key(expected)}");
         }
 
         private static void CheckBuildingSync(GameObject root, HouseBuilder houses)
