@@ -573,8 +573,16 @@ namespace IslandSurvival.Player
             }
         }
 
+        private bool CanEditLocalStorage()
+        {
+            if (SandboxNetwork.RequestedMode != 2 && LocalWorldReady) return true;
+            inventoryMessage = profileConflict ? "Конфликт сохранения. Перезайдите в игру" : "Хранилище пока недоступно";
+            return false;
+        }
+
         private void ToggleFurnace(FurnaceState state, Func<bool> persist)
         {
+            if (!CanEditLocalStorage()) return;
             bool previous = state.enabled;
             bool saved = false;
             try
@@ -592,6 +600,7 @@ namespace IslandSurvival.Player
         // Add can fill several stacks. Keep the existing arrays so any open UI retains its references.
         private void TransferStorage(StorageData storage, int slot, bool furnace, Func<bool> persist)
         {
+            if (!CanEditLocalStorage()) return;
             int from = moveFrom;
             bool deposit = from >= 0 && counts[from] > 0;
             int amount = storage.counts[slot];
@@ -1331,6 +1340,65 @@ namespace IslandSurvival.Player
             ReloadJournal();
         }
 
+        private void CheckManualStorage(bool allowed)
+        {
+            var oven = new FurnaceState();
+            var slots = oven.storage;
+            FurnaceKinds.CopyTo(slots.kinds, 0);
+            var previous = (moveFrom, inventoryMessage);
+            var oldKinds = (ResourceKind[])kinds.Clone();
+            var oldCounts = (int[])counts.Clone();
+            var oldWear = (int[])durability.Clone();
+            try
+            {
+                Array.Clear(counts, 0, Capacity);
+                int writes = 0;
+                bool Persist() { writes++; return true; }
+                ToggleFurnace(oven, Persist);
+                for (int i = 0; i < 2; i++)
+                {
+                    moveFrom = i;
+                    kinds[i] = FurnaceKinds[i];
+                    counts[i] = 2;
+                    durability[i] = 0;
+                    TransferStorage(slots, i, true, Persist);
+                    if (moveFrom != (allowed ? -1 : i) || counts[i] != (allowed ? 0 : 2) ||
+                        slots.counts[i] != (allowed ? 2 : 0))
+                        throw new InvalidOperationException("Ошибка допуска загрузки печи");
+                }
+                moveFrom = -1;
+                for (int i = 2; i < 4; i++)
+                {
+                    slots.counts[i] = 3;
+                    TransferStorage(slots, i, true, Persist);
+                    int received = 0;
+                    for (int j = 0; j < Capacity; j++)
+                        if (kinds[j] == FurnaceKinds[i]) received += counts[j];
+                    if (slots.counts[i] != (allowed ? 0 : 3) || received != (allowed ? 3 : 0))
+                        throw new InvalidOperationException("Ошибка допуска выдачи из печи");
+                }
+                if (!allowed)
+                {
+                    foreach (var container in new[] { new StorageData(), new StorageData(20) })
+                    {
+                        moveFrom = 1;
+                        TransferStorage(container, 0, false, Persist);
+                        if (container.counts[0] != 0 || counts[1] != 2 || moveFrom != 1)
+                            throw new InvalidOperationException("Внесение в хранилище без допуска");
+                    }
+                }
+                if (oven.enabled == allowed || writes != (allowed ? 5 : 0))
+                    throw new InvalidOperationException("Ошибка допуска ручного управления печью");
+            }
+            finally
+            {
+                (moveFrom, inventoryMessage) = previous;
+                oldKinds.CopyTo(kinds, 0);
+                oldCounts.CopyTo(counts, 0);
+                oldWear.CopyTo(durability, 0);
+            }
+        }
+
         internal void CheckStorageSave()
         {
             var originalKinds = (ResourceKind[])kinds.Clone();
@@ -1338,8 +1406,12 @@ namespace IslandSurvival.Player
             var originalWear = (int[])durability.Clone();
             int selection = moveFrom;
             string message = inventoryMessage;
+            int mode = SandboxNetwork.RequestedMode;
+            bool ready = saveReady;
             try
             {
+                SandboxNetwork.RequestedMode = 0;
+                saveReady = true;
                 Array.Clear(counts, 0, Capacity);
                 int limit = Limit(ResourceKind.Wood);
                 kinds[0] = ResourceKind.Wood;
@@ -1395,6 +1467,8 @@ namespace IslandSurvival.Player
             }
             finally
             {
+                SandboxNetwork.RequestedMode = mode;
+                saveReady = ready;
                 originalKinds.CopyTo(kinds, 0);
                 originalCounts.CopyTo(counts, 0);
                 originalWear.CopyTo(durability, 0);
