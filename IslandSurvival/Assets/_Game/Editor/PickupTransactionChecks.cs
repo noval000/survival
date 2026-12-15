@@ -100,6 +100,7 @@ public static class PickupTransactionChecks
         DropPersistence.CheckGrantRecovery();
         DropPersistence.CheckReturnRecovery();
         DropPersistence.CheckPendingDrops();
+        DroppedItem.CheckPoolLifecycle();
         const ResourceKind kind = ResourceKind.Wood;
         var item = DroppedItem.Spawn(Vector3.zero, kind, 10, -1);
         try

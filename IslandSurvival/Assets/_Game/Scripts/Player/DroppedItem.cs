@@ -16,6 +16,62 @@ namespace IslandSurvival.Player
         private static readonly Queue<PooledObject> Pool = new Queue<PooledObject>();
         private static bool sceneHandlerRegistered;
 
+#if UNITY_EDITOR
+        internal static int PoolCountForCheck => Pool.Count;
+        internal static int PoolCapacityForCheck => PoolCapacity;
+        internal static void CheckPoolLifecycle()
+        {
+            var originalEntries = Pool.ToArray();
+            Pool.Clear();
+            var created = new List<GameObject>();
+            try
+            {
+                var first = Spawn(Vector3.zero, ResourceKind.Wood, 3, 0);
+                first.ApplyWorldCount(0);
+                if (Pool.Count != 1 || first.gameObject.activeSelf)
+                    throw new System.InvalidOperationException("Подобранная стопка не вернулась в пул");
+
+                var sameFrame = Spawn(Vector3.one, ResourceKind.Stone, 2, 0);
+                if (sameFrame.gameObject == first.gameObject || Pool.Count != 1)
+                    throw new System.InvalidOperationException("Объект повторно использован в кадре возврата");
+                sameFrame.ApplyWorldCount(0);
+                if (Pool.Count != 2)
+                    throw new System.InvalidOperationException("В пуле потерян объект второй стопки");
+
+                for (int i = 0; i < PoolCapacityForCheck + 1; i++)
+                {
+                    var item = Spawn(new Vector3(i, 0, 0), ResourceKind.Wood, 1, 0);
+                    item.ApplyWorldCount(0);
+                }
+                if (Pool.Count != PoolCapacityForCheck)
+                    throw new System.InvalidOperationException("Пул мировых стопок превысил установленную ёмкость");
+
+                var overflow = Spawn(Vector3.zero, ResourceKind.Wood, 1, 0);
+                var overflowObject = overflow.gameObject;
+                overflow.ApplyWorldCount(0);
+                if (Pool.Count != PoolCapacityForCheck || overflowObject != null)
+                    throw new System.InvalidOperationException("Переполнение пула должно уничтожать лишнюю стопку");
+
+                var reusable = Spawn(Vector3.zero, ResourceKind.Stone, 7, 4);
+                if (!reusable || reusable.Kind != ResourceKind.Stone || reusable.Count != 7 ||
+                    reusable.Durability != 4 || reusable.WorldId.Length != 32 || !reusable.gameObject.activeSelf)
+                    throw new System.InvalidOperationException("Повторное использование не обновило состояние стопки");
+                reusable.ApplyWorldCount(0);
+            }
+            finally
+            {
+                while (Pool.Count > 0)
+                {
+                    var entry = Pool.Dequeue();
+                    if (entry.Object && !created.Contains(entry.Object)) created.Add(entry.Object);
+                }
+                foreach (var item in created) if (item) Object.DestroyImmediate(item);
+                Pool.Clear();
+                foreach (var entry in originalEntries) if (entry.Object) Pool.Enqueue(entry);
+            }
+        }
+#endif
+
         public string WorldId { get; private set; }
         public ResourceKind Kind { get; private set; }
         public int Count { get; private set; }
