@@ -319,10 +319,10 @@ namespace IslandSurvival.Player
         }
         private void ReceiveStations(ulong sender,FastBufferReader reader)
         {
-            if(net.IsServer||sender!=NetworkManager.ServerClientId)return;
+            if (!IsWorldSnapshotSender(sender)) return;
             try
             {
-                reader.ReadValueSafe(out string json);
+                if (!TryReadWorldMessage(reader, out string json)) return;
                 AcceptStationSnapshot(json);
             }
             catch (System.Exception e) { Debug.LogWarning("Ошибка приёма станций LAN. " + e.Message); }
@@ -337,9 +337,8 @@ namespace IslandSurvival.Player
         }
         private void ReceiveStationDelta(ulong sender,FastBufferReader reader)
         {
-            if(!net.IsServer||!stationInventory||!stationInventory.SaveReady)return;
-            reader.ReadValueSafe(out string json);
-            if(!FitsWorldMessage(json))return;
+            if(!IsWorldChangeSender(sender)||!stationInventory||!stationInventory.SaveReady)return;
+            if (!TryReadWorldMessage(reader, out string json)) return;
             try{stationInventory.ApplyStationChanges(json);PublishStations();}
             catch(System.Exception e){Debug.LogWarning("LAN stations: "+e.Message);}
         }
@@ -490,8 +489,8 @@ namespace IslandSurvival.Player
         }
         private void ReceiveDrops(ulong sender,FastBufferReader reader)
         {
-            if(net.IsServer||sender!=NetworkManager.ServerClientId)return;
-            reader.ReadValueSafe(out string json);
+            if (!IsWorldSnapshotSender(sender)) return;
+            if (!TryReadWorldMessage(reader, out string json)) return;
             if(!drops)drops=GetComponent<DropPersistence>();
             if(!drops||!drops.Ready)return;
             try{if(drops.ApplyNetworkDrops(json))dropBaseline=json;}
@@ -499,9 +498,8 @@ namespace IslandSurvival.Player
         }
         private void ReceiveDropDelta(ulong sender,FastBufferReader reader)
         {
-            if(!net.IsServer||!drops||!drops.Ready)return;
-            reader.ReadValueSafe(out string json);
-            if(json.Length>120000)return;
+            if(!IsWorldChangeSender(sender)||!drops||!drops.Ready)return;
+            if (!TryReadWorldMessage(reader, out string json)) return;
             try
             {
                 var collected=drops.ApplyDropDelta(json);
@@ -540,8 +538,8 @@ namespace IslandSurvival.Player
         private float nextResources;
         private void ReceiveResources(ulong sender,FastBufferReader reader)
         {
-            if(net.IsServer||sender!=NetworkManager.ServerClientId)return;
-            reader.ReadValueSafe(out string json);
+            if (!IsWorldSnapshotSender(sender)) return;
+            if (!TryReadWorldMessage(reader, out string json)) return;
             AcceptResourceSnapshot(json);
         }
         private void AcceptResourceSnapshot(string json)
@@ -556,8 +554,8 @@ namespace IslandSurvival.Player
         }
         private void ReceiveResourceChanges(ulong sender,FastBufferReader reader)
         {
-            if(!net.IsServer)return;
-            reader.ReadValueSafe(out string json);
+            if(!IsWorldChangeSender(sender))return;
+            if (!TryReadWorldMessage(reader, out string json)) return;
             if (!resources) return;
             try { if (resources.ApplyNetworkResources(json, true)) PublishResources(); }
             catch(System.Exception e){Debug.LogWarning("LAN resources: "+e.Message);}
@@ -615,6 +613,32 @@ namespace IslandSurvival.Player
             !string.IsNullOrEmpty(json) && json.Length <= MaxWorldBytes &&
             System.Text.Encoding.UTF8.GetByteCount(json) <= MaxWorldBytes;
 
+        private bool IsWorldSnapshotSender(ulong sender) =>
+            !net.IsServer && net.IsConnectedClient && sender == NetworkManager.ServerClientId;
+
+        private bool IsWorldChangeSender(ulong sender) =>
+            net.IsServer && sender != net.LocalClientId && net.ConnectedClients.ContainsKey(sender);
+
+        private static bool TryReadWorldMessage(FastBufferReader reader, out string json)
+        {
+            json = null;
+            int start = reader.Position;
+            int remaining = reader.Length - start;
+            if (remaining < sizeof(uint) || remaining > sizeof(uint) + MaxWorldBytes * sizeof(char))
+                return false;
+
+            // NGO 2.14 writes one uint character count followed by UTF-16 code units.
+            reader.ReadValueSafe(out uint count);
+            if (count == 0 || count > MaxWorldBytes ||
+                remaining - sizeof(uint) != (int)count * sizeof(char)) return false;
+
+            reader.Seek(start);
+            reader.ReadValueSafe(out string value);
+            if (!FitsWorldMessage(value)) return false;
+            json = value;
+            return true;
+        }
+
 #if UNITY_EDITOR
         private System.Action<string, ulong, string> captureWorldMessage;
 #endif
@@ -655,11 +679,11 @@ namespace IslandSurvival.Player
         }
         private void ReceiveWorld(ulong sender,FastBufferReader reader)
         {
-            if(net.IsServer||sender!=NetworkManager.ServerClientId)return;
+            if (!IsWorldSnapshotSender(sender)) return;
             if(!builder)builder=GetComponent<HouseBuilder>();
             try
             {
-                reader.ReadValueSafe(out string json);
+                if (!TryReadWorldMessage(reader, out string json)) return;
                 AcceptBuildingSnapshot(json);
             }
             catch (System.Exception e) { Debug.LogWarning("LAN: ошибка снимка построек " + e.Message); }
@@ -674,10 +698,10 @@ namespace IslandSurvival.Player
 
         private void ReceiveDelta(ulong sender, FastBufferReader reader)
         {
-            if (!net.IsServer || !builder || !worldReady) return;
+            if (!IsWorldChangeSender(sender) || !builder || !worldReady) return;
             try
             {
-                reader.ReadValueSafe(out string json);
+                if (!TryReadWorldMessage(reader, out string json)) return;
                 AcceptBuildingDelta(json, PublishWorld);
             }
             catch (System.Exception e) { Debug.LogWarning("LAN: ошибка изменений построек " + e.Message); }
@@ -845,6 +869,48 @@ namespace IslandSurvival.Player
         }
 
 #if UNITY_EDITOR
+        private static void CheckWorldMessages()
+        {
+            void Check(string value, bool valid, uint? length = null, bool trailing = false)
+            {
+                using var writer = new FastBufferWriter(value.Length * sizeof(char) + 16, Allocator.Temp);
+                writer.WriteValueSafe((byte)1);
+                writer.WriteValueSafe(value);
+                if (trailing) writer.WriteValueSafe((byte)0);
+                if (length.HasValue)
+                {
+                    writer.Seek(1);
+                    writer.WriteValueSafe(length.Value);
+                }
+                using var reader = new FastBufferReader(writer, Allocator.Temp);
+                reader.Seek(1);
+                if (TryReadWorldMessage(reader, out string actual) != valid ||
+                    actual != (valid ? value : null) || (valid && reader.Position != reader.Length))
+                    throw new System.InvalidOperationException("Ошибка проверки длины сообщения мира LAN");
+            }
+
+            using var shortWriter = new FastBufferWriter(4, Allocator.Temp);
+            shortWriter.WriteValueSafe(0u);
+            using var shortReader = new FastBufferReader(shortWriter, Allocator.Temp);
+            for (int offset = 1; offset <= 4; offset++)
+            {
+                shortReader.Seek(offset);
+                if (TryReadWorldMessage(shortReader, out _))
+                    throw new System.InvalidOperationException("Принят неполный заголовок мира LAN");
+            }
+            Check("", false);
+            Check("{}", false, 0);
+            Check("{}", false, 1);
+            Check("{}", false, 3);
+            Check("{}", false, uint.MaxValue);
+            Check("{}", false, trailing: true);
+            Check(new string('a', MaxWorldBytes + 1), false);
+            Check(new string('я', MaxWorldBytes / 2 + 1), false);
+            Check(new string('я', MaxWorldBytes / 2), true);
+            Check(new string('a', MaxWorldBytes), true);
+            Check("{}", true);
+        }
+
         private void CheckInitialSyncRequests()
         {
             void Check(ulong sender, double now, byte mask, byte expected, int length = 1)
@@ -1948,6 +2014,7 @@ namespace IslandSurvival.Player
             {
                 if (checkNetworkMessages)
                 {
+                    CheckWorldMessages();
                     network.CheckInitialSyncRequests();
                     network.CheckPoseMessages();
                 }
