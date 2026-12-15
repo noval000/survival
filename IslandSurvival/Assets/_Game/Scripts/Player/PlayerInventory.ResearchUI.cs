@@ -4,13 +4,37 @@ namespace IslandSurvival.Player
 {
     public sealed partial class PlayerInventory
     {
+        private Rect ResearchSafeArea
+        {
+            get
+            {
+                var screenSafeArea = Screen.safeArea.width > 0f && Screen.safeArea.height > 0f
+                    ? Screen.safeArea : new Rect(0f, 0f, Screen.width, Screen.height);
+                return MobileControls.ToGuiSafeArea(screenSafeArea, Screen.height);
+            }
+        }
+        private Rect ResearchSafeRect(float x, float y, float width, float height)
+        {
+            var area = ResearchSafeArea;
+            return MobileControls.FitRectToArea(new Rect(area.xMin + area.width * x,
+                area.yMin + area.height * y, area.width * width, area.height * height), area);
+        }
         private bool researchOpen;
         private int researchSelection=-1;
-        private Rect ResearchConfirm=>ScreenRect(new Rect(Screen.width*.35f,Screen.height*.78f,Screen.width*.30f,Screen.height*.09f));
+        private Rect ResearchTitle=>ResearchSafeRect(.08f,.04f,.84f,.07f);
+        private Rect ResearchResources=>ResearchSafeRect(.08f,.12f,.84f,.06f);
+        private Rect ResearchStatus=>ResearchSafeRect(.08f,.80f,.84f,.07f);
+        private Rect ResearchConfirm=>ResearchSafeRect(.30f,.89f,.40f,.08f);
         private static readonly ResourceKind[] ResearchNodes={ResourceKind.BuildingHammer,ResourceKind.WoodenStorage,ResourceKind.WoodenSpear};
         private static readonly string[] ResearchBranches={"Строительство","Хозяйство","Оружие"};
-        private Rect ResearchEntry => ScreenRect(new Rect(Screen.width*.34f,Screen.height*.42f,Screen.width*.32f,Screen.height*.08f));
-        private Rect ResearchNode(int i)=>ScreenRect(new Rect(Screen.width*(.08f+i*.29f),Screen.height*.34f,Screen.width*.26f,Screen.height*.32f));
+        private Rect ResearchEntry => ResearchSafeRect(.34f,.42f,.32f,.08f);
+        private Rect ResearchNode(int i)=>ResearchSafeRect(.06f+i*.30f,.34f,.27f,.32f);
+        private Rect ResearchBranch(int i)
+        {
+            var node = ResearchNode(i);
+            return MobileControls.FitRectToArea(new Rect(node.x, node.y - ResearchSafeArea.height * .075f,
+                node.width, ResearchSafeArea.height * .065f), ResearchSafeArea);
+        }
         private void OpenResearch()
         {
             if(!NearStation(researchStations))return;
@@ -21,16 +45,74 @@ namespace IslandSurvival.Player
 #if UNITY_EDITOR
         internal void CheckResearchUiSafeArea()
         {
-            Rect safe = MobileControls.ToGuiSafeArea(
-                Screen.safeArea.width > 0f && Screen.safeArea.height > 0f
-                    ? Screen.safeArea : new Rect(0f, 0f, Screen.width, Screen.height), Screen.height);
+            void CheckLayout(Rect safe, System.Func<float, float, float, float, Rect> layout)
+            {
+                void CheckRect(Rect rect, string name)
+                {
+                    if (rect.width < 0f || rect.height < 0f || rect.xMin < safe.xMin - .01f || rect.yMin < safe.yMin - .01f ||
+                        rect.xMax > safe.xMax + .01f || rect.yMax > safe.yMax + .01f)
+                        throw new System.InvalidOperationException("Элемент интерфейса вне safe area: " + name);
+                }
+                Rect R(float x, float y, float width, float height) => MobileControls.FitRectToArea(
+                    new Rect(safe.xMin + safe.width * x, safe.yMin + safe.height * y,
+                        safe.width * width, safe.height * height), safe);
+                CheckRect(layout(0f, 0f, 0f, 0f), "safe area");
+                CheckRect(R(.08f,.04f,.84f,.07f), "заголовок исследований");
+                CheckRect(R(.08f,.12f,.84f,.06f), "запасы исследования");
+                CheckRect(R(.08f,.80f,.84f,.07f), "статус исследования");
+                CheckRect(R(.30f,.89f,.40f,.08f), "подтверждение исследования");
+                for (int i=0;i<ResearchNodes.Length;i++)
+                {
+                    var node=R(.06f+i*.30f,.34f,.27f,.32f);
+                    CheckRect(node,"узел исследования "+i);
+                    CheckRect(MobileControls.FitRectToArea(new Rect(node.x,node.y-safe.height*.075f,
+                        node.width,safe.height*.065f),safe),"ветвь исследования "+i);
+                    CheckRect(R(.06f+i*.30f,.34f,.27f,.32f),"область касания исследования "+i);
+                }
+                CheckRect(R(.34f,.42f,.32f,.08f), "вход в исследования");
+                CheckRect(R(.06f,.195f,.52f,.055f), "поиск рецепта");
+                CheckRect(R(.68f,.60f,.26f,.09f), "создание рецепта");
+                CheckRect(R(.06f,.73f,.88f,.06f), "статус крафта");
+                CheckRect(R(.66f,.24f,.30f,.48f), "подробности рецепта");
+                CheckRect(R(.78f,.91f,.16f,.07f), "отмена задания");
+                for (int i=0;i<4;i++) CheckRect(R(.68f+i*.066f,.51f,.063f,.075f), "количество рецепта "+i);
+                for (int i=0;i<CraftCategories.Length;i++) CheckRect(R(.08f+i*.14f,.11f,.135f,.075f), "категория крафта "+i);
+                for (int i=0;i<15;i++)
+                {
+                    var tile=R(.06f+(i%5)*.115f,.25f+(i/5)*.23f,.108f,.21f);
+                    CheckRect(tile,"рецепт "+i);
+                    var art=new Rect(tile.x+3,tile.y+3,Mathf.Max(0f,tile.width-6),tile.height*.65f);
+                    CheckRect(art,"изображение рецепта "+i);
+                    if (art.xMin < tile.xMin || art.yMin < tile.yMin || art.xMax > tile.xMax || art.yMax > tile.yMax)
+                        throw new System.InvalidOperationException("Изображение выходит за карточку рецепта " + i);
+                }
+                int visibleQueue=Mathf.Max(1,Mathf.Min(QueueLimit,Mathf.FloorToInt(safe.width/Mathf.Max(1f,safe.height*.09f))));
+                float gap=safe.width*.008f;
+                float size=Mathf.Min(safe.height*.08f,(safe.width-gap*(visibleQueue-1))/visibleQueue);
+                float total=visibleQueue*size+gap*(visibleQueue-1);
+                float start=safe.center.x-total*.5f;
+                for(int i=0;i<visibleQueue;i++)
+                    CheckRect(MobileControls.FitRectToArea(new Rect(start+i*(size+gap),safe.yMin+safe.height*.81f,size,safe.height*.08f),safe),"задание очереди "+i);
+            }
+            var safe = ResearchSafeArea;
+            CheckLayout(safe, (x,y,w,h) => new Rect(safe.xMin,safe.yMin,safe.width,safe.height));
+            var compactScreenSafeArea = new Rect(40f, 70f, 640f, 900f);
+            var compactSafe = MobileControls.ToGuiSafeArea(compactScreenSafeArea, 1080f);
+            var compactTile = MobileControls.FitRectToArea(new Rect(compactSafe.xMin + compactSafe.width * .06f,
+                compactSafe.yMin + compactSafe.height * .71f, compactSafe.width * .108f,
+                compactSafe.height * .21f), compactSafe);
+            if (compactTile.xMin < compactSafe.xMin || compactTile.yMin < compactSafe.yMin ||
+                compactTile.xMax > compactSafe.xMax || compactTile.yMax > compactSafe.yMax)
+                throw new System.InvalidOperationException("Компактная safe area обрезает карточку крафта");
             void CheckRect(Rect rect, string name)
             {
-                if (rect.xMin < safe.xMin || rect.yMin < safe.yMin ||
-                    rect.xMax > safe.xMax || rect.yMax > safe.yMax)
+                if (rect.xMin < safe.xMin || rect.yMin < safe.yMin || rect.xMax > safe.xMax || rect.yMax > safe.yMax)
                     throw new System.InvalidOperationException("Элемент интерфейса вне safe area: " + name);
             }
             CheckRect(ResearchConfirm, "подтверждение исследования");
+            CheckRect(ResearchTitle, "заголовок исследований");
+            CheckRect(ResearchResources, "запасы исследования");
+            CheckRect(ResearchStatus, "статус исследования");
             CheckRect(ToggleRect, "кнопка инвентаря");
             CheckRect(CraftToggleRect, "кнопка крафта");
             CheckRect(LockRect, "панель замка");
@@ -51,15 +133,22 @@ namespace IslandSurvival.Player
             CheckRect(ContainerNameSaveRect, "сохранение имени хранилища");
             CheckRect(FurnaceToggleRect, "управление печью");
             for (int i = 0; i < 12; i++) CheckRect(StorageSlotRect(i), "слот хранилища " + i);
-            for (int i = 0; i < ResearchNodes.Length; i++) CheckRect(ResearchNode(i), "узел исследования " + i);
+            for (int i = 0; i < ResearchNodes.Length; i++)
+            {
+                CheckRect(ResearchNode(i), "узел исследования " + i);
+                CheckRect(ResearchBranch(i), "ветвь исследования " + i);
+            }
             CheckRect(ResearchEntry, "вход в исследования");
             CheckRect(CraftSearchRect, "поиск рецепта");
             CheckRect(CraftAction, "создание рецепта");
+            CheckRect(CraftStatus, "статус крафта");
+            CheckRect(CraftDetailPanel, "подробности рецепта");
             CheckRect(QueueCancel, "отмена задания");
             for (int i = 0; i < 4; i++) CheckRect(QuantityRect(i), "количество рецепта " + i);
             for (int i = 0; i < CraftCategories.Length; i++) CheckRect(CraftCategoryRect(i), "категория " + i);
             for (int i = 0; i < 15; i++) CheckRect(RecipeTile(i), "рецепт " + i);
-            for (int i = 0; i < QueueLimit; i++) CheckRect(QueueJobRect(i), "задание очереди " + i);
+            int visibleQueue=Mathf.Max(1,Mathf.Min(QueueLimit,Mathf.FloorToInt(safe.width/Mathf.Max(1f,safe.height*.09f))));
+            for (int i = 0; i < visibleQueue; i++) CheckRect(QueueJobRect(i), "задание очереди " + i);
         }
 #endif
         private void ResearchTouch(Vector2 p)
@@ -70,15 +159,15 @@ namespace IslandSurvival.Player
         }
         private void DrawResearch()
         {
-            GUI.Label(ScreenRect(new Rect(Screen.width*.1f,Screen.height*.12f,Screen.width*.8f,Screen.height*.07f)),"ДЕРЕВО ИССЛЕДОВАНИЙ",ItemText);
-            GUI.Label(ScreenRect(new Rect(Screen.width*.1f,Screen.height*.20f,Screen.width*.8f,Screen.height*.06f)),$"Дерево: {Count(ResourceKind.Wood)}     Камень: {Count(ResourceKind.Stone)}",ItemText);
+            GUI.Label(ResearchTitle,"ДЕРЕВО ИССЛЕДОВАНИЙ",ItemText);
+            GUI.Label(ResearchResources,$"Дерево: {Count(ResourceKind.Wood)}     Камень: {Count(ResourceKind.Stone)}",ItemText);
             for(int i=0;i<ResearchNodes.Length;i++)
             {
                 var r=ResearchNode(i);
                 var kind=ResearchNodes[i];
                 bool learned=IsLearned(RecipeCatalog.Get(kind));
                 bool affordable=Count(ResourceKind.Wood)>=50&&Count(ResourceKind.Stone)>=25;
-                GUI.Label(ScreenRect(new Rect(r.x,r.y-Screen.height*.07f,r.width,Screen.height*.06f)),ResearchBranches[i],ItemText);
+                GUI.Label(ResearchBranch(i),ResearchBranches[i],ItemText);
                 Tint(r,i==researchSelection?new Color(.85f,.65f,.35f):learned?new Color(.38f,.58f,.34f):affordable?new Color(.65f,.45f,.25f):new Color(.32f,.36f,.38f));
                 Tint(new Rect(r.x+2,r.y+2,r.width-4,r.height-4),new Color(.12f,.16f,.18f));
                 var art=Art(kind);
@@ -86,18 +175,29 @@ namespace IslandSurvival.Player
                 GUI.Label(ScreenRect(new Rect(r.x,r.y+r.height*.56f,r.width,r.height*.18f)),ItemCatalog.Get(kind).Name,ItemText);
                 GUI.Label(ScreenRect(new Rect(r.x,r.y+r.height*.75f,r.width,r.height*.23f)),learned?"Изучено": "Изучить\n50 дерева · 25 камня",ItemText);
             }
-            GUI.Label(ScreenRect(new Rect(Screen.width*.1f,Screen.height*.68f,Screen.width*.8f,Screen.height*.08f)),inventoryMessage,ItemText);
+            GUI.Label(ResearchStatus,inventoryMessage,ItemText);
             if(researchSelection>=0){Tint(ResearchConfirm,new Color(.55f,.40f,.24f));GUI.Label(ResearchConfirm,IsLearned(RecipeCatalog.Get(ResearchNodes[researchSelection]))?"Уже изучено":"Изучить выбранное",ItemText);}
         }
         private int craftSelection;
         private int craftQuantity=1;
-        private Rect QuantityRect(int i)=>ScreenRect(new Rect(Screen.width*(.68f+i*.066f),Screen.height*.51f,Screen.width*.063f,Screen.height*.075f));
-        private Rect CraftSearchRect=>ScreenRect(new Rect(Screen.width*.06f,Screen.height*.195f,Screen.width*.52f,Screen.height*.045f));
+        private Rect QuantityRect(int i)=>ResearchSafeRect(.68f+i*.066f,.51f,.063f,.075f);
+        private Rect CraftSearchRect=>ResearchSafeRect(.06f,.195f,.52f,.055f);
         private int MaxCraft(CraftRecipe r){if(SandboxNetwork.RequestedMode!=0)return Mathf.Min(QueueLimit,FreeFor(r.Output));if(!IsLearned(r)||(r.Station==CraftStation.Forge&&!CanUseForge))return 0;int n=QueueLimit-jobs.Count;if(r.Wood>0)n=Mathf.Min(n,Count(ResourceKind.Wood)/r.Wood);if(r.Stone>0)n=Mathf.Min(n,Count(ResourceKind.Stone)/r.Stone);if(r.Metal>0)n=Mathf.Min(n,Count(ResourceKind.Metal)/r.Metal);return Mathf.Max(0,n);}
-        private Rect RecipeTile(int i)=>ScreenRect(new Rect(Screen.width*(.06f+(i%5)*.115f),Screen.height*(.25f+(i/5)*.23f),Screen.width*.108f,Screen.height*.21f));
-        private Rect CraftAction=>ScreenRect(new Rect(Screen.width*.68f,Screen.height*.60f,Screen.width*.26f,Screen.height*.09f));
-        private Rect QueueCancel=>ScreenRect(new Rect(Screen.width*.78f,Screen.height*.91f,Screen.width*.16f,Screen.height*.07f));
-        private Rect QueueJobRect(int index)=>ScreenRect(new Rect(Screen.width*(.06f+index*.13f),Screen.height*.81f,Screen.width*.115f,Screen.height*.08f));
+        private Rect RecipeTile(int i)=>ResearchSafeRect(.06f+(i%5)*.115f,.25f+(i/5)*.23f,.108f,.21f);
+        private Rect CraftAction=>ResearchSafeRect(.68f,.60f,.26f,.09f);
+        private Rect CraftStatus=>ResearchSafeRect(.06f,.73f,.88f,.06f);
+        private Rect CraftDetailPanel=>ResearchSafeRect(.66f,.24f,.30f,.48f);
+        private Rect QueueCancel=>ResearchSafeRect(.78f,.91f,.16f,.07f);
+        private Rect QueueJobRect(int index)
+        {
+            var area=ResearchSafeArea;
+            int visible=Mathf.Max(1,Mathf.Min(QueueLimit,Mathf.FloorToInt(area.width/Mathf.Max(1f,area.height*.09f))));
+            float gap=area.width*.008f;
+            float size=Mathf.Min(area.height*.08f,(area.width-gap*(visible-1))/visible);
+            float total=visible*size+gap*(visible-1);
+            float start=area.center.x-total*.5f;
+            return MobileControls.FitRectToArea(new Rect(start+index*(size+gap),area.yMin+area.height*.81f,size,area.height*.08f),area);
+        }
         private void CraftGridTouch(Vector2 p)
         {
             int visibleJobs = Mathf.Min(QueueLimit, jobs.Count);
@@ -113,7 +213,10 @@ namespace IslandSurvival.Player
                 if (selectedCraftJob < 0) selectedCraftRecipe = null;
             }
             if (selectedCraftRecipe == null && selectedCraftJob >= jobs.Count) selectedCraftJob = -1;
-            for (int i = 0; i < visibleJobs; i++)
+            int visibleQueue=Mathf.Max(1,Mathf.Min(QueueLimit,Mathf.FloorToInt(ResearchSafeArea.width/Mathf.Max(1f,ResearchSafeArea.height*.09f))));
+            int visibleQueueJobs=Mathf.Min(visibleJobs,visibleQueue);
+            if(selectedCraftJob>=visibleQueueJobs) selectedCraftJob=-1;
+            for (int i = 0; i < visibleQueueJobs; i++)
                 if (QueueJobRect(i).Contains(p)) { selectedCraftJob = i; selectedCraftRecipe = jobs.ToArray()[i]; return; }
             for(int i=0;i<CraftCategories.Length;i++)if(CraftCategoryRect(i).Contains(p)){SelectCraftCategory(i);craftSelection=0;craftQuantity=1;return;}
             for(int i=0;i<CraftItems.Length;i++)if(RecipeTile(i).Contains(p)){craftSelection=i;craftQuantity=1;return;}
@@ -157,7 +260,7 @@ namespace IslandSurvival.Player
             if(visibleRecipes.Length>0)
             {
                 var recipe=RecipeCatalog.Get(visibleRecipes[Mathf.Clamp(craftSelection,0,visibleRecipes.Length-1)]);
-                var panel=ScreenRect(new Rect(Screen.width*.66f,Screen.height*.24f,Screen.width*.30f,Screen.height*.48f));
+                var panel=CraftDetailPanel;
                 Tint(panel,new Color(.13f,.17f,.19f));
                 GUI.Label(ScreenRect(new Rect(panel.x,panel.y,panel.width,panel.height*.23f)),ItemCatalog.Get(recipe.Output).Name,ItemText);
                 GUI.Label(ScreenRect(new Rect(panel.x,panel.y+panel.height*.23f,panel.width,panel.height*.32f)),$"Дерево: {Count(ResourceKind.Wood)} / {recipe.Wood*craftQuantity}\nКамень: {Count(ResourceKind.Stone)} / {recipe.Stone*craftQuantity}\nМеталл: {Count(ResourceKind.Metal)} / {recipe.Metal*craftQuantity}\n{recipe.Seconds*craftQuantity:F0} сек."+(recipe.Station==CraftStation.Forge?" · Кузница":""),ItemText);
@@ -165,7 +268,7 @@ namespace IslandSurvival.Player
                 Tint(CraftAction,IsLearned(recipe)?new Color(.55f,.40f,.24f):new Color(.3f,.33f,.34f));
                 GUI.Label(CraftAction,IsLearned(recipe)?"Создать ×"+craftQuantity:"Требуется исследование",ItemText);
             }
-            GUI.Label(ScreenRect(new Rect(Screen.width*.06f,Screen.height*.73f,Screen.width*.88f,Screen.height*.06f)),inventoryMessage,ItemText);
+            GUI.Label(CraftStatus,inventoryMessage,ItemText);
             DrawQueueStrip(true);
         }
         private void DrawMenuTab(Rect rect,string label,bool active)
@@ -184,6 +287,7 @@ namespace IslandSurvival.Player
             int i=0;
             foreach(var job in jobs)
             {
+                if(full&&i>=Mathf.Min(QueueLimit,Mathf.FloorToInt(ResearchSafeArea.width/Mathf.Max(1f,ResearchSafeArea.height*.09f))))break;
                 var rect=full?QueueJobRect(i):ScreenRect(new Rect(x+i*(size+4),y,size,size));
                 float tileSize=full?Mathf.Min(rect.width,rect.height):size;
                 bool selectedJob=full&&i==selectedCraftJob;

@@ -1797,7 +1797,7 @@ namespace IslandSurvival.Player
         private ResourceKind[] cachedCraftItems = AllCraftItems;
         private ResourceKind[] CraftItems => GetCraftItems(craftCategory, craftSearch);
         private int CraftPages => Mathf.Max(1,(CraftItems.Length + 1) / 2);
-        private Rect CraftCategoryRect(int i) => ScreenRect(new Rect(Screen.width*(.08f+i*.14f),Screen.height*.11f,Screen.width*.135f,Screen.height*.075f));
+        private Rect CraftCategoryRect(int i) => ResearchSafeRect(.08f+i*.14f,.11f,.135f,.075f);
         private void SelectCraftCategory(int i) { craftCategory=i; craftPage=0; }
         private static ResourceKind[] FilterCraftItems(int category, string query)
         {
