@@ -27,6 +27,7 @@ namespace IslandSurvival.Player
         private Material twig, stone, metal, concrete;
         private bool maintenance;
         private Rect MaintenanceRect => new Rect(Screen.width*.57f,16,Screen.width*.19f,Screen.height*.07f);
+        private bool CanEdit => buildingsReady && inventory && inventory.LocalWorldReady;
         private bool HammerSelected => inventory && inventory.Equipped == ResourceKind.BuildingHammer;
         private Rect UpgradeRect => new Rect(Screen.width*.70f, Screen.height*.22f, Screen.width*.25f, Screen.height*.08f);
         private Rect RepairRect => new Rect(Screen.width*.70f, Screen.height*.31f, Screen.width*.25f, Screen.height*.08f);
@@ -141,7 +142,7 @@ namespace IslandSurvival.Player
         }
         private void HammerAction(int action)
         {
-            if (!HammerSelected) return;
+            if (!CanEdit || !HammerSelected) return;
             var p = HammerTarget();
             if (p == null || !inventory.CanBuildAt(p.Position)) return;
             if (action == 0)
@@ -472,10 +473,10 @@ namespace IslandSurvival.Player
             selected = index;
             if (preview) { Destroy(preview); preview = null; }
         }
-        public void Interact() { if (view && Physics.Raycast(view.transform.position, view.transform.forward, out var hit, 4f)) { var door = hit.collider.GetComponentInParent<WoodDoor>(); if (door && inventory.CanOpenLock(door.gameObject)) { door.Toggle(); SaveBuildings(); } } }
+        public void Interact() { if (CanEdit && view && Physics.Raycast(view.transform.position, view.transform.forward, out var hit, 4f)) { var door = hit.collider.GetComponentInParent<WoodDoor>(); if (door && inventory.CanOpenLock(door.gameObject)) { door.Toggle(); SaveBuildings(); } } }
         public bool HandleTouch(Vector2 p)
         {
-            if(SandboxNetwork.RequestedMode==2 && (!GetComponent<SandboxNetwork>() || !GetComponent<SandboxNetwork>().InitialSyncReady))return true;
+            if (!CanEdit) return false;
             p.y = Screen.height - p.y;
             if (!inventory || inventory.IsOpen) return false;
             if (ToggleRect.Contains(p)) { Toggle(); return true; }
@@ -493,7 +494,11 @@ namespace IslandSurvival.Player
         }
         private void Update()
         {
-            if(SandboxNetwork.RequestedMode==2 && (!GetComponent<SandboxNetwork>() || !GetComponent<SandboxNetwork>().InitialSyncReady))return;
+            if (!CanEdit)
+            {
+                if (Active) Toggle();
+                return;
+            }
             if(GamePause.Paused)return;
             if (!inventory || !view) return;
             var k = Keyboard.current;
@@ -626,7 +631,7 @@ namespace IslandSurvival.Player
         }
         private void Place()
         {
-            if (!buildingsReady || !Active || maintenance || inventory.IsOpen) return;
+            if (!CanEdit || !Active || maintenance || inventory.IsOpen) return;
             Refresh();
             if (!valid || !preview.activeSelf || !inventory.SpendWood(Costs[selected])) return;
             var root=Model((Piece)selected,false);
@@ -692,7 +697,7 @@ namespace IslandSurvival.Player
         private void OnGUI()
         {
             if(GamePause.Paused)return;
-            if(!inventory || inventory.IsOpen)return;
+            if(!CanEdit || inventory.IsOpen)return;
             Card(ToggleRect,Active?"Выйти [B]":"Строить [B]",Active);
             if(Active) Card(MaintenanceRect,maintenance?"Строительство":"Улучшение / ремонт",maintenance);
             if(!Active || maintenance)

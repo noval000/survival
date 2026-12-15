@@ -923,9 +923,30 @@ namespace IslandSurvival.Player
         public ResourceKind? Equipped => counts[selected] > 0 ? kinds[selected] : (ResourceKind?)null;
         private static int Limit(ResourceKind kind) => ItemCatalog.Get(kind).StackLimit;
         public int Count(ResourceKind kind) { int total = 0; for (int i = 0; i < Capacity; i++) if (kinds[i] == kind) total += counts[i]; return total; }
-        public bool SpendWood(int amount) { if(SandboxNetwork.RequestedMode!=0)return amount>0; if (amount <= 0 || Count(ResourceKind.Wood) < amount) return false; Remove(ResourceKind.Wood, amount); return true; }
+        private SandboxNetwork localNetwork;
+        internal bool LocalWorldReady
+        {
+            get
+            {
+                if (!SaveReady) return false;
+                if (SandboxNetwork.RequestedMode == 0) return true;
+                if (SandboxNetwork.RequestedMode == 1 && !HostProfileReady) return false;
+                if (!localNetwork) localNetwork = GetComponent<SandboxNetwork>();
+                return localNetwork && localNetwork.isActiveAndEnabled && localNetwork.InitialSyncReady;
+            }
+        }
+
+        public bool SpendWood(int amount)
+        {
+            if (!LocalWorldReady || amount <= 0) return false;
+            if (SandboxNetwork.RequestedMode != 0) return true;
+            if (Count(ResourceKind.Wood) < amount) return false;
+            Remove(ResourceKind.Wood, amount);
+            return true;
+        }
         public bool SpendConcreteMaterials(int stone, int metal)
         {
+            if (!LocalWorldReady) return false;
             if(SandboxNetwork.RequestedMode!=0)return stone>0&&metal>0;
             if (stone <= 0 || metal <= 0 || Count(ResourceKind.Stone) < stone || Count(ResourceKind.Metal) < metal) return false;
             Remove(ResourceKind.Stone, stone);
@@ -935,6 +956,7 @@ namespace IslandSurvival.Player
         }
         public bool SpendBuildingMaterial(ResourceKind kind, int amount)
         {
+            if (!LocalWorldReady) return false;
             if(SandboxNetwork.RequestedMode!=0)return amount>0;
             if ((kind != ResourceKind.Wood && kind != ResourceKind.Stone && kind != ResourceKind.Metal) || amount <= 0 || Count(kind) < amount) return false;
             Remove(kind, amount);

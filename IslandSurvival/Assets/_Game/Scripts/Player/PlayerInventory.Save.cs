@@ -43,6 +43,16 @@ namespace IslandSurvival.Player
 
         private void CheckWorldStartup(string prefix)
         {
+            var gatherer = gameObject.AddComponent<ResourceGatherer>();
+            var node = gameObject.AddComponent<ResourceNode>();
+            void CheckBlockedActions(ResourcePersistence resources)
+            {
+                if (LocalWorldReady || SpendWood(1) || SpendBuildingMaterial(ResourceKind.Stone, 1) ||
+                    SpendConcreteMaterials(1, 1))
+                    throw new InvalidOperationException("Строительство без допуска острова");
+                gatherer.CheckBlockedImpact(this, resources, node);
+            }
+
             int previous = SandboxNetwork.RequestedMode;
             try
             {
@@ -62,6 +72,7 @@ namespace IslandSurvival.Player
                         if (!first.MoveNext() || !second.MoveNext() || !houses.Startup.Waiting ||
                             !nodes.Startup.Waiting || houses.Ready || nodes.Ready)
                             throw new InvalidOperationException("Пропущено ожидание профиля острова");
+                        CheckBlockedActions(nodes);
                         root.SendMessage("OnApplicationPause", true);
                         if (File.Exists(buildings) || File.Exists(resources))
                             throw new InvalidOperationException("Запись острова до допуска профиля");
@@ -77,11 +88,14 @@ namespace IslandSurvival.Player
                             throw new InvalidOperationException("Ошибка допуска построек или ресурсов");
                         if (accepted)
                         {
+                            // The files are ready, but the LAN transport has not started yet.
+                            CheckBlockedActions(nodes);
                             houses.SaveBuildings();
                             if (!File.Exists(buildings)) throw new InvalidOperationException("Нет файла построек");
                             profileConflict = true;
                             nodes.CheckBlockedResourceSave();
                         }
+                        CheckBlockedActions(nodes);
                         root.SendMessage("OnApplicationPause", true);
                         root.SendMessage("OnApplicationQuit");
                         foreach (string path in new[] { buildings, resources })
