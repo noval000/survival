@@ -1222,6 +1222,23 @@ namespace IslandSurvival.Player
             vitals.Restore(oldHealth, oldHunger, oldThirst, oldStamina);
             return false;
         }
+        internal bool TryApplyCombatHealth(float health)
+        {
+            var vitals = GetComponent<SurvivalVitals>();
+            if (!vitals || !saveReady || profileConflict || !FiniteCombatVital(health) ||
+                health >= vitals.Health) return false;
+
+            float oldHealth = vitals.Health;
+            vitals.Health = health;
+#if UNITY_EDITOR
+            bool saved = combatVitalsSaveOverride != null ? combatVitalsSaveOverride() : SaveNow();
+#else
+            bool saved = SaveNow();
+#endif
+            if (saved) return true;
+            vitals.Health = oldHealth;
+            return false;
+        }
         private static bool FiniteCombatVital(float value) =>
             !float.IsNaN(value) && !float.IsInfinity(value) && value >= 0 && value <= 100;
         private List<PickupTransaction> pickups = new();

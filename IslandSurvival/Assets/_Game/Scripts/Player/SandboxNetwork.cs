@@ -373,31 +373,32 @@ namespace IslandSurvival.Player
         }
         private void SendVitalsState(ulong target,float damage)
         {
-            if(!net.IsServer || !net.ConnectedClients.ContainsKey(target))return;
-            var vitals=GetComponent<SurvivalVitals>();
-            if(!vitals)return;
+            if(!net.IsServer || !net.ConnectedClients.ContainsKey(target) ||
+                !peerHealth.TryGetValue(target, out float targetHealth) || !FiniteVital(targetHealth))return;
             if(!nextCombatReceipt.TryGetValue(target,out ulong sequence))sequence=0;
             if(sequence==ulong.MaxValue)return;
+            float health = Mathf.Max(0, targetHealth - damage);
+            if(!IsExpectedCombatHealth(targetHealth, health) || health >= targetHealth)return;
             sequence++;nextCombatReceipt[target]=sequence;
-            using var writer=new FastBufferWriter(32,Allocator.Temp);
-            writer.WriteValueSafe(sequence);writer.WriteValueSafe(vitals.Health);writer.WriteValueSafe(vitals.Hunger);
-            writer.WriteValueSafe(vitals.Thirst);writer.WriteValueSafe(vitals.Stamina);
+            // Poses are the only victim state the LAN host has. Never substitute
+            // the host's hunger, thirst, or stamina for the guest's local values.
+            peerHealth[target] = health;
+            using var writer=new FastBufferWriter(sizeof(ulong)+sizeof(float),Allocator.Temp);
+            writer.WriteValueSafe(sequence);writer.WriteValueSafe(health);
             net.CustomMessagingManager.SendNamedMessage("sandbox.vitals1",target,writer,NetworkDelivery.ReliableSequenced);
         }
         private void ReceiveVitalsState(ulong sender,FastBufferReader reader)
         {
-            if(!IsWorldSnapshotSender(sender)||reader.Length-reader.Position!=sizeof(ulong)+sizeof(float)*4)return;
-            reader.ReadValueSafe(out ulong sequence);reader.ReadValueSafe(out float health);reader.ReadValueSafe(out float hunger);
-            reader.ReadValueSafe(out float thirst);reader.ReadValueSafe(out float stamina);
-            if(!FiniteVital(health)||!FiniteVital(hunger)||!FiniteVital(thirst)||!FiniteVital(stamina))return;
+            if(!IsWorldSnapshotSender(sender)||reader.Length-reader.Position!=sizeof(ulong)+sizeof(float))return;
+            reader.ReadValueSafe(out ulong sequence);reader.ReadValueSafe(out float health);
+            if(!FiniteVital(health))return;
             if(sequence==0||sequence<=lastCombatReceipt)return;
             var vitals=GetComponent<SurvivalVitals>();
-            if(!vitals||health>vitals.Health+.01f||!NumericMatches(vitals.Hunger,hunger)||!NumericMatches(vitals.Thirst,thirst)||!NumericMatches(vitals.Stamina,stamina))return;
+            if(!vitals||!IsExpectedCombatHealth(vitals.Health, health)||health>=vitals.Health)return;
             var inventory=GetComponent<PlayerInventory>();
-            if(!inventory||!inventory.TryApplyCombatVitals(health,hunger,thirst,stamina))return;
+            if(!inventory||!inventory.TryApplyCombatHealth(health))return;
             lastCombatReceipt=sequence;
         }
-        private static bool NumericMatches(float a,float b)=>Mathf.Abs(a-b)<.01f;
         private static bool FiniteVital(float value)=>!float.IsNaN(value)&&!float.IsInfinity(value)&&value>=0&&value<=100;
         private void ApplyRaidDamage(float damage)
         {
@@ -413,9 +414,12 @@ namespace IslandSurvival.Player
         {
             if(!IsNewCombatReceipt(1,0)||IsNewCombatReceipt(1,1)||IsNewCombatReceipt(0,0)||!IsNewCombatReceipt(3,1)||
                 !IsExpectedCombatHealth(100,85)||!IsExpectedCombatHealth(100,65)||!IsExpectedCombatHealth(10,0)||IsExpectedCombatHealth(85,90)||
-                IsExpectedCombatHealth(100,float.NaN))
+                IsExpectedCombatHealth(100,float.NaN)||!IsNewCombatHealth(100,85)||!IsNewCombatHealth(10,0)||
+                IsNewCombatHealth(85,85)||IsNewCombatHealth(85,90))
                 throw new System.InvalidOperationException("Проверка квитанций боевого урона");
         }
+        internal static bool IsNewCombatHealth(float current,float authoritative) =>
+            IsExpectedCombatHealth(current, authoritative) && authoritative < current;
 #endif
         private void ReceiveRaidDamage(ulong sender,FastBufferReader reader)
         {
@@ -3061,7 +3065,9 @@ namespace IslandSurvival.Player
                 avatar.transform.SetPositionAndRotation(position+Vector3.up,rotation);
             }
             peerPositions[id]=position+Vector3.up;peerRotations[id]=rotation;
-            peerHealth[id] = pose.health;
+            peerHealth[id] = peerHealth.TryGetValue(id, out float acceptedHealth)
+                ? Mathf.Min(acceptedHealth, pose.health)
+                : pose.health;
         }
 
         // Allow short bursts from transport jitter above the normal 10 Hz send rate.

@@ -2289,6 +2289,13 @@ namespace IslandSurvival.Player
                 combatVitalsSaveOverride = () => true;
                 if (!TryApplyCombatVitals(damagedHealth, hunger, thirst, stamina) || vitals.Health != damagedHealth)
                     throw new System.InvalidOperationException("Успешная запись не применила боевую квитанцию");
+                vitals.Health = health;
+                combatVitalsSaveOverride = () => false;
+                if (TryApplyCombatHealth(0) || vitals.Health != health)
+                    throw new System.InvalidOperationException("Отказ записи применил нулевое боевое здоровье");
+                combatVitalsSaveOverride = () => true;
+                if (!TryApplyCombatHealth(0) || vitals.Health != 0)
+                    throw new System.InvalidOperationException("Не сохранено нулевое здоровье цели");
             }
             finally
             {
