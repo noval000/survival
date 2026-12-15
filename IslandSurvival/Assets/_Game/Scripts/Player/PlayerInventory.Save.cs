@@ -925,6 +925,18 @@ namespace IslandSurvival.Player
                 (restoredJobs.Count > 0 && data.remaining > restoredJobs[0].Seconds) ||
                 (restoredJobs.Count == 0 && data.remaining != 0))
                 throw new InvalidDataException("Invalid craft timer");
+            if (data.selected < 0 || data.selected >= HotbarSize)
+                throw new InvalidDataException("Повреждён выбранный слот быстрого доступа");
+            if (!Finite(data.smeltRemaining) || data.smeltRemaining < 0 || data.smeltRemaining > 30f ||
+                (!data.smelting && data.smeltRemaining != 0))
+                throw new InvalidDataException("Повреждён таймер плавки");
+            if (data.learned != null)
+            {
+                var learned = new HashSet<ResourceKind>();
+                foreach (var kind in data.learned)
+                    if (!Enum.IsDefined(typeof(ResourceKind), kind) || RecipeCatalog.Get(kind) == null || !learned.Add(kind))
+                        throw new InvalidDataException("Повреждён список изученных рецептов");
+            }
             for (int i = 0; i < Capacity; i++)
             {
                 if (!Enum.IsDefined(typeof(ResourceKind), data.kinds[i]) ||
@@ -966,6 +978,7 @@ namespace IslandSurvival.Player
             SaveData Valid() => new SaveData
             {
                 kinds = new ResourceKind[Capacity], counts = new int[Capacity], durability = new int[Capacity],
+                selected = 0,
                 hasPosition = true, scene = "SampleScene", position = new Vector3(1, 2, 3), yaw = 90,
                 hasBag = true, bagPosition = new Vector3(-1, 0, 4), bagReadyAt = 123,
                 hasDeathPosition = true, deathPosition = new Vector3(8, 1, -3),
@@ -973,6 +986,7 @@ namespace IslandSurvival.Player
                 hasVitals = true, health = 70, hunger = 40, thirst = 35, stamina = 80, bleeding = 1.5f
             };
             var valid = Valid();
+            valid.selected = 0;
             _ = new PlayerInventory().ValidateInventory(valid);
             // Legacy v1 profiles without optional world state stay readable.
             valid.hasPosition = valid.hasBag = valid.hasDeathPosition = valid.hasVitals = false;
@@ -993,6 +1007,17 @@ namespace IslandSurvival.Player
             var badVitals = Valid(); badVitals.hunger = float.NaN; Reject(badVitals, "hunger");
             var highVitals = Valid(); highVitals.health = 101; Reject(highVitals, "health range");
             var badBleeding = Valid(); badBleeding.bleeding = 3.1f; Reject(badBleeding, "bleeding range");
+            var badSelectedLow = Valid(); badSelectedLow.selected = -1; Reject(badSelectedLow, "selected below hotbar");
+            var badSelectedHigh = Valid(); badSelectedHigh.selected = HotbarSize; Reject(badSelectedHigh, "selected above hotbar");
+            var badSmeltNaN = Valid(); badSmeltNaN.smeltRemaining = float.NaN; Reject(badSmeltNaN, "NaN smelt timer");
+            var badSmeltInfinity = Valid(); badSmeltInfinity.smeltRemaining = float.PositiveInfinity; Reject(badSmeltInfinity, "infinite smelt timer");
+            var badSmeltRange = Valid(); badSmeltRange.smelting = true; badSmeltRange.smeltRemaining = 31; Reject(badSmeltRange, "smelt timer range");
+            var idleSmeltTimer = Valid(); idleSmeltTimer.smeltRemaining = 1; Reject(idleSmeltTimer, "idle smelt timer");
+            var completedPaidSmelt = Valid(); completedPaidSmelt.smelting = true; completedPaidSmelt.smeltRemaining = 0;
+            _ = new PlayerInventory().ValidateInventory(completedPaidSmelt);
+            var badLearnedKind = Valid(); badLearnedKind.learned = new[] { (ResourceKind)(-1) }; Reject(badLearnedKind, "unknown learned recipe");
+            var nonRecipeLearned = Valid(); nonRecipeLearned.learned = new[] { ResourceKind.Wood }; Reject(nonRecipeLearned, "non-recipe learned item");
+            var duplicateLearned = Valid(); duplicateLearned.learned = new[] { ResourceKind.StoneAxe, ResourceKind.StoneAxe }; Reject(duplicateLearned, "duplicate learned recipe");
             var negativeCraftTime = Valid(); negativeCraftTime.queue = new[] { ResourceKind.StoneAxe };
             negativeCraftTime.remaining = -1; Reject(negativeCraftTime, "negative craft timer");
             var excessiveCraftTime = Valid(); excessiveCraftTime.queue = new[] { ResourceKind.StoneAxe };
@@ -1018,6 +1043,9 @@ namespace IslandSurvival.Player
             oldV1.kinds[0] = ResourceKind.Wood; oldV1.counts[0] = 12;
             oldV1.kinds[1] = ResourceKind.StoneAxe; oldV1.counts[1] = 1;
             oldV1.durability[1] = ItemCatalog.Get(ResourceKind.StoneAxe).Durability;
+            _ = new PlayerInventory().ValidateInventory(JsonUtility.FromJson<SaveData>(JsonUtility.ToJson(oldV1)));
+            // Legacy v1 profiles may omit the learned-recipe list; default selected slot and idle smelting remain valid.
+            oldV1.learned = null; oldV1.selected = 0; oldV1.smelting = false; oldV1.smeltRemaining = 0;
             _ = new PlayerInventory().ValidateInventory(JsonUtility.FromJson<SaveData>(JsonUtility.ToJson(oldV1)));
 
             var negativeRevision = Valid(); negativeRevision.profileRevision = -1; Reject(negativeRevision, "profileRevision");
