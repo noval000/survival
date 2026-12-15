@@ -1241,6 +1241,7 @@ namespace IslandSurvival.Player
                 CheckRemoteInstallation(root);
                 CheckRemoteLockState(root);
                 CheckRemoteUpgrade(root);
+                SandboxNetwork.RequestedMode = 0;
                 Array.Clear(counts, 0, Capacity);
                 for (int i = 0; i < 10; i++)
                 {
@@ -1258,7 +1259,7 @@ namespace IslandSurvival.Player
                 SandboxNetwork.RequestedMode = 2;
                 if (CanOpenLock(root) || Run(BoxLockAction.Toggle) || Run(BoxLockAction.Upgrade) || writes != 2)
                     throw new InvalidOperationException("Клиент получил права владельца ящика");
-                SandboxNetwork.RequestedMode = 1;
+                SandboxNetwork.RequestedMode = 0;
                 if (Run(BoxLockAction.Toggle, false) || !GetLock(root).locked ||
                     !Run(BoxLockAction.Toggle) || GetLock(root).locked ||
                     Run(BoxLockAction.Upgrade, false) || GetLock(root).tier != 1 ||
@@ -1338,6 +1339,69 @@ namespace IslandSurvival.Player
                 !ApplyPickup(pending, 3, id, pending.Kind, 0, 0, () => true, true) || counts[0] != 0)
                 throw new InvalidOperationException("Ошибка внесения инструмента");
             ReloadJournal();
+        }
+
+        private void CheckLocalLocks(bool allowed)
+        {
+            var root = new GameObject("Проверка допуска замков");
+            var builder = GetComponent<HouseBuilder>();
+            var temporary = builder ? null : gameObject.AddComponent<HouseBuilder>();
+            var oldKinds = (ResourceKind[])kinds.Clone();
+            var oldCounts = (int[])counts.Clone();
+            try
+            {
+                foreach (bool claim in new[] { false, true })
+                {
+                    if (claim)
+                    {
+                        claimContainers.Add(root, new StorageData(20));
+                        claimAccess.Add(root, new ClaimAccess { owner = databasePlayer });
+                    }
+                    else storages.Add(root, new StorageData());
+                    Array.Clear(counts, 0, Capacity);
+                    for (int i = 0; i < 5; i++)
+                    {
+                        kinds[i] = ResourceKind.Metal;
+                        counts[i] = 15;
+                    }
+                    int writes = 0;
+                    bool Run(BoxLockAction action, bool save = true) =>
+                        ChangeBoxLock(root, action, () => { writes++; return save; });
+                    if (Run(BoxLockAction.Install) != allowed || (GetLock(root) != null) != allowed ||
+                        Count(ResourceKind.Metal) != (allowed ? 45 : 75))
+                        throw new InvalidOperationException("Ошибка допуска установки замка");
+                    if (!allowed) RestoreLock(root, new LockData { owner = databasePlayer });
+                    var original = GetLock(root);
+                    if (Run(BoxLockAction.Toggle, false) || GetLock(root) != original || !original.locked ||
+                        Run(BoxLockAction.Toggle) != allowed || GetLock(root).locked == allowed ||
+                        Run(BoxLockAction.Upgrade) != allowed || GetLock(root).tier != (allowed ? 2 : 1) ||
+                        Count(ResourceKind.Metal) != (allowed ? 0 : 75) || writes != (allowed ? 4 : 0))
+                        throw new InvalidOperationException("Ошибка допуска изменения замка");
+                    RestoreLock(root, new LockData { owner = "other" });
+                    kinds[0] = ResourceKind.Lockpick;
+                    counts[0] = 1;
+                    writes = 0;
+                    if (Run(BoxLockAction.Toggle) || Run(BoxLockAction.BeginPicking, false) ||
+                        counts[0] != 1 || Run(BoxLockAction.BeginPicking) != allowed ||
+                        counts[0] != (allowed ? 0 : 1) || Run(BoxLockAction.FinishPicking, false) ||
+                        !GetLock(root).locked || Run(BoxLockAction.FinishPicking) != allowed ||
+                        GetLock(root).locked == allowed || writes != (allowed ? 4 : 0))
+                        throw new InvalidOperationException("Ошибка допуска взлома замка");
+                    ForgetLock(root);
+                    storages.Remove(root);
+                }
+            }
+            finally
+            {
+                oldKinds.CopyTo(kinds, 0);
+                oldCounts.CopyTo(counts, 0);
+                ForgetLock(root);
+                storages.Remove(root);
+                claimContainers.Remove(root);
+                claimAccess.Remove(root);
+                if (temporary) UnityEngine.Object.DestroyImmediate(temporary);
+                UnityEngine.Object.DestroyImmediate(root);
+            }
         }
 
         private void CheckManualStorage(bool allowed)

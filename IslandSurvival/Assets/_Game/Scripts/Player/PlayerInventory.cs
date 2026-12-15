@@ -156,9 +156,11 @@ namespace IslandSurvival.Player
 
         private bool ChangeBoxLock(GameObject root, BoxLockAction action, System.Func<bool> persist)
         {
-            if (!root || (!storages.ContainsKey(root) &&
-                ((action != BoxLockAction.Install && action != BoxLockAction.Upgrade) || !OwnsClaim(root, databasePlayer))) || SandboxNetwork.RequestedMode == 2 ||
+            if (!root || SandboxNetwork.RequestedMode == 2 || !LocalWorldReady ||
                 !HostProfileReady || string.IsNullOrWhiteSpace(databasePlayer)) return false;
+            bool picking = action == BoxLockAction.BeginPicking || action == BoxLockAction.FinishPicking;
+            if (!storages.ContainsKey(root) &&
+                (!claimContainers.ContainsKey(root) || (!picking && !OwnsClaim(root, databasePlayer)))) return false;
             var previous = GetLock(root);
             bool mine = previous != null && previous.owner == databasePlayer;
             var next = previous == null ? new LockData { owner = databasePlayer } :
@@ -213,8 +215,8 @@ namespace IslandSurvival.Player
         private void StartPicking(GameObject root)
         {
             if (Count(ResourceKind.Lockpick) < 1) { pickingMessage = "Нужна отмычка"; return; }
-            bool box = storages.ContainsKey(root);
-            if (box)
+            bool station = storages.ContainsKey(root) || claimContainers.ContainsKey(root);
+            if (station)
             {
                 if (!SaveBoxLock(root, BoxLockAction.BeginPicking)) return;
             }
@@ -225,7 +227,7 @@ namespace IslandSurvival.Player
             pickingStart = Time.unscaledTime;
             pickingZone = UnityEngine.Random.Range(.15f,.75f);
             pickingMessage = "";
-            if (!box) SaveNow();
+            if (!station) SaveNow();
         }
         private void StopPicking(string message)
         {
@@ -235,7 +237,7 @@ namespace IslandSurvival.Player
         private void TickPicking()
         {
             if (!pickingTarget) return;
-            if (expanded || FindLockTarget() != pickingTarget || Vector3.Distance(transform.position,pickingOrigin) > .5f ||
+            if (!LocalWorldReady || expanded || FindLockTarget() != pickingTarget || Vector3.Distance(transform.position,pickingOrigin) > .5f ||
                 GetLock(pickingTarget) == null || !GetLock(pickingTarget).locked || Time.unscaledTime-pickingStart > 60f)
                 StopPicking("Попытка прервана");
         }
@@ -250,7 +252,7 @@ namespace IslandSurvival.Player
             if (pickingErrors >= 2) { StopPicking("Отмычка сломана"); return; }
             if (pickingHits >= data.tier*2+1)
             {
-                if (storages.ContainsKey(pickingTarget))
+                if (storages.ContainsKey(pickingTarget) || claimContainers.ContainsKey(pickingTarget))
                 {
                     if (SaveBoxLock(pickingTarget, BoxLockAction.FinishPicking)) StopPicking("Замок взломан");
                     return;
@@ -289,7 +291,7 @@ namespace IslandSurvival.Player
             if (!builder || builder.Active) return;
             var data = GetLock(root);
             bool claim = claimContainers.ContainsKey(root);
-            if (storages.ContainsKey(root) || (claim && (data == null || SandboxNetwork.RequestedMode == 2)))
+            if (storages.ContainsKey(root) || claim)
             {
                 if (SandboxNetwork.RequestedMode == 2)
                 {

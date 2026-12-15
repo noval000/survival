@@ -121,6 +121,7 @@ namespace IslandSurvival.Player
         private void CheckStationTimers(bool advance)
         {
             CheckManualStorage(advance);
+            CheckLocalLocks(advance);
             var idle = new FurnaceState();
             idle.storage.kinds[0] = ResourceKind.IronOre;
             idle.storage.kinds[1] = ResourceKind.Wood;
