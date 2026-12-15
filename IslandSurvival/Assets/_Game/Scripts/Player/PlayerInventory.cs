@@ -1449,6 +1449,14 @@ namespace IslandSurvival.Player
         }
         private readonly Dictionary<GameObject, FurnaceState> furnaceStates = new Dictionary<GameObject, FurnaceState>();
         private static readonly ResourceKind[] FurnaceKinds = { ResourceKind.IronOre, ResourceKind.Wood, ResourceKind.Metal, ResourceKind.Charcoal };
+        private static int FurnaceSlot(ResourceKind kind) => kind == ResourceKind.IronOre || kind == ResourceKind.Berries ? 0 :
+            kind == ResourceKind.Wood ? 1 : kind == ResourceKind.Metal || kind == ResourceKind.CookedBerries ? 2 :
+            kind == ResourceKind.Charcoal ? 3 : -1;
+        private static bool FurnaceKindFits(int slot, ResourceKind kind) =>
+            slot == 0 ? kind == ResourceKind.IronOre || kind == ResourceKind.Berries :
+            slot == 1 ? kind == ResourceKind.Wood :
+            slot == 2 ? kind == ResourceKind.Metal || kind == ResourceKind.CookedBerries :
+            slot == 3 && kind == ResourceKind.Charcoal;
         private float smeltRemaining;
         private bool smelting;
         private Rect SmeltRect => new Rect(Screen.width*.68f, Screen.height*.70f, Cell*2.6f, Cell*.9f);
@@ -1577,12 +1585,15 @@ namespace IslandSurvival.Player
                 var slots = state.storage;
                 bool fueled = state.enabled && slots.counts[0] >= 10 && slots.counts[1] >= 5;
                 if (!state.running && !fueled) continue;
-                int metalRoom = Limit(ResourceKind.Metal) - slots.counts[2];
+                bool cooking = slots.kinds[0] == ResourceKind.Berries;
+                ResourceKind outputKind = cooking ? ResourceKind.CookedBerries : ResourceKind.Metal;
+                int outputRoom = slots.counts[2] == 0 || slots.kinds[2] == outputKind
+                    ? Limit(outputKind) - slots.counts[2] : 0;
                 int coalRoom = Limit(ResourceKind.Charcoal) - slots.counts[3];
-                if (metalRoom < 5 || coalRoom < 2) continue;
+                if (outputRoom < 5 || coalRoom < 2) continue;
                 bool finish = state.running;
                 bool start = fueled &&
-                    (!finish || (metalRoom >= 10 && coalRoom >= 4));
+                    (!finish || (outputRoom >= 10 && coalRoom >= 4));
                 if (!finish && !start) continue;
 
                 var next = new FurnaceState { enabled = state.enabled, running = start, remaining = start ? 30f : 0f };
@@ -1592,7 +1603,7 @@ namespace IslandSurvival.Player
                 slots.durability.CopyTo(data.durability, 0);
                 if (finish)
                 {
-                    data.kinds[2] = ResourceKind.Metal;
+                    data.kinds[2] = outputKind;
                     data.counts[2] += 5;
                     data.kinds[3] = ResourceKind.Charcoal;
                     data.counts[3] += 2;
@@ -1675,6 +1686,42 @@ namespace IslandSurvival.Player
                 if (!restarted.running || restarted.remaining != 30 || restarted.storage.counts[0] != 0 ||
                     restarted.storage.counts[1] != 0 || restarted.storage.counts[2] != 5 || restarted.storage.counts[3] != 2)
                     throw new System.InvalidOperationException("Ошибка непрерывной плавки");
+
+                var cookRoot = new GameObject("Проверка запекания ягод");
+                try
+                {
+                    var cooking = new FurnaceState();
+                    cooking.storage.kinds[0] = ResourceKind.Berries;
+                    cooking.storage.kinds[1] = ResourceKind.Wood;
+                    cooking.storage.kinds[2] = ResourceKind.Metal;
+                    cooking.storage.kinds[3] = ResourceKind.Charcoal;
+                    cooking.storage.counts[0] = 10;
+                    cooking.storage.counts[1] = 5;
+                    furnaceStates.Add(cookRoot, cooking);
+                    retryFurnacesAt = 0;
+                    TickFurnaces(0, 40, () => false);
+                    if (furnaceStates[cookRoot] != cooking || !cooking.enabled || cooking.running ||
+                        cooking.storage.counts[0] != 10 || cooking.storage.counts[1] != 5)
+                        throw new System.InvalidOperationException("Отказ записи запекания потерял сырьё");
+                    TickFurnaces(0, 42, () => true);
+                    if (!furnaceStates[cookRoot].running || furnaceStates[cookRoot].storage.counts[0] != 0 ||
+                        furnaceStates[cookRoot].storage.counts[1] != 0)
+                        throw new System.InvalidOperationException("Запуск печи не списал сырьё для еды");
+                    var paidSnapshot = JsonUtility.FromJson<FurnaceState>(JsonUtility.ToJson(furnaceStates[cookRoot]));
+                    ValidateStoredSlots(paidSnapshot.storage, 4, FurnaceKinds, "проверка оплаченного запекания", paidSnapshot.running);
+                    if (paidSnapshot.storage.kinds[0] != ResourceKind.Berries || !paidSnapshot.running)
+                        throw new System.InvalidOperationException("Сохранение потеряло вид оплаченной партии еды");
+                    TickFurnaces(30, 73, () => true);
+                    var cooked = furnaceStates[cookRoot];
+                    if (cooked.running || cooked.storage.kinds[2] != ResourceKind.CookedBerries ||
+                        cooked.storage.counts[2] != 5 || cooked.storage.counts[3] != 2)
+                        throw new System.InvalidOperationException("Печь не сохранила приготовленную еду");
+                }
+                finally
+                {
+                    furnaceStates.Remove(cookRoot);
+                    DestroyImmediate(cookRoot);
+                }
             }
             finally
             {
@@ -2370,7 +2417,7 @@ namespace IslandSurvival.Player
             return Mathf.Max(0, amount) - left;
         }
         public void Toggle() { expanded = !expanded; craftOpen = false; researchOpen=false; if (!expanded) activeStorage = null; moveFrom = -1; if (!Application.isMobilePlatform) { Cursor.lockState = expanded ? CursorLockMode.None : CursorLockMode.Locked; Cursor.visible = expanded; } }
-        private bool ConsumableSelected=>Equipped==ResourceKind.RaidGrenade||Equipped==ResourceKind.RaidCharge||Equipped==ResourceKind.SleepingBag||Equipped==ResourceKind.Berries||Equipped==ResourceKind.DrinkingWater||Equipped==ResourceKind.Bandage;
+        private bool ConsumableSelected=>Equipped==ResourceKind.RaidGrenade||Equipped==ResourceKind.RaidCharge||Equipped==ResourceKind.SleepingBag||Equipped==ResourceKind.Berries||Equipped==ResourceKind.CookedBerries||Equipped==ResourceKind.DrinkingWater||Equipped==ResourceKind.Bandage;
         private Rect ConsumeRect=>ScreenRect(new Rect(Screen.width*.68f,Screen.height*.68f,Cell*2,Cell));
         private void ConsumeSelected()
         {
@@ -2394,7 +2441,7 @@ namespace IslandSurvival.Player
                 CommitSleepingBagPlacement(controller);
                 return;
             }
-            else if(k==ResourceKind.Berries||k==ResourceKind.DrinkingWater||k==ResourceKind.Bandage)
+            else if(k==ResourceKind.Berries||k==ResourceKind.CookedBerries||k==ResourceKind.DrinkingWater||k==ResourceKind.Bandage)
             {
                 if(!TryApplyConsumable(v,k))return;
                 return;
@@ -2406,10 +2453,10 @@ namespace IslandSurvival.Player
         {
             if(!v||selected<0||selected>=Capacity||counts[selected]<=0||kinds[selected]!=kind)return false;
             float hunger=v.Hunger,thirst=v.Thirst,health=v.Health,bleeding=v.Bleeding;
-            if(kind==ResourceKind.Berries)
+            if(kind==ResourceKind.Berries || kind==ResourceKind.CookedBerries)
             {
                 if(hunger>=100)return false;
-                v.Nourish(15,3,0);
+                v.Nourish(kind == ResourceKind.CookedBerries ? 25 : 15, kind == ResourceKind.CookedBerries ? 5 : 3, 0);
             }
             else if(kind==ResourceKind.DrinkingWater)
             {
@@ -2478,6 +2525,9 @@ namespace IslandSurvival.Player
                 kinds[0]=ResourceKind.Berries;counts[0]=2;v.Restore(70,100,100,100);
                 if(TryApplyConsumable(v,ResourceKind.Berries)||counts[0]!=2)
                     throw new System.InvalidOperationException("Ягода потрачена при полном насыщении");
+                kinds[0]=ResourceKind.CookedBerries;v.Restore(70,50,40,100);
+                if(!TryApplyConsumable(v,ResourceKind.CookedBerries)||counts[0]!=1||v.Hunger!=75||v.Thirst!=45)
+                    throw new System.InvalidOperationException("Запечённые ягоды не применили пищевой эффект");
                 kinds[0]=ResourceKind.DrinkingWater;
                 if(TryApplyConsumable(v,ResourceKind.DrinkingWater)||counts[0]!=2)
                     throw new System.InvalidOperationException("Вода потрачена при полной жажде");

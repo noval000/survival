@@ -22,6 +22,7 @@ namespace IslandSurvival.Player
                 case ResourceKind.RaidCharge: return new ItemDefinition("raid_charge","Заряд C4",3);
                 case ResourceKind.SleepingBag: return new ItemDefinition("sleeping_bag","Спальный мешок",1);
                 case ResourceKind.Berries: return new ItemDefinition("berries","Ягоды",20);
+                case ResourceKind.CookedBerries: return new ItemDefinition("cooked_berries","Запечённые ягоды",20);
                 case ResourceKind.DrinkingWater: return new ItemDefinition("drinking_water","Питьевая вода",10);
                 case ResourceKind.Bandage: return new ItemDefinition("bandage","Бинт",10);
                 case ResourceKind.Lockpick: return Lockpick;

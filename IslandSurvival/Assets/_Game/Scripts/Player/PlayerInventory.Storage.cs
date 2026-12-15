@@ -128,8 +128,8 @@ namespace IslandSurvival.Player
                     {
                         var kind = kinds[moveFrom];
                         int room = Limit(kind) - storage.counts[i];
-                        if (furnace && (i >= 2 || kind != FurnaceKinds[i]))
-                            inventoryMessage = "Выберите слот руды или топлива";
+                        if (furnace && (i >= 2 || !FurnaceKindFits(i, kind)))
+                            inventoryMessage = "Выберите слот сырья или топлива";
                         else if (!HostSupportsDeposits)
                             inventoryMessage = "Хост не поддерживает внесение в ящик";
                         else if (room <= 0 || (storage.counts[i] > 0 && (storage.kinds[i] != kind || IsTool(kind))))
@@ -139,7 +139,7 @@ namespace IslandSurvival.Player
                                 ? "Предметы зарезервированы до ответа хоста" : "Не удалось создать резерв";
                     }
                     else if (furnace && i < 2)
-                        inventoryMessage = "Забрать можно металл и уголь";
+                        inventoryMessage = "Забрать можно готовые продукты";
                     else if (storage.counts[i] > 0)
                     {
                         int amount = Mathf.Min(storage.counts[i], FreeFor(storage.kinds[i]), 1000);
@@ -561,7 +561,7 @@ namespace IslandSurvival.Player
             bool furnace = route == ContainerRoute.Furnace;
             bool claim = route == ContainerRoute.Claim;
             if (claim && (string.IsNullOrEmpty(verifiedOwner) || SandboxNetwork.RequestedMode == 2)) return null;
-            if (furnace && (Array.IndexOf(FurnaceKinds, kind) < 0 || string.IsNullOrEmpty(verifiedOwner) || SandboxNetwork.RequestedMode == 2 || reservedWear != 0)) return null;
+            if (furnace && (FurnaceSlot(kind) < 0 || string.IsNullOrEmpty(verifiedOwner) || SandboxNetwork.RequestedMode == 2 || reservedWear != 0)) return null;
             string endpoint = claim
                 ? (deposit ? "claim-put-host:" : "claim-host:") + verifiedOwner + "/" + owner.ToString("x16")
                 : furnace
@@ -604,8 +604,9 @@ namespace IslandSurvival.Player
             }
             else
             {
-                int target = Array.IndexOf(FurnaceKinds, kind);
-                if (target >= 0 && deposit == (target < 2))
+                int target = FurnaceSlot(kind);
+                bool validDirection = target >= 0 && (deposit ? target < 2 : target >= 2);
+                if (validDirection)
                 {
                     foreach (var pair in furnaceStates)
                     {
@@ -617,6 +618,9 @@ namespace IslandSurvival.Player
                         var storage = pair.Value.storage;
                         int stored = storage.counts[target];
                         if (stored > 0 && storage.kinds[target] != kind) continue;
+                        if (deposit && stored > 0 && storage.kinds[target] != kind) continue;
+                        if (deposit && target == 0 && kind == ResourceKind.Berries && storage.counts[2] > 0 && storage.kinds[2] != ResourceKind.CookedBerries) continue;
+                        if (deposit && target == 0 && kind == ResourceKind.IronOre && storage.counts[2] > 0 && storage.kinds[2] != ResourceKind.Metal) continue;
                         int available = deposit ? Limit(kind) - stored : stored;
                         if (available <= 0) continue;
                         source = storage;
@@ -701,7 +705,10 @@ namespace IslandSurvival.Player
             if (deposit)
             {
                 var kind = kinds[from];
-                if (furnace && (slot >= 2 || kind != FurnaceKinds[slot])) return;
+                if (furnace && (slot >= 2 || !FurnaceKindFits(slot, kind) ||
+                    (storage.counts[slot] > 0 && storage.kinds[slot] != kind) ||
+                    (slot == 0 && kind == ResourceKind.Berries && storage.counts[2] > 0 && storage.kinds[2] != ResourceKind.CookedBerries) ||
+                    (slot == 0 && kind == ResourceKind.IronOre && storage.counts[2] > 0 && storage.kinds[2] != ResourceKind.Metal))) return;
                 if (amount > 0 && (storage.kinds[slot] != kind || IsTool(kind))) return;
                 amount = Mathf.Min(counts[from], Limit(kind) - amount);
             }
@@ -755,7 +762,7 @@ namespace IslandSurvival.Player
 
             int source = moveFrom;
             ResourceKind kind = kinds[source];
-            if (furnace && (IsTool(kind) || Array.IndexOf(FurnaceKinds, kind) < 0))
+            if (furnace && (IsTool(kind) || FurnaceSlot(kind) < 0 || FurnaceSlot(kind) >= 2))
             {
                 inventoryMessage = "Этот предмет нельзя загрузить в печь";
                 return false;
@@ -776,7 +783,9 @@ namespace IslandSurvival.Player
                 {
                     for (int i = 0; i < storage.counts.Length && remaining > 0; i++)
                     {
-                        if (furnace && (i >= 2 || FurnaceKinds[i] != kind)) continue;
+                        if (furnace && (i >= 2 || !FurnaceKindFits(i, kind) || (storage.counts[i] > 0 && storage.kinds[i] != kind) ||
+                            (i == 0 && kind == ResourceKind.Berries && storage.counts[2] > 0 && storage.kinds[2] != ResourceKind.CookedBerries) ||
+                            (i == 0 && kind == ResourceKind.IronOre && storage.counts[2] > 0 && storage.kinds[2] != ResourceKind.Metal))) continue;
                         bool empty = storage.counts[i] == 0;
                         if (pass == 0 ? empty || storage.kinds[i] != kind : !empty) continue;
                         int moved = Mathf.Min(remaining, Limit(kind) - storage.counts[i]);
@@ -835,7 +844,7 @@ namespace IslandSurvival.Player
             }
 
             ResourceKind kind = kinds[moveFrom];
-            if (furnace && (IsTool(kind) || Array.IndexOf(FurnaceKinds, kind) < 0))
+            if (furnace && (IsTool(kind) || FurnaceSlot(kind) < 0 || FurnaceSlot(kind) >= 2))
             {
                 inventoryMessage = "Этот предмет нельзя загрузить в печь";
                 return false;
@@ -845,7 +854,9 @@ namespace IslandSurvival.Player
             {
                 for (int i = 0; i < storage.counts.Length; i++)
                 {
-                    if (furnace && (i >= 2 || FurnaceKinds[i] != kind)) continue;
+                    if (furnace && (i >= 2 || !FurnaceKindFits(i, kind) || (storage.counts[i] > 0 && storage.kinds[i] != kind) ||
+                        (i == 0 && kind == ResourceKind.Berries && storage.counts[2] > 0 && storage.kinds[2] != ResourceKind.CookedBerries) ||
+                        (i == 0 && kind == ResourceKind.IronOre && storage.counts[2] > 0 && storage.kinds[2] != ResourceKind.Metal))) continue;
                     bool empty = storage.counts[i] == 0;
                     if (pass == 0 ? empty || storage.kinds[i] != kind : !empty) continue;
                     if (storage.counts[i] < Limit(kind)) { target = i; break; }
@@ -1428,6 +1439,11 @@ namespace IslandSurvival.Player
                     Move(5, 1, ResourceKind.Wood, near)?.Count != 0 || slots.counts[1] != Limit(ResourceKind.Wood))
                     throw new InvalidOperationException("Ошибка резерва топлива или защиты входа печи");
 
+                slots.counts[2] = 0;
+                if (Move(3, 0, ResourceKind.Berries, near, true)?.Count != 3 ||
+                    slots.kinds[0] != ResourceKind.Berries || slots.counts[0] != 3)
+                    throw new InvalidOperationException("Печь отклонила сырые ягоды через хостовый маршрут");
+
                 var client = new PickupTransaction(99, "furnace-client:" + identity + "/test");
                 pickups.Add(client);
                 string output = FurnaceId(root, 2);
@@ -1885,7 +1901,7 @@ namespace IslandSurvival.Player
             if (furnaceStates.TryGetValue(activeStorage,out var state))
             {
                 GUI.Box(FurnaceToggleRect, (state.enabled ? "Остановить загрузку" : "Запустить") + (state.running ? $" | {state.remaining:F0} сек." : ""));
-                for (int i=0;i<4;i++) DrawItemTile(StorageSlotRect(i),FurnaceKinds[i],storage.counts[i],0,true);
+                for (int i=0;i<4;i++) DrawItemTile(StorageSlotRect(i),storage.counts[i] > 0 ? storage.kinds[i] : FurnaceKinds[i],storage.counts[i],0,true);
                 return;
             }
             int pages = Mathf.Max(1, (storage.counts.Length + 11) / 12);

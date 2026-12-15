@@ -657,7 +657,11 @@ namespace IslandSurvival.Player
                         var state=record.furnace ?? new FurnaceState();
                         if (record.furnace == null) FurnaceKinds.CopyTo(state.storage.kinds, 0);
                         var slots=state.storage;
-                        ValidateStoredSlots(slots, 4, FurnaceKinds, "печь");
+                        ValidateStoredSlots(slots, 4, FurnaceKinds, "печь", state.running);
+                        if (slots.counts[0] > 0 && slots.counts[2] > 0 &&
+                            ((slots.kinds[0] == ResourceKind.Berries && slots.kinds[2] != ResourceKind.CookedBerries) ||
+                             (slots.kinds[0] == ResourceKind.IronOre && slots.kinds[2] != ResourceKind.Metal)))
+                            throw new InvalidDataException("Несовместимый результат печи");
                         if (float.IsNaN(state.remaining)||float.IsInfinity(state.remaining)) throw new InvalidDataException("Некорректный таймер печи");
                         state.remaining=Mathf.Clamp(state.remaining,0,30);
                         restoredFurnaces.Add(root); restoredFurnaceStates.Add(root,state);
@@ -710,7 +714,7 @@ namespace IslandSurvival.Player
             return true;
         }
 
-        private static void ValidateStoredSlots(StorageData storage, int size, ResourceKind[] expected, string label)
+        private static void ValidateStoredSlots(StorageData storage, int size, ResourceKind[] expected, string label, bool preserveEmptyPrimary = false)
         {
             if (storage == null || storage.kinds == null || storage.counts == null || storage.durability == null ||
                 storage.kinds.Length != size || storage.counts.Length != size || storage.durability.Length != size ||
@@ -721,10 +725,11 @@ namespace IslandSurvival.Player
                 var kind = storage.kinds[i];
                 int count = storage.counts[i], wear = storage.durability[i];
                 // Older empty furnace slots inherited ResourceKind's zero value (Wood).
-                // Normalize only empty slots; a populated slot must match its furnace role.
-                if (expected != null && count == 0) storage.kinds[i] = kind = expected[i];
+                // Normalize empty legacy slots; populated input/output slots may use a recipe alternative.
+                if (expected != null && count == 0 && !(preserveEmptyPrimary && i == 0)) storage.kinds[i] = kind = expected[i];
                 if (!Enum.IsDefined(typeof(ResourceKind), kind) ||
-                    (expected != null && kind != expected[i]) || count < 0 || count > Limit(kind))
+                    (expected != null && !(i == 0 ? kind == ResourceKind.IronOre || kind == ResourceKind.Berries :
+                        i == 2 ? kind == ResourceKind.Metal || kind == ResourceKind.CookedBerries : kind == expected[i])) || count < 0 || count > Limit(kind))
                     throw new InvalidDataException("Некорректный слот: " + label);
                 int maxWear = IsTool(kind) ? ItemCatalog.Get(kind).Durability : 0;
                 if (wear < 0 || wear > maxWear || (count > 0 && IsTool(kind) && wear == 0))
