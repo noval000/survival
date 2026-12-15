@@ -21,6 +21,57 @@ namespace IslandSurvival.Player
 #if UNITY_EDITOR
         internal System.Func<bool> consumableSaveOverride;
         internal System.Func<bool> craftSaveOverride;
+        internal System.Func<bool> buildingSaveOverride;
+        private bool PersistBuildingInventory()
+        {
+            if (buildingSaveOverride != null) return buildingSaveOverride();
+            return SaveNow();
+        }
+        internal void CheckBuildingInventorySave()
+        {
+            var oldKinds = (ResourceKind[])kinds.Clone();
+            var oldCounts = (int[])counts.Clone();
+            var oldWear = (int[])durability.Clone();
+            bool oldReady = saveReady;
+            int previousMode = SandboxNetwork.RequestedMode;
+            try
+            {
+                SandboxNetwork.RequestedMode = 0;
+                saveReady = true;
+                System.Array.Clear(kinds, 0, kinds.Length);
+                System.Array.Clear(counts, 0, counts.Length);
+                System.Array.Clear(durability, 0, durability.Length);
+                kinds[0] = ResourceKind.Wood; counts[0] = 20;
+                buildingSaveOverride = () => false;
+                if (SpendWood(2) || counts[0] != 20)
+                    throw new System.InvalidOperationException("Отказ записи расхода дерева изменил инвентарь");
+                buildingSaveOverride = () => true;
+                if (!SpendWood(2) || counts[0] != 18)
+                    throw new System.InvalidOperationException("Повтор расхода дерева не сохранился");
+
+                kinds[1] = ResourceKind.Stone; counts[1] = 8;
+                kinds[2] = ResourceKind.Metal; counts[2] = 8;
+                buildingSaveOverride = () => false;
+                if (SpendConcreteMaterials(2, 2) || counts[1] != 8 || counts[2] != 8)
+                    throw new System.InvalidOperationException("Отказ записи бетонных материалов не откатил оба ресурса");
+                buildingSaveOverride = () => true;
+                if (!SpendConcreteMaterials(2, 2) || counts[1] != 6 || counts[2] != 6)
+                    throw new System.InvalidOperationException("Повтор расхода бетонных материалов не сохранился");
+                buildingSaveOverride = () => false;
+                if (SpendBuildingMaterial(ResourceKind.Stone, 1) || counts[1] != 6)
+                    throw new System.InvalidOperationException("Отказ записи строительного материала не откатился");
+                buildingSaveOverride = () => true;
+                if (!SpendBuildingMaterial(ResourceKind.Stone, 1) || counts[1] != 5)
+                    throw new System.InvalidOperationException("Повтор строительного расхода не сохранился");
+            }
+            finally
+            {
+                buildingSaveOverride = null;
+                oldKinds.CopyTo(kinds, 0); oldCounts.CopyTo(counts, 0); oldWear.CopyTo(durability, 0);
+                saveReady = oldReady;
+                SandboxNetwork.RequestedMode = previousMode;
+            }
+        }
         internal void CheckCraftAndWearSave()
         {
             var oldKinds = (ResourceKind[])kinds.Clone();
@@ -712,13 +763,45 @@ namespace IslandSurvival.Player
             var box = root.AddComponent<BoxCollider>();
             box.center = ghostLocalBounds.center;
             box.size = ghostLocalBounds.size;
-            if (Equipped.Value == ResourceKind.ClaimCore) RegisterClaim(root, ClaimPlayer);
-            else if (Equipped.Value == ResourceKind.WoodenStorage) storages.Add(root, new StorageData());
-            else if (Equipped.Value == ResourceKind.Furnace) { furnaces.Add(root); furnaceStates.Add(root, new FurnaceState()); }
-            else (Equipped.Value == ResourceKind.ResearchTable ? researchStations : forgeStations).Add(root);
+            var kind = Equipped.Value;
+            if (kind == ResourceKind.ClaimCore) RegisterClaim(root, ClaimPlayer);
+            else if (kind == ResourceKind.WoodenStorage) storages.Add(root, new StorageData());
+            else if (kind == ResourceKind.Furnace) { furnaces.Add(root); furnaceStates.Add(root, new FurnaceState()); }
+            else (kind == ResourceKind.ResearchTable ? researchStations : forgeStations).Add(root);
+            int oldCount = counts[selected];
             counts[selected]--;
+            if (!PersistBuildingInventory())
+            {
+                counts[selected] = oldCount;
+                ForgetStation(root, kind);
+                Destroy(root);
+                inventoryMessage = "Не удалось сохранить установку станции";
+                return;
+            }
             ClearStationGhost();
-            SaveNow();
+        }
+        private void ForgetStation(GameObject root, ResourceKind kind)
+        {
+            if (kind == ResourceKind.ClaimCore)
+            {
+                claimCores.Remove(root);
+                claimHealth.Remove(root);
+                claimAccess.Remove(root);
+                claimStocks.Remove(root);
+                claimContainers.Remove(root);
+                locks.Remove(root);
+            }
+            else if (kind == ResourceKind.WoodenStorage) storages.Remove(root);
+            else if (kind == ResourceKind.Furnace)
+            {
+                furnaces.Remove(root);
+                furnaceStates.Remove(root);
+            }
+            else
+            {
+                researchStations.Remove(root);
+                forgeStations.Remove(root);
+            }
         }
         private void OnDestroy()
         {
@@ -998,27 +1081,44 @@ namespace IslandSurvival.Player
             if (!LocalWorldReady || amount <= 0) return false;
             if (SandboxNetwork.RequestedMode != 0) return true;
             if (Count(ResourceKind.Wood) < amount) return false;
-            Remove(ResourceKind.Wood, amount);
-            return true;
+            return SpendBuildingCost(ResourceKind.Wood, amount);
         }
         public bool SpendConcreteMaterials(int stone, int metal)
         {
             if (!LocalWorldReady) return false;
             if(SandboxNetwork.RequestedMode!=0)return stone>0&&metal>0;
             if (stone <= 0 || metal <= 0 || Count(ResourceKind.Stone) < stone || Count(ResourceKind.Metal) < metal) return false;
-            Remove(ResourceKind.Stone, stone);
-            Remove(ResourceKind.Metal, metal);
-            SaveNow();
-            return true;
+            return SpendBuildingCosts(ResourceKind.Stone, stone, ResourceKind.Metal, metal);
         }
         public bool SpendBuildingMaterial(ResourceKind kind, int amount)
         {
             if (!LocalWorldReady) return false;
             if(SandboxNetwork.RequestedMode!=0)return amount>0;
             if ((kind != ResourceKind.Wood && kind != ResourceKind.Stone && kind != ResourceKind.Metal) || amount <= 0 || Count(kind) < amount) return false;
+            return SpendBuildingCost(kind, amount);
+        }
+        private bool SpendBuildingCost(ResourceKind kind, int amount)
+        {
+            var oldKinds = (ResourceKind[])kinds.Clone();
+            var oldCounts = (int[])counts.Clone();
+            var oldWear = (int[])durability.Clone();
             Remove(kind, amount);
-            SaveNow();
-            return true;
+            if (PersistBuildingInventory()) return true;
+            oldKinds.CopyTo(kinds, 0); oldCounts.CopyTo(counts, 0); oldWear.CopyTo(durability, 0);
+            inventoryMessage = "Не удалось сохранить расход материалов";
+            return false;
+        }
+        private bool SpendBuildingCosts(ResourceKind first, int firstAmount, ResourceKind second, int secondAmount)
+        {
+            var oldKinds = (ResourceKind[])kinds.Clone();
+            var oldCounts = (int[])counts.Clone();
+            var oldWear = (int[])durability.Clone();
+            Remove(first, firstAmount);
+            Remove(second, secondAmount);
+            if (PersistBuildingInventory()) return true;
+            oldKinds.CopyTo(kinds, 0); oldCounts.CopyTo(counts, 0); oldWear.CopyTo(durability, 0);
+            inventoryMessage = "Не удалось сохранить расход материалов";
+            return false;
         }
         private void Remove(ResourceKind kind, int amount) { for (int i = Capacity - 1; i >= 0 && amount > 0; i--) { if (kinds[i] != kind) continue; int n = Mathf.Min(counts[i], amount); counts[i] -= n; amount -= n; } }
         public bool Craft(ResourceKind kind)
