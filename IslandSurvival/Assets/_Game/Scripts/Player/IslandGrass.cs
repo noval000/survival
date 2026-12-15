@@ -15,6 +15,7 @@ namespace IslandSurvival.Player
         private const int Tile=12;
         private const int MaxInstancesPerBatch=1023;
         private const int MaxTilesGeneratedPerFrame=2;
+        private const int MaxPendingTiles=(2*4+1)*(2*4+1);
         private static int RadiusForQuality(int quality)=>quality==0?1:quality==2?4:3;
         private static int SamplesForQuality(int quality)=>quality==0?100:quality==2?340:260;
         private int Radius=>RadiusForQuality(PlayerPrefs.GetInt("game.graphics",1));
@@ -22,8 +23,8 @@ namespace IslandSurvival.Player
         private int lastQuality=-1;
         private readonly Dictionary<Vector2Int,GrassPatch> patches=new Dictionary<Vector2Int,GrassPatch>();
         private readonly List<Vector2Int> remove=new List<Vector2Int>();
-        private readonly List<Vector2Int> pending=new List<Vector2Int>();
-        private readonly List<Vector2Int> candidates=new List<Vector2Int>();
+        private readonly Vector2Int[] pending=new Vector2Int[MaxPendingTiles];
+        private int pendingCount,pendingCursor;
         private Mesh mesh;
         private Material material;
         private Terrain terrain;
@@ -55,10 +56,10 @@ namespace IslandSurvival.Player
             if(!mesh||!terrain)return;
             var center=new Vector2Int(Mathf.FloorToInt(transform.position.x/Tile),Mathf.FloorToInt(transform.position.z/Tile));
             int quality=PlayerPrefs.GetInt("game.graphics",1);
-            if(quality!=lastQuality){patches.Clear();pending.Clear();lastQuality=quality;last=new Vector2Int(int.MinValue,int.MinValue);}
+            if(quality!=lastQuality){patches.Clear();pendingCount=pendingCursor=0;lastQuality=quality;last=new Vector2Int(int.MinValue,int.MinValue);}
             if(center!=last)
             {
-                last=center;remove.Clear();pending.Clear();candidates.Clear();
+                last=center;remove.Clear();pendingCount=pendingCursor=0;
                 foreach(var key in patches.Keys)if(Mathf.Abs(key.x-center.x)>Radius||Mathf.Abs(key.y-center.y)>Radius)remove.Add(key);
                 foreach(var key in remove)patches.Remove(key);
                 var terrainOrigin=terrain.transform.position;
@@ -70,16 +71,13 @@ namespace IslandSurvival.Player
                 for(int z=minZ;z<=maxZ;z++)for(int x=minX;x<=maxX;x++)
                 {
                     var key=center+new Vector2Int(x,z);
-                    if(!patches.ContainsKey(key))candidates.Add(key);
+                    if(!patches.ContainsKey(key))AddPending(key,center);
                 }
-                candidates.Sort((a,b)=>CompareByDistance(a,b,center));
-                pending.AddRange(candidates);
-                candidates.Clear();
             }
-            int generated=Mathf.Min(MaxTilesGeneratedPerFrame,pending.Count);
+            int generated=Mathf.Min(MaxTilesGeneratedPerFrame,pendingCount-pendingCursor);
             for(int i=0;i<generated;i++)
             {
-                var key=pending[0];pending.RemoveAt(0);
+                var key=pending[pendingCursor++];
                 if(!patches.ContainsKey(key)&&Mathf.Abs(key.x-center.x)<=Radius&&Mathf.Abs(key.y-center.y)<=Radius)
                 {
                     var matrices = new Matrix4x4[Samples];
@@ -94,6 +92,17 @@ namespace IslandSurvival.Player
                     System.Array.Copy(patch.matrices,start,drawBatch,0,count);
                     Graphics.DrawMeshInstanced(mesh,0,material,drawBatch,count,null,ShadowCastingMode.Off,false);
                 }
+        }
+        private void AddPending(Vector2Int key,Vector2Int center)
+        {
+            if(pendingCount>=pending.Length)return;
+            int index=pendingCount++;
+            while(index>0&&CompareByDistance(key,pending[index-1],center)<0)
+            {
+                pending[index]=pending[index-1];
+                index--;
+            }
+            pending[index]=key;
         }
         private int Generate(Vector2Int key, Matrix4x4[] output)
         {
@@ -141,12 +150,30 @@ namespace IslandSurvival.Player
                 ResidentMatrixBytesForQualityCheck(2)!=1762560||
                 MatrixCountAfterFilteringForCheck(350,340)!=340||MatrixCountAfterFilteringForCheck(-1,340)!=0)
                 throw new System.InvalidOperationException("Некорректные лимиты потоковой отрисовки травы");
+            var ordered=new Vector2Int[PendingCapacityForCheck];
+            if(PendingCapacityForCheck!=81||ConsumePendingForCheck(81,0,2)!=2||ConsumePendingForCheck(81,80,2)!=1||
+                ConsumePendingForCheck(81,81,2)!=0||!PendingInsertionSortForCheck(ordered,0,new Vector2Int(2,0),Vector2Int.zero)||
+                !PendingInsertionSortForCheck(ordered,1,new Vector2Int(1,0),Vector2Int.zero)||
+                !PendingInsertionSortForCheck(ordered,2,new Vector2Int(0,1),Vector2Int.zero)||
+                ordered[0]!=new Vector2Int(1,0)||ordered[1]!=new Vector2Int(0,1)||ordered[2]!=new Vector2Int(2,0)||
+                PendingInsertionSortForCheck(ordered,PendingCapacityForCheck,new Vector2Int(9,9),Vector2Int.zero))
+                throw new System.InvalidOperationException("Некорректен фиксированный буфер очереди плиток травы");
         }
         internal static int TilesGeneratedPerFrameForCheck(int pendingCount)=>Mathf.Min(MaxTilesGeneratedPerFrame,Mathf.Max(0,pendingCount));
         internal static int MatrixCapacityForQualityCheck(int quality)=>SamplesForQuality(quality);
         internal static int MatrixBytesForQualityCheck(int quality)=>MatrixCapacityForQualityCheck(quality)*16*sizeof(float);
         internal static int ResidentMatrixBytesForQualityCheck(int quality)=>(2*RadiusForQuality(quality)+1)*(2*RadiusForQuality(quality)+1)*MatrixBytesForQualityCheck(quality);
         internal static int MatrixCountAfterFilteringForCheck(int accepted,int capacity)=>Mathf.Clamp(accepted,0,Mathf.Max(0,capacity));
+        internal static int PendingCapacityForCheck=>MaxPendingTiles;
+        internal static int ConsumePendingForCheck(int count,int cursor,int budget)=>Mathf.Min(Mathf.Max(0,budget),Mathf.Max(0,count-cursor));
+        internal static bool PendingInsertionSortForCheck(Vector2Int[] values,int count,Vector2Int value,Vector2Int center)
+        {
+            if(values==null||count<0||count>=values.Length)return false;
+            int index=count;
+            while(index>0&&CompareByDistance(value,values[index-1],center)<0){values[index]=values[index-1];index--;}
+            values[index]=value;
+            return true;
+        }
 #endif
     }
 }
