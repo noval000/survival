@@ -909,6 +909,7 @@ namespace IslandSurvival.Player
             {
                 root = new GameObject("Фундамент");
                 root.transform.SetParent(testFoundationParent, false);
+                root.AddComponent<BoxCollider>();
             }
             else
 #endif
@@ -934,6 +935,57 @@ namespace IslandSurvival.Player
 #if UNITY_EDITOR
         private Transform testFoundationParent;
         private bool testRejectBuildingSave;
+
+        internal void CheckRaidDamageSave(PlayerInventory profile, string path)
+        {
+            if (placed.Count != 0) throw new System.InvalidOperationException("Для проверки взрыва нужен пустой мир");
+            inventory = profile;
+            hostBuildingPath = path;
+            buildingsReady = true;
+            bool hadFile = System.IO.File.Exists(path);
+            string oldFile = hadFile ? System.IO.File.ReadAllText(path) : null;
+            string backupPath = path + ".bak";
+            bool hadBackup = System.IO.File.Exists(backupPath);
+            string oldBackup = hadBackup ? System.IO.File.ReadAllText(backupPath) : null;
+            var root = new GameObject("Проверка взрывного урона постройки");
+            int previousMode = SandboxNetwork.RequestedMode;
+            try
+            {
+                SandboxNetwork.RequestedMode = 0;
+                testFoundationParent = root.transform;
+                root.transform.position = new Vector3(20f, 0f, 0f);
+                var foundation = new GameObject("Проверяемый фундамент").transform;
+                foundation.SetParent(root.transform, false);
+                var placedPiece = new Placed { Kind = Piece.Foundation, Root = foundation,
+                    Position = foundation.position, Health = 50 };
+                placed.Add(placedPiece);
+                string before = NetworkBuildings();
+                testRejectBuildingSave = true;
+                if (DetonateRaid(placedPiece.Position, false, false) || placedPiece.Health != 50 ||
+                    NetworkBuildings() != before)
+                    throw new System.InvalidOperationException("При отказе записи взрыв изменил сохранённую постройку");
+                testRejectBuildingSave = false;
+                if (!DetonateRaid(placedPiece.Position, false, false) || placed.Count != 0)
+                    throw new System.InvalidOperationException("Успешная запись взрыва не удалила разрушенный фундамент");
+                if (!System.IO.File.Exists(path) || !IsValidBuildingSnapshot(System.IO.File.ReadAllText(path)) ||
+                    JsonUtility.FromJson<BuildingSave>(System.IO.File.ReadAllText(path)).pieces.Count != 0)
+                    throw new System.InvalidOperationException("Результат взрыва не сохранён в файл построек");
+            }
+            finally
+            {
+                testRejectBuildingSave = false;
+                placed.Clear();
+                testFoundationParent = null;
+                inventory = null;
+                buildingsReady = false;
+                SandboxNetwork.RequestedMode = previousMode;
+                DestroyImmediate(root);
+                if (hadFile) System.IO.File.WriteAllText(path, oldFile);
+                else if (System.IO.File.Exists(path)) System.IO.File.Delete(path);
+                if (hadBackup) System.IO.File.WriteAllText(backupPath, oldBackup);
+                else if (System.IO.File.Exists(backupPath)) System.IO.File.Delete(backupPath);
+            }
+        }
 
         internal void CheckDoorDemolition(PlayerInventory profile, System.Action check)
         {

@@ -1397,6 +1397,7 @@ namespace IslandSurvival.Player
                 var profile = root.AddComponent<PlayerInventory>();
                 profile.testProfilePath = Path.Combine(directory, "player-v1.json");
                 profile.saveReady = true;
+                root.AddComponent<HouseBuilder>().CheckRaidDamageSave(profile, Path.Combine(directory, "buildings-raid-test.json"));
                 profile.Add(ResourceKind.Metal, BoxLockCost + UpgradeCost(1) + UpgradeCost(2));
                 var houses = root.AddComponent<HouseBuilder>();
                 houses.CheckDoorSave(profile, Path.Combine(directory, "buildings-test.json"), (door, placed) =>
