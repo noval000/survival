@@ -280,8 +280,9 @@ namespace IslandSurvival.Player
             access.owner == identity;
 
         internal bool BeginClaimLock(string endpoint, GameObject root, string identity) =>
-            HostSupportsClaimLock && OwnsClaim(root, identity) && GetLock(root) == null &&
-            ReserveBoxLock(endpoint, root, SaveNow, claim: true);
+            HostSupportsClaimLock && OwnsClaim(root, identity) &&
+            (GetLock(root) == null ? ReserveBoxLock(endpoint, root, SaveNow, claim: true)
+                : HostSupportsClaimToggle && QueueLockState(endpoint, root, identity, SaveNow, claim: true));
 
         internal bool BeginBoxLock(string endpoint, GameObject root, string identity, bool upgrade)
         {
@@ -293,11 +294,11 @@ namespace IslandSurvival.Player
             return HostSupportsBoxToggle && QueueLockState(endpoint, root, identity, SaveNow);
         }
 
-        private bool QueueLockState(string endpoint, GameObject root, string identity, Func<bool> save)
+        private bool QueueLockState(string endpoint, GameObject root, string identity, Func<bool> save, bool claim = false)
         {
             var current = GetLock(root);
             return HostProfileReady && current != null && current.owner == identity &&
-                StoreRequest(endpoint, BoxId(root, -1), ResourceKind.Metal,
+                StoreRequest(endpoint, BoxId(root, -1, claim), ResourceKind.Metal,
                     current.locked ? UnlockCommand : LockCommand, 0, save);
         }
 
@@ -327,7 +328,7 @@ namespace IslandSurvival.Player
             int amount, Vector3? position, string identity, Func<bool> save, bool claim = false)
         {
             if (!HostProfileReady || SandboxNetwork.RequestedMode == 2 || string.IsNullOrEmpty(identity) ||
-                (claim && (SandboxNetwork.RequestedMode != 1 || amount != BoxLockCost)) ||
+                (claim && (SandboxNetwork.RequestedMode != 1 || IsUpgradeCommand(amount))) ||
                 owner == 0 || kind != ResourceKind.Metal || !ValidLockCommand(amount)) return null;
             // Bind retries to the verified key as well as the client's journal.
             string endpoint = (claim ? "claim-lock-host:" : "box-lock-host:") + identity + "/" + owner.ToString("x16");
@@ -422,6 +423,8 @@ namespace IslandSurvival.Player
                 {
                     inventoryMessage = !SettleLockState(request, count, SaveNow) ? "Запрос будет повторён" :
                         count != 0 ? "Хост отклонил изменение замка" :
+                        endpoint.StartsWith("claim-lock-client:", StringComparison.Ordinal)
+                            ? (request.Capacity == LockCommand ? "Сердце заперто" : "Сердце отперто") :
                         request.Capacity == LockCommand ? "Ящик заперт" : "Ящик отперт";
                     return;
                 }
@@ -738,7 +741,7 @@ namespace IslandSurvival.Player
             {
                 claimAccess[root].authorized = new[] { "guest" };
                 if (pending.Id != BoxId(root, -1, true) ||
-                    ResolveBoxLock(pending.Owner, 1, pending.Id, metal, UnlockCommand, Vector3.zero,
+                    ResolveBoxLock(pending.Owner, 1, pending.Id, metal, TierTwoCost, Vector3.zero,
                         identity, () => true, true) != null ||
                     ResolveBoxLock(pending.Owner, 1, pending.Id, metal, 30, Vector3.zero,
                         "guest", () => true, true)?.Count != 30 || GetLock(root) != null)
@@ -771,22 +774,22 @@ namespace IslandSurvival.Player
                 throw new InvalidOperationException("Ошибка возврата металла");
         }
 
-        private void CheckRemoteLockState(GameObject root)
+        private void CheckRemoteLockState(GameObject root, bool claim = false)
         {
-            const string endpoint = "box-lock-client:toggle";
-            const string key = "lan-box-v1:toggle";
+            string endpoint = claim ? "claim-lock-client:toggle" : "box-lock-client:toggle";
+            string key = claim ? claimAccess[root].owner : "lan-box-v1:toggle";
             const ResourceKind metal = ResourceKind.Metal;
             int before = Count(metal);
             RestoreLock(root, new LockData { owner = key, tier = 3 });
-            bool Queue(bool save) => QueueLockState(endpoint, root, key, () => save);
+            bool Queue(bool save) => QueueLockState(endpoint, root, key, () => save, claim);
             if (Queue(false) || FindPickup(endpoint) != null || !Queue(true) || Queue(true))
                 throw new InvalidOperationException("Ошибка записи команды замка");
             var pending = PickupToSend(endpoint);
             int writes = 0;
             PickupTransaction Send(string identity, Vector3? position, bool save = true) =>
                 ResolveBoxLock(pending.Owner, pending.Sequence, pending.Id, metal, pending.Capacity,
-                    position, identity, () => { writes++; return save; });
-            if (pending.Capacity != UnlockCommand || Send("other", Vector3.zero)?.Count != UnlockCommand ||
+                    position, identity, () => { writes++; return save; }, claim);
+            if (pending.Capacity != UnlockCommand || Send(claim ? "guest" : "other", Vector3.zero)?.Count != UnlockCommand ||
                 Send(key, Vector3.zero, false) != null || !GetLock(root).locked ||
                 Send(key, Vector3.zero)?.Count != 0 || GetLock(root).locked || GetLock(root).tier != 3)
                 throw new InvalidOperationException("Ошибка проверки владельца или отката замка");
@@ -812,7 +815,7 @@ namespace IslandSurvival.Player
             pending = PickupToSend(endpoint);
             if (Send(key, Vector3.zero)?.Count != 0 || !GetLock(root).locked || GetLock(root).owner != key ||
                 !SettleLockState(pending, 0, () => true) || Count(metal) != before)
-                throw new InvalidOperationException("Ошибка запирания ящика");
+                throw new InvalidOperationException("Ошибка запирания контейнера");
             ForgetLock(root);
         }
 
@@ -915,6 +918,7 @@ namespace IslandSurvival.Player
                         Refund(true) || Count(kind) != 1)
                         throw new InvalidOperationException("Ошибка возврата второго сердца");
                     CheckRemoteInstallation(claimCores[0], claim: true);
+                    CheckRemoteLockState(claimCores[0], claim: true);
                 });
             }
             finally

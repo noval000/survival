@@ -522,7 +522,8 @@ namespace IslandSurvival.Player
                 SendBoxRequest(FurnaceEndpoint(true), true, ContainerRoute.Furnace);
             }
             if (VerifiedBoxOwner == null) return;
-            if (stationInventory.HostSupportsClaimLock)
+            if (stationInventory.HostSupportsClaimLock && (stationInventory.HostSupportsClaimToggle ||
+                stationInventory.PickupToSend(ClaimLockEndpoint)?.Capacity == PlayerInventory.BoxLockCost))
                 SendStationCommand(ClaimLockEndpoint, "sandbox.claimLock1");
             if (stationInventory.HostSupportsClaimPlacement)
                 SendStationCommand(PlacementEndpoint, "sandbox.claimPlace1");
@@ -2295,8 +2296,11 @@ namespace IslandSurvival.Player
                 client.AcceptStationSnapshot("{\"stations\":[],\"boxIdentity1\":true,\"boxPut1\":true,\"claimTransfer1\":true}");
                 if (!inventory.HostSupportsClaimTransfer || inventory.HostSupportsClaimPlacement || inventory.HostSupportsClaimLock)
                     throw new System.InvalidOperationException("Старому хосту доступна установка сердца");
+                client.AcceptStationSnapshot("{\"stations\":[],\"boxIdentity1\":true,\"boxPut1\":true,\"claimTransfer1\":true,\"claimLock1\":true}");
+                if (!inventory.HostSupportsClaimLock || inventory.HostSupportsClaimToggle)
+                    throw new System.InvalidOperationException("Старому хосту доступно переключение замка сердца");
                 client.AcceptStationSnapshot(accepted);
-                if (!inventory.HostSupportsClaimLock || !inventory.HostSupportsClaimPlacement || !inventory.HostSupportsClaimTransfer || !inventory.HostSupportsFurnaceTransfer || !inventory.HostSupportsDeposits || !inventory.HostSupportsIdentity || !inventory.HostSupportsBoxLock || !inventory.HostSupportsBoxToggle || !inventory.HostSupportsBoxUpgrade)
+                if (!inventory.HostSupportsClaimToggle || !inventory.HostSupportsClaimLock || !inventory.HostSupportsClaimPlacement || !inventory.HostSupportsClaimTransfer || !inventory.HostSupportsFurnaceTransfer || !inventory.HostSupportsDeposits || !inventory.HostSupportsIdentity || !inventory.HostSupportsBoxLock || !inventory.HostSupportsBoxToggle || !inventory.HostSupportsBoxUpgrade)
                     throw new System.InvalidOperationException("Не распознана поддержка внесения");
                 client.AcceptStationSnapshot("{}");
                 if (client.stationBaseline != accepted || client.MissingInitialState() != 0)

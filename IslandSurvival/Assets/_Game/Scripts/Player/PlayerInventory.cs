@@ -121,7 +121,12 @@ namespace IslandSurvival.Player
                 if (claimContainers.ContainsKey(root) && GetLock(root) == null)
                     return OwnsClaim(root, ClaimPlayer) && (SandboxNetwork.RequestedMode != 2 || HostSupportsClaimLock)
                         ? root : null;
-                if (SandboxNetwork.RequestedMode == 2 && claimContainers.ContainsKey(root)) return null;
+                if (SandboxNetwork.RequestedMode == 2 && claimContainers.ContainsKey(root))
+                {
+                    var identity = ClaimPlayer;
+                    return HostSupportsClaimToggle && OwnsClaim(root, identity) && GetLock(root).owner == identity
+                        ? root : null;
+                }
                 if (SandboxNetwork.RequestedMode == 2 && storages.ContainsKey(root) && GetLock(root) != null)
                 {
                     var network = GetComponent<SandboxNetwork>();
@@ -284,14 +289,14 @@ namespace IslandSurvival.Player
             if (!builder || builder.Active) return;
             var data = GetLock(root);
             bool claim = claimContainers.ContainsKey(root);
-            if (storages.ContainsKey(root) || (claim && data == null))
+            if (storages.ContainsKey(root) || (claim && (data == null || SandboxNetwork.RequestedMode == 2)))
             {
                 if (SandboxNetwork.RequestedMode == 2)
                 {
                     var network = GetComponent<SandboxNetwork>();
                     pickingMessage = !(claim ? HostSupportsClaimLock : HostSupportsBoxLock) ? "Хост не поддерживает установку" :
                         !network || network.VerifiedBoxOwner == null ? "Ожидание проверки ключа" :
-                        data != null ? (network.RequestBoxLock(root) ? "Запрос отправлен" : "Не удалось отправить запрос") :
+                        data != null ? (network.RequestBoxLock(root, claim: claim) ? "Запрос отправлен" : "Не удалось отправить запрос") :
                         Count(ResourceKind.Metal) < BoxLockCost ? "Нужно 30 металла" :
                         network.RequestBoxLock(root, claim: claim) ? "Металл зарезервирован" : "Не удалось создать резерв";
                     return;
@@ -321,6 +326,7 @@ namespace IslandSurvival.Player
         {
             var data = GetLock(root);
             if (data == null || pickingTarget || UpgradeCost(data.tier) == 0) return false;
+            if (SandboxNetwork.RequestedMode == 2 && claimContainers.ContainsKey(root)) return false;
             return SandboxNetwork.RequestedMode == 2 && storages.ContainsKey(root)
                 ? HostSupportsBoxUpgrade : data.owner == databasePlayer;
         }
@@ -356,9 +362,9 @@ namespace IslandSurvival.Player
             var root = FindLockTarget();
             if (!root) return;
             var data = GetLock(root);
-            bool remoteBox = SandboxNetwork.RequestedMode == 2 && storages.ContainsKey(root);
+            bool remoteContainer = SandboxNetwork.RequestedMode == 2 && (storages.ContainsKey(root) || claimContainers.ContainsKey(root));
             GUI.Box(LockRect, data == null ? "Замок: 30 металла [L]" :
-                remoteBox || data.owner == databasePlayer ? (data.locked ? "Отпереть [L]" : "Запереть [L]") :
+                remoteContainer || data.owner == databasePlayer ? (data.locked ? "Отпереть [L]" : "Запереть [L]") :
                 data.locked ? "Взломать [L]" : "Открыто");
             if (CanOfferUpgrade(root))
                 GUI.Box(LockUpgradeRect,$"Улучшить до {data.tier+1} [I]: {UpgradeCost(data.tier)} металла");
