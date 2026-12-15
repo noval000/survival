@@ -12,8 +12,40 @@ namespace IslandSurvival.Player
         private Rect SafeGuiArea=>MobileControls.ToGuiSafeArea(Screen.safeArea.width>0f?Screen.safeArea:new Rect(0f,0f,Screen.width,Screen.height),Screen.height);
         private Rect PauseRect=>MobileControls.FitRectToArea(new Rect((Screen.width-420f)/2f,Screen.height*.13f,420f,Screen.height*.8f),SafeGuiArea);
         private Rect ButtonRect=>MobileControls.FitRectToArea(new Rect(SafeGuiArea.xMax-110,SafeGuiArea.yMin+8,100,36),SafeGuiArea);
-        private void Start(){Application.targetFrameRate=PlayerPrefs.GetInt("game.fps",30);ApplyGraphics(PlayerPrefs.GetInt("game.graphics",1));}
-        private void ApplyGraphics(int level){PlayerPrefs.SetInt("game.graphics",level);var cam=GetComponentInChildren<Camera>();if(cam)cam.farClipPlane=level==0?900:level==1?1800:4500;QualitySettings.lodBias=level==0?.65f:level==1?1f:1.5f;}
+        private const string FrameRateKey="game.fps";
+        private const string GraphicsKey="game.graphics";
+        private void Start()
+        {
+            int frameRate=NormalizeFrameRate(PlayerPrefs.GetInt(FrameRateKey,30));
+            PlayerPrefs.SetInt(FrameRateKey,frameRate);
+            Application.targetFrameRate=frameRate;
+            ApplyGraphics(PlayerPrefs.GetInt(GraphicsKey,1));
+        }
+        internal static int NormalizeFrameRate(int value)=>value==60?60:30;
+        internal static int NormalizeGraphicsLevel(int value)=>Mathf.Clamp(value,0,2);
+        private void ApplyFrameRate(int value)
+        {
+            int frameRate=NormalizeFrameRate(value);
+            PlayerPrefs.SetInt(FrameRateKey,frameRate);
+            Application.targetFrameRate=frameRate;
+        }
+        private void ApplyGraphics(int level)
+        {
+            level=NormalizeGraphicsLevel(level);
+            PlayerPrefs.SetInt(GraphicsKey,level);
+            var cam=GetComponentInChildren<Camera>();
+            if(cam)cam.farClipPlane=level==0?900:level==1?1800:4500;
+            QualitySettings.lodBias=level==0?.65f:level==1?1f:1.5f;
+        }
+        internal static void CheckGraphicsSettings()
+        {
+            if(NormalizeFrameRate(30)!=30||NormalizeFrameRate(60)!=60||
+                NormalizeFrameRate(24)!=30||NormalizeFrameRate(120)!=30||
+                NormalizeGraphicsLevel(-1)!=0||NormalizeGraphicsLevel(0)!=0||
+                NormalizeGraphicsLevel(1)!=1||NormalizeGraphicsLevel(2)!=2||
+                NormalizeGraphicsLevel(3)!=2)
+                throw new System.InvalidOperationException("Некорректная нормализация графики или частоты кадров");
+        }
         private void Update()
         {
             if(Keyboard.current!=null&&Keyboard.current.escapeKey.wasPressedThisFrame)
@@ -68,7 +100,7 @@ namespace IslandSurvival.Player
                     if(nextGyro!=gyroSensitivity)PlayerPrefs.SetFloat("game.gyroSensitivity",nextGyro);
                 }
             }
-            GUILayout.Label("Качество графики");
+            GUILayout.Label("Качество графики: "+new[]{"низкое","среднее","высокое"}[NormalizeGraphicsLevel(PlayerPrefs.GetInt(GraphicsKey,1))]);
             GUILayout.BeginHorizontal();
             if(GUILayout.Button("Низкое"))ApplyGraphics(0);
             if(GUILayout.Button("Среднее"))ApplyGraphics(1);
@@ -76,8 +108,8 @@ namespace IslandSurvival.Player
             GUILayout.EndHorizontal();
             GUILayout.Label("Частота кадров");
             GUILayout.BeginHorizontal();
-            if(GUILayout.Button("30 FPS")){Application.targetFrameRate=30;PlayerPrefs.SetInt("game.fps",30);}
-            if(GUILayout.Button("60 FPS")){Application.targetFrameRate=60;PlayerPrefs.SetInt("game.fps",60);}
+            if(GUILayout.Button(NormalizeFrameRate(PlayerPrefs.GetInt(FrameRateKey,30))==30?"✓ 30 FPS":"30 FPS"))ApplyFrameRate(30);
+            if(GUILayout.Button(NormalizeFrameRate(PlayerPrefs.GetInt(FrameRateKey,30))==60?"✓ 60 FPS":"60 FPS"))ApplyFrameRate(60);
             GUILayout.EndHorizontal();
             if(GUILayout.Button("Сохранить настройки",GUILayout.Height(h)))PlayerPrefs.Save();
             if(GUILayout.Button("Выйти в главное меню",GUILayout.Height(h)))confirm=true;
