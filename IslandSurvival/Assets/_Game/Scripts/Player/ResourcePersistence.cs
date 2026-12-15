@@ -17,6 +17,7 @@ namespace IslandSurvival.Player
         private readonly Dictionary<string,ResourceNode> nodes=new Dictionary<string,ResourceNode>();
         private readonly Dictionary<string,int> initial=new Dictionary<string,int>();
         private bool ready,busy,remote;
+        private bool nodesInitialized;
         private long revision;
         private float next;
         private string lastLocal,lastRemote;
@@ -25,17 +26,17 @@ namespace IslandSurvival.Player
         private string PathName => hostResourcePath ?? Path.Combine(Application.persistentDataPath,(SandboxNetwork.RequestedMode!=0?"sandbox-":"")+"resources-"+(LocalSession.Active?LocalSession.PlayerId+"-":"")+gameObject.scene.name+".json");
         private string Endpoint=>LocalSession.Url+"/v2/saves/test-island/resources";
         public bool Ready=>ready;
+        internal bool NodesInitialized => nodesInitialized;
         private IEnumerator Start()
         {
-            IslandFoodSources.Generate();
-            foreach(var node in FindObjectsByType<ResourceNode>(FindObjectsInactive.Include,FindObjectsSortMode.None))
+            if (SandboxNetwork.RequestedMode == 1)
             {
-                if(node.gameObject.scene!=gameObject.scene)continue;
-                var p=node.transform.position;
-                string id=FormattableString.Invariant($"{(int)node.Kind}:{p.x:F3}:{p.y:F3}:{p.z:F3}");
-                if(nodes.ContainsKey(id)){Debug.LogError("Duplicate resource ID: "+id);yield break;}
-                nodes.Add(id,node);initial.Add(id,node.Remaining);
+                var startup = LoadHostResources(GetComponent<PlayerInventory>(), PathName);
+                while (startup.MoveNext()) yield return startup.Current;
+                yield break;
             }
+
+            if (!InitializeNodes()) yield break;
             State state=null;
             if(SandboxNetwork.RequestedMode==0&&LocalSession.Active)
             {
@@ -51,12 +52,6 @@ namespace IslandSurvival.Player
                     }
                     else if(req.responseCode==404)remote=true;
                 }
-            }
-            if (SandboxNetwork.RequestedMode == 1)
-            {
-                var startup = LoadHostResources(GetComponent<PlayerInventory>(), PathName);
-                while (startup.MoveNext()) yield return null;
-                yield break;
             }
             if(SandboxNetwork.RequestedMode==0&&state==null&&File.Exists(PathName))
             {
@@ -74,10 +69,30 @@ namespace IslandSurvival.Player
             hostResourcePath = path;
             return Startup.Run(this, profile, () =>
             {
+                if (!InitializeNodes()) return;
                 try { RestoreHostResources(SandboxNetwork.ReadHostFile(path)); }
                 catch (Exception e) { Debug.LogError("Ошибка загрузки ресурсов: " + e.Message); return; }
                 SaveLocal();
             });
+        }
+
+        private bool InitializeNodes()
+        {
+            if (nodesInitialized) return true;
+            IslandFoodSources.Generate();
+            var found = new List<KeyValuePair<string, ResourceNode>>();
+            var seen = new HashSet<string>();
+            foreach(var node in FindObjectsByType<ResourceNode>(FindObjectsInactive.Include,FindObjectsSortMode.None))
+            {
+                if(node.gameObject.scene!=gameObject.scene)continue;
+                var p=node.transform.position;
+                string id=FormattableString.Invariant($"{(int)node.Kind}:{p.x:F3}:{p.y:F3}:{p.z:F3}");
+                if(nodes.ContainsKey(id)||!seen.Add(id)){Debug.LogError("Duplicate resource ID: "+id);return false;}
+                found.Add(new KeyValuePair<string, ResourceNode>(id,node));
+            }
+            foreach(var pair in found){nodes.Add(pair.Key,pair.Value);initial.Add(pair.Key,pair.Value.Remaining);}
+            nodesInitialized=true;
+            return true;
         }
 
         private void RestoreResources(State state)

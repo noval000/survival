@@ -71,7 +71,7 @@ namespace IslandSurvival.Player
                         var first = houses.LoadHostBuildings(this, buildings);
                         var second = nodes.LoadHostResources(this, resources);
                         if (!first.MoveNext() || !second.MoveNext() || !houses.Startup.Waiting ||
-                            !nodes.Startup.Waiting || houses.Ready || nodes.Ready)
+                            !nodes.Startup.Waiting || houses.Ready || nodes.Ready || nodes.NodesInitialized)
                             throw new InvalidOperationException("Пропущено ожидание профиля острова");
                         CheckBlockedActions(nodes);
                         root.SendMessage("OnApplicationPause", true);
@@ -85,8 +85,9 @@ namespace IslandSurvival.Player
                         bool accepted = outcome == "success";
                         if (second.MoveNext() || first.MoveNext() || houses.Startup.Waiting ||
                             nodes.Startup.Waiting || houses.Ready != accepted || nodes.Ready != accepted ||
+                            nodes.NodesInitialized != accepted ||
                             File.Exists(resources) != accepted)
-                            throw new InvalidOperationException("Ошибка допуска построек или ресурсов");
+                            throw new InvalidOperationException("Ошибка допуска, генерации или загрузки ресурсов");
                         if (accepted)
                         {
                             // The files are ready, but the LAN transport has not started yet.
