@@ -1075,6 +1075,7 @@ namespace IslandSurvival.Player
         private string HostLoadFailure => WorldLoadFailure ??
             (!stationInventory || !stationInventory.HostProfileReady ? "профиль и станции" : null);
         private string WorldLoadFailure =>
+            drops && drops.ProfileRejected ? "профиль и станции" :
             !drops || !drops.Ready ? "предметы" :
             !builder || !builder.Ready ? "постройки" :
             !resources || !resources.Ready ? "ресурсы" : null;
@@ -1101,14 +1102,15 @@ namespace IslandSurvival.Player
             if (mode == 0) yield break;
             if (mode == 1)
             {
-                // All three local host loaders run synchronously in Start.
+                // Let local loaders enter Start before checking their state.
                 yield return null;
                 if (!isActiveAndEnabled || RequestedMode != mode) yield break;
                 drops = GetComponent<DropPersistence>();
                 builder = GetComponent<HouseBuilder>();
                 resources = GetComponent<ResourcePersistence>();
                 // The authenticated profile may still be waiting for its initial GET.
-                while (WorldLoadFailure == null && stationInventory && stationInventory.HostProfileLoading)
+                while ((stationInventory && stationInventory.HostProfileLoading) ||
+                       (drops && drops.isActiveAndEnabled && drops.WaitingForProfile))
                 {
                     yield return null;
                     if (!isActiveAndEnabled || RequestedMode != mode) yield break;

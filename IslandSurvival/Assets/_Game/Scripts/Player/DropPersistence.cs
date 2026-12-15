@@ -24,10 +24,28 @@ namespace IslandSurvival.Player
         private string PathName=>Path.Combine(Application.persistentDataPath,(SandboxNetwork.RequestedMode!=0?"sandbox-":"")+"drops-"+(LocalSession.Active?LocalSession.PlayerId+"-":"")+gameObject.scene.name+".json");
         private string Endpoint=>LocalSession.Url+"/v2/saves/test-island/drops";
         public bool Ready=>ready;
-        private IEnumerator Start()
+        internal bool WaitingForProfile { get; private set; }
+        internal bool ProfileRejected { get; private set; }
+
+        private IEnumerator Start() => RestoreDrops(GetComponent<PlayerInventory>());
+
+        private IEnumerator RestoreDrops(PlayerInventory inventory, string hostPath = null)
         {
-            var inventory = GetComponent<PlayerInventory>();
-            if (SandboxNetwork.RequestedMode == 1 && (!inventory || inventory.RecoveryBlocked)) yield break;
+            if (SandboxNetwork.RequestedMode == 1)
+            {
+                while (inventory && inventory.HostProfileLoading)
+                {
+                    WaitingForProfile = true;
+                    yield return null;
+                    WaitingForProfile = false;
+                    if (!isActiveAndEnabled || SandboxNetwork.RequestedMode != 1) yield break;
+                }
+                if (!inventory || !inventory.HostProfileReady)
+                {
+                    ProfileRejected = true;
+                    yield break;
+                }
+            }
             State state=null;
             if(SandboxNetwork.RequestedMode==0&&LocalSession.Active)
             {
@@ -49,7 +67,7 @@ namespace IslandSurvival.Player
                 try
                 {
                     if (SandboxNetwork.RequestedMode == 1)
-                        state = LoadHostWorld(PathName, gameObject.scene.name);
+                        state = LoadHostWorld(hostPath ?? PathName, gameObject.scene.name);
                     else if (File.Exists(PathName))
                         state = JsonUtility.FromJson<State>(File.ReadAllText(PathName));
                 }
@@ -319,7 +337,7 @@ namespace IslandSurvival.Player
 
         internal bool TakeLocal(DroppedItem item, PlayerInventory inventory)
         {
-            if (!ready || SandboxNetwork.RequestedMode != 1 || !inventory.SaveReady ||
+            if (!ready || SandboxNetwork.RequestedMode != 1 || !inventory.HostProfileReady ||
                 !item.isActiveAndEnabled || item.gameObject.scene != gameObject.scene ||
                 retired.ContainsKey(item.WorldId)) return false;
             int amount = Mathf.Min(item.Count, inventory.FreeFor(item.Kind));
@@ -463,7 +481,11 @@ namespace IslandSurvival.Player
         private string SaveLocal()
         {
             if(!ready||SandboxNetwork.RequestedMode==2)return null;
-            if (SandboxNetwork.RequestedMode == 1 && !GetComponent<PlayerInventory>().FlushHostPickup()) return null;
+            if (SandboxNetwork.RequestedMode == 1)
+            {
+                var inventory = GetComponent<PlayerInventory>();
+                if (!inventory || !inventory.HostProfileReady || !inventory.FlushHostPickup()) return null;
+            }
             return SaveSnapshot(SandboxNetwork.RequestedMode == 1, WriteLocal);
         }
 
@@ -505,6 +527,42 @@ namespace IslandSurvival.Player
             return true;
         }
 #if UNITY_EDITOR
+        internal void CheckProfileRejection(PlayerInventory inventory, Action reject, string path)
+        {
+            var startup = RestoreDrops(inventory, path);
+            SandboxNetwork.CheckAdmission(gameObject, "профиль и станции", inventory, () =>
+            {
+                if (!startup.MoveNext() || !WaitingForProfile || ready || SaveLocal() != null)
+                    throw new InvalidOperationException("Предметы доступны до загрузки профиля");
+                reject();
+                if (startup.MoveNext() || WaitingForProfile || !ProfileRejected || ready ||
+                    NetworkDrops() != null || SaveLocal() != null)
+                    throw new InvalidOperationException("Предметы доступны после отказа профиля");
+            });
+            ProfileRejected = false;
+        }
+
+        internal void CheckProfileSuccess(PlayerInventory inventory, Action accept, string path)
+        {
+            int previous = SandboxNetwork.RequestedMode;
+            try
+            {
+                SandboxNetwork.RequestedMode = 1;
+                // The test root has no inventory, so SaveLocal cannot write a real profile.
+                var startup = RestoreDrops(inventory, path);
+                if (!startup.MoveNext() || !WaitingForProfile || ready)
+                    throw new InvalidOperationException("Пропущено ожидание профиля");
+                accept();
+                if (startup.MoveNext() || WaitingForProfile || ProfileRejected || !ready)
+                    throw new InvalidOperationException("Не загружены предметы после допуска профиля");
+            }
+            finally
+            {
+                ready = false;
+                SandboxNetwork.RequestedMode = previous;
+            }
+        }
+
         public static void CheckHostWorldRecovery()
         {
             string directory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
@@ -570,6 +628,11 @@ namespace IslandSurvival.Player
                             throw new InvalidOperationException("Откат подбора при восстановлении мира");
                     }
                 }
+
+                var profile = new GameObject("Проверка загрузки предметов LAN");
+                profile.SetActive(false);
+                try { profile.AddComponent<PlayerInventory>().CheckDropStartup(host, componentPath + ".empty"); }
+                finally { DestroyImmediate(profile); }
 
                 host.ready = true;
                 try { SandboxNetwork.CheckSessionStartup(root, true); }

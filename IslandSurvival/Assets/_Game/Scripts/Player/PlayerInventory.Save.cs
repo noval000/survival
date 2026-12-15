@@ -12,9 +12,34 @@ namespace IslandSurvival.Player
         private bool saveReady, preserveBackup, recoveryFailed;
         public bool SaveReady=>saveReady;
         internal bool HostProfileLoading => databaseBusy && !saveReady && !recoveryFailed && !profileConflict;
-        internal bool HostProfileReady => SaveReady && !recoveryFailed && !profileConflict;
+        internal bool HostProfileReady => SaveReady && !RecoveryBlocked && !recoveryFailed && !profileConflict;
 
 #if UNITY_EDITOR
+        internal void CheckDropStartup(DropPersistence drops, string path)
+        {
+            databaseBusy = true;
+            drops.CheckProfileRejection(this, () =>
+            {
+                databaseBusy = false;
+                recoveryFailed = true;
+            }, path);
+            recoveryFailed = false;
+            databaseBusy = true;
+            drops.CheckProfileRejection(this, () =>
+            {
+                databaseBusy = false;
+                saveReady = profileConflict = true;
+            }, path);
+            saveReady = profileConflict = false;
+            databaseBusy = true;
+            drops.CheckProfileSuccess(this, () =>
+            {
+                databaseBusy = false;
+                saveReady = true;
+            }, path);
+            saveReady = false;
+        }
+
         internal void CheckHostAdmission(GameObject host)
         {
             SandboxNetwork.CheckAdmission(host, "профиль и станции", this);
