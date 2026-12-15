@@ -26,6 +26,8 @@ namespace IslandSurvival.Player
             gatherer = GetComponent<ResourceGatherer>();
             inventory = GetComponent<PlayerInventory>();
             active = Application.isMobilePlatform || showInEditor;
+            // Enhanced Touch uses paired Enable/Disable calls for its global
+            // lifetime; each active consumer must own one matching reference.
             if (active) EnhancedTouchSupport.Enable();
         }
 
@@ -44,7 +46,32 @@ namespace IslandSurvival.Player
         {
             moveId = lookId = sprintId = attackId = -1;
             movement = Vector2.zero;
+            if (player) player.ResetMobileLook();
             if (player) { player.SetMove(Vector2.zero); player.SetSprint(false); }
+        }
+
+        internal static bool IsValidLookDelta(Vector2 delta, float screenHeight)
+        {
+            return screenHeight > 0f && !float.IsNaN(screenHeight) && !float.IsInfinity(screenHeight) &&
+                !float.IsNaN(delta.x) && !float.IsInfinity(delta.x) &&
+                !float.IsNaN(delta.y) && !float.IsInfinity(delta.y) && delta.sqrMagnitude <= 250000f;
+        }
+
+        internal static Vector2 ScaleLookDelta(Vector2 delta, float screenHeight)
+        {
+            return IsValidLookDelta(delta, screenHeight) ? delta * (1080f / screenHeight) : Vector2.zero;
+        }
+
+        internal static void CheckMobileInputValidation()
+        {
+            if (!IsValidLookDelta(new Vector2(12f, -8f), 1920f) ||
+                IsValidLookDelta(new Vector2(float.NaN, 0f), 1920f) ||
+                IsValidLookDelta(new Vector2(float.PositiveInfinity, 0f), 1920f) ||
+                IsValidLookDelta(Vector2.one * 1000f, 1920f) ||
+                IsValidLookDelta(Vector2.one, 0f) ||
+                ScaleLookDelta(new Vector2(12f, -8f), 1920f) != new Vector2(6.75f, -4.5f) ||
+                ScaleLookDelta(new Vector2(float.NaN, 0f), 1920f) != Vector2.zero)
+                throw new System.InvalidOperationException("Проверка дельты мобильного обзора");
         }
 
         private void Update()
@@ -83,7 +110,7 @@ namespace IslandSurvival.Player
                 if (id == lookId)
                 {
                     lookSeen = true;
-                    player.AddLook(touch.delta * (1080f / Screen.height));
+                    player.AddLook(ScaleLookDelta(touch.delta, Screen.height));
                 }
                 if (id == sprintId) sprintSeen = true;
                 if (id == attackId) { attackSeen = true; if (gatherer) gatherer.Gather(); }

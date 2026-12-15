@@ -46,6 +46,7 @@ namespace IslandSurvival.Player
 
         public void SetMove(Vector2 value) => mobileMove = Vector2.ClampMagnitude(value, 1f);
         public void AddLook(Vector2 delta) => mobileLook += delta;
+        public void ResetMobileLook() => mobileLook = Vector2.zero;
         public void SetSprint(bool value) => mobileSprint = value;
         public void Jump() => mobileJump = true;
 
