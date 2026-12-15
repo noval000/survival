@@ -283,12 +283,21 @@ namespace IslandSurvival.Player
         private static string StationKey(StationRecord r)=>FormattableString.Invariant($"{(int)r.kind}:{r.position.x:F2}:{r.position.y:F2}:{r.position.z:F2}");
         private const int MaxStations = 500;
 
+        // Check components directly: squaring a finite, very large coordinate can overflow.
+        private static bool ValidStationTransform(StationRecord record) => record != null &&
+            Enum.IsDefined(typeof(ResourceKind), record.kind) &&
+            IsFinite(record.position.x) && IsFinite(record.position.y) && IsFinite(record.position.z) &&
+            Mathf.Abs(record.position.x) <= 100000f && Mathf.Abs(record.position.y) <= 100000f &&
+            Mathf.Abs(record.position.z) <= 100000f && IsFinite(record.yaw) && Mathf.Abs(record.yaw) <= 360000f;
+
+        private static bool IsFinite(float value) => !float.IsNaN(value) && !float.IsInfinity(value);
+
         private static Dictionary<string, StationRecord> StationIndex(StationRecord[] records)
         {
             if (records == null || records.Length > MaxStations) return null;
             var index = new Dictionary<string, StationRecord>(records.Length);
             foreach (var record in records)
-                if (record == null || !index.TryAdd(StationKey(record), record)) return null;
+                if (!ValidStationTransform(record) || !index.TryAdd(StationKey(record), record)) return null;
             return index;
         }
 
@@ -403,6 +412,17 @@ namespace IslandSurvival.Player
             }
 
             Reject();
+            if (StationIndex(new[] { Table(1), new StationRecord { kind = ResourceKind.ResearchTable,
+                    position = new Vector3(float.MaxValue, 0, 0) } }) != null ||
+                StationIndex(new[] { Table(1), new StationRecord { kind = ResourceKind.ResearchTable,
+                    position = new Vector3(100001f, 0, 0) } }) != null ||
+                StationIndex(new[] { Table(1), new StationRecord { kind = ResourceKind.ResearchTable,
+                    position = Vector3.zero, yaw = float.NaN } }) != null ||
+                StationIndex(new[] { Table(1), new StationRecord { kind = ResourceKind.ResearchTable,
+                    position = Vector3.zero, yaw = 360001f } }) != null ||
+                StationIndex(new[] { Table(1), new StationRecord { kind = ResourceKind.ResearchTable,
+                    position = new Vector3(100000f, -100000f, 100000f), yaw = 360000f } }) == null)
+                throw new InvalidOperationException("Некорректная геометрия станции прошла проверку");
             string key = StationKey(original[0]);
             delta.removals.Add(key);
             delta.removals.Add(key);
@@ -576,9 +596,7 @@ namespace IslandSurvival.Player
             {
                 foreach (var record in records)
                 {
-                    if (record == null || (record.kind != ResourceKind.ResearchTable && record.kind != ResourceKind.WeaponForge && record.kind != ResourceKind.WoodenStorage && record.kind != ResourceKind.ClaimCore && record.kind != ResourceKind.Furnace) ||
-                        float.IsNaN(record.position.sqrMagnitude) || float.IsInfinity(record.position.sqrMagnitude) ||
-                        float.IsNaN(record.yaw) || float.IsInfinity(record.yaw))
+                    if (!ValidStationTransform(record) || (record.kind != ResourceKind.ResearchTable && record.kind != ResourceKind.WeaponForge && record.kind != ResourceKind.WoodenStorage && record.kind != ResourceKind.ClaimCore && record.kind != ResourceKind.Furnace))
                         throw new InvalidDataException("Некорректная станция");
                     var root = CreateStationVisual(record.kind);
                     if (!root) throw new InvalidDataException("Модель станции не найдена");
