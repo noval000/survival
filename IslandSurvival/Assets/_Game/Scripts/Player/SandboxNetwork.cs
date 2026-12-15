@@ -1008,6 +1008,9 @@ namespace IslandSurvival.Player
             foreach (var key in delta.removals)
             {
                 if (string.IsNullOrEmpty(key) || !changed.Add(key)) return;
+                // Door state belongs to the host profile. Until destruction has its
+                // own authorized transaction, a guest snapshot must not erase it.
+                if (!CanRemoveBuilding(state, key)) return;
                 state.Remove(key);
             }
             foreach (var piece in delta.upserts)
@@ -1039,6 +1042,12 @@ namespace IslandSurvival.Player
                 locked = current.lockData.locked
             };
             incoming.open = current.open;
+        }
+
+        private static bool CanRemoveBuilding(Dictionary<string, PieceState> state, string key)
+        {
+            return state != null && !string.IsNullOrEmpty(key) &&
+                (!state.TryGetValue(key, out var existing) || existing == null || existing.kind != 3);
         }
         private void TickWorld()
         {
@@ -2255,6 +2264,15 @@ namespace IslandSurvival.Player
             var incoming = new PieceState { kind = 0, open = true };
             PreserveHostDoorState(foundation, incoming);
             if (!incoming.open) throw new System.InvalidOperationException("Изменено несвязанное состояние постройки");
+
+            // Stale guest removals must not erase a host-owned door or its lock.
+            string doorKey = Key(host);
+            var world = new WorldState { pieces = new List<PieceState> { host } };
+            if (!TryIndexBuildings(JsonUtility.ToJson(world), out var indexed) || CanRemoveBuilding(indexed, doorKey))
+                throw new System.InvalidOperationException("Запоздалая гостевая дельта может удалить дверь хоста");
+            string foundationKey = Key(foundation);
+            if (!CanRemoveBuilding(indexed, foundationKey) || CanRemoveBuilding(null, doorKey))
+                throw new System.InvalidOperationException("Проверка удаления построек не сохраняет обычные записи");
         }
 
         private static void CheckResourceSync(GameObject root, ResourcePersistence store)
