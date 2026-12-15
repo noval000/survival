@@ -409,7 +409,7 @@ namespace IslandSurvival.Player
         internal bool RequestBoxLock(GameObject root)
         {
             if (RequestedMode != 2 || !InitialSyncReady || !stationInventory || VerifiedBoxOwner == null ||
-                !stationInventory.HostSupportsBoxLock || !stationInventory.BeginBoxLock(LockEndpoint, root)) return false;
+                !stationInventory.HostSupportsBoxLock || !stationInventory.BeginBoxLock(LockEndpoint, root, VerifiedBoxOwner)) return false;
             SendBox();
             return true;
         }
@@ -436,7 +436,7 @@ namespace IslandSurvival.Player
             if (!IsWorldSnapshotSender(sender) || !stationInventory || VerifiedBoxOwner == null ||
                 !TryReadPickup(reader, PickupMessage.Grant, out var packet)) return;
             stationInventory.ReceiveBox(LockEndpoint, packet.owner, packet.sequence, packet.id,
-                packet.kind, packet.amount, packet.durability, installation: true);
+                packet.kind, packet.amount, packet.durability, lockOperation: true);
         }
 
         private void SendBox()
@@ -446,6 +446,7 @@ namespace IslandSurvival.Player
             if (stationInventory.HostSupportsDeposits) SendBoxRequest(DepositEndpoint, true);
             if (VerifiedBoxOwner == null || !stationInventory.HostSupportsBoxLock) return;
             var request = stationInventory.PickupToSend(LockEndpoint);
+            if (request != null && !stationInventory.HostSupportsBoxToggle && request.Capacity != PlayerInventory.BoxLockCost) return;
             if (request == null || !request.Pending) return;
             using var writer = new FastBufferWriter(40, Allocator.Temp);
             WritePickup(writer, request, request.Capacity);
@@ -2191,11 +2192,14 @@ namespace IslandSurvival.Player
                 if (client.stationBaseline == null || client.stationBaseline != inventory.NetworkStations() ||
                     client.MissingInitialState() != 0)
                     throw new System.InvalidOperationException("Не принят повторный снимок станций");
-                if (inventory.HostSupportsDeposits || inventory.HostSupportsIdentity || inventory.HostSupportsBoxLock)
+                if (inventory.HostSupportsDeposits || inventory.HostSupportsIdentity || inventory.HostSupportsBoxLock || inventory.HostSupportsBoxToggle)
                     throw new System.InvalidOperationException("Старый хост принял резерв");
                 string accepted = client.stationBaseline;
+                client.AcceptStationSnapshot("{\"stations\":[],\"boxIdentity1\":true,\"boxLock1\":true}");
+                if (!inventory.HostSupportsBoxLock || inventory.HostSupportsBoxToggle)
+                    throw new System.InvalidOperationException("Старому хосту доступно переключение замка");
                 client.AcceptStationSnapshot(accepted);
-                if (!inventory.HostSupportsDeposits || !inventory.HostSupportsIdentity || !inventory.HostSupportsBoxLock)
+                if (!inventory.HostSupportsDeposits || !inventory.HostSupportsIdentity || !inventory.HostSupportsBoxLock || !inventory.HostSupportsBoxToggle)
                     throw new System.InvalidOperationException("Не распознана поддержка внесения");
                 client.AcceptStationSnapshot("{}");
                 if (client.stationBaseline != accepted || client.MissingInitialState() != 0)

@@ -116,7 +116,12 @@ namespace IslandSurvival.Player
                 var door = hit.collider.GetComponentInParent<WoodDoor>();
                 if (door) return door.gameObject;
                 var root = hit.collider.gameObject;
-                if (SandboxNetwork.RequestedMode == 2 && storages.ContainsKey(root) && GetLock(root) != null) return null;
+                if (SandboxNetwork.RequestedMode == 2 && storages.ContainsKey(root) && GetLock(root) != null)
+                {
+                    var network = GetComponent<SandboxNetwork>();
+                    if (!HostSupportsBoxToggle || !network || network.VerifiedBoxOwner == null ||
+                        GetLock(root).owner != network.VerifiedBoxOwner) return null;
+                }
                 return storages.ContainsKey(root) || claimContainers.ContainsKey(root) ? root : null;
             }
             return null;
@@ -278,6 +283,7 @@ namespace IslandSurvival.Player
                     var network = GetComponent<SandboxNetwork>();
                     pickingMessage = !HostSupportsBoxLock ? "Хост не поддерживает установку" :
                         !network || network.VerifiedBoxOwner == null ? "Ожидание проверки ключа" :
+                        data != null ? (network.RequestBoxLock(root) ? "Запрос отправлен" : "Не удалось отправить запрос") :
                         Count(ResourceKind.Metal) < BoxLockCost ? "Нужно 30 металла" :
                         network.RequestBoxLock(root) ? "Металл зарезервирован" : "Не удалось создать резерв";
                     return;
@@ -324,10 +330,11 @@ namespace IslandSurvival.Player
             var root = FindLockTarget();
             if (!root) return;
             var data = GetLock(root);
+            bool remoteBox = SandboxNetwork.RequestedMode == 2 && storages.ContainsKey(root);
             GUI.Box(LockRect, data == null ? "Замок: 30 металла [L]" :
-                data.owner == databasePlayer ? (data.locked ? "Отпереть [L]" : "Запереть [L]") :
+                remoteBox || data.owner == databasePlayer ? (data.locked ? "Отпереть [L]" : "Запереть [L]") :
                 data.locked ? "Взломать [L]" : "Открыто");
-            if (data!=null && data.owner==databasePlayer && data.tier<3 && !pickingTarget)
+            if (!remoteBox && data!=null && data.owner==databasePlayer && data.tier<3 && !pickingTarget)
                 GUI.Box(LockUpgradeRect,$"Улучшить до {data.tier+1} [I]: {(data.tier==1?45:75)} металла");
             if (!string.IsNullOrEmpty(pickingMessage)) GUI.Label(new Rect(LockRect.x, LockRect.yMax, LockRect.width, 30), pickingMessage);
         }

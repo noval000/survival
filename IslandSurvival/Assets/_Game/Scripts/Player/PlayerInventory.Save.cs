@@ -85,8 +85,9 @@ namespace IslandSurvival.Player
             public ClaimStock claimStock;
         }
 
-        [Serializable] private sealed class StationWorld {public StationRecord[] stations; public bool boxPut1; public bool boxIdentity1; public bool boxLock1;}
+        [Serializable] private sealed class StationWorld {public StationRecord[] stations; public bool boxPut1; public bool boxIdentity1; public bool boxLock1; public bool boxToggle1;}
         internal string BoxIdentityPath => SavePath + ".box-key";
+        internal bool HostSupportsBoxToggle { get; private set; }
         internal bool HostSupportsBoxLock { get; private set; }
         internal bool HostSupportsIdentity { get; private set; }
         internal bool HostSupportsDeposits { get; private set; }
@@ -108,7 +109,7 @@ namespace IslandSurvival.Player
             if (!saveReady) return null;
             var records = CaptureStations();
             if (StationIndex(records) == null) return null;
-            var json = JsonUtility.ToJson(new StationWorld { boxPut1 = true, boxIdentity1 = true, boxLock1 = true, stations = records });
+            var json = JsonUtility.ToJson(new StationWorld { boxPut1 = true, boxIdentity1 = true, boxLock1 = true, boxToggle1 = true, stations = records });
             return SandboxNetwork.FitsWorldMessage(json) ? json : null;
         }
         private const int MaxStationChanges = 100;
@@ -153,7 +154,7 @@ namespace IslandSurvival.Player
             }
             if (state.Count > MaxStations) return null;
             var result = new List<StationRecord>(state.Values).ToArray();
-            var snapshot = JsonUtility.ToJson(new StationWorld { boxPut1 = true, boxIdentity1 = true, boxLock1 = true, stations = result });
+            var snapshot = JsonUtility.ToJson(new StationWorld { boxPut1 = true, boxIdentity1 = true, boxLock1 = true, boxToggle1 = true, stations = result });
             // RestoreStations normalizes nested objects. Keep live storage and timers isolated.
             return SandboxNetwork.FitsWorldMessage(snapshot)
                 ? JsonUtility.FromJson<StationWorld>(snapshot).stations : null;
@@ -271,6 +272,7 @@ namespace IslandSurvival.Player
                 HostSupportsDeposits = state.boxPut1;
                 HostSupportsIdentity = state.boxIdentity1;
                 HostSupportsBoxLock = state.boxIdentity1 && state.boxLock1;
+                HostSupportsBoxToggle = HostSupportsBoxLock && state.boxToggle1;
                 return true;
             }
             catch (ArgumentException) { return false; }
@@ -430,7 +432,7 @@ namespace IslandSurvival.Player
                     var candidate = CaptureStations(tables, forges, restoredFurnaceStates, cores,
                         restoredHealth, restoredAccess, restoredStocks, restoredContainers, boxes, ReadLock);
                     if (StationIndex(candidate) == null ||
-                        !SandboxNetwork.FitsWorldMessage(JsonUtility.ToJson(new StationWorld { boxPut1 = true, boxIdentity1 = true, boxLock1 = true, stations = candidate })) ||
+                        !SandboxNetwork.FitsWorldMessage(JsonUtility.ToJson(new StationWorld { boxPut1 = true, boxIdentity1 = true, boxLock1 = true, boxToggle1 = true, stations = candidate })) ||
                         !persist(candidate))
                         return false;
                 }
@@ -525,18 +527,18 @@ namespace IslandSurvival.Player
                     if (entry == null || !entry.IsValidClientRecord() || !endpoints.Add(entry.Endpoint))
                         throw new InvalidDataException("Повреждён журнал подбора");
                     bool lockHost = entry.Endpoint.StartsWith("box-lock-host:", StringComparison.Ordinal);
-                    bool installation = lockHost || entry.Endpoint.StartsWith("box-lock-client:", StringComparison.Ordinal);
-                    if (installation && (entry.Kind != ResourceKind.Metal || entry.Capacity != BoxLockCost ||
-                        (entry.Count != 0 && entry.Count != BoxLockCost) || entry.Durability != 0 ||
+                    bool lockOperation = lockHost || entry.Endpoint.StartsWith("box-lock-client:", StringComparison.Ordinal);
+                    if (lockOperation && (entry.Kind != ResourceKind.Metal || !ValidLockCommand(entry.Capacity) ||
+                        (entry.Count != 0 && entry.Count != entry.Capacity) || entry.Durability != 0 ||
                         (lockHost && !entry.Settled)))
-                        throw new InvalidDataException("Повреждена квитанция установки замка");
+                        throw new InvalidDataException("Повреждена квитанция операции с замком");
                     bool boxHost = entry.Endpoint.StartsWith("box-host:", StringComparison.Ordinal);
                     bool depositHost = entry.Endpoint.StartsWith("box-put-host:", StringComparison.Ordinal);
                     bool deposit = depositHost || entry.Endpoint.StartsWith("box-put-client:", StringComparison.Ordinal);
                     if (deposit ? !ValidDeposit(entry.Kind, entry.Capacity, entry.ReservedWear) ||
                         (entry.Count > 0 && entry.Durability != entry.ReservedWear) : entry.ReservedWear != 0)
                         throw new InvalidDataException("Повреждён резерв ящика");
-                    if (installation || deposit || boxHost || entry.Endpoint.StartsWith("box-client:", StringComparison.Ordinal))
+                    if (lockOperation || deposit || boxHost || entry.Endpoint.StartsWith("box-client:", StringComparison.Ordinal))
                     {
                         if ((depositHost && (entry.Endpoint != DepositHostEndpoint(entry.Owner) || !entry.Settled)) ||
                             (boxHost && (entry.Endpoint != BoxHostEndpoint(entry.Owner) || !entry.Settled)) ||
