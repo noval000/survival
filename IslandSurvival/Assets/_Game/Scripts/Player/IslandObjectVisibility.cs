@@ -8,6 +8,7 @@ namespace IslandSurvival.Player
     {
         private sealed class VisualGroup
         {
+            public GameObject root;
             public Renderer[] renderers;
             public LODGroup lod;
             public Bounds bounds;
@@ -29,7 +30,7 @@ namespace IslandSurvival.Player
             if (renderers.Length > 0)
             {
                 var lod = root.GetComponent<LODGroup>();
-                groups.Add(new VisualGroup { renderers = renderers, lod = lod, bounds = lod ? lod.bounds : renderers[0].bounds });
+                groups.Add(new VisualGroup { root = root, renderers = renderers, lod = lod, bounds = lod ? lod.bounds : renderers[0].bounds });
                 visibility.Add(true);
             }
         }
@@ -53,6 +54,15 @@ namespace IslandSurvival.Player
                 if (cursor >= groups.Count) cursor = 0;
                 int index = cursor++;
                 var group = groups[index];
+                if (!group.root || !group.root.activeInHierarchy)
+                {
+                    RemoveAt(index);
+                    cursor = index;
+                    i--;
+                    count = Mathf.Min(ObjectsPerFrame, groups.Count);
+                    if (groups.Count == 0) return;
+                    continue;
+                }
                 bool visible = (group.bounds.center - position).sqrMagnitude <= range * range;
                 if (visibility[index] != visible)
                 {
@@ -63,6 +73,17 @@ namespace IslandSurvival.Player
             }
         }
 
+        private void RemoveAt(int index)
+        {
+            int last = groups.Count - 1;
+            groups[index] = groups[last];
+            groups.RemoveAt(last);
+            visibility[index] = visibility[last];
+            visibility.RemoveAt(last);
+            if (cursor > index) cursor--;
+            if (cursor >= groups.Count) cursor = 0;
+        }
+
         private static void SetGroup(Renderer[] renderers, bool visible)
         {
             for (int i = 0; i < renderers.Length; i++)
@@ -71,6 +92,14 @@ namespace IslandSurvival.Player
 
         internal static int ObjectsUpdatedForCheck(int count) => Mathf.Min(ObjectsPerFrame, Mathf.Max(0, count));
         internal static int RangeForQualityCheck(int quality) => RangeForQuality(quality);
+        internal static int RemoveAtForCheck(List<int> values, int index)
+        {
+            if (values == null || index < 0 || index >= values.Count) return -1;
+            int last = values.Count - 1;
+            values[index] = values[last];
+            values.RemoveAt(last);
+            return values.Count;
+        }
 
 #if UNITY_EDITOR
         public static void CheckVisibilityBudget()
@@ -79,6 +108,10 @@ namespace IslandSurvival.Player
                 ObjectsUpdatedForCheck(128) != 128 || ObjectsUpdatedForCheck(129) != 128 ||
                 RangeForQuality(0) != 70 || RangeForQuality(1) != 110 || RangeForQuality(2) != 150)
                 throw new System.InvalidOperationException("Некорректны лимиты потоковой видимости окружения");
+            var sample = new List<int> { 10, 20, 30 };
+            if (RemoveAtForCheck(sample, 1) != 2 || sample.Count != 2 ||
+                sample[0] != 10 || sample[1] != 30 || RemoveAtForCheck(sample, 2) != -1)
+                throw new System.InvalidOperationException("Некорректна очистка реестра видимости окружения");
         }
 #endif
     }
