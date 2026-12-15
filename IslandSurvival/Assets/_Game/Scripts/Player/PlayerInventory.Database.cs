@@ -18,7 +18,7 @@ namespace IslandSurvival.Player
         private bool databaseReady, databaseBusy;
         private long databaseRevision;
         private bool TrackProfile => Authenticated && databaseWorld == "sandbox-01";
-        private string profileAttempt, syncedPickups;
+        private string profileAttempt, syncedPickups, syncedStations;
         private bool profileConflict;
         private long hostSequence, syncedHostSequence;
         private string hostReceipt;
@@ -48,6 +48,32 @@ namespace IslandSurvival.Player
             return Hash128.Compute(json.Replace(",\"reservedWear\":0}", "}")).ToString();
         }
 
+        [Serializable]
+        private sealed class StationSnapshot
+        {
+            public string scene;
+            public StationRecord[] records;
+        }
+
+        private static string StationStamp(SaveData data)
+        {
+            if (data.stations == null || data.stations.Length == 0) return "empty";
+            var snapshot = new StationSnapshot { scene = StationScene(data), records = data.stations };
+            return Hash128.Compute(JsonUtility.ToJson(snapshot)).ToString();
+        }
+
+        // At the base revision the server must match the last acknowledged island.
+        // Legacy saves without a baseline can only prove equality.
+        private static bool MatchesStationBase(SaveData local, SaveData remote) =>
+            StationStamp(remote) == (string.IsNullOrEmpty(local.syncedStations)
+                ? StationStamp(local) : local.syncedStations);
+
+        private static bool CanReplaceStations(SaveData local, SaveData remote)
+        {
+            string current = StationStamp(local);
+            return current == local.syncedStations || current == StationStamp(remote);
+        }
+
         // One attempt per base revision. A timeout can leave any retry of this
         // revision on the server while later receipts already exist on disk.
         private void StampProfile(SaveData data)
@@ -57,6 +83,7 @@ namespace IslandSurvival.Player
             data.profileRevision = databaseRevision;
             data.profileAttempt = profileAttempt;
             data.syncedPickups = syncedPickups;
+            data.syncedStations = syncedStations;
             data.hostSequence = hostSequence;
             data.hostReceipt = hostReceipt;
             data.syncedHostSequence = syncedHostSequence;
@@ -67,6 +94,7 @@ namespace IslandSurvival.Player
             databaseRevision = local.profileRevision;
             profileAttempt = string.IsNullOrEmpty(local.profileAttempt) ? null : local.profileAttempt;
             syncedPickups = local.syncedPickups;
+            syncedStations = local.syncedStations;
             hostSequence = local.hostSequence;
             hostReceipt = local.hostReceipt;
             syncedHostSequence = local.syncedHostSequence;
@@ -77,6 +105,7 @@ namespace IslandSurvival.Player
             databaseRevision = revision;
             profileAttempt = null;
             syncedPickups = PickupStamp(uploaded);
+            syncedStations = StationStamp(uploaded);
             // The live inventory can already contain another host pickup.
             syncedHostSequence = uploaded.hostSequence;
         }
@@ -98,7 +127,7 @@ namespace IslandSurvival.Player
         private static bool CanReplaceLocal(SaveData local, SaveData remote) =>
             (local.hostSequence == local.syncedHostSequence ||
              (local.hostSequence == remote.hostSequence && local.hostReceipt == remote.hostReceipt)) &&
-            PreservesProfile(local, remote);
+            PreservesProfile(local, remote) && CanReplaceStations(local, remote);
 
         private static ProfileSource ChooseProfile(SaveData local, DatabaseSnapshot remote)
         {
@@ -106,13 +135,14 @@ namespace IslandSurvival.Player
             if (OwnWrite(local, remote))
             {
                 // A retry shares its attempt ID with earlier snapshots of this revision.
+                if (StationStamp(local) != StationStamp(remote.payload)) return ProfileSource.Conflict;
                 if (PreservesProfile(remote.payload, local)) return ProfileSource.Accepted;
                 return CanReplaceLocal(local, remote.payload)
                     ? ProfileSource.Remote : ProfileSource.Conflict;
             }
             long revision = remote?.revision ?? 0;
             if (local.profileRevision == revision)
-                return remote == null || PreservesProfile(remote.payload, local)
+                return remote == null || (PreservesProfile(remote.payload, local) && MatchesStationBase(local, remote.payload))
                     ? ProfileSource.Local : ProfileSource.Conflict;
             if (local.profileRevision > revision) return ProfileSource.Conflict;
             // Old v1 files have no baseline. Preserve differing local receipts.
@@ -520,7 +550,8 @@ namespace IslandSurvival.Player
             var prior = newer ? backup : remote.payload;
             var selected = newer ? remote.payload : backup;
             var source = newer ? ProfileSource.Remote : ProfileSource.Local;
-            return (newer ? CanReplaceLocal(prior, selected) : PreservesProfile(prior, selected))
+            return (newer ? CanReplaceLocal(prior, selected) :
+                PreservesProfile(prior, selected) && MatchesStationBase(selected, prior))
                 ? source : ProfileSource.Conflict;
         }
 
@@ -547,6 +578,7 @@ namespace IslandSurvival.Player
         // A 409 must never restore over live slots. Progress may continue during both requests.
         private bool CanAcceptRetry(SaveData sent, DatabaseSnapshot remote, List<PickupTransaction> live) =>
             OwnWrite(sent, remote) &&
+            StationStamp(sent) == StationStamp(remote.payload) &&
             PreservesHost(sent.hostSequence, sent.hostReceipt, hostSequence, hostReceipt) &&
             PreservesHost(remote.payload.hostSequence, remote.payload.hostReceipt, hostSequence, hostReceipt) &&
             PreservesPickups(sent.pickups, live) &&

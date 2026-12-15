@@ -824,6 +824,51 @@ namespace IslandSurvival.Player
             ForgetLock(root);
         }
 
+        private void CheckStationProfileRecovery(SaveData guest, int index)
+        {
+            string json = JsonUtility.ToJson(guest);
+            var local = JsonUtility.FromJson<SaveData>(json);
+            var server = JsonUtility.FromJson<SaveData>(json);
+            var remote = new DatabaseSnapshot { revision = 7, payload = server };
+            local.profileRevision = 7;
+            local.syncedPickups = PickupStamp(local);
+            void Expect(ProfileSource expected)
+            {
+                if (ChooseProfile(local, remote) != expected || ChooseBackup(local, remote) != expected)
+                    throw new InvalidOperationException("Ошибка выбора снимка станций после смены роли");
+            }
+
+            // Same receipts, different lock. The old format has no acknowledged baseline.
+            server.scene = server.stationScene;
+            server.stationScene = null;
+            Expect(ProfileSource.Local);
+            server.stations[index].lockData.tier = 1;
+            Expect(ProfileSource.Conflict);
+            local.syncedStations = StationStamp(server);
+            Expect(ProfileSource.Local);
+            remote.revision++;
+            Expect(ProfileSource.Conflict);
+            local.syncedStations = StationStamp(local);
+            Expect(ProfileSource.Remote);
+            local.stations = Array.Empty<StationRecord>();
+            Expect(ProfileSource.Conflict);
+            local.stations = guest.stations;
+            local.stationScene = "OtherIsland";
+            Expect(ProfileSource.Conflict);
+
+            local.stationScene = guest.stationScene;
+            local.syncedStations = StationStamp(server);
+            local.profileAttempt = server.profileAttempt = Guid.NewGuid().ToString("N");
+            Expect(ProfileSource.Conflict);
+            if (CanAcceptRetry(local, remote, local.pickups))
+                throw new InvalidOperationException("Подтверждён другой замок после конфликта записи");
+            server.stations[index].lockData.tier = 2;
+            if (ChooseProfile(local, remote) != ProfileSource.Accepted ||
+                ChooseBackup(local, remote) != ProfileSource.Remote ||
+                !CanAcceptRetry(local, remote, local.pickups))
+                throw new InvalidOperationException("Потеряно подтверждение снимка станций");
+        }
+
         private SaveData CheckLockRoleRecovery(GameObject root, bool claim, string key)
         {
             var previousStations = retainedHostStations;
@@ -856,6 +901,7 @@ namespace IslandSurvival.Player
                 if (StationScene(data) != "HostIsland" || data.scene != "GuestIsland" ||
                     record?.lockData?.tier != 2 || record.lockData.owner != key || record.lockData.locked)
                     throw new InvalidOperationException("Потерян замок хоста после смены роли");
+                CheckStationProfileRecovery(data, Array.IndexOf(data.stations, record));
                 return data;
             }
             finally

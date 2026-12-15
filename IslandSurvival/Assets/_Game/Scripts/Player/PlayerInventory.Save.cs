@@ -62,7 +62,7 @@ namespace IslandSurvival.Player
             public bool[] legacyLockpick;
             public ResourceKind[] learned;
             public StationRecord[] stations;
-            public string stationScene;
+            public string stationScene, syncedStations;
             public bool smelting;
             public float smeltRemaining;
             public float remaining;
