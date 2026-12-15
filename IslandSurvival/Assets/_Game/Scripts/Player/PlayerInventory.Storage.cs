@@ -165,11 +165,11 @@ namespace IslandSurvival.Player
         }
 
         internal PickupTransaction GrantBox(ulong owner, ulong sequence, string id, ResourceKind kind,
-            int capacity, Vector3? position, int? depositWear = null)
-            => ResolveBox(owner, sequence, id, kind, capacity, position, SaveNow, depositWear);
+            int capacity, Vector3? position, int? depositWear = null, string verifiedOwner = null)
+            => ResolveBox(owner, sequence, id, kind, capacity, position, SaveNow, depositWear, verifiedOwner);
 
         private PickupTransaction ResolveBox(ulong owner, ulong sequence, string id, ResourceKind kind,
-            int capacity, Vector3? position, Func<bool> save, int? depositWear = null)
+            int capacity, Vector3? position, Func<bool> save, int? depositWear = null, string verifiedOwner = null)
         {
             if (!HostProfileReady || owner == 0) return null;
             bool deposit = depositWear.HasValue;
@@ -189,7 +189,8 @@ namespace IslandSurvival.Player
             foreach (var pair in storages)
             {
                 var root = pair.Key;
-                if (!root || GetLock(root)?.locked == true ||
+                var access = GetLock(root);
+                if (!root || (access?.locked == true && (verifiedOwner == null || access.owner != verifiedOwner)) ||
                     !((root.transform.position - position.Value).sqrMagnitude <= 16f)) continue;
                 var storage = pair.Value;
                 for (int i = 0; i < storage.counts.Length; i++)
@@ -354,6 +355,17 @@ namespace IslandSurvival.Player
                 if (Take(2, Vector3.zero)?.Count != 0 || Take(3, Vector3.one * 10)?.Count != 0 ||
                     Take(4, Vector3.zero)?.Count != 2 || storage.counts[3] != 0)
                     throw new InvalidOperationException("Ошибка проверки доступа к ящику");
+
+                const string owner = "lan-box-v1:owner";
+                RestoreLock(root, new LockData { owner = owner });
+                PickupTransaction Move(ulong sequence, string identity, int? deposit) =>
+                    ResolveBox(73, sequence, id, wood, 1, Vector3.zero, () => true, deposit, identity);
+                if (Move(1, "lan-box-v1:other", 0)?.Count != 1 || storage.counts[3] != 0 ||
+                    Move(2, owner, 0)?.Count != 0 || storage.counts[3] != 1 ||
+                    Move(1, "lan-box-v1:other", null)?.Count != 0 || storage.counts[3] != 1 ||
+                    Move(2, owner, null)?.Count != 1 || storage.counts[3] != 0)
+                    throw new InvalidOperationException("Ошибка доступа владельца к запертому ящику");
+                ForgetLock(root);
 
                 var record = new StationRecord { kind = ResourceKind.WoodenStorage, storage = storage };
                 var delta = new StationDelta();

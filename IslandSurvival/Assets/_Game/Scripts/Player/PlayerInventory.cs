@@ -94,8 +94,13 @@ namespace IslandSurvival.Player
         public bool CanOpenLock(GameObject root)
         {
             var data = GetLock(root);
-            return data == null || !data.locked || (data.owner == databasePlayer &&
-                (SandboxNetwork.RequestedMode != 2 || !storages.ContainsKey(root)));
+            if (data == null || !data.locked) return true;
+            if (SandboxNetwork.RequestedMode == 2 && storages.ContainsKey(root))
+            {
+                var network = GetComponent<SandboxNetwork>();
+                return network && network.VerifiedBoxOwner != null && data.owner == network.VerifiedBoxOwner;
+            }
+            return data.owner == databasePlayer;
         }
         private GameObject FindLockTarget()
         {

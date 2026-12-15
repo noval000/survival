@@ -6,7 +6,7 @@ using System.Collections.Generic;
 
 namespace IslandSurvival.Player
 {
-    public sealed class SandboxNetwork : MonoBehaviour
+    public sealed partial class SandboxNetwork : MonoBehaviour
     {
         private NetworkManager net;
         public static int RequestedMode { get; set; }
@@ -18,6 +18,7 @@ namespace IslandSurvival.Player
         private float retryConnectionAt;
         private void ResetClientSync()
         {
+            ResetBoxIdentity();
             pendingPoses.Clear();
             poseBudgets.Clear();
             pickupOwners.Clear();
@@ -142,6 +143,7 @@ namespace IslandSurvival.Player
             if(peers.TryGetValue(id,out var avatar)&&avatar)Destroy(avatar);
             pendingPoses.Remove(id);
             poseBudgets.Remove(id);
+            ForgetIdentity(id);
             pickupOwners.Remove(id);
             boxOwners.Remove(id);
             depositOwners.Remove(id);
@@ -425,8 +427,9 @@ namespace IslandSurvival.Player
                 !TryReadPickup(reader, deposit ? PickupMessage.Grant : PickupMessage.Request, out var packet) ||
                 (owners.TryGetValue(sender, out var bound) && bound != packet.owner)) return;
             Vector3? position = peerPositions.TryGetValue(sender, out var peer) ? peer : null;
+            verifiedOwners.TryGetValue(sender, out var identity);
             var result = stationInventory.GrantBox(packet.owner, packet.sequence, packet.id,
-                packet.kind, packet.amount, position, deposit ? packet.durability : (int?)null);
+                packet.kind, packet.amount, position, deposit ? packet.durability : (int?)null, identity);
             if (result == null) return;
             owners[sender] = packet.owner;
             using var writer = new FastBufferWriter(44, Allocator.Temp);
@@ -2143,11 +2146,11 @@ namespace IslandSurvival.Player
                 if (client.stationBaseline == null || client.stationBaseline != inventory.NetworkStations() ||
                     client.MissingInitialState() != 0)
                     throw new System.InvalidOperationException("Не принят повторный снимок станций");
-                if (inventory.HostSupportsDeposits)
+                if (inventory.HostSupportsDeposits || inventory.HostSupportsIdentity)
                     throw new System.InvalidOperationException("Старый хост принял резерв");
                 string accepted = client.stationBaseline;
                 client.AcceptStationSnapshot(accepted);
-                if (!inventory.HostSupportsDeposits)
+                if (!inventory.HostSupportsDeposits || !inventory.HostSupportsIdentity)
                     throw new System.InvalidOperationException("Не распознана поддержка внесения");
                 client.AcceptStationSnapshot("{}");
                 if (client.stationBaseline != accepted || client.MissingInitialState() != 0)
@@ -2188,6 +2191,7 @@ namespace IslandSurvival.Player
                 if (sent != 1 || payload != inventory.StationChanges(accepted, reduced) ||
                     client.stationBaseline != reduced)
                     throw new System.InvalidOperationException("Ошибка повтора дельты станций");
+                client.CheckBoxIdentity();
             }
             finally { DestroyImmediate(client); }
         }
@@ -2296,6 +2300,10 @@ namespace IslandSurvival.Player
                 Register("sandbox.melee",ReceiveMelee);
                 Register("sandbox.clock",ReceiveClock);
                 Register("sandbox.initialSync",ReceiveInitialSync);
+                Register("sandbox.boxHello1", ReceiveHello);
+                Register("sandbox.boxChallenge1", ReceiveChallenge);
+                Register("sandbox.boxProof1", ReceiveProof);
+                Register("sandbox.boxVerified1", ReceiveVerified);
                 Register("sandbox.boxTake1", (sender, reader) => ReceiveBoxRequest(sender, reader, false));
                 Register("sandbox.boxGrant1", (sender, reader) => ReceiveBoxGrant(sender, reader, false));
                 Register("sandbox.boxPut1", (sender, reader) => ReceiveBoxRequest(sender, reader, true));
@@ -2437,6 +2445,7 @@ namespace IslandSurvival.Player
             TickStations();
             TickAtmosphere();
             TickInitialSync();
+            if (!net.IsServer && InitialSyncReady && stationInventory) TickBoxIdentity();
             if (!net.IsServer && InitialSyncReady && stationInventory && Time.unscaledTime >= boxDeadline)
                 SendBox();
             if (!net.IsServer && InitialSyncReady && Time.unscaledTime >= pickupDeadline)
