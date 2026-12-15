@@ -35,8 +35,8 @@ namespace IslandSurvival.Editor
                     float u=mapX/(float)(AlphaMapResolution-1), v=mapZ/(float)(AlphaMapResolution-1);
                     float h=data.GetInterpolatedHeight(u,v);
                     float slope=data.GetSteepness(u,v);
-                    var biome = CalculateBiomeWeights(h, slope, sea,
-                        Mathf.PerlinNoise(u * 7.3f + seed * .001f, v * 7.3f - seed * .001f));
+                    var biome = IslandBiomeDistribution.Calculate(h, slope, sea,
+                        IslandBiomeDistribution.Moisture(u, v));
                     weights[z,x,0] = biome.forest;
                     weights[z,x,1] = biome.beach;
                     weights[z,x,2] = biome.mountain;
@@ -65,6 +65,10 @@ namespace IslandSurvival.Editor
                 var p=new Vector3(u*data.size.x,h,v*data.size.z)+terrain.transform.position;
                 if(Vector2.Distance(new Vector2(u,v),new Vector2(.5f,.5f))<.025f) continue;
                 bool tree=i<1400;
+                float slope = data.GetSteepness(u, v);
+                var biome = IslandBiomeDistribution.Calculate(h, slope, sea, IslandBiomeDistribution.Moisture(u, v));
+                ResourceKind targetKind = tree ? ResourceKind.Wood : ResourceKind.Stone;
+                if (rng.NextDouble() > IslandBiomeDistribution.ResourceSuitability(targetKind, biome)) continue;
                 if(tree && Mathf.PerlinNoise(u*12+seed%100,v*12)<.48f) continue;
                 if(tree)
                 {
@@ -89,7 +93,7 @@ namespace IslandSurvival.Editor
                 else
                 {
                     float s=.5f+(float)rng.NextDouble()*1.8f;
-                    bool iron = h > sea+25 && Mathf.PerlinNoise(u*19+seed%71,v*19)>.60f;
+                    bool iron = biome.mountain > .45f && h > sea+25 && Mathf.PerlinNoise(u*19+seed%71,v*19)>.60f;
                     if (importedRock && !iron)
                     {
                         var instance = (GameObject)PrefabUtility.InstantiatePrefab(importedRock);
@@ -118,48 +122,31 @@ namespace IslandSurvival.Editor
             EditorUtility.SetDirty(data);
         }
 
-        internal struct BiomeWeights
-        {
-            public float forest, beach, mountain, dry, marsh;
-        }
-
-        internal static BiomeWeights CalculateBiomeWeights(float height, float slope, float sea, float moisture)
-        {
-            float beach = 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(sea + 2f, sea + 10f, height));
-            float mountain = Mathf.Max(
-                Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(sea + 48f, sea + 105f, height)),
-                Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(22f, 42f, slope)));
-            mountain *= 1f - beach;
-            float inland = Mathf.Clamp01(1f - beach - mountain);
-            float marsh = inland * (1f - Mathf.SmoothStep(.22f, .52f, moisture)) *
-                (1f - Mathf.SmoothStep(sea + 16f, sea + 32f, height));
-            float dry = inland * Mathf.SmoothStep(.58f, .82f, moisture) *
-                (1f - Mathf.SmoothStep(sea + 58f, sea + 92f, height));
-            float forest = Mathf.Max(0f, inland - marsh - dry);
-            float total = beach + mountain + marsh + dry + forest;
-            if (total <= .0001f) return new BiomeWeights { forest = 1f };
-            return new BiomeWeights
-            {
-                forest = forest / total, beach = beach / total, mountain = mountain / total,
-                dry = dry / total, marsh = marsh / total
-            };
-        }
-
         internal static void CheckBiomeWeights()
         {
-            CheckBiome(new BiomeWeights { beach = 1f }, 20f, 0f, .5f, "берег");
-            CheckBiome(new BiomeWeights { mountain = 1f }, 150f, 45f, .5f, "горы");
-            CheckBiome(new BiomeWeights { marsh = 1f }, 33f, 1f, .05f, "болото");
-            CheckBiome(new BiomeWeights { dry = 1f }, 45f, 1f, .98f, "сухая равнина");
-            var transition = CalculateBiomeWeights(48f, 3f, 22f, .5f);
+            CheckBiome(new IslandBiomeDistribution.Weights { beach = 1f }, 20f, 0f, .5f, "берег");
+            CheckBiome(new IslandBiomeDistribution.Weights { mountain = 1f }, 150f, 45f, .5f, "горы");
+            CheckBiome(new IslandBiomeDistribution.Weights { marsh = 1f }, 33f, 1f, .05f, "болото");
+            CheckBiome(new IslandBiomeDistribution.Weights { dry = 1f }, 45f, 1f, .98f, "сухая равнина");
+            var transition = IslandBiomeDistribution.Calculate(48f, 3f, 22f, .5f);
             if (Mathf.Abs(transition.forest + transition.beach + transition.mountain + transition.dry + transition.marsh - 1f) > .0001f ||
                 transition.forest <= 0f || transition.beach < 0f || transition.mountain < 0f || transition.dry < 0f || transition.marsh < 0f)
                 throw new System.InvalidOperationException("Переход биомов не нормализован");
+            if (IslandBiomeDistribution.ResourceSuitability(ResourceKind.Wood, new IslandBiomeDistribution.Weights { beach = 1f }) != 0f ||
+                IslandBiomeDistribution.ResourceSuitability(ResourceKind.IronOre, new IslandBiomeDistribution.Weights { forest = 1f }) != 0f ||
+                IslandBiomeDistribution.ResourceSuitability(ResourceKind.Berries, new IslandBiomeDistribution.Weights { forest = 1f }) <= 0f ||
+                IslandBiomeDistribution.ResourceSuitability(ResourceKind.DrinkingWater, new IslandBiomeDistribution.Weights { marsh = 1f }) != 1f)
+                throw new System.InvalidOperationException("Ресурсы размещаются вне подходящих биомов");
+            if (IslandBiomeDistribution.ResourceSuitability(ResourceKind.Stone, new IslandBiomeDistribution.Weights { mountain = 1f }) != 1f ||
+                IslandBiomeDistribution.ResourceSuitability(ResourceKind.Berries, new IslandBiomeDistribution.Weights { marsh = 1f }) != 0f ||
+                IslandBiomeDistribution.ResourceSuitability(ResourceKind.Wood, new IslandBiomeDistribution.Weights { dry = 1f }) <= 0f ||
+                IslandBiomeDistribution.ResourceSuitability(ResourceKind.DrinkingWater, new IslandBiomeDistribution.Weights { forest = 1f }) <= 0f)
+                throw new System.InvalidOperationException("Распределение ресурсов по биомам не соответствует правилам");
         }
 
-        private static void CheckBiome(BiomeWeights expected, float height, float slope, float moisture, string label)
+        private static void CheckBiome(IslandBiomeDistribution.Weights expected, float height, float slope, float moisture, string label)
         {
-            var actual = CalculateBiomeWeights(height, slope, 22f, moisture);
+            var actual = IslandBiomeDistribution.Calculate(height, slope, 22f, moisture);
             if (!ValidWeight(actual.forest, expected.forest) || !ValidWeight(actual.beach, expected.beach) ||
                 !ValidWeight(actual.mountain, expected.mountain) || !ValidWeight(actual.dry, expected.dry) ||
                 !ValidWeight(actual.marsh, expected.marsh))

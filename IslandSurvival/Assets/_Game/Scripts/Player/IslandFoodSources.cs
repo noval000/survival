@@ -7,6 +7,7 @@ namespace IslandSurvival.Player
     {
         private const int BushCount = 180;
         private const int SpringCount = 40;
+        private const float SeaLevel = 22f;
 
         public static void Generate()
         {
@@ -25,9 +26,14 @@ namespace IslandSurvival.Player
                 float u = (float)random.NextDouble(), v = (float)random.NextDouble();
                 var p = origin + new Vector3(u * size.x, 0, v * size.z);
                 p.y = terrain.SampleHeight(p) + origin.y;
-                if (p.y < 28 || terrain.terrainData.GetSteepness(u, v) > 18) continue;
+                float slope = terrain.terrainData.GetSteepness(u, v);
+                if (p.y < 28 || slope > 18) continue;
 
                 bool spring = springCount < SpringCount && (bushes >= BushCount || i % 5 == 0);
+                var kind = spring ? ResourceKind.DrinkingWater : ResourceKind.Berries;
+                var biome = IslandBiomeDistribution.Calculate(p.y - origin.y, slope, SeaLevel,
+                    IslandBiomeDistribution.Moisture(u, v));
+                if (random.NextDouble() > IslandBiomeDistribution.ResourceSuitability(kind, biome)) continue;
                 if (spring)
                 {
                     var node = CreateNode(root.transform, p, ResourceKind.DrinkingWater, 10, .65f);
