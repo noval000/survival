@@ -461,7 +461,8 @@ namespace IslandSurvival.Player
             claimContainers.Remove(core);
             if (activeStorage == core) { activeStorage = null; if (expanded) Toggle(); }
             core.SetActive(false);
-            Destroy(core);
+            if (Application.isPlaying) Destroy(core);
+            else DestroyImmediate(core);
         }
         public void RemoveUnsupportedClaims()
         {
@@ -485,13 +486,14 @@ namespace IslandSurvival.Player
             GUI.Box(new Rect(Screen.width*.35f, Screen.height*.12f, Screen.width*.30f, Screen.height*.11f),
                 $"Сердце: {claimHealth[core]}/250 | Элементов: {pieces}\nВ сутки: {wood:F1} Д / {stone:F1} К / {metal:F1} М | Часов: {days*24:F1}");
         }
+        private static readonly Vector3 ClaimSize = new Vector3(.45f, .30f, .35f);
         private GameObject CreateClaimVisual()
         {
             var root = new GameObject("Сердце убежища");
             var body = GameObject.CreatePrimitive(PrimitiveType.Cube);
             body.transform.SetParent(root.transform, false);
             body.transform.localPosition = Vector3.up * .15f;
-            body.transform.localScale = new Vector3(.45f,.30f,.35f);
+            body.transform.localScale = ClaimSize;
             body.GetComponent<Collider>().enabled = false;
             body.GetComponent<Renderer>().material.color = new Color(.36f,.22f,.12f);
             return root;
@@ -581,13 +583,9 @@ namespace IslandSurvival.Player
             if (stationStatus == "" && !CanBuildAt(position)) stationStatus = "Нет права строительства";
             if (stationStatus == "" && kind == ResourceKind.ClaimCore)
             {
-                if (SandboxNetwork.RequestedMode == 2 && (!HostSupportsClaimTransfer || ClaimPlayer == null))
-                    stationStatus = HostSupportsClaimTransfer ? "Ожидание проверки ключа" : "Хост не поддерживает сердце дома";
-                else if (!builder || !builder.TryGetClaimFoundation(position, out var foundation))
-                    stationStatus = "Нужен фундамент";
-                else foreach (var core in claimCores)
-                    if (core && builder.TryGetClaimFoundation(core.transform.position, out var existing) && builder.ConnectedFoundations(foundation, existing))
-                    { stationStatus = "В доме уже есть сердце"; break; }
+                if (SandboxNetwork.RequestedMode == 2 && (!HostSupportsClaimPlacement || ClaimPlayer == null))
+                    stationStatus = HostSupportsClaimPlacement ? "Ожидание проверки ключа" : "Хост не поддерживает сердце дома";
+                else stationStatus = ClaimSiteError(builder, position);
             }
             if (stationStatus == "")
             {
@@ -603,17 +601,45 @@ namespace IslandSurvival.Player
             if (stationValid) stationStatus = snapped?"Привязано к стене":"Можно установить";
             stationGhostMaterial.SetColor("_BaseColor", stationValid ? new Color(.15f,1f,.2f,.45f) : new Color(1f,.15f,.1f,.45f));
         }
+        private string ClaimSiteError(HouseBuilder builder, Vector3 position)
+        {
+            if (!builder || !builder.TryGetClaimFoundation(position, out var foundation)) return "Нужен фундамент";
+            foreach (var core in claimCores)
+                if (core && builder.TryGetClaimFoundation(core.transform.position, out var existing) &&
+                    builder.ConnectedFoundations(foundation, existing)) return "В доме уже есть сердце";
+            return "";
+        }
+
+        private void RegisterClaim(GameObject root, string owner)
+        {
+            claimCores.Add(root);
+            claimHealth.Add(root, 250);
+            claimAccess.Add(root, new ClaimAccess { owner = owner });
+            claimStocks.Add(root, new ClaimStock());
+            claimContainers.Add(root, new StorageData(20));
+        }
+
         private void PlaceStation()
         {
             RefreshStationGhost();
             if (!stationValid || !stationGhost) return;
+            if (Equipped.Value == ResourceKind.ClaimCore && SandboxNetwork.RequestedMode == 2)
+            {
+                var network = GetComponent<SandboxNetwork>();
+                bool sent = network && network.RequestClaimPlacement(stationGhost.transform.position,
+                    stationGhost.transform.eulerAngles.y, selected);
+                inventoryMessage = sent ? "Сердце зарезервировано" : "Не удалось создать резерв сердца";
+                lockNoticeUntil = Time.unscaledTime + 3f;
+                if (sent) ClearStationGhost();
+                return;
+            }
             var root = CreateStationVisual(Equipped.Value);
             if (!root) return;
             root.transform.SetPositionAndRotation(stationGhost.transform.position, stationGhost.transform.rotation);
             var box = root.AddComponent<BoxCollider>();
             box.center = ghostLocalBounds.center;
             box.size = ghostLocalBounds.size;
-            if (Equipped.Value == ResourceKind.ClaimCore) { claimCores.Add(root); claimHealth.Add(root, 250); claimAccess.Add(root, new ClaimAccess { owner = ClaimPlayer }); claimStocks.Add(root, new ClaimStock()); claimContainers.Add(root, new StorageData(20)); }
+            if (Equipped.Value == ResourceKind.ClaimCore) RegisterClaim(root, ClaimPlayer);
             else if (Equipped.Value == ResourceKind.WoodenStorage) storages.Add(root, new StorageData());
             else if (Equipped.Value == ResourceKind.Furnace) { furnaces.Add(root); furnaceStates.Add(root, new FurnaceState()); }
             else (Equipped.Value == ResourceKind.ResearchTable ? researchStations : forgeStations).Add(root);

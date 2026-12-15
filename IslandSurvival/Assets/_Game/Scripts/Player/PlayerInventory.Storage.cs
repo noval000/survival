@@ -168,6 +168,100 @@ namespace IslandSurvival.Player
             }
         }
 
+        // Four IEEE 754 values fit the existing 128-bit request ID. Retries keep the original pose.
+        private static string PlacementId(Vector3 point, float yaw)
+        {
+            string Bits(float value) => BitConverter.SingleToInt32Bits(value).ToString("x8");
+            return Bits(point.x) + Bits(point.y) + Bits(point.z) + Bits(yaw);
+        }
+
+        private static bool ReadPlacement(string id, out Vector3 point, out float yaw)
+        {
+            point = default;
+            yaw = 0;
+            if (!Guid.TryParseExact(id, "N", out _) || id.Length != 32) return false;
+            float Read(int offset) => BitConverter.Int32BitsToSingle(Convert.ToInt32(id.Substring(offset, 8), 16));
+            point = new Vector3(Read(0), Read(8), Read(16));
+            yaw = Read(24);
+            return point.sqrMagnitude < float.PositiveInfinity && yaw >= 0 && yaw <= 360;
+        }
+
+        internal bool BeginPlacement(string endpoint, Vector3 point, float yaw, int slot)
+        {
+            string id = PlacementId(point, yaw);
+            return HostSupportsClaimPlacement && slot >= 0 && slot < Capacity && kinds[slot] == ResourceKind.ClaimCore &&
+                ReadPlacement(id, out _, out _) && BeginDeposit(endpoint, id, slot, 1);
+        }
+
+        internal PickupTransaction GrantPlacement(ulong owner, ulong sequence, string id, ResourceKind kind,
+            int amount, Vector3? peer, string identity)
+            => kind == ResourceKind.ClaimCore && amount == 1
+                ? ResolvePlacement(owner, sequence, id, peer, identity, SaveNow) : null;
+
+        private PickupTransaction ResolvePlacement(ulong owner, ulong sequence, string id, Vector3? peer,
+            string identity, Func<bool> save)
+        {
+            const ResourceKind kind = ResourceKind.ClaimCore;
+            if (!HostProfileReady || SandboxNetwork.RequestedMode != 1 || string.IsNullOrEmpty(identity) ||
+                owner == 0 || !ReadPlacement(id, out var point, out float yaw)) return null;
+            string endpoint = "claim-place-host:" + identity + "/" + owner.ToString("x16");
+            var previous = FindPickup(endpoint);
+            if (previous != null && previous.Matches(sequence, id, kind, 1))
+                return previous.Settled ? previous : null;
+            if (!peer.HasValue || sequence != (previous?.Sequence ?? 0UL) + 1 ||
+                (previous == null && pickups.Count >= 1024)) return null;
+            var result = new PickupTransaction(owner, endpoint);
+            if (!result.Begin(sequence, id, kind, 1)) return null;
+
+            var rotation = Quaternion.Euler(0, yaw, 0);
+            var delta = point - peer.Value;
+            bool allowed = delta.sqrMagnitude <= 25f && delta.x * delta.x + delta.z * delta.z >= 2.25f &&
+                ClaimSiteError(GetComponent<HouseBuilder>(), point) == "" && CanBuildAt(point, identity);
+            if (allowed)
+            {
+                Physics.SyncTransforms();
+                var half = ClaimSize * .5f;
+                half.y -= .06f;
+                allowed = !Physics.CheckBox(point + Vector3.up * (half.y + .12f), half, rotation,
+                    ~0, QueryTriggerInteraction.Ignore);
+            }
+
+            int index = previous == null ? pickups.Count : pickups.IndexOf(previous);
+            if (previous == null) pickups.Add(result);
+            else pickups[index] = result;
+            GameObject core = null;
+            bool saved = false;
+            try
+            {
+                if (allowed)
+                {
+                    core = CreateClaimVisual();
+                    core.transform.SetPositionAndRotation(point, rotation);
+                    var box = core.AddComponent<BoxCollider>();
+                    box.center = Vector3.up * (ClaimSize.y * .5f);
+                    box.size = ClaimSize;
+                    RegisterClaim(core, identity);
+                    if (NetworkStations() == null)
+                    {
+                        RemoveClaim(core);
+                        core = null;
+                    }
+                }
+                if (!result.Complete(sequence, id, kind, core ? 0 : 1, 0) || !result.Settle(sequence, 0)) return null;
+                saved = save();
+                return saved ? result : null;
+            }
+            finally
+            {
+                if (!saved)
+                {
+                    if (previous == null) pickups.RemoveAt(index);
+                    else pickups[index] = previous;
+                    if (core) RemoveClaim(core);
+                }
+            }
+        }
+
         internal const int BoxLockCost = 30;
 
         // The lock journal uses capacity as the command and echoes it on denial.
@@ -299,11 +393,16 @@ namespace IslandSurvival.Player
             => BeginRequest(endpoint, id, kind, amount);
 
         internal void ReceiveBox(string endpoint, ulong owner, ulong sequence, string id,
-            ResourceKind kind, int count, int wear, bool deposit = false, bool lockOperation = false)
+            ResourceKind kind, int count, int wear, bool deposit = false, bool lockOperation = false, bool placement = false)
         {
             var request = FindPickup(endpoint);
             if (request == null || !request.Pending || request.Owner != owner ||
                 !request.Matches(sequence, id, kind, request.Capacity) || count > request.Capacity) return;
+            if (placement)
+            {
+                if (kind != ResourceKind.ClaimCore || wear != 0 || request.Capacity != 1) return;
+                lockNoticeUntil = Time.unscaledTime + 3f;
+            }
             if (deposit && wear != (count == 0 ? 0 : request.ReservedWear)) return;
             if (lockOperation)
             {
@@ -325,6 +424,8 @@ namespace IslandSurvival.Player
             }
             if (!ApplyPickup(request, sequence, id, kind, count, wear, SaveNow, true))
                 inventoryMessage = "Не удалось сохранить перенос, запрос будет повторён";
+            else if (placement)
+                inventoryMessage = count == 0 ? "Сердце установлено" : "Хост отказал, сердце возвращено";
             else if (lockOperation)
             {
                 inventoryMessage = count != 0 ? "Хост отказал, металл возвращён" :
@@ -745,6 +846,64 @@ namespace IslandSurvival.Player
             ForgetLock(root);
         }
 
+        private void CheckClaimPlacement(HouseBuilder builder)
+        {
+            if (claimCores.Count != 0) throw new InvalidOperationException("Для проверки нужен дом без сердца");
+            const string endpoint = "claim-place-client:test";
+            const ResourceKind kind = ResourceKind.ClaimCore;
+            var journal = pickups;
+            pickups = new List<PickupTransaction>();
+            Array.Clear(counts, 0, Capacity);
+            kinds[0] = kind;
+            counts[0] = 1;
+            var point = Vector3.up * .4f;
+            var peer = Vector3.back * 2;
+            string id = PlacementId(point, 90);
+            try
+            {
+                if (ReadPlacement(PlacementId(Vector3.zero, float.NaN), out _, out _) ||
+                    ReserveDeposit(endpoint, id, 0, 1, () => false) || counts[0] != 1 ||
+                    !ReserveDeposit(endpoint, id, 0, 1, () => true) || counts[0] != 0)
+                    throw new InvalidOperationException("Ошибка резерва сердца");
+                var request = FindPickup(endpoint);
+                PickupTransaction Place(bool save) => ResolvePlacement(request.Owner, 1, id, peer, "owner", () => save);
+                if (ResolvePlacement(42, 1, id, peer, "guest", () => true)?.Count != 1 ||
+                    claimCores.Count != 0) throw new InvalidOperationException("Сердце без фундамента");
+                pickups.RemoveAt(1);
+                if (Place(false) != null || pickups.Count != 1 || claimCores.Count != 0)
+                    throw new InvalidOperationException("Ошибка отката отказа без фундамента");
+                builder.WithTestFoundations(2, () =>
+                {
+                    if (ResolvePlacement(42, 1, id, Vector3.back * 6, "guest", () => true)?.Count != 1)
+                        throw new InvalidOperationException("Сердце установлено издалека");
+                    pickups.RemoveAt(1);
+                    if (Place(false) != null || claimCores.Count != 0 || pickups.Count != 1 ||
+                        Place(true)?.Count != 0 || claimCores.Count != 1 || claimAccess[claimCores[0]].owner != "owner")
+                        throw new InvalidOperationException("Ошибка сохранения сердца");
+                    string json = JsonUtility.ToJson(pickups[1]);
+                    pickups[1] = JsonUtility.FromJson<PickupTransaction>(json);
+                    if (ResolvePlacement(request.Owner, 1, id, null, "owner", () => false) != pickups[1] ||
+                        !ApplyPickup(request, 1, id, kind, 0, 0, () => true, true))
+                        throw new InvalidOperationException("Ошибка повтора установки сердца");
+                    string second = PlacementId(point + Vector3.right * 3, 0);
+                    counts[0] = 1;
+                    if (!ReserveDeposit(endpoint, second, 0, 1, () => true))
+                        throw new InvalidOperationException("Ошибка второго резерва сердца");
+                    request = FindPickup(endpoint);
+                    bool Refund(bool save) => ApplyPickup(request, 2, second, kind, 1, 0, () => save, true);
+                    if (ResolvePlacement(request.Owner, 2, second, peer, "owner", () => true)?.Count != 1 ||
+                        claimCores.Count != 1 || Refund(false) || counts[0] != 0 || !Refund(true) ||
+                        Refund(true) || Count(kind) != 1)
+                        throw new InvalidOperationException("Ошибка возврата второго сердца");
+                });
+            }
+            finally
+            {
+                while (claimCores.Count > 0) RemoveClaim(claimCores[0]);
+                pickups = journal;
+            }
+        }
+
         private void CheckClaimTransfer()
         {
             const string owner = "lan-box-v1:core", guest = "lan-box-v1:guest";
@@ -767,17 +926,16 @@ namespace IslandSurvival.Player
                 delta.upserts.Add(record);
                 var empty = Array.Empty<StationRecord>();
                 string json = JsonUtility.ToJson(delta);
-                var placed = MergeStationChanges(empty, json, owner);
-                if (placed == null || placed[0].access.owner != owner || placed[0].access.authorized?.Length > 0 ||
-                    MergeStationChanges(empty, json, guest) != null || MergeStationChanges(placed, json, owner) != null)
-                    throw new InvalidOperationException("Ошибка проверки владельца или замены сердца");
+                var placed = new[] { record };
+                if (MergeStationChanges(empty, json) != null || MergeStationChanges(placed, json) != null)
+                    throw new InvalidOperationException("Разрешена установка сердца через дельту");
                 slots.kinds[19] = wood;
                 slots.counts[19] = 5;
-                if (MergeStationChanges(empty, JsonUtility.ToJson(delta), owner) != null)
+                if (MergeStationChanges(empty, JsonUtility.ToJson(delta)) != null)
                     throw new InvalidOperationException("Принято заполненное сердце");
                 delta.upserts.Clear();
                 delta.removals.Add(StationKey(record));
-                if (MergeStationChanges(placed, JsonUtility.ToJson(delta), owner) != null)
+                if (MergeStationChanges(placed, JsonUtility.ToJson(delta)) != null)
                     throw new InvalidOperationException("Разрешено удаление сердца");
 
                 var near = Vector3.zero;
@@ -902,6 +1060,7 @@ namespace IslandSurvival.Player
             try
             {
                 SandboxNetwork.RequestedMode = 1;
+                CheckClaimPlacement(builder);
                 CheckClaimTransfer();
                 CheckFurnaceTransfer();
                 CheckRemoteInstallation(root);
