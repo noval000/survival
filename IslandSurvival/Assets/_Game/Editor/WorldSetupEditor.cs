@@ -45,19 +45,13 @@ namespace IslandSurvival.Editor
             AssetDatabase.CreateFolder(Root, "Seed_" + seed);
             var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
             var data = new TerrainData { heightmapResolution = Resolution, size = new Vector3(Size, Height, Size) };
-            var random = new System.Random(seed);
-            float ox = random.Next(100, 10000), oz = random.Next(100, 10000);
+            GetNoiseOffset(seed, out float ox, out float oz);
             var heights = new float[Resolution, Resolution];
             for (int z = 0; z < Resolution; z++)
             for (int x = 0; x < Resolution; x++)
             {
                 float u = x / (float)(Resolution - 1), v = z / (float)(Resolution - 1);
-                float r = new Vector2(u - .5f, v - .5f).magnitude * 2f;
-                float mask = 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(.35f, .98f, r));
-                float noise = Mathf.PerlinNoise(ox + u * 5f, oz + v * 5f) * .55f
-                    + Mathf.PerlinNoise(ox + u * 14f, oz + v * 14f) * .25f
-                    + Mathf.PerlinNoise(ox + u * 40f, oz + v * 40f) * .08f;
-                heights[z, x] = Mathf.Clamp01(.025f + mask * (.16f + noise * .7f));
+                heights[z, x] = HeightAt(ox, oz, u, v);
             }
             data.SetHeights(0, 0, heights);
             AssetDatabase.CreateAsset(data, output + "/Terrain.asset");
@@ -130,6 +124,47 @@ namespace IslandSurvival.Editor
             EditorSceneManager.SaveScene(scene, path);
             Selection.activeGameObject = terrain.gameObject;
             Debug.Log("Island generated: " + path);
+        }
+
+        private static void GetNoiseOffset(int seed, out float ox, out float oz)
+        {
+            var random = new System.Random(seed);
+            ox = random.Next(100, 10000);
+            oz = random.Next(100, 10000);
+        }
+
+        private static float HeightAt(float ox, float oz, float u, float v)
+        {
+            float radius = new Vector2(u - .5f, v - .5f).magnitude * 2f;
+            float mask = 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(.35f, .98f, radius));
+            float noise = Mathf.PerlinNoise(ox + u * 5f, oz + v * 5f) * .55f
+                + Mathf.PerlinNoise(ox + u * 14f, oz + v * 14f) * .25f
+                + Mathf.PerlinNoise(ox + u * 40f, oz + v * 40f) * .08f;
+            return Mathf.Clamp01(.025f + mask * (.16f + noise * .7f));
+        }
+
+        internal static void CheckGenerationDeterminism()
+        {
+            float[] points = { 0f, .17f, .5f, .83f, 1f };
+            GetNoiseOffset(42017, out float oxA, out float ozA);
+            GetNoiseOffset(42018, out float oxB, out float ozB);
+            bool differsBySeed = false;
+            for (int z = 0; z < points.Length; z++)
+            for (int x = 0; x < points.Length; x++)
+            {
+                float sameA = HeightAt(oxA, ozA, points[x], points[z]);
+                float sameB = HeightAt(oxA, ozA, points[x], points[z]);
+                float other = HeightAt(oxB, ozB, points[x], points[z]);
+                if (float.IsNaN(sameA) || float.IsInfinity(sameA) || sameA < 0f || sameA > 1f ||
+                    Mathf.Abs(sameA - sameB) > .000001f)
+                    throw new System.InvalidOperationException("Генерация высот не детерминирована");
+                differsBySeed |= Mathf.Abs(sameA - other) > .0001f;
+                if ((x == 0 || x == points.Length - 1 || z == 0 || z == points.Length - 1) &&
+                    sameA > .04f)
+                    throw new System.InvalidOperationException("Край острова не опускается под уровень моря");
+            }
+            if (!differsBySeed)
+                throw new System.InvalidOperationException("Seed не меняет форму острова");
         }
 
         private static void SetLodModels(SerializedObject target, string propertyName, string prefix)

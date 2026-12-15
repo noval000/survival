@@ -32,6 +32,7 @@ public static class PickupTransactionChecks
         MobileControls.CheckSafeAreaLayout();
         GamePause.CheckGraphicsSettings();
         CheckRaidDistanceCalculation();
+        WorldSetupEditor.CheckGenerationDeterminism();
         var researchUiRoot = new GameObject("Проверка safe area исследований и крафта");
         try { researchUiRoot.AddComponent<PlayerInventory>().CheckResearchUiSafeArea(); }
         finally { Object.DestroyImmediate(researchUiRoot); }
