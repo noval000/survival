@@ -20,7 +20,9 @@ namespace IslandSurvival.Player
         private long revision;
         private float next;
         private string lastLocal,lastRemote;
-        private string PathName=>Path.Combine(Application.persistentDataPath,(SandboxNetwork.RequestedMode!=0?"sandbox-":"")+"resources-"+(LocalSession.Active?LocalSession.PlayerId+"-":"")+gameObject.scene.name+".json");
+        internal readonly HostWorldStartup Startup = new();
+        private string hostResourcePath;
+        private string PathName => hostResourcePath ?? Path.Combine(Application.persistentDataPath,(SandboxNetwork.RequestedMode!=0?"sandbox-":"")+"resources-"+(LocalSession.Active?LocalSession.PlayerId+"-":"")+gameObject.scene.name+".json");
         private string Endpoint=>LocalSession.Url+"/v2/saves/test-island/resources";
         public bool Ready=>ready;
         private IEnumerator Start()
@@ -52,9 +54,8 @@ namespace IslandSurvival.Player
             }
             if (SandboxNetwork.RequestedMode == 1)
             {
-                try { RestoreHostResources(SandboxNetwork.ReadHostFile(PathName)); }
-                catch (Exception e) { Debug.LogError("Ошибка загрузки ресурсов: " + e.Message); yield break; }
-                SaveLocal();
+                var startup = LoadHostResources(GetComponent<PlayerInventory>(), PathName);
+                while (startup.MoveNext()) yield return null;
                 yield break;
             }
             if(SandboxNetwork.RequestedMode==0&&state==null&&File.Exists(PathName))
@@ -66,6 +67,17 @@ namespace IslandSurvival.Player
             { Debug.LogError("Несовместимое сохранение ресурсов"); yield break; }
             RestoreResources(state);
             SaveLocal();
+        }
+
+        internal IEnumerator LoadHostResources(PlayerInventory profile, string path)
+        {
+            hostResourcePath = path;
+            return Startup.Run(this, profile, () =>
+            {
+                try { RestoreHostResources(SandboxNetwork.ReadHostFile(path)); }
+                catch (Exception e) { Debug.LogError("Ошибка загрузки ресурсов: " + e.Message); return; }
+                SaveLocal();
+            });
         }
 
         private void RestoreResources(State state)
@@ -159,6 +171,12 @@ namespace IslandSurvival.Player
             }
         }
 
+        internal void CheckBlockedResourceSave()
+        {
+            lastLocal = null;
+            if (SaveLocal() != null) throw new InvalidOperationException("Запись ресурсов при конфликте профиля");
+        }
+
         internal void CheckResourceLoad()
         {
             var entry = new Entry { id = "test", remaining = 1 };
@@ -210,7 +228,7 @@ namespace IslandSurvival.Player
         }
         private string SaveLocal()
         {
-            if(!ready||SandboxNetwork.RequestedMode==2)return null;
+            if (!ready || !Startup.CanWrite) return null;
             string json=Capture();
             if(json==lastLocal)return json;
             try{File.WriteAllText(PathName+".tmp",json);if(File.Exists(PathName))File.Replace(PathName+".tmp",PathName,PathName+".bak");else File.Move(PathName+".tmp",PathName);lastLocal=json;return json;}
@@ -218,7 +236,7 @@ namespace IslandSurvival.Player
         }
         private void Update()
         {
-            if(!ready||SandboxNetwork.RequestedMode==2||Time.unscaledTime<next)return;
+            if (!ready || Time.unscaledTime < next || !Startup.CanWrite) return;
             next=Time.unscaledTime+5;
             long now=DateTimeOffset.UtcNow.ToUnixTimeSeconds();
             foreach(var pair in nodes)

@@ -38,6 +38,64 @@ namespace IslandSurvival.Player
                 saveReady = true;
             }, path);
             saveReady = false;
+            CheckWorldStartup(path);
+        }
+
+        private void CheckWorldStartup(string prefix)
+        {
+            int previous = SandboxNetwork.RequestedMode;
+            try
+            {
+                SandboxNetwork.RequestedMode = 1;
+                foreach (string outcome in new[] { "failure", "conflict", "success" })
+                {
+                    var root = new GameObject("Проверка загрузки острова LAN");
+                    try
+                    {
+                        var houses = root.AddComponent<HouseBuilder>();
+                        var nodes = root.AddComponent<ResourcePersistence>();
+                        string buildings = prefix + outcome + ".buildings";
+                        string resources = prefix + outcome + ".resources";
+                        databaseBusy = true;
+                        var first = houses.LoadHostBuildings(this, buildings);
+                        var second = nodes.LoadHostResources(this, resources);
+                        if (!first.MoveNext() || !second.MoveNext() || !houses.Startup.Waiting ||
+                            !nodes.Startup.Waiting || houses.Ready || nodes.Ready)
+                            throw new InvalidOperationException("Пропущено ожидание профиля острова");
+                        root.SendMessage("OnApplicationPause", true);
+                        if (File.Exists(buildings) || File.Exists(resources))
+                            throw new InvalidOperationException("Запись острова до допуска профиля");
+
+                        databaseBusy = false;
+                        recoveryFailed = outcome == "failure";
+                        profileConflict = outcome == "conflict";
+                        saveReady = !recoveryFailed;
+                        bool accepted = outcome == "success";
+                        if (second.MoveNext() || first.MoveNext() || houses.Startup.Waiting ||
+                            nodes.Startup.Waiting || houses.Ready != accepted || nodes.Ready != accepted ||
+                            File.Exists(resources) != accepted)
+                            throw new InvalidOperationException("Ошибка допуска построек или ресурсов");
+                        if (accepted)
+                        {
+                            houses.SaveBuildings();
+                            if (!File.Exists(buildings)) throw new InvalidOperationException("Нет файла построек");
+                            profileConflict = true;
+                            nodes.CheckBlockedResourceSave();
+                        }
+                        root.SendMessage("OnApplicationPause", true);
+                        root.SendMessage("OnApplicationQuit");
+                        foreach (string path in new[] { buildings, resources })
+                            if (File.Exists(path) != accepted || File.Exists(path + ".bak") || File.Exists(path + ".tmp"))
+                                throw new InvalidOperationException("Запись острова после отказа профиля");
+                    }
+                    finally
+                    {
+                        databaseBusy = recoveryFailed = profileConflict = saveReady = false;
+                        DestroyImmediate(root);
+                    }
+                }
+            }
+            finally { SandboxNetwork.RequestedMode = previous; }
         }
 
         internal void CheckHostAdmission(GameObject host)

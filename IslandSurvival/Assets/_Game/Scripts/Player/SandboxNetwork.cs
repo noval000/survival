@@ -6,6 +6,30 @@ using System.Collections.Generic;
 
 namespace IslandSurvival.Player
 {
+    internal sealed class HostWorldStartup
+    {
+        private PlayerInventory profile;
+        internal bool Waiting { get; private set; }
+        private bool started;
+        internal bool CanWrite => started
+            ? SandboxNetwork.RequestedMode == 1 && profile && profile.HostProfileReady
+            : SandboxNetwork.RequestedMode == 0;
+
+        internal System.Collections.IEnumerator Run(MonoBehaviour owner, PlayerInventory inventory, System.Action restore)
+        {
+            started = true;
+            profile = inventory;
+            while (profile && profile.HostProfileLoading)
+            {
+                Waiting = true;
+                yield return null;
+                Waiting = false;
+                if (!owner || !owner.isActiveAndEnabled || SandboxNetwork.RequestedMode != 1) yield break;
+            }
+            if (CanWrite) restore();
+        }
+    }
+
     public sealed partial class SandboxNetwork : MonoBehaviour
     {
         private NetworkManager net;
@@ -1110,7 +1134,9 @@ namespace IslandSurvival.Player
                 resources = GetComponent<ResourcePersistence>();
                 // The authenticated profile may still be waiting for its initial GET.
                 while ((stationInventory && stationInventory.HostProfileLoading) ||
-                       (drops && drops.isActiveAndEnabled && drops.WaitingForProfile))
+                       (drops && drops.isActiveAndEnabled && drops.WaitingForProfile) ||
+                       (builder && builder.isActiveAndEnabled && builder.Startup.Waiting) ||
+                       (resources && resources.isActiveAndEnabled && resources.Startup.Waiting))
                 {
                     yield return null;
                     if (!isActiveAndEnabled || RequestedMode != mode) yield break;

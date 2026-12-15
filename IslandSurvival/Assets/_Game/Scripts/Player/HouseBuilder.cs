@@ -451,7 +451,10 @@ namespace IslandSurvival.Player
             BuildingMaterials.Apply(stone,2);
             BuildingMaterials.Apply(metal,3);
             BuildingMaterials.Apply(concrete,4);
-            if(SandboxNetwork.RequestedMode==2)buildingsReady=true;else if(SandboxNetwork.RequestedMode==0&&IslandSurvival.UI.LocalSession.Active)StartCoroutine(LoadRemoteBuildings());else LoadBuildings();
+            if (SandboxNetwork.RequestedMode == 1) StartCoroutine(LoadHostBuildings(inventory, BuildingPath));
+            else if (SandboxNetwork.RequestedMode == 2) buildingsReady = true;
+            else if (IslandSurvival.UI.LocalSession.Active) StartCoroutine(LoadRemoteBuildings());
+            else LoadBuildings();
         }
         private void Toggle()
         {
@@ -736,7 +739,9 @@ namespace IslandSurvival.Player
         }
         private bool buildingsReady;
         public bool Ready => buildingsReady;
-        private string BuildingPath => System.IO.Path.Combine(Application.persistentDataPath,
+        internal readonly HostWorldStartup Startup = new();
+        private string hostBuildingPath;
+        private string BuildingPath => hostBuildingPath ?? System.IO.Path.Combine(Application.persistentDataPath,
             (SandboxNetwork.RequestedMode!=0?"sandbox-buildings-":"buildings-") + (IslandSurvival.UI.LocalSession.Active ? IslandSurvival.UI.LocalSession.PlayerId + "-" : "") + gameObject.scene.name + ".json");
         private long remoteRevision;
         private bool remoteReady,remoteBusy;
@@ -790,6 +795,12 @@ namespace IslandSurvival.Player
             string json=System.IO.File.ReadAllText(BuildingPath);
             if(json!=lastRemotePayload)StartCoroutine(PushRemoteBuildings(json));
         }
+        internal IEnumerator LoadHostBuildings(PlayerInventory profile, string path)
+        {
+            hostBuildingPath = path;
+            return Startup.Run(this, profile, LoadBuildings);
+        }
+
         private void LoadBuildings()
         {
             try
@@ -987,7 +998,7 @@ namespace IslandSurvival.Player
         }
         public void SaveBuildings()
         {
-            if (!buildingsReady || SandboxNetwork.RequestedMode==2) return;
+            if (!buildingsReady || !Startup.CanWrite) return;
             try
             {
                 var data = CaptureBuildings();
