@@ -20,6 +20,7 @@ namespace IslandSurvival.Player
         private int selected;
 #if UNITY_EDITOR
         internal System.Func<bool> consumableSaveOverride;
+        internal System.Func<bool> dropSaveOverride;
         internal System.Func<bool> craftSaveOverride;
         internal System.Func<bool> buildingSaveOverride;
         private bool PersistBuildingInventory()
@@ -138,6 +139,7 @@ namespace IslandSurvival.Player
         {
 #if UNITY_EDITOR
             if (craftSaveOverride != null) return craftSaveOverride();
+            if (dropSaveOverride != null) return dropSaveOverride();
 #endif
             return SaveNow();
         }
@@ -1280,17 +1282,33 @@ namespace IslandSurvival.Player
         }
         public void DropOnDeath()
         {
-            if(expanded)Toggle();
+            if (!saveReady || !CanSpawnInventoryDrop()) return;
+            var oldKinds = (ResourceKind[])kinds.Clone();
+            var oldCounts = (int[])counts.Clone();
+            var oldWear = (int[])durability.Clone();
+            var oldJobs = jobs.ToArray();
+            float oldRemaining = craftRemaining; bool oldBlocked = outputBlocked;
+            var drops = new List<(Vector3 position, ResourceKind kind, int count, int wear)>();
             for(int i=0;i<Capacity;i++)
             {
                 if(counts[i]<=0)continue;
                 float angle=i*2.399963f;
                 var offset=new Vector3(Mathf.Cos(angle),0,Mathf.Sin(angle))*(.4f+.08f*i);
-                SpawnInventoryDrop(transform.position+Vector3.up+offset,kinds[i],counts[i],durability[i]);
+                drops.Add((transform.position+Vector3.up+offset,kinds[i],counts[i],durability[i]));
                 counts[i]=0;durability[i]=0;
             }
             jobs.Clear();craftRemaining=0;outputBlocked=false;moveFrom=-1;selected=0;
             Add(ResourceKind.StoneAxe,1);
+            if (!SaveNow())
+            {
+                oldKinds.CopyTo(kinds,0); oldCounts.CopyTo(counts,0); oldWear.CopyTo(durability,0);
+                foreach (var job in oldJobs) jobs.Enqueue(job);
+                craftRemaining=oldRemaining; outputBlocked=oldBlocked;
+                inventoryMessage="Не удалось сохранить потерю предметов при смерти";
+                return;
+            }
+            if(expanded)Toggle();
+            foreach(var drop in drops) SpawnInventoryDrop(drop.position,drop.kind,drop.count,drop.wear);
         }
         public bool DropSelected()
         {
@@ -1306,8 +1324,15 @@ namespace IslandSurvival.Player
             Vector3 position = camera.transform.position + camera.transform.forward * 1.4f;
             if (Physics.Raycast(camera.transform.position, camera.transform.forward, out var hit, 1.4f, ~0, QueryTriggerInteraction.Ignore))
                 position = hit.point + hit.normal * .2f;
-            SpawnInventoryDrop(position, kinds[slot], counts[slot], durability[slot]);
-            counts[slot] = 0; durability[slot] = 0; moveFrom = -1;
+            var oldKind = kinds[slot]; int oldCount = counts[slot], oldWear = durability[slot];
+            counts[slot] = 0; durability[slot] = 0;
+            if (!PersistInventory())
+            {
+                kinds[slot] = oldKind; counts[slot] = oldCount; durability[slot] = oldWear;
+                inventoryMessage = "Не удалось сохранить выброс предмета";
+                return false;
+            }
+            SpawnInventoryDrop(position, oldKind, oldCount, oldWear); moveFrom = -1;
             inventoryMessage = "Предмет выброшен";
             return true;
         }
@@ -1366,7 +1391,8 @@ namespace IslandSurvival.Player
                 return;
             }
             else return;
-            counts[selected]--;SaveNow();
+            int previous = counts[selected]; counts[selected]--;
+            if (!SaveNow()) { counts[selected] = previous; inventoryMessage = "Не удалось сохранить расход предмета"; }
         }
 
         private void CommitConsumable(SurvivalVitals v,ResourceKind k,float hunger,float thirst,float health,float bleeding)
@@ -1404,6 +1430,27 @@ namespace IslandSurvival.Player
             {
                 consumableSaveOverride=null;oldKinds.CopyTo(kinds,0);oldCounts.CopyTo(counts,0);selected=oldSelected;
                 v.Restore(old.Health,old.Hunger,old.Thirst,old.Stamina);v.RestoreBleeding(old.Bleeding);
+            }
+        }
+        internal void CheckDropInventoryCommit()
+        {
+            var oldKinds=(ResourceKind[])kinds.Clone(); var oldCounts=(int[])counts.Clone();
+            var oldWear=(int[])durability.Clone(); int oldMove=moveFrom; bool oldReady=saveReady;
+            int previousMode=SandboxNetwork.RequestedMode;
+            try
+            {
+                SandboxNetwork.RequestedMode=0; saveReady=true;
+                System.Array.Clear(kinds,0,Capacity); System.Array.Clear(counts,0,Capacity); System.Array.Clear(durability,0,Capacity);
+                kinds[0]=ResourceKind.Wood; counts[0]=4; moveFrom=0;
+                dropSaveOverride=()=>false;
+                if(DropSelected()||counts[0]!=4)throw new System.InvalidOperationException("Отказ записи выброса изменил предметы");
+                dropSaveOverride=()=>true;
+                if(!DropSelected()||counts[0]!=0)throw new System.InvalidOperationException("Выброс не сохранил очищенный слот");
+            }
+            finally
+            {
+                dropSaveOverride=null; oldKinds.CopyTo(kinds,0); oldCounts.CopyTo(counts,0); oldWear.CopyTo(durability,0);
+                moveFrom=oldMove; saveReady=oldReady; SandboxNetwork.RequestedMode=previousMode;
             }
         }
 #endif
