@@ -143,7 +143,9 @@ namespace IslandSurvival.Player
                 float u=(x-origin.x)/size.x,v=(z-origin.z)/size.z;
                 if(u<0||u>1||v<0||v>1)continue;
                 float y=terrain.SampleHeight(new Vector3(x,0,z))+origin.y;
-                if(y<25||terrain.terrainData.GetSteepness(u,v)>30||Mathf.PerlinNoise(x*.08f,z*.08f)<.32f)continue;
+                float slope=terrain.terrainData.GetSteepness(u,v);
+                if(y<25||slope>30||Mathf.PerlinNoise(x*.08f,z*.08f)<.32f)continue;
+                if((float)random.NextDouble()>ForestWeight(y,slope,Mathf.PerlinNoise(u*7.3f,z*7.3f)))continue;
                 float scale=.65f+(float)random.NextDouble()*.8f;
                 output[count++]=Matrix4x4.TRS(new Vector3(x,y-.025f,z),Quaternion.Euler(0,(float)random.NextDouble()*360,0),new Vector3(scale,scale,scale));
             }
@@ -156,6 +158,18 @@ namespace IslandSurvival.Player
             if(distanceA!=distanceB)return distanceA.CompareTo(distanceB);
             int row=a.y.CompareTo(b.y);
             return row!=0?row:a.x.CompareTo(b.x);
+        }
+        // Share the Terrain biome thresholds so tufts do not cover beaches,
+        // wetlands, dry grass or steep mountain surfaces uniformly.
+        private static float ForestWeight(float height,float slope,float moisture)
+        {
+            float beach=1f-Mathf.SmoothStep(0f,1f,Mathf.InverseLerp(24f,32f,height));
+            float mountain=Mathf.Max(Mathf.SmoothStep(0f,1f,Mathf.InverseLerp(70f,127f,height)),
+                Mathf.SmoothStep(22f,42f,slope))*(1f-beach);
+            float inland=Mathf.Clamp01(1f-beach-mountain);
+            float marsh=inland*(1f-Mathf.SmoothStep(.22f,.52f,moisture))*(1f-Mathf.SmoothStep(38f,54f,height));
+            float dry=inland*Mathf.SmoothStep(.58f,.82f,moisture)*(1f-Mathf.SmoothStep(80f,114f,height));
+            return Mathf.Clamp01(inland-marsh-dry);
         }
         private void OnDestroy(){patches.Clear();patchPool.Clear();if(mesh)Destroy(mesh);if(material)Destroy(material);}
 
@@ -182,6 +196,10 @@ namespace IslandSurvival.Player
                 PatchAllocationsAfterReuseForCheck(1,260,340)!=1||PatchAllocationsAfterReuseForCheck(0,260,260)!=1||
                 MatrixCountAfterFilteringForCheck(350,340)!=340||MatrixCountAfterFilteringForCheck(-1,340)!=0)
                 throw new System.InvalidOperationException("Некорректные лимиты потоковой отрисовки травы");
+            if(ForestWeightForCheck(20f,0f,.5f)!=0f||ForestWeightForCheck(150f,45f,.5f)!=0f||
+                ForestWeightForCheck(33f,1f,.05f)!=0f||ForestWeightForCheck(45f,1f,.98f)!=0f||
+                ForestWeightForCheck(48f,3f,.5f)<=0f||ForestWeightForCheck(48f,3f,.5f)>1f)
+                throw new System.InvalidOperationException("Плотность травы не соответствует лесному покрытию биомов");
             var ordered=new Vector2Int[PendingCapacityForCheck];
             if(PendingCapacityForCheck!=81||ConsumePendingForCheck(81,0,2)!=2||ConsumePendingForCheck(81,80,2)!=1||
                 ConsumePendingForCheck(81,81,2)!=0||!PendingInsertionSortForCheck(ordered,0,new Vector2Int(2,0),Vector2Int.zero)||
@@ -196,6 +214,7 @@ namespace IslandSurvival.Player
         internal static int MatrixBytesForQualityCheck(int quality)=>MatrixCapacityForQualityCheck(quality)*16*sizeof(float);
         internal static int ResidentMatrixBytesForQualityCheck(int quality)=>(2*RadiusForQuality(quality)+1)*(2*RadiusForQuality(quality)+1)*MatrixBytesForQualityCheck(quality);
         internal static int MatrixCountAfterFilteringForCheck(int accepted,int capacity)=>Mathf.Clamp(accepted,0,Mathf.Max(0,capacity));
+        internal static float ForestWeightForCheck(float height,float slope,float moisture)=>ForestWeight(height,slope,moisture);
         internal static int PendingCapacityForCheck=>MaxPendingTiles;
         internal static int PatchPoolCapacityForCheck=>MaxPooledPatches;
         internal static int PooledPatchCountAfterReturnForCheck(int count,int returned)=>Mathf.Min(MaxPooledPatches,Mathf.Max(0,count)+Mathf.Max(0,returned));
