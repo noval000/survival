@@ -15,6 +15,10 @@ namespace IslandSurvival.Player
         }
         private const float RefreshInterval = .25f;
         private const int ObjectsPerFrame = 128;
+        // A corrupt or unexpectedly dense scene must not grow the registry forever.
+        // Resource gameplay roots remain active; roots beyond this visual budget keep
+        // their authored renderer state and are simply not distance-managed.
+        private const int MaxRegisteredGroups = 8192;
         private static int RangeForQuality(int quality) => quality == 0 ? 70 : quality == 2 ? 150 : 110;
 
         private readonly List<VisualGroup> groups = new List<VisualGroup>();
@@ -23,12 +27,18 @@ namespace IslandSurvival.Player
         private int cursor;
         private int appliedQuality = -1;
         private float nextRefresh;
+        private int rejectedRegistrations;
 
         public void Register(GameObject root)
         {
             if (!root) return;
             for (int i = 0; i < groups.Count; i++)
                 if (groups[i].root == root) return;
+            if (groups.Count >= MaxRegisteredGroups)
+            {
+                rejectedRegistrations++;
+                return;
+            }
             var renderers = root.GetComponentsInChildren<Renderer>(true);
             if (renderers.Length > 0)
             {
@@ -101,6 +111,8 @@ namespace IslandSurvival.Player
         internal static int ObjectsUpdatedForCheck(int count) => Mathf.Min(ObjectsPerFrame, Mathf.Max(0, count));
         internal static int RangeForQualityCheck(int quality) => RangeForQuality(quality);
         internal int RegisteredCountForCheck => groups.Count;
+        internal int RejectedRegistrationsForCheck => rejectedRegistrations;
+        internal static int RegistrationCapacityForCheck => MaxRegisteredGroups;
         internal static int RestartCursorForQuality(int currentQuality, int applied, int cursor) =>
             currentQuality == applied ? cursor : 0;
         internal static int RemoveAtForCheck(List<int> values, int index)
@@ -137,6 +149,28 @@ namespace IslandSurvival.Player
                     throw new System.InvalidOperationException("Повторная регистрация объекта создала повтор реестра");
                 if (root.GetComponent<Collider>() == null || !root.GetComponent<Renderer>().enabled)
                     throw new System.InvalidOperationException("Регистрация видимости изменила игровые компоненты");
+                if (RegistrationCapacityForCheck < 128 || ObjectsUpdatedForCheck(RegistrationCapacityForCheck) != 128)
+                    throw new System.InvalidOperationException("Лимит реестра должен оставаться выше пакета обхода и ограничивать рост памяти");
+                for (int i = 1; i < RegistrationCapacityForCheck; i++)
+                {
+                    var item = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                    item.name = "Проверка бюджета видимости " + i;
+                    item.transform.SetParent(registry.transform, false);
+                    registry.Register(item);
+                }
+                int registeredBeforeOverflow = registry.RegisteredCountForCheck;
+                var overflow = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                try
+                {
+                    registry.Register(overflow);
+                    registry.Register(overflow);
+                    if (registeredBeforeOverflow != RegistrationCapacityForCheck ||
+                        registry.RegisteredCountForCheck != RegistrationCapacityForCheck ||
+                        registry.RejectedRegistrationsForCheck != 2 || overflow.GetComponent<Collider>() == null ||
+                        !overflow.GetComponent<Renderer>().enabled)
+                        throw new System.InvalidOperationException("Переполнение реестра должно ограничиваться без отключения игрового корня");
+                }
+                finally { Object.DestroyImmediate(overflow); }
             }
             finally
             {
