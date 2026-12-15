@@ -6,6 +6,10 @@ namespace IslandSurvival.Editor
 {
     internal static class IslandEnvironment
     {
+        private const int AlphaMapResolution = 512;
+        private const int AlphaMapTileSize = 64;
+        private const int AlphaMapLayers = 3;
+
         public static void Generate(Terrain terrain, float sea, int seed, string root)
         {
             var data = terrain.terrainData;
@@ -13,21 +17,29 @@ namespace IslandSurvival.Editor
             var sand = Layer("Sand", new Color(.68f,.58f,.39f), root);
             var rock = Layer("Rock", new Color(.39f,.40f,.38f), root);
             data.terrainLayers = new[] { grass, sand, rock };
-            data.alphamapResolution = 512;
-            var weights = new float[512,512,3];
-            for (int z=0; z<512; z++)
-            for (int x=0; x<512; x++)
+            data.alphamapResolution = AlphaMapResolution;
+            for (int tileZ = 0; tileZ < AlphaMapResolution; tileZ += AlphaMapTileSize)
+            for (int tileX = 0; tileX < AlphaMapResolution; tileX += AlphaMapTileSize)
             {
-                float u=x/511f, v=z/511f;
-                float h=data.GetInterpolatedHeight(u,v);
-                float slope=data.GetSteepness(u,v);
-                float beach=1-Mathf.SmoothStep(0,1,Mathf.InverseLerp(sea+2,sea+10,h));
-                float stone=Mathf.SmoothStep(0,1,Mathf.InverseLerp(18,38,slope))*(1-beach);
-                weights[z,x,0]=1-beach-stone;
-                weights[z,x,1]=beach;
-                weights[z,x,2]=stone;
+                int tileWidth = Mathf.Min(AlphaMapTileSize, AlphaMapResolution - tileX);
+                int tileHeight = Mathf.Min(AlphaMapTileSize, AlphaMapResolution - tileZ);
+                var weights = new float[tileHeight, tileWidth, AlphaMapLayers];
+                for (int z = 0; z < tileHeight; z++)
+                for (int x = 0; x < tileWidth; x++)
+                {
+                    int mapX = tileX + x;
+                    int mapZ = tileZ + z;
+                    float u=mapX/(float)(AlphaMapResolution-1), v=mapZ/(float)(AlphaMapResolution-1);
+                    float h=data.GetInterpolatedHeight(u,v);
+                    float slope=data.GetSteepness(u,v);
+                    float beach=1-Mathf.SmoothStep(0,1,Mathf.InverseLerp(sea+2,sea+10,h));
+                    float stone=Mathf.SmoothStep(0,1,Mathf.InverseLerp(18,38,slope))*(1-beach);
+                    weights[z,x,0]=1-beach-stone;
+                    weights[z,x,1]=beach;
+                    weights[z,x,2]=stone;
+                }
+                data.SetAlphamaps(tileX, tileZ, weights);
             }
-            data.SetAlphamaps(0,0,weights);
             var rng=new System.Random(seed+17);
             var parent=new GameObject("Environment").transform;
             var shader=Shader.Find("Universal Render Pipeline/Lit");
@@ -94,6 +106,29 @@ namespace IslandSurvival.Editor
                 }
             }
             EditorUtility.SetDirty(data);
+        }
+
+        internal static int AlphaMapTileCountForCheck(int resolution, int tileSize)
+        {
+            if (resolution <= 0 || tileSize <= 0) return 0;
+            int tilesPerSide = (resolution + tileSize - 1) / tileSize;
+            return tilesPerSide * tilesPerSide;
+        }
+
+        internal static long AlphaMapTemporaryBytesForCheck(int tileSize, int layers)
+        {
+            if (tileSize <= 0 || layers <= 0) return 0;
+            return (long)tileSize * tileSize * layers * sizeof(float);
+        }
+
+        internal static void CheckAlphaMapMemoryBudget()
+        {
+            long fullArrayBytes = (long)AlphaMapResolution * AlphaMapResolution * AlphaMapLayers * sizeof(float);
+            long tiledArrayBytes = AlphaMapTemporaryBytesForCheck(AlphaMapTileSize, AlphaMapLayers);
+            if (AlphaMapTileCountForCheck(AlphaMapResolution, AlphaMapTileSize) != 64 ||
+                tiledArrayBytes != 49152 || tiledArrayBytes * 4 != fullArrayBytes ||
+                AlphaMapTileCountForCheck(513, 64) != 81 || AlphaMapTileCountForCheck(0, 64) != 0)
+                throw new System.InvalidOperationException("Некорректен бюджет памяти alphamap окружения");
         }
 
         private static GameObject CreateRockPrefab(string root)

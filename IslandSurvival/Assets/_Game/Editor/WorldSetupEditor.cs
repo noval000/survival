@@ -26,6 +26,7 @@ namespace IslandSurvival.Editor
         internal static void Generate(int seed)
         {
             CheckStationLodAssets();
+            IslandEnvironment.CheckAlphaMapMemoryBudget();
             if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
             if (!AssetDatabase.IsValidFolder(Root))
                 AssetDatabase.CreateFolder("Assets/_Game", "Generated");
