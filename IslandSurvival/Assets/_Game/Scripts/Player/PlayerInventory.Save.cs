@@ -881,6 +881,9 @@ namespace IslandSurvival.Player
                 }
             }
             var restoredJobs = new List<CraftRecipe>();
+            int queueLength = data.queue == null ? 0 : data.queue.Length;
+            if (data.legacyLockpick != null && data.legacyLockpick.Length > queueLength)
+                throw new InvalidDataException("Invalid legacy craft flags");
             if (data.queue != null)
             {
                 if (data.queue.Length > QueueLimit) throw new InvalidDataException("Invalid queue");
@@ -893,7 +896,8 @@ namespace IslandSurvival.Player
                     restoredJobs.Add(recipe);
                 }
             }
-            if (float.IsNaN(data.remaining) || float.IsInfinity(data.remaining))
+            if (!Finite(data.remaining) || data.remaining < 0 ||
+                (restoredJobs.Count > 0 && data.remaining > restoredJobs[0].Seconds))
                 throw new InvalidDataException("Invalid craft timer");
             for (int i = 0; i < Capacity; i++)
             {
@@ -963,6 +967,17 @@ namespace IslandSurvival.Player
             var badVitals = Valid(); badVitals.hunger = float.NaN; Reject(badVitals, "hunger");
             var highVitals = Valid(); highVitals.health = 101; Reject(highVitals, "health range");
             var badBleeding = Valid(); badBleeding.bleeding = 3.1f; Reject(badBleeding, "bleeding range");
+            var negativeCraftTime = Valid(); negativeCraftTime.queue = new[] { ResourceKind.StoneAxe };
+            negativeCraftTime.remaining = -1; Reject(negativeCraftTime, "negative craft timer");
+            var excessiveCraftTime = Valid(); excessiveCraftTime.queue = new[] { ResourceKind.StoneAxe };
+            excessiveCraftTime.remaining = RecipeCatalog.Get(ResourceKind.StoneAxe).Seconds + 1;
+            Reject(excessiveCraftTime, "craft timer beyond active recipe");
+            var extraLegacyCraftFlags = Valid(); extraLegacyCraftFlags.queue = new[] { ResourceKind.StoneAxe };
+            extraLegacyCraftFlags.legacyLockpick = new[] { false, true };
+            Reject(extraLegacyCraftFlags, "legacy craft flags beyond queue");
+            var oldLegacyLockpickQueue = Valid(); oldLegacyLockpickQueue.queue = new[] { ResourceKind.Lockpick };
+            oldLegacyLockpickQueue.legacyLockpick = null; oldLegacyLockpickQueue.remaining = 900;
+            _ = new PlayerInventory().ValidateInventory(oldLegacyLockpickQueue);
 
             // Existing v1 saves retain the same slot shape; optional world fields remain optional.
             var oldV1 = Valid();
