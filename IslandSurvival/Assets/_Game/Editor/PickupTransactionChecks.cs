@@ -30,6 +30,9 @@ public static class PickupTransactionChecks
         var transactionRoot = new GameObject("Проверка крафта и износа");
         try { transactionRoot.AddComponent<PlayerInventory>().CheckCraftAndWearSave(); }
         finally { Object.DestroyImmediate(transactionRoot); }
+        var grantRoot = new GameObject("Проверка сохранения выдачи песочницы");
+        try { grantRoot.AddComponent<PlayerInventory>().CheckSandboxGrantSave(); }
+        finally { Object.DestroyImmediate(grantRoot); }
         var consumableRoot = new GameObject("Проверка употребления предмета");
         try
         {

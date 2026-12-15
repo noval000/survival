@@ -2056,6 +2056,59 @@ namespace IslandSurvival.Player
         private bool grantOpen;
         private Vector2 grantScroll;
         private int grantQuantity=100;
+        private bool TryGrantSandboxItem(ResourceKind kind, int amount)
+        {
+            if (!saveReady || amount <= 0) return false;
+            var oldKinds = (ResourceKind[])kinds.Clone();
+            var oldCounts = (int[])counts.Clone();
+            var oldWear = (int[])durability.Clone();
+            int added = Add(kind, amount);
+            bool saved = false;
+            if (added > 0)
+            {
+#if UNITY_EDITOR
+                saved = grantSaveOverride != null ? grantSaveOverride() : SaveNow();
+#else
+                saved = SaveNow();
+#endif
+            }
+            if (saved)
+            {
+                inventoryMessage = "Получено: " + added;
+                return true;
+            }
+            oldKinds.CopyTo(kinds, 0); oldCounts.CopyTo(counts, 0); oldWear.CopyTo(durability, 0);
+            inventoryMessage = added > 0 ? "Не удалось сохранить выдачу предмета" : "Нет свободного места";
+            return false;
+        }
+#if UNITY_EDITOR
+        internal System.Func<bool> grantSaveOverride;
+        internal void CheckSandboxGrantSave()
+        {
+            var oldKinds = (ResourceKind[])kinds.Clone();
+            var oldCounts = (int[])counts.Clone();
+            var oldWear = (int[])durability.Clone();
+            bool oldReady = saveReady; int oldMode = SandboxNetwork.RequestedMode;
+            try
+            {
+                System.Array.Clear(kinds, 0, kinds.Length); System.Array.Clear(counts, 0, counts.Length);
+                System.Array.Clear(durability, 0, durability.Length);
+                saveReady = true; SandboxNetwork.RequestedMode = 1;
+                grantSaveOverride = () => false;
+                if (TryGrantSandboxItem(ResourceKind.Wood, 7) || Count(ResourceKind.Wood) != 0)
+                    throw new System.InvalidOperationException("Отказ записи выдачи оставил предмет в инвентаре");
+                int writes = 0; grantSaveOverride = () => { writes++; return true; };
+                if (!TryGrantSandboxItem(ResourceKind.Wood, 7) || writes != 1 || Count(ResourceKind.Wood) != 7)
+                    throw new System.InvalidOperationException("Повтор выдачи не сохранил ровно семь предметов");
+            }
+            finally
+            {
+                grantSaveOverride = null;
+                oldKinds.CopyTo(kinds, 0); oldCounts.CopyTo(counts, 0); oldWear.CopyTo(durability, 0);
+                saveReady = oldReady; SandboxNetwork.RequestedMode = oldMode;
+            }
+        }
+#endif
         private void DrawSandboxGrant()
         {
             if((SandboxNetwork.RequestedMode==2 && (!GetComponent<SandboxNetwork>() || !GetComponent<SandboxNetwork>().InitialSyncReady))||SandboxNetwork.RequestedMode==0||!expanded||!saveReady){grantOpen=false;return;}
@@ -2073,9 +2126,7 @@ namespace IslandSurvival.Player
                 {
                     if(GUILayout.Button(ItemCatalog.Get(kind).Name+"  +"+Mathf.Min(grantQuantity,Limit(kind)),GUILayout.Height(36)))
                     {
-                        int added=Add(kind,Mathf.Min(grantQuantity,Limit(kind)));
-                        inventoryMessage=added>0?"Получено: "+added:"Нет свободного места";
-                        SaveNow();
+                        TryGrantSandboxItem(kind, Mathf.Min(grantQuantity, Limit(kind)));
                     }
                 }
                 GUILayout.EndScrollView();
