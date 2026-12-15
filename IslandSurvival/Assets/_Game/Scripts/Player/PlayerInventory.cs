@@ -522,10 +522,19 @@ namespace IslandSurvival.Player
             int center = SoloMapCell(transform.position);
             if (center < 0) return;
             int cx = center % 10, cy = center / 10;
+            var localPosition = transform.position - soloMapTerrain.transform.position;
+            var terrainSize = soloMapTerrain.terrainData.size;
+            float cellWidth = terrainSize.x / 10f;
+            float cellHeight = terrainSize.z / 10f;
             for (int y = Mathf.Max(0, cy - SoloMapRevealRadius); y <= Mathf.Min(9, cy + SoloMapRevealRadius); y++)
             for (int x = Mathf.Max(0, cx - SoloMapRevealRadius); x <= Mathf.Min(9, cx + SoloMapRevealRadius); x++)
             {
-                int dx = x - cx, dy = y - cy;
+                float nearestX = Mathf.Clamp(localPosition.x, x * cellWidth, (x + 1) * cellWidth);
+                float cellMinZ = terrainSize.z - (y + 1) * cellHeight;
+                float cellMaxZ = terrainSize.z - y * cellHeight;
+                float nearestZ = Mathf.Clamp(localPosition.z, cellMinZ, cellMaxZ);
+                float dx = (localPosition.x - nearestX) / cellWidth;
+                float dy = (localPosition.z - nearestZ) / cellHeight;
                 if (!IsWithinSoloMapRevealRadius(dx, dy)) continue;
                 int index = y * 10 + x;
                 if (!soloMapVisible[index]) soloMapPendingReveal.Add(index);
@@ -618,6 +627,10 @@ namespace IslandSurvival.Player
                 if (!IsWithinSoloMapRevealRadius(2, 0) || !IsWithinSoloMapRevealRadius(1, 1) ||
                     IsWithinSoloMapRevealRadius(2, 1) || IsWithinSoloMapRevealRadius(0, 3))
                     throw new System.InvalidOperationException("Радиус открытия карты не совпадает с евклидовой зоной обзора");
+                if (!IsWithinSoloMapRevealRadius(1.99f, 0f) ||
+                    IsWithinSoloMapRevealRadius(2.01f, 0f) ||
+                    !IsWithinSoloMapRevealRadius(0f, 0f))
+                    throw new System.InvalidOperationException("Открытие карты не учитывает ближайшую точку клетки на границе радиуса");
                 var previousTerrain = soloMapTerrain;
                 var previousVisible = (bool[])soloMapVisible.Clone();
                 var terrainRoot = new GameObject("Проверка координат карты");
@@ -631,6 +644,17 @@ namespace IslandSurvival.Player
                     if (Mathf.Abs(point.x - 60f) > .01f || Mathf.Abs(point.y - 70f) > .01f ||
                         SoloMapCell(new Vector3(50f, 0f, 50f)) != 55)
                         throw new System.InvalidOperationException("Маркер карты неверно проецируется на клетку острова");
+                    var player = new GameObject("Проверка края карты");
+                    try
+                    {
+                        player.transform.position = new Vector3(1f, 0f, 50f);
+                        int edgeCell = SoloMapCell(player.transform.position);
+                        float edgeLocalX = player.transform.position.x - terrain.transform.position.x;
+                        float edgeDx = (edgeLocalX - Mathf.Clamp(edgeLocalX, 0f, terrainData.size.x / 10f)) / (terrainData.size.x / 10f);
+                        if (edgeCell != 50 || !IsWithinSoloMapRevealRadius(edgeDx, 0f))
+                            throw new System.InvalidOperationException("Игрок у края острова не попадает в открытый круг карты");
+                    }
+                    finally { DestroyImmediate(player); }
                     System.Array.Clear(soloMapVisible, 0, soloMapVisible.Length);
                     if (IsSoloMapCellVisible(55) || IsSoloMapCellVisible(-1))
                         throw new System.InvalidOperationException("Туман войны открыл маркер неизведанной клетки");
@@ -655,7 +679,7 @@ namespace IslandSurvival.Player
             }
         }
 #endif
-        private static bool IsWithinSoloMapRevealRadius(int dx, int dy) =>
+        private static bool IsWithinSoloMapRevealRadius(float dx, float dy) =>
             dx * dx + dy * dy <= SoloMapRevealRadius * SoloMapRevealRadius;
         internal bool TryGetDeathPosition(out Vector3 position)
         {
