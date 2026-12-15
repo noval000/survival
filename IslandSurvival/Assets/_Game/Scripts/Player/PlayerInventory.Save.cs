@@ -9,6 +9,7 @@ namespace IslandSurvival.Player
     {
         [SerializeField] private bool testStarterResources = true;
         private float nextSave;
+        private float nextCraftProgressSave;
         private bool saveReady, preserveBackup, recoveryFailed;
         public bool SaveReady=>saveReady;
         internal bool HostProfileLoading => databaseBusy && !saveReady && !recoveryFailed && !profileConflict;
@@ -1094,6 +1095,15 @@ namespace IslandSurvival.Player
 
         private void TickSave()
         {
+            // Craft progress changes every frame; persist it independently of the
+            // general profile cadence so a mobile suspend cannot lose a long interval.
+            if (SandboxNetwork.RequestedMode == 0 && jobs.Count > 0 &&
+                Time.unscaledTime >= nextCraftProgressSave)
+            {
+                nextCraftProgressSave = Time.unscaledTime + 1f;
+                if (!SaveNow()) nextCraftProgressSave = Time.unscaledTime + .25f;
+                else if (useDatabase && databaseReady && !databaseBusy) StartCoroutine(PushDatabase());
+            }
             if (Time.unscaledTime < nextSave) return;
             nextSave = Time.unscaledTime + 5f;
             if (!SaveNow()) return;

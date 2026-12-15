@@ -275,6 +275,17 @@ namespace IslandSurvival.Player
                 int writes = 0; craftSaveOverride = () => { writes++; return true; };
                 if (!Craft(ResourceKind.StoneAxe) || writes != 1 || jobs.Count != 1 || counts[0] != 20 - axe.Wood)
                     throw new System.InvalidOperationException("Постановка крафта не сохраняет списание");
+                // Periodic checkpoint keeps elapsed work when the app is suspended
+                // before the recipe completes, and retries after a storage failure.
+                float checkpointRemaining = craftRemaining;
+                writes = 0; craftSaveOverride = () => { writes++; return false; };
+                TickCraftProgressSave();
+                if (writes != 1 || craftRemaining != checkpointRemaining || jobs.Count != 1)
+                    throw new System.InvalidOperationException("Отказ контрольной записи прогресса изменил задание");
+                craftSaveOverride = () => { writes++; return true; };
+                TickCraftProgressSave();
+                if (writes != 2 || craftRemaining != checkpointRemaining || jobs.Count != 1)
+                    throw new System.InvalidOperationException("Повтор контрольной записи изменил очередь или таймер");
                 craftSaveOverride = () => false;
                 float remaining = craftRemaining;
                 TickCraftWithElapsed(axe.Seconds);
@@ -1872,6 +1883,12 @@ namespace IslandSurvival.Player
         }
         private void TickCraft()
             => TickCraftWithElapsed(Time.deltaTime);
+
+        private void TickCraftProgressSave()
+        {
+            if (SandboxNetwork.RequestedMode != 0 || jobs.Count == 0) return;
+            SaveNow();
+        }
 
         private void TickCraftWithElapsed(float elapsed)
         {
