@@ -794,6 +794,14 @@ namespace IslandSurvival.Player
                 data.kinds.Length != Capacity || data.counts.Length != Capacity ||
                 data.durability.Length != Capacity)
                 throw new InvalidDataException("Invalid inventory format");
+            if (data.profileRevision < 0 || data.hostSequence < 0 || data.syncedHostSequence < 0 ||
+                data.hostSequence < data.syncedHostSequence ||
+                (data.hostSequence == 0 ? !string.IsNullOrEmpty(data.hostReceipt) :
+                    !Guid.TryParseExact(data.hostReceipt, "N", out _)) ||
+                (!string.IsNullOrEmpty(data.profileAttempt) && !Guid.TryParseExact(data.profileAttempt, "N", out _)) ||
+                (!string.IsNullOrEmpty(data.syncedPickups) && !IsProfileStamp(data.syncedPickups)) ||
+                (!string.IsNullOrEmpty(data.syncedStations) && !IsProfileStamp(data.syncedStations)))
+                throw new InvalidDataException("Повреждены метаданные синхронизации профиля");
             // Validate optional world state before Restore mutates stations, player
             // transforms, vitals, bags, or inventory. Older v1 saves may omit it.
             if (data.hasPosition && (string.IsNullOrWhiteSpace(data.scene) ||
@@ -906,6 +914,18 @@ namespace IslandSurvival.Player
 
         private static bool Finite(float value) => !float.IsNaN(value) && !float.IsInfinity(value);
 
+        private static bool IsProfileStamp(string value)
+        {
+            if (value == "empty" || value.Length != 32) return value == "empty";
+            for (int i = 0; i < value.Length; i++)
+            {
+                char c = value[i];
+                if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')))
+                    return false;
+            }
+            return true;
+        }
+
 #if UNITY_EDITOR
         internal static void CheckProfileWorldValidation()
         {
@@ -944,6 +964,12 @@ namespace IslandSurvival.Player
             oldV1.kinds[1] = ResourceKind.StoneAxe; oldV1.counts[1] = 1;
             oldV1.durability[1] = ItemCatalog.Get(ResourceKind.StoneAxe).Durability;
             _ = new PlayerInventory().ValidateInventory(JsonUtility.FromJson<SaveData>(JsonUtility.ToJson(oldV1)));
+
+            var negativeRevision = Valid(); negativeRevision.profileRevision = -1; Reject(negativeRevision, "profileRevision");
+            var malformedAttempt = Valid(); malformedAttempt.profileAttempt = "not-a-guid"; Reject(malformedAttempt, "profileAttempt");
+            var malformedPickupStamp = Valid(); malformedPickupStamp.syncedPickups = "bad-hash"; Reject(malformedPickupStamp, "syncedPickups");
+            var malformedStationStamp = Valid(); malformedStationStamp.syncedStations = "bad-hash"; Reject(malformedStationStamp, "syncedStations");
+            var impossibleHostReceipt = Valid(); impossibleHostReceipt.hostSequence = 1; Reject(impossibleHostReceipt, "hostReceipt");
 
             var emptyWithWear = Valid(); emptyWithWear.durability[0] = 1; Reject(emptyWithWear, "empty slot durability");
             var resourceWithWear = Valid(); resourceWithWear.kinds[0] = ResourceKind.Wood;
