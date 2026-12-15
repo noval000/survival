@@ -274,24 +274,36 @@ namespace IslandSurvival.Player
             if(!found)return false;
             foreach(var hit in Physics.RaycastAll(ray,best,~0,QueryTriggerInteraction.Ignore))
                 if(!hit.collider.transform.IsChildOf(transform))return false;
-            if(net.IsServer)ResolveMelee(net.LocalClientId,target,kind);
+            if(net.IsServer)ResolveMelee(net.LocalClientId,target,kind,ray.origin,ray.direction);
             else
             {
                 using var writer=new FastBufferWriter(32,Allocator.Temp);
-                writer.WriteValueSafe(target);writer.WriteValueSafe(kind);
+                writer.WriteValueSafe(target);writer.WriteValueSafe(kind);writer.WriteValueSafe(ray.origin);writer.WriteValueSafe(ray.direction);
                 net.CustomMessagingManager.SendNamedMessage("sandbox.melee",NetworkManager.ServerClientId,writer,NetworkDelivery.ReliableSequenced);
             }
             return true;
         }
         private void ReceiveMelee(ulong sender,FastBufferReader reader)
         {
-            if(!net.IsServer)return;
+            if(!net.IsServer || !IsWorldChangeSender(sender) || reader.Length-reader.Position!=sizeof(ulong)+sizeof(int)+sizeof(float)*6)return;
             reader.ReadValueSafe(out ulong target);reader.ReadValueSafe(out int kind);
-            ResolveMelee(sender,target,kind);
+            reader.ReadValueSafe(out Vector3 origin);reader.ReadValueSafe(out Vector3 direction);
+            if(!Finite(origin)||!Finite(direction)||direction.sqrMagnitude<.9f||direction.sqrMagnitude>1.1f)return;
+            ResolveMelee(sender,target,kind,origin,direction.normalized);
         }
-        private void ResolveMelee(ulong sender,ulong target,int kind)
+#if UNITY_EDITOR
+        internal static void CheckMeleeValidation()
         {
-            if(sender==target||!net.ConnectedClients.ContainsKey(target))return;
+            if(MeleeDamage(-1)!=5||MeleeDamage((int)ResourceKind.WoodenSpear)!=25||MeleeDamage(999)!=0||
+                Finite(new Vector3(float.NaN,0,0))||!Finite(new Vector3(1,2,3))||
+                Vector3.Dot(Vector3.forward,Vector3.back)>=.55f||Vector3.Dot(Vector3.forward,Vector3.forward)<.55f)
+                throw new System.InvalidOperationException("Проверка направления и допустимости сетевого удара");
+        }
+#endif
+        private static bool Finite(Vector3 v)=>!float.IsNaN(v.x)&&!float.IsInfinity(v.x)&&!float.IsNaN(v.y)&&!float.IsInfinity(v.y)&&!float.IsNaN(v.z)&&!float.IsInfinity(v.z);
+        private void ResolveMelee(ulong sender,ulong target,int kind,Vector3? requestedOrigin=null,Vector3? requestedDirection=null)
+        {
+            if(!IsWorldChangeSender(sender)||sender==target||!net.ConnectedClients.ContainsKey(target))return;
             float damage=MeleeDamage(kind);if(damage<=0)return;
             if(nextMelee.TryGetValue(sender,out var deadline)&&Time.unscaledTime<deadline)return;
             nextMelee[sender]=Time.unscaledTime+.5f;
@@ -300,6 +312,12 @@ namespace IslandSurvival.Player
             else if(peerPositions.TryGetValue(sender,out var p))from=p;else return;
             if(target==net.LocalClientId)to=transform.position+Vector3.up;
             else if(peerPositions.TryGetValue(target,out var q))to=q;else return;
+            if(sender!=net.LocalClientId)
+            {
+                if(!requestedOrigin.HasValue||!requestedDirection.HasValue||(requestedOrigin.Value-from).sqrMagnitude>2.25f)return;
+                var aimed=to-requestedOrigin.Value;
+                if(aimed.magnitude>3.5f||Vector3.Dot(requestedDirection.Value,aimed.normalized)<.55f)return;
+            }
             var offset=to-from;
             if(offset.sqrMagnitude>12.25f)return;
             foreach(var hit in Physics.RaycastAll(from,offset.normalized,offset.magnitude,~0,QueryTriggerInteraction.Ignore))
@@ -310,8 +328,36 @@ namespace IslandSurvival.Player
                 using var writer=new FastBufferWriter(16,Allocator.Temp);
                 writer.WriteValueSafe(damage);
                 net.CustomMessagingManager.SendNamedMessage("sandbox.raidDamage",target,writer,NetworkDelivery.ReliableSequenced);
+                SendVitalsState(target,damage);
             }
         }
+        private void SendVitalsState(ulong target,float damage)
+        {
+            if(!net.IsServer || !net.ConnectedClients.ContainsKey(target))return;
+            var vitals=GetComponent<SurvivalVitals>();
+            if(!vitals)return;
+            using var writer=new FastBufferWriter(24,Allocator.Temp);
+            writer.WriteValueSafe(damage);writer.WriteValueSafe(vitals.Health);writer.WriteValueSafe(vitals.Hunger);
+            writer.WriteValueSafe(vitals.Thirst);writer.WriteValueSafe(vitals.Stamina);
+            net.CustomMessagingManager.SendNamedMessage("sandbox.vitals1",target,writer,NetworkDelivery.ReliableSequenced);
+        }
+        private void ReceiveVitalsState(ulong sender,FastBufferReader reader)
+        {
+            if(!IsWorldSnapshotSender(sender)||reader.Length-reader.Position!=sizeof(float)*5)return;
+            reader.ReadValueSafe(out float damage);reader.ReadValueSafe(out float health);reader.ReadValueSafe(out float hunger);
+            reader.ReadValueSafe(out float thirst);reader.ReadValueSafe(out float stamina);
+            if(float.IsNaN(damage)||float.IsInfinity(damage)||damage<=0||damage>100||!FiniteVital(health)||!FiniteVital(hunger)||!FiniteVital(thirst)||!FiniteVital(stamina))return;
+            var vitals=GetComponent<SurvivalVitals>();
+            if(vitals)
+            {
+                if(Mathf.Abs(vitals.Health-health)>damage+.01f||!NumericMatches(vitals.Hunger,hunger)||!NumericMatches(vitals.Thirst,thirst)||!NumericMatches(vitals.Stamina,stamina))return;
+                vitals.Restore(health,hunger,thirst,stamina);
+            }
+            var inventory=GetComponent<PlayerInventory>();
+            if(inventory)inventory.SaveForExit();
+        }
+        private static bool NumericMatches(float a,float b)=>Mathf.Abs(a-b)<.01f;
+        private static bool FiniteVital(float value)=>!float.IsNaN(value)&&!float.IsInfinity(value)&&value>=0&&value<=100;
         private void ApplyRaidDamage(float damage)
         {
             if(float.IsNaN(damage)||float.IsInfinity(damage)||damage<=0||damage>100)return;
@@ -320,9 +366,11 @@ namespace IslandSurvival.Player
         }
         private void ReceiveRaidDamage(ulong sender,FastBufferReader reader)
         {
-            if(net.IsServer||sender!=NetworkManager.ServerClientId)return;
+            if(!IsWorldSnapshotSender(sender)||reader.Length-reader.Position!=sizeof(float))return;
             reader.ReadValueSafe(out float damage);
             ApplyRaidDamage(damage);
+            var vitals=GetComponent<SurvivalVitals>();
+            if(vitals)vitals.GetComponent<PlayerInventory>()?.SaveForExit();
         }
         private void DamageRaidPeers(ulong origin,Vector3 position,bool heavy)
         {
@@ -338,6 +386,7 @@ namespace IslandSurvival.Player
                 using var writer=new FastBufferWriter(16,Allocator.Temp);
                 writer.WriteValueSafe(damage);
                 net.CustomMessagingManager.SendNamedMessage("sandbox.raidDamage",pair.Key,writer,NetworkDelivery.ReliableSequenced);
+                SendVitalsState(pair.Key, damage);
             }
         }
         public void SendRaidEffect(Vector3 position,bool heavy)
@@ -359,8 +408,10 @@ namespace IslandSurvival.Player
         }
         private void ReceiveRaid(ulong sender,FastBufferReader reader)
         {
+            if(net.IsServer ? !IsWorldChangeSender(sender) : !IsWorldSnapshotSender(sender))return;
+            if(reader.Length-reader.Position!=sizeof(float)*3+sizeof(bool))return;
             reader.ReadValueSafe(out Vector3 position);reader.ReadValueSafe(out bool heavy);
-            if(float.IsNaN(position.sqrMagnitude)||float.IsInfinity(position.sqrMagnitude))return;
+            if(!Finite(position))return;
             if(net.IsServer)
             {
                 if(!peers.TryGetValue(sender,out var avatar)||!avatar||(avatar.transform.position-position).sqrMagnitude>3600f)return;
@@ -2716,6 +2767,7 @@ namespace IslandSurvival.Player
                 Register("sandbox.stationDelta",ReceiveStationDelta);
                 Register("sandbox.raidFx",ReceiveRaid);
                 Register("sandbox.raidDamage",ReceiveRaidDamage);
+                Register("sandbox.vitals1",ReceiveVitalsState);
                 Register("sandbox.leave",ReceiveLeave);
                 net.OnClientDisconnectCallback+=PeerDisconnected;
                 Register("sandbox.melee",ReceiveMelee);

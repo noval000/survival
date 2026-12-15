@@ -14,6 +14,7 @@ public static class PickupTransactionChecks
     {
         CheckPlayerComponentSetup();
         SandboxNetwork.CheckClockSync();
+        SandboxNetwork.CheckMeleeValidation();
         PlayerInventory.CheckProfileWorldValidation();
         PlayerInventory.CheckStoredSlotValidation();
         PlayerInventory.CheckPickupRecovery();
