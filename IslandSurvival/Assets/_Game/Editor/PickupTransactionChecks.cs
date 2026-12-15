@@ -12,6 +12,7 @@ public static class PickupTransactionChecks
     [MenuItem("Island Survival/Проверить подбор в LAN")]
     public static void Run()
     {
+        CheckPlayerComponentSetup();
         PlayerInventory.CheckPickupRecovery();
         PlayerInventory.CheckLocalHostRecovery();
         DropPersistence.CheckLocalHostCounts();
@@ -55,6 +56,23 @@ public static class PickupTransactionChecks
         finally
         {
             Object.DestroyImmediate(item.gameObject);
+        }
+    }
+
+    private static void CheckPlayerComponentSetup()
+    {
+        var root = new GameObject("Проверка компонентов игрока");
+        try
+        {
+            root.AddComponent<PlayerInventory>();
+            root.AddComponent<HouseBuilder>();
+            root.AddComponent<ResourceGatherer>();
+            Check(root.GetComponents<HouseBuilder>().Length == 1,
+                "ResourceGatherer не должен дублировать существующий HouseBuilder");
+        }
+        finally
+        {
+            Object.DestroyImmediate(root);
         }
     }
 }
