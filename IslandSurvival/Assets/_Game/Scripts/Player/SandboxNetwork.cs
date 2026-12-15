@@ -46,6 +46,7 @@ namespace IslandSurvival.Player
             ResetBoxIdentity();
             pendingPoses.Clear();
             poseBudgets.Clear();
+            meleeBudgets.Clear();
             pickupOwners.Clear();
             boxOwners.Clear();
             furnaceOwners.Clear();
@@ -215,6 +216,7 @@ namespace IslandSurvival.Player
             if(peers.TryGetValue(id,out var avatar)&&avatar)Destroy(avatar);
             pendingPoses.Remove(id);
             poseBudgets.Remove(id);
+            meleeBudgets.Remove(id);
             raidBudgets.Remove(id);
             ForgetIdentity(id);
             pickupOwners.Remove(id);
@@ -233,7 +235,7 @@ namespace IslandSurvival.Player
             pickupBudgets.Remove(id);
             stationCommandBudgets.Remove(id);
             initialSyncDeadlines.Remove(id);
-            peers.Remove(id);peerPositions.Remove(id);peerRotations.Remove(id);peerHealth.Remove(id);nextMelee.Remove(id);nextCombatReceipt.Remove(id);
+            peers.Remove(id);peerPositions.Remove(id);peerRotations.Remove(id);peerHealth.Remove(id);nextMelee.Remove(id);meleeBudgets.Remove(id);nextCombatReceipt.Remove(id);
         }
         private void PeerDisconnected(ulong id)
         {
@@ -278,6 +280,9 @@ namespace IslandSurvival.Player
 
         internal static bool IsValidRaidRequestForCheck(Vector3 position) => ValidRaidRequest(position);
         private readonly Dictionary<ulong,float> nextMelee=new();
+        private readonly Dictionary<ulong, MessageBudget> meleeBudgets = new();
+        private const int MeleeBurst = 2;
+        private const double MeleesPerSecond = 2;
         private static float MeleeDamage(int kind)
         {
             if(kind==-1)return 5;
@@ -314,7 +319,9 @@ namespace IslandSurvival.Player
         }
         private void ReceiveMelee(ulong sender,FastBufferReader reader)
         {
-            if(!net.IsServer || !IsWorldChangeSender(sender) || reader.Length-reader.Position!=sizeof(ulong)+sizeof(int)+sizeof(float)*6)return;
+            if(!net.IsServer || !IsWorldChangeSender(sender) ||
+                !SpendToken(meleeBudgets, sender, Time.unscaledTimeAsDouble, MeleeBurst, MeleesPerSecond) ||
+                reader.Length-reader.Position!=sizeof(ulong)+sizeof(int)+sizeof(float)*6)return;
             reader.ReadValueSafe(out ulong target);reader.ReadValueSafe(out int kind);
             reader.ReadValueSafe(out Vector3 origin);reader.ReadValueSafe(out Vector3 direction);
             if(!Finite(origin)||!Finite(direction)||direction.sqrMagnitude<.9f||direction.sqrMagnitude>1.1f)return;
@@ -327,6 +334,13 @@ namespace IslandSurvival.Player
                 Finite(new Vector3(float.NaN,0,0))||!Finite(new Vector3(1,2,3))||
                 Vector3.Dot(Vector3.forward,Vector3.back)>=.55f||Vector3.Dot(Vector3.forward,Vector3.forward)<.55f)
                 throw new System.InvalidOperationException("Проверка направления и допустимости сетевого удара");
+            var budgets = new Dictionary<ulong, MessageBudget>();
+            if (!SpendToken(budgets, 1, 0, MeleeBurst, MeleesPerSecond) ||
+                !SpendToken(budgets, 1, 0, MeleeBurst, MeleesPerSecond) ||
+                SpendToken(budgets, 1, 0, MeleeBurst, MeleesPerSecond) ||
+                !SpendToken(budgets, 1, 1, MeleeBurst, MeleesPerSecond) ||
+                SpendToken(budgets, 1, 1, MeleeBurst, MeleesPerSecond))
+                throw new System.InvalidOperationException("Неверный лимит сетевых запросов ближнего боя");
         }
 #endif
         private static bool Finite(Vector3 v)=>!float.IsNaN(v.x)&&!float.IsInfinity(v.x)&&!float.IsNaN(v.y)&&!float.IsInfinity(v.y)&&!float.IsNaN(v.z)&&!float.IsInfinity(v.z);
@@ -335,7 +349,6 @@ namespace IslandSurvival.Player
             if(!IsWorldChangeSender(sender)||sender==target||!net.ConnectedClients.ContainsKey(target))return;
             float damage=MeleeDamage(kind);if(damage<=0)return;
             if(nextMelee.TryGetValue(sender,out var deadline)&&Time.unscaledTime<deadline)return;
-            nextMelee[sender]=Time.unscaledTime+.5f;
             Vector3 from,to;
             if(sender==net.LocalClientId)from=transform.position+Vector3.up;
             else if(peerPositions.TryGetValue(sender,out var p))from=p;else return;
@@ -351,6 +364,7 @@ namespace IslandSurvival.Player
             if(offset.sqrMagnitude>12.25f)return;
             foreach(var hit in Physics.RaycastAll(from,offset.normalized,offset.magnitude,~0,QueryTriggerInteraction.Ignore))
                 if(!hit.collider.transform.IsChildOf(transform))return;
+            nextMelee[sender]=Time.unscaledTime+.5f;
             if(target==net.LocalClientId)ApplyRaidDamage(damage);
             else
             {
