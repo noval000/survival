@@ -13,7 +13,6 @@ namespace IslandSurvival.Player
         {
             var terrain = Terrain.activeTerrain;
             if (!terrain || Object.FindFirstObjectByType<IslandFoodVisuals>()) return;
-            if (!Shader.Find("Universal Render Pipeline/Lit") && !Shader.Find("Standard")) return;
 
             var random = new System.Random(42018);
             var origin = terrain.transform.position;
