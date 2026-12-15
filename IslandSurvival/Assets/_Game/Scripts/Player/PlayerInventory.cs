@@ -8,6 +8,9 @@ namespace IslandSurvival.Player
     {
         private void SpawnInventoryDrop(Vector3 position, ResourceKind kind, int count, int durability)
         {
+#if UNITY_EDITOR
+            if(deathDropOverride!=null){deathDropOverride(position,kind,count,durability);return;}
+#endif
             var item = DroppedItem.Spawn(position, kind, count, durability);
             if (SandboxNetwork.RequestedMode == 2)
                 GetComponent<DropPersistence>().TrackCreation(item);
@@ -1648,9 +1651,9 @@ namespace IslandSurvival.Player
             var drops = GetComponent<DropPersistence>();
             return drops && drops.Ready;
         }
-        public void DropOnDeath()
+        public bool DropOnDeath()
         {
-            if (!saveReady || !CanSpawnInventoryDrop()) return;
+            if (!saveReady || !CanSpawnInventoryDrop()) return false;
             var oldKinds = (ResourceKind[])kinds.Clone();
             var oldCounts = (int[])counts.Clone();
             var oldWear = (int[])durability.Clone();
@@ -1673,11 +1676,40 @@ namespace IslandSurvival.Player
                 foreach (var job in oldJobs) jobs.Enqueue(job);
                 craftRemaining=oldRemaining; outputBlocked=oldBlocked;
                 inventoryMessage="Не удалось сохранить потерю предметов при смерти";
-                return;
+                return false;
             }
             if(expanded)Toggle();
             foreach(var drop in drops) SpawnInventoryDrop(drop.position,drop.kind,drop.count,drop.wear);
+            return true;
         }
+#if UNITY_EDITOR
+        internal System.Func<bool> deathSaveOverride;
+        internal System.Action<Vector3,ResourceKind,int,int> deathDropOverride;
+        internal void CheckDeathDropSave()
+        {
+            var oldKinds=(ResourceKind[])kinds.Clone();var oldCounts=(int[])counts.Clone();var oldWear=(int[])durability.Clone();
+            var oldJobs=jobs.ToArray();float oldRemaining=craftRemaining;bool oldBlocked=outputBlocked;
+            bool ready=saveReady;int mode=SandboxNetwork.RequestedMode;
+            try
+            {
+                SandboxNetwork.RequestedMode=0;saveReady=true;jobs.Clear();craftRemaining=0;outputBlocked=false;deathDropOverride=(_,_,_,_)=>{};
+                for(int i=0;i<Capacity;i++){kinds[i]=default;counts[i]=0;durability[i]=0;}
+                kinds[0]=ResourceKind.Wood;counts[0]=7;durability[0]=0;
+                deathSaveOverride=()=>false;
+                if(DropOnDeath()||counts[0]!=7||kinds[0]!=ResourceKind.Wood||counts[HotbarSize-1]!=0)
+                    throw new System.InvalidOperationException("Отказ записи потери изменил инвентарь смерти");
+                deathSaveOverride=()=>true;
+                if(!DropOnDeath()||counts[0]!=0||Count(ResourceKind.StoneAxe)!=1)
+                    throw new System.InvalidOperationException("Повтор потери не зафиксировал сброс и стартовый топор");
+            }
+            finally
+            {
+                deathSaveOverride=null;deathDropOverride=null;Array.Copy(oldKinds,kinds,Capacity);Array.Copy(oldCounts,counts,Capacity);Array.Copy(oldWear,durability,Capacity);
+                jobs.Clear();foreach(var job in oldJobs)jobs.Enqueue(job);craftRemaining=oldRemaining;outputBlocked=oldBlocked;
+                saveReady=ready;SandboxNetwork.RequestedMode=mode;
+            }
+        }
+#endif
         public bool DropSelected()
         {
             if (!CanSpawnInventoryDrop())

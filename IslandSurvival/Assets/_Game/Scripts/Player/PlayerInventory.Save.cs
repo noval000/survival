@@ -1464,6 +1464,9 @@ namespace IslandSurvival.Player
 
         private bool SaveNow(HostPickup transfer, StationRecord[] stagedStations = null)
         {
+#if UNITY_EDITOR
+            if(deathSaveOverride!=null)return deathSaveOverride();
+#endif
             if (!saveReady || !FlushHostPickup()) return false;
             try
             {

@@ -15,6 +15,7 @@ namespace IslandSurvival.Player
         public bool Bandage(){if(Health<=0||(Health>=100&&Bleeding<=0))return false;Bleeding=0;Nourish(0,0,25);return true;}
         private bool exhausted;
         private float deathNoticeUntil;
+        private float deathRetryAt;
         private static float Valid(float v,float min=0)=>float.IsNaN(v)||float.IsInfinity(v)?100:Mathf.Clamp(v,min,100);
         public void Restore(float health,float hunger,float thirst,float stamina){Health=Valid(health,1);Hunger=Valid(hunger);Thirst=Valid(thirst);Stamina=Valid(stamina);exhausted=Stamina<25;}
         public void Nourish(float food,float water,float healing){Hunger=Valid(Hunger+food);Thirst=Valid(Thirst+water);if(Health>0)Health=Valid(Health+healing,0);}
@@ -40,10 +41,15 @@ namespace IslandSurvival.Player
         }
         private void Respawn()
         {
+            if(Time.unscaledTime<deathRetryAt)return;
             var inventory=GetComponent<PlayerInventory>();
             var drops=GetComponent<DropPersistence>();
             if((drops && !drops.Ready) || (!drops && SandboxNetwork.RequestedMode == 1))return;
-            inventory.DropOnDeath();
+            if(!inventory||!inventory.DropOnDeath())
+            {
+                deathRetryAt=Time.unscaledTime+1f;
+                return;
+            }
             GetComponent<PlayerController>().RespawnAtStart();
             Restore(100,65,65,100);Bleeding=0;
             deathNoticeUntil=Time.unscaledTime+8;
