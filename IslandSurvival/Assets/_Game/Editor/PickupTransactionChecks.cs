@@ -13,6 +13,7 @@ public static class PickupTransactionChecks
     [MenuItem("Island Survival/Проверить подбор в LAN")]
     public static void Run()
     {
+        ItemCatalog.CheckDefinitions();
         CheckPlayerComponentSetup();
         SandboxNetwork.CheckClockSync();
         IslandAtmosphere.CheckWeatherCalculation();

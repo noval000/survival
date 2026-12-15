@@ -14,22 +14,33 @@ namespace IslandSurvival.Player
 
     public static class ItemCatalog
     {
+        private static readonly ItemDefinition RaidGrenade = new ItemDefinition("raid_grenade", "Рейдовая граната", 5);
+        private static readonly ItemDefinition RaidCharge = new ItemDefinition("raid_charge", "Заряд C4", 3);
+        private static readonly ItemDefinition SleepingBag = new ItemDefinition("sleeping_bag", "Спальный мешок", 1);
+        private static readonly ItemDefinition Berries = new ItemDefinition("berries", "Ягоды", 20);
+        private static readonly ItemDefinition CookedBerries = new ItemDefinition("cooked_berries", "Запечённые ягоды", 20);
+        private static readonly ItemDefinition DrinkingWater = new ItemDefinition("drinking_water", "Питьевая вода", 10);
+        private static readonly ItemDefinition Bandage = new ItemDefinition("bandage", "Бинт", 10);
+        private static readonly ItemDefinition IronOre = new ItemDefinition("iron_ore", "Железная руда", 500);
+        private static readonly ItemDefinition Metal = new ItemDefinition("metal", "Металлический слиток", 500);
+        private static readonly ItemDefinition Charcoal = new ItemDefinition("charcoal", "Древесный уголь", 500);
+        private static readonly ItemDefinition FurnaceDefinition = new ItemDefinition("furnace", "Печь", 5);
         public static ItemDefinition Get(ResourceKind kind)
         {
             switch (kind)
             {
-                case ResourceKind.RaidGrenade: return new ItemDefinition("raid_grenade","Рейдовая граната",5);
-                case ResourceKind.RaidCharge: return new ItemDefinition("raid_charge","Заряд C4",3);
-                case ResourceKind.SleepingBag: return new ItemDefinition("sleeping_bag","Спальный мешок",1);
-                case ResourceKind.Berries: return new ItemDefinition("berries","Ягоды",20);
-                case ResourceKind.CookedBerries: return new ItemDefinition("cooked_berries","Запечённые ягоды",20);
-                case ResourceKind.DrinkingWater: return new ItemDefinition("drinking_water","Питьевая вода",10);
-                case ResourceKind.Bandage: return new ItemDefinition("bandage","Бинт",10);
+                case ResourceKind.RaidGrenade: return RaidGrenade;
+                case ResourceKind.RaidCharge: return RaidCharge;
+                case ResourceKind.SleepingBag: return SleepingBag;
+                case ResourceKind.Berries: return Berries;
+                case ResourceKind.CookedBerries: return CookedBerries;
+                case ResourceKind.DrinkingWater: return DrinkingWater;
+                case ResourceKind.Bandage: return Bandage;
                 case ResourceKind.Lockpick: return Lockpick;
-                case ResourceKind.IronOre: return new ItemDefinition("iron_ore", "Железная руда", 500);
-                case ResourceKind.Metal: return new ItemDefinition("metal", "Металлический слиток", 500);
-                case ResourceKind.Charcoal: return new ItemDefinition("charcoal", "Древесный уголь", 500);
-                case ResourceKind.Furnace: return new ItemDefinition("furnace", "Печь", 5);
+                case ResourceKind.IronOre: return IronOre;
+                case ResourceKind.Metal: return Metal;
+                case ResourceKind.Charcoal: return Charcoal;
+                case ResourceKind.Furnace: return FurnaceDefinition;
                 case ResourceKind.Wood: return Wood;
                 case ResourceKind.Stone: return Stone;
                 case ResourceKind.StoneAxe: return Axe;
@@ -54,6 +65,20 @@ namespace IslandSurvival.Player
         private static readonly ItemDefinition Stone = new ItemDefinition("stone", "Камень", 1000);
         private static readonly ItemDefinition Axe = new ItemDefinition("stone_axe", "Топор", 1, 60);
         private static readonly ItemDefinition Pickaxe = new ItemDefinition("stone_pickaxe", "Кирка", 1, 60);
+
+#if UNITY_EDITOR
+        internal static void CheckDefinitions()
+        {
+            foreach (ResourceKind kind in Enum.GetValues(typeof(ResourceKind)))
+            {
+                var first = Get(kind);
+                var second = Get(kind);
+                if (!ReferenceEquals(first, second) || string.IsNullOrEmpty(first.Id) ||
+                    string.IsNullOrEmpty(first.Name) || first.StackLimit <= 0 || first.Durability < 0)
+                    throw new InvalidOperationException("Некорректное или не кэшированное описание предмета: " + kind);
+            }
+        }
+#endif
     }
 
     public sealed class CraftRecipe
