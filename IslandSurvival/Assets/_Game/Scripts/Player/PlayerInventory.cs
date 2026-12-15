@@ -469,6 +469,7 @@ namespace IslandSurvival.Player
         private float soloMapNextReveal;
         private bool[] soloMapProfileSnapshot;
         private bool soloMapInitialized;
+        private readonly Vector3[] soloMapHomes = new Vector3[32];
         private int SoloMapCell(Vector3 position)
         {
             if (!soloMapTerrain) return -1;
@@ -483,6 +484,27 @@ namespace IslandSurvival.Player
         {
             int cell = SoloMapCell(position);
             return cell < 0 ? "—" : ((char)('A' + cell % 10)).ToString() + (cell / 10 + 1);
+        }
+        private bool IsSoloMapCellVisible(int cell) => cell >= 0 && cell < soloMapVisible.Length && soloMapVisible[cell];
+        private Vector2 SoloMapPoint(Rect rect, Vector3 position)
+        {
+            if (!soloMapTerrain) return new Vector2(float.NaN, float.NaN);
+            var local = position - soloMapTerrain.transform.position;
+            var terrainSize = soloMapTerrain.terrainData.size;
+            return new Vector2(rect.x + Mathf.Clamp01(local.x / terrainSize.x) * rect.width,
+                rect.y + (1f - Mathf.Clamp01(local.z / terrainSize.z)) * rect.height);
+        }
+        private void DrawSoloMapMarker(Rect rect, Vector3 position, string label, Color color)
+        {
+            int cell = SoloMapCell(position);
+            if (!IsSoloMapCellVisible(cell)) return;
+            Vector2 point = SoloMapPoint(rect, position);
+            if (float.IsNaN(point.x) || float.IsNaN(point.y)) return;
+            var previous = GUI.color;
+            GUI.color = color;
+            GUI.DrawTexture(new Rect(point.x - 5f, point.y - 5f, 10f, 10f), Texture2D.whiteTexture);
+            GUI.Label(new Rect(point.x + 7f, point.y - 12f, 180f, 24f), label + " • " + SoloMapSquare(position), ItemText);
+            GUI.color = previous;
         }
         private void RevealSoloMap()
         {
@@ -548,16 +570,14 @@ namespace IslandSurvival.Player
                 GUI.DrawTexture(new Rect(rect.x + offset, rect.y, 1f, size), Texture2D.whiteTexture);
                 GUI.DrawTexture(new Rect(rect.x, rect.y + offset, size, 1f), Texture2D.whiteTexture);
             }
-            GUI.color = Color.yellow;
-            int cell = SoloMapCell(transform.position);
-            if (cell >= 0)
-            {
-                float x = rect.x + (cell % 10 + .5f) * size / 10f;
-                float y = rect.y + (cell / 10 + .5f) * size / 10f;
-                GUI.DrawTexture(new Rect(x - 5f, y - 5f, 10f, 10f), Texture2D.whiteTexture);
-            }
             GUI.color = old;
-            GUI.Label(new Rect(rect.x, rect.yMax + 6f, size, 28f), "Вы • " + SoloMapSquare(transform.position), ItemText);
+            DrawSoloMapMarker(rect, transform.position, "Вы", Color.yellow);
+            if (TryGetDeathPosition(out var death))
+                DrawSoloMapMarker(rect, death, "Последняя смерть", new Color(.9f, .2f, .18f));
+            int homeCount = CopyOwnedHomePositions(soloMapHomes);
+            for (int i = 0; i < homeCount; i++)
+                DrawSoloMapMarker(rect, soloMapHomes[i], "Мой дом", new Color(.3f, .85f, .9f));
+            GUI.Label(new Rect(rect.x, rect.yMax + 6f, size, 28f), "Вы • " + SoloMapSquare(transform.position) + "   Дом   Последняя смерть", ItemText);
         }
         internal bool ExploreMapCells(List<int> cells)
         {
@@ -594,6 +614,33 @@ namespace IslandSurvival.Player
                     throw new System.InvalidOperationException("Клетки карты не сохранились при успешной записи");
                 if (!ExploreMapCells(new List<int> { 11, 12 }) || !exploredMap[11] || !exploredMap[12])
                     throw new System.InvalidOperationException("Повтор исследования изменил сохранённые клетки");
+                var previousTerrain = soloMapTerrain;
+                var previousVisible = (bool[])soloMapVisible.Clone();
+                var terrainRoot = new GameObject("Проверка координат карты");
+                var terrain = terrainRoot.AddComponent<Terrain>();
+                var terrainData = new TerrainData { size = new Vector3(100f, 20f, 100f) };
+                terrain.terrainData = terrainData;
+                try
+                {
+                    soloMapTerrain = terrain;
+                    var point = SoloMapPoint(new Rect(10f, 20f, 100f, 100f), new Vector3(50f, 0f, 50f));
+                    if (Mathf.Abs(point.x - 60f) > .01f || Mathf.Abs(point.y - 70f) > .01f ||
+                        SoloMapCell(new Vector3(50f, 0f, 50f)) != 55)
+                        throw new System.InvalidOperationException("Маркер карты неверно проецируется на клетку острова");
+                    System.Array.Clear(soloMapVisible, 0, soloMapVisible.Length);
+                    if (IsSoloMapCellVisible(55) || IsSoloMapCellVisible(-1))
+                        throw new System.InvalidOperationException("Туман войны открыл маркер неизведанной клетки");
+                    soloMapVisible[55] = true;
+                    if (!IsSoloMapCellVisible(SoloMapCell(new Vector3(50f, 0f, 50f))))
+                        throw new System.InvalidOperationException("Открытая клетка скрывает маркер карты");
+                }
+                finally
+                {
+                    soloMapTerrain = previousTerrain;
+                    System.Array.Copy(previousVisible, soloMapVisible, previousVisible.Length);
+                    DestroyImmediate(terrainRoot);
+                    DestroyImmediate(terrainData);
+                }
             }
             finally
             {
