@@ -7,6 +7,9 @@ namespace IslandSurvival.Player
     public sealed class IslandFoodVisuals : MonoBehaviour
     {
         private const int MaxInstancesPerBatch = 1023;
+        // Bound decorative matrix storage if a future island adds many more sources.
+        // Gameplay nodes and their colliders are never capped.
+        private const int MaxDecorativeInstancesPerCategory = 4096;
         internal sealed class Source
         {
             public ResourceNode node;
@@ -98,6 +101,12 @@ namespace IslandSurvival.Player
             return instances <= 0 ? 0 : (instances + MaxInstancesPerBatch - 1) / MaxInstancesPerBatch;
         }
 
+        private static int AddWithinBudget(int current, int requested)
+        {
+            if (requested <= 0 || current >= MaxDecorativeInstancesPerCategory) return current;
+            return current + Mathf.Min(requested, MaxDecorativeInstancesPerCategory - current);
+        }
+
         private void LateUpdate()
         {
             if (!enabled) return;
@@ -123,9 +132,9 @@ namespace IslandSurvival.Player
             {
                 source.wasActive = source.node && source.node.isActiveAndEnabled;
                 if (!source.wasActive) continue;
-                if (source.foliage != null) foliageCount += source.foliage.Length;
-                if (source.berries != null) berryCount += source.berries.Length;
-                if (source.hasSpring) springCount++;
+                if (source.foliage != null) foliageCount = AddWithinBudget(foliageCount, source.foliage.Length);
+                if (source.berries != null) berryCount = AddWithinBudget(berryCount, source.berries.Length);
+                if (source.hasSpring) springCount = AddWithinBudget(springCount, 1);
             }
 
             var foliage = new Matrix4x4[foliageCount];
@@ -135,17 +144,19 @@ namespace IslandSurvival.Player
             foreach (var source in sources)
             {
                 if (!source.wasActive) continue;
-                if (source.foliage != null)
+                if (source.foliage != null && foliageIndex < foliage.Length)
                 {
-                    Array.Copy(source.foliage, 0, foliage, foliageIndex, source.foliage.Length);
-                    foliageIndex += source.foliage.Length;
+                    int count = Mathf.Min(source.foliage.Length, foliage.Length - foliageIndex);
+                    Array.Copy(source.foliage, 0, foliage, foliageIndex, count);
+                    foliageIndex += count;
                 }
-                if (source.berries != null)
+                if (source.berries != null && berryIndex < berries.Length)
                 {
-                    Array.Copy(source.berries, 0, berries, berryIndex, source.berries.Length);
-                    berryIndex += source.berries.Length;
+                    int count = Mathf.Min(source.berries.Length, berries.Length - berryIndex);
+                    Array.Copy(source.berries, 0, berries, berryIndex, count);
+                    berryIndex += count;
                 }
-                if (source.hasSpring) springs[springIndex++] = source.spring;
+                if (source.hasSpring && springIndex < springs.Length) springs[springIndex++] = source.spring;
             }
             foliageBatches = BuildBatches(foliage);
             berryBatches = BuildBatches(berries);
@@ -172,7 +183,10 @@ namespace IslandSurvival.Player
         public static void CheckInstanceBatches()
         {
             if (CountBatches(0) != 0 || CountBatches(1) != 1 || CountBatches(1023) != 1 ||
-                CountBatches(1024) != 2 || CountBatches(1800) != 2)
+                CountBatches(1024) != 2 || CountBatches(1800) != 2 ||
+                AddWithinBudget(0, 0) != 0 || AddWithinBudget(0, 1800) != 1800 ||
+                AddWithinBudget(4000, 200) != 4096 || AddWithinBudget(4096, 1) != 4096 ||
+                AddWithinBudget(4096, -1) != 4096)
                 throw new InvalidOperationException("Некорректное разбиение инстансов по лимиту Unity");
 
             var input = new Matrix4x4[1800];
