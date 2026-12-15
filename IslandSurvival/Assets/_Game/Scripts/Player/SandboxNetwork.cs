@@ -20,6 +20,7 @@ namespace IslandSurvival.Player
         {
             pendingPoses.Clear();
             poseBudgets.Clear();
+            initialSyncDeadlines.Clear();
             departedPeers.Clear();
             worldReady=false;baseline=null;resourceBaseline=null;dropBaseline=null;stationBaseline=null;
             nextInitialSync=0;pickupDeadline = 0;
@@ -58,8 +59,32 @@ namespace IslandSurvival.Player
         private void ReceiveInitialSync(ulong sender,FastBufferReader reader)
         {
             if(!net.IsServer||sender==net.LocalClientId||!net.ConnectedClients.ContainsKey(sender))return;
-            reader.ReadValueSafe(out byte missing);
-            SendInitialState(sender, missing);
+            if (TryAcceptInitialSync(sender, reader, Time.unscaledTimeAsDouble, out byte missing))
+                SendInitialState(sender, missing);
+        }
+
+        private const byte AllInitialState = 0x0F;
+        // The client retries every two seconds. Count the automatic join snapshot too.
+        private const double InitialSyncCooldown = 1.0;
+        private readonly Dictionary<ulong, double> initialSyncDeadlines = new();
+
+        private bool ReserveInitialSync(ulong sender, double now)
+        {
+            if (initialSyncDeadlines.TryGetValue(sender, out double deadline) && now < deadline)
+                return false;
+            initialSyncDeadlines[sender] = now + InitialSyncCooldown;
+            return true;
+        }
+
+        private bool TryAcceptInitialSync(ulong sender, FastBufferReader reader, double now, out byte missing)
+        {
+            missing = 0;
+            if (reader.Length - reader.Position != sizeof(byte)) return false;
+            reader.ReadValueSafe(out byte mask);
+            if (mask == 0 || (mask & ~AllInitialState) != 0 || !ReserveInitialSync(sender, now))
+                return false;
+            missing = mask;
+            return true;
         }
         private void SendInitialState(ulong sender, byte missing)
         {
@@ -112,6 +137,7 @@ namespace IslandSurvival.Player
             if(peers.TryGetValue(id,out var avatar)&&avatar)Destroy(avatar);
             pendingPoses.Remove(id);
             poseBudgets.Remove(id);
+            initialSyncDeadlines.Remove(id);
             peers.Remove(id);peerPositions.Remove(id);peerRotations.Remove(id);peerHealth.Remove(id);nextMelee.Remove(id);
         }
         private void PeerDisconnected(ulong id)
@@ -727,7 +753,9 @@ namespace IslandSurvival.Player
         }
         private void ClientJoined(ulong id)
         {
-            if(net.IsServer && id!=net.LocalClientId) SendInitialState(id, 15);
+            if (net.IsServer && id != net.LocalClientId && CanProcessHostMessages &&
+                ReserveInitialSync(id, Time.unscaledTimeAsDouble))
+                SendInitialState(id, AllInitialState);
         }
         private bool mapOpen;
         private Texture2D mapTexture;
@@ -817,6 +845,46 @@ namespace IslandSurvival.Player
         }
 
 #if UNITY_EDITOR
+        private void CheckInitialSyncRequests()
+        {
+            void Check(ulong sender, double now, byte mask, byte expected, int length = 1)
+            {
+                using var writer = new FastBufferWriter(2, Allocator.Temp);
+                writer.WriteValueSafe(mask);
+                if (length == 2) writer.WriteValueSafe((byte)0);
+                using var reader = new FastBufferReader(writer, Allocator.Temp);
+                if (length == 0) reader.Seek(1);
+                bool accepted = TryAcceptInitialSync(sender, reader, now, out byte missing);
+                if (accepted != (expected != 0) || missing != expected)
+                    throw new System.InvalidOperationException($"Ошибка запроса синхронизации LAN, маска {mask}, длина {length}");
+            }
+
+            Check(1, 0, 15, 0, 0);
+            Check(1, 0, 15, 0, 2);
+            for (int mask = 0; mask <= byte.MaxValue; mask++)
+            {
+                byte expected = mask >= 1 && mask <= 15 ? (byte)mask : (byte)0;
+                Check(1, 0, (byte)mask, expected);
+                if (initialSyncDeadlines.Count != (expected == 0 ? 0 : 1))
+                    throw new System.InvalidOperationException("Ошибка учёта запросов синхронизации LAN");
+                RemovePeer(1);
+            }
+
+            ReserveInitialSync(1, 0);
+            Check(1, 0, 15, 0);
+            Check(2, 0, 2, 2);
+            Check(2, .5, 15, 0);
+            Check(1, .999, 4, 0);
+            Check(1, 1, 4, 4);
+            Check(1, 3, 8, 8);
+            RemovePeer(1);
+            Check(1, 3, 1, 1);
+            Check(1, 3, 15, 0);
+            ResetClientSync();
+            Check(1, 3, 15, 15);
+            ResetClientSync();
+        }
+
         private void CheckPoseMessages()
         {
             void Check(Vector3 position, Quaternion rotation, float health, bool expected,
@@ -922,7 +990,7 @@ namespace IslandSurvival.Player
         internal static void CheckSessionStartup(GameObject root, bool dropsReady)
         {
             if (!dropsReady) { CheckAdmission(root, "предметы"); return; }
-            CheckAdmission(root, "постройки", checkPoses: true);
+            CheckAdmission(root, "постройки", checkNetworkMessages: true);
             var houses = root.AddComponent<HouseBuilder>();
             try
             {
@@ -1871,14 +1939,18 @@ namespace IslandSurvival.Player
 
         internal static void CheckAdmission(GameObject root, string failure,
             PlayerInventory inventory = null, System.Action finishLoad = null, System.Action invalidate = null,
-            bool checkPoses = false)
+            bool checkNetworkMessages = false)
         {
             bool ready = failure == null;
             int previous = RequestedMode;
             var network = root.AddComponent<SandboxNetwork>();
             try
             {
-                if (checkPoses) network.CheckPoseMessages();
+                if (checkNetworkMessages)
+                {
+                    network.CheckInitialSyncRequests();
+                    network.CheckPoseMessages();
+                }
                 RequestedMode = 1;
                 int calls = 0;
                 bool hosting = false;
