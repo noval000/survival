@@ -116,8 +116,10 @@ namespace IslandSurvival.Player
 
         private State ReadResources(string json, bool network)
         {
-            var state = new State();
-            JsonUtility.FromJsonOverwrite(json, state);
+            State state;
+            try { state = JsonUtility.FromJson<State>(json); }
+            catch (ArgumentException) { throw new InvalidDataException("Повреждённый JSON сохранения ресурсов"); }
+            if (state == null) throw new InvalidDataException("Пустое сохранение ресурсов");
             if (state.scene != gameObject.scene.name || state.nodes == null)
                 throw new InvalidDataException("Несовместимое сохранение ресурсов");
             var seen = new HashSet<string>();
@@ -255,10 +257,16 @@ namespace IslandSurvival.Player
             RejectLocal(new State { scene = gameObject.scene.name, nodes = new List<Entry> { entry, entry } });
             RejectLocal(new State { scene = gameObject.scene.name, nodes = new List<Entry> { new Entry { id = "test", remaining = -1 } } });
             RejectLocal(new State { scene = gameObject.scene.name, nodes = new List<Entry> { new Entry { id = "test", remaining = 0, respawnAt = -1 } } });
+            try
+            {
+                ReadResources("{", false);
+                throw new InvalidOperationException("Принят синтаксически повреждённый JSON ресурсов");
+            }
+            catch (InvalidDataException) { }
 
             foreach(string json in new[]
             {
-                "", "{}", "{\"revision\":0,\"payload\":{}}",
+                "", "{", "{}", "{\"revision\":0,\"payload\":{}}",
                 JsonUtility.ToJson(new Snapshot { revision=1, payload=new State { scene=gameObject.scene.name, nodes=new List<Entry> { entry, entry } } }),
                 JsonUtility.ToJson(new Snapshot { revision=1, payload=new State { scene=gameObject.scene.name, nodes=new List<Entry> { new Entry { id="test", remaining=-1 } } } }),
                 JsonUtility.ToJson(new Snapshot { revision=1, payload=new State { scene=gameObject.scene.name+"-other", nodes=new List<Entry>() } })
