@@ -170,6 +170,7 @@ namespace IslandSurvival.Player
 
             CheckPickupJournal(before, after);
             CheckBackupRecovery(before, after);
+            CheckLocalBackupRevision(before, after);
             CheckBackupSettlement(after);
             CheckOwnWriteRecovery(before, after);
             CheckOtherWriteRecovery(before, after);
@@ -496,9 +497,44 @@ namespace IslandSurvival.Player
             var only = ReadProfile(path => path == "main" ? Missing(path) : backupJson, "main", out backup);
             if (!backup || only.profileRevision != 7)
                 throw new InvalidOperationException("Отсутствует основной файл");
-            try { ReadProfile(path => throw new IOException(), "main", out _); }
+            try { ReadProfile(path => throw new FileNotFoundException(), "main", out _); }
             catch (InvalidDataException) { return; }
             throw new InvalidOperationException("Ошибку чтения приняли за новый профиль");
+        }
+
+        private void CheckLocalBackupRevision(string before, string after)
+        {
+            var older = JsonUtility.FromJson<SaveData>(before);
+            var newer = JsonUtility.FromJson<SaveData>(after);
+            older.profileRevision = 4;
+            newer.profileRevision = 5;
+            newer.hostSequence = older.hostSequence;
+            newer.hostReceipt = older.hostReceipt;
+            newer.syncedHostSequence = older.syncedHostSequence;
+            string olderJson = JsonUtility.ToJson(older);
+            string newerJson = JsonUtility.ToJson(newer);
+            SaveData Read(string main, string backupFile, out bool recovered) =>
+                ReadProfile(path => path == "main" ? main : backupFile, "main", out recovered);
+
+            if (Read(olderJson, newerJson, out bool recovered) != newer || !recovered)
+                throw new InvalidOperationException("Не выбрана более новая резервная копия");
+            if (Read(newerJson, olderJson, out recovered) != newer || recovered)
+                throw new InvalidOperationException("Более старая резервная копия вытеснила основное сохранение");
+
+            var altered = JsonUtility.FromJson<SaveData>(olderJson);
+            altered.counts[0] = 1;
+            try
+            {
+                Read(olderJson, JsonUtility.ToJson(altered), out _);
+                throw new InvalidOperationException("Приняты разные данные на одинаковой ревизии");
+            }
+            catch (InvalidDataException) { }
+
+            var legacy = JsonUtility.FromJson<SaveData>(olderJson);
+            legacy.profileRevision = 0;
+            string legacyJson = JsonUtility.ToJson(legacy);
+            if (Read(legacyJson, legacyJson, out recovered) == null || recovered)
+                throw new InvalidOperationException("Нарушена совместимость legacy v1");
         }
 #endif
 
@@ -520,23 +556,46 @@ namespace IslandSurvival.Player
         private SaveData ReadProfile(Func<string, string> read, string path, out bool backup)
         {
             backup = false;
-            Exception failure = null;
-            foreach (string candidate in new[] { path, path + ".bak" })
+            SaveData main = ReadCandidate(read, path, out Exception mainFailure);
+            SaveData savedBackup = ReadCandidate(read, path + ".bak", out Exception backupFailure);
+            if (main == null && savedBackup == null)
             {
-                try
-                {
-                    var data = JsonUtility.FromJson<SaveData>(read(candidate));
-                    ValidateInventory(data);
-                    if (data.profileRevision < 0) throw new InvalidDataException("Некорректная ревизия");
-                    backup = candidate != path;
-                    return data;
-                }
-                catch (FileNotFoundException) { }
-                catch (Exception e) { failure = e; }
+                Exception failure = mainFailure ?? backupFailure;
+                if (failure != null) throw new InvalidDataException("Нет исправной локальной копии", failure);
+                return null;
             }
-            if (failure != null) throw new InvalidDataException("Нет исправной локальной копии", failure);
-            return null;
+            if (main == null) { backup = true; return savedBackup; }
+            if (savedBackup == null) return main;
+
+            // Version 1 predates local revisions. Preserve the established main-file
+            // preference for those saves; revisioned profiles must never roll back.
+            if (main.profileRevision == 0 && savedBackup.profileRevision == 0) return main;
+            if (main.profileRevision > savedBackup.profileRevision) return main;
+            if (savedBackup.profileRevision > main.profileRevision)
+            {
+                backup = true;
+                return savedBackup;
+            }
+            if (SameProfileSnapshot(main, savedBackup)) return main;
+            throw new InvalidDataException("Основное сохранение и резервная копия расходятся на одной ревизии");
         }
+
+        private SaveData ReadCandidate(Func<string, string> read, string path, out Exception failure)
+        {
+            failure = null;
+            try
+            {
+                var data = JsonUtility.FromJson<SaveData>(read(path));
+                ValidateInventory(data);
+                if (data.profileRevision < 0) throw new InvalidDataException("Некорректная ревизия");
+                return data;
+            }
+            catch (FileNotFoundException) { return null; }
+            catch (Exception e) { failure = e; return null; }
+        }
+
+        private static bool SameProfileSnapshot(SaveData left, SaveData right) =>
+            JsonUtility.ToJson(left) == JsonUtility.ToJson(right);
 
         // A backup may predate the upload even when both files share an attempt ID.
         private static ProfileSource ChooseBackup(SaveData backup, DatabaseSnapshot remote)
