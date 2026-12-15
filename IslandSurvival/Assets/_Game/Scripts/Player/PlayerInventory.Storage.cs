@@ -19,6 +19,17 @@ namespace IslandSurvival.Player
         }
         private readonly Dictionary<GameObject, StorageData> storages = new Dictionary<GameObject, StorageData>();
         private GameObject activeStorage;
+        private GameObject nameDraftStorage;
+        private string containerNameDraft = "";
+        private Rect ContainerNameRect => new Rect(PanelRect.xMax + 8 + Cell, PanelRect.y - Cell * .48f, Cell, Cell * .45f);
+        private Rect ContainerNameSaveRect => new Rect(PanelRect.xMax + 8 + Cell * 2.05f, PanelRect.y - Cell * .48f, Cell * .55f, Cell * .45f);
+        private static string DefaultContainerName(ResourceKind kind) => kind == ResourceKind.ClaimCore ? "Сердце дома" : kind == ResourceKind.Furnace ? "Печь" : "Деревянный ящик";
+        private static string NormalizeContainerName(string value, string fallback)
+        {
+            if (string.IsNullOrWhiteSpace(value)) return fallback;
+            value = value.Trim().Replace("\r", " ").Replace("\n", " ");
+            return value.Length > 24 ? value.Substring(0, 24).Trim() : value;
+        }
         private GameObject FindStorage()
         {
             var camera = GetComponentInChildren<Camera>();
@@ -33,7 +44,7 @@ namespace IslandSurvival.Player
             return null;
         }
         private Rect StorageOpenRect => ScreenRect(new Rect(Screen.width * .68f, Screen.height * .35f, Cell * 2.6f, Cell * .6f));
-        private Rect QuickStorageTransferRect => new Rect(PanelRect.xMax + 8, PanelRect.y - Cell * .48f, Cell * 2.6f, Cell * .45f);
+        private Rect QuickStorageTransferRect => new Rect(PanelRect.xMax + 8, PanelRect.y - Cell * .48f, Cell * .95f, Cell * .45f);
         private bool TryContainer(GameObject root, out StorageData storage)
         {
             if (storages.TryGetValue(root,out storage) || claimContainers.TryGetValue(root,out storage)) return true;
@@ -54,6 +65,8 @@ namespace IslandSurvival.Player
             if (!CanOpenLock(root)) { inventoryMessage = "Заперто"; return; }
             if (!expanded) Toggle();
             activeStorage = root;
+            nameDraftStorage = root;
+            containerNameDraft = NormalizeContainerName(root.name, DefaultContainerName(claimContainers.ContainsKey(root) ? ResourceKind.ClaimCore : furnaceStates.ContainsKey(root) ? ResourceKind.Furnace : ResourceKind.WoodenStorage));
         }
         private bool StorageTouch(Vector2 point)
         {
@@ -61,6 +74,11 @@ namespace IslandSurvival.Player
             if (claimContainers.ContainsKey(activeStorage) && !CanAccessClaim(activeStorage)) return false;
             if (!CanOpenLock(activeStorage)) return false;
             bool furnace = furnaceStates.TryGetValue(activeStorage, out var state);
+            if (ContainerNameSaveRect.Contains(point))
+            {
+                SaveActiveContainerName();
+                return true;
+            }
             if (QuickStorageTransferRect.Contains(point))
             {
                 QuickTransferToStorage(storage, furnace, SaveNow);
@@ -120,6 +138,20 @@ namespace IslandSurvival.Player
                 return true;
             }
             return false;
+        }
+
+        private bool SaveActiveContainerName()
+        {
+            if (!activeStorage || SandboxNetwork.RequestedMode == 2) { inventoryMessage = "Имя контейнера меняет хост"; return false; }
+            string oldName = activeStorage.name;
+            string nextName = NormalizeContainerName(containerNameDraft, "");
+            if (string.IsNullOrEmpty(nextName)) { inventoryMessage = "Введите имя до 24 символов"; return false; }
+            if (nextName == oldName) { inventoryMessage = "Имя не изменилось"; return true; }
+            activeStorage.name = nextName;
+            if (!SaveNow()) { activeStorage.name = oldName; inventoryMessage = "Не удалось сохранить имя"; return false; }
+            containerNameDraft = nextName;
+            inventoryMessage = "Имя сохранено";
+            return true;
         }
 
         // Use the same rounded coordinates as station deltas and the existing 128-bit pickup wire ID.
@@ -1612,6 +1644,19 @@ namespace IslandSurvival.Player
             {
                 SandboxNetwork.RequestedMode = 0;
                 saveReady = true;
+                var namedBox = new GameObject("Проверка — ресурсы и инструменты");
+                try
+                {
+                    storages.Add(namedBox, new StorageData());
+                    var record = Array.Find(CaptureStations(), item => item.kind == ResourceKind.WoodenStorage);
+                    var roundTrip = JsonUtility.FromJson<StationWorld>(JsonUtility.ToJson(new StationWorld { stations = new[] { record } }));
+                    if (roundTrip == null || roundTrip.stations.Length != 1 ||
+                        NormalizeContainerName(roundTrip.stations[0].containerName, DefaultContainerName(ResourceKind.WoodenStorage)) != namedBox.name ||
+                        NormalizeContainerName("  " + new string('я', 30) + "  ", "").Length > 24 ||
+                        NormalizeContainerName("\n\r", "") != "")
+                        throw new InvalidOperationException("Ошибка сохранения и проверки имени контейнера");
+                }
+                finally { storages.Remove(namedBox); UnityEngine.Object.DestroyImmediate(namedBox); }
                 Array.Clear(counts, 0, Capacity);
                 int limit = Limit(ResourceKind.Wood);
                 kinds[0] = ResourceKind.Wood;
@@ -1747,8 +1792,19 @@ namespace IslandSurvival.Player
         private void DrawStorage()
         {
             if (!activeStorage || !TryContainer(activeStorage, out var storage)) return;
-            GUI.Label(new Rect(PanelRect.xMax + 8, PanelRect.y - Cell * .5f, Cell * 2.6f, Cell * .45f), furnaceStates.ContainsKey(activeStorage) ? "Печь" : claimContainers.ContainsKey(activeStorage) ? "Сердце: 20 слотов" : "Ящик: 12 слотов");
-            GUI.Box(QuickStorageTransferRect, "Перенести выбранное");
+            bool editableName = SandboxNetwork.RequestedMode != 2;
+            if (nameDraftStorage != activeStorage)
+            {
+                nameDraftStorage = activeStorage;
+                containerNameDraft = NormalizeContainerName(activeStorage.name, DefaultContainerName(claimContainers.ContainsKey(activeStorage) ? ResourceKind.ClaimCore : furnaceStates.ContainsKey(activeStorage) ? ResourceKind.Furnace : ResourceKind.WoodenStorage));
+            }
+            GUI.Label(new Rect(PanelRect.xMax + 8, PanelRect.y - Cell * .5f, Cell * 2.6f, Cell * .45f), activeStorage.name + (claimContainers.ContainsKey(activeStorage) ? " • 20 слотов" : furnaceStates.ContainsKey(activeStorage) ? " • печь" : " • 12 слотов"));
+            GUI.Box(QuickStorageTransferRect, "Перенести");
+            if (editableName)
+            {
+                containerNameDraft = GUI.TextField(ContainerNameRect, containerNameDraft ?? "");
+                if (GUI.Button(ContainerNameSaveRect, "ОК")) SaveActiveContainerName();
+            }
             if (furnaceStates.TryGetValue(activeStorage,out var state))
             {
                 GUI.Box(FurnaceToggleRect, (state.enabled ? "Остановить загрузку" : "Запустить") + (state.running ? $" | {state.remaining:F0} сек." : ""));

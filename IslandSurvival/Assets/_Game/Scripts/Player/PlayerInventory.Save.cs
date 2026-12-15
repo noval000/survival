@@ -253,6 +253,7 @@ namespace IslandSurvival.Player
             public ResourceKind kind;
             public Vector3 position;
             public float yaw;
+            public string containerName;
             public StorageData storage;
             public FurnaceState furnace;
             public int claimHp;
@@ -529,11 +530,11 @@ namespace IslandSurvival.Player
             var records = new List<StationRecord>();
             CaptureStationList(researchStations, ResourceKind.ResearchTable, records);
             CaptureStationList(forgeStations, ResourceKind.WeaponForge, records);
-            foreach (var pair in furnaceStates) if (pair.Key) records.Add(new StationRecord { kind=ResourceKind.Furnace, position=pair.Key.transform.position, yaw=pair.Key.transform.eulerAngles.y, furnace=pair.Value });
+            foreach (var pair in furnaceStates) if (pair.Key) records.Add(new StationRecord { kind=ResourceKind.Furnace, position=pair.Key.transform.position, yaw=pair.Key.transform.eulerAngles.y, containerName=NormalizeContainerName(pair.Key.name, DefaultContainerName(ResourceKind.Furnace)), furnace=pair.Value });
             foreach (var core in claimCores)
-                if (core) records.Add(new StationRecord { kind = ResourceKind.ClaimCore, position = core.transform.position, yaw = core.transform.eulerAngles.y, claimHp = claimHealth[core], access = claimAccess[core], claimStock = claimStocks[core], storage = claimContainers[core], lockData = readLock(core) });
+                if (core) records.Add(new StationRecord { kind = ResourceKind.ClaimCore, position = core.transform.position, yaw = core.transform.eulerAngles.y, containerName=NormalizeContainerName(core.name, DefaultContainerName(ResourceKind.ClaimCore)), claimHp = claimHealth[core], access = claimAccess[core], claimStock = claimStocks[core], storage = claimContainers[core], lockData = readLock(core) });
             foreach (var pair in storages)
-                if (pair.Key) records.Add(new StationRecord { kind = ResourceKind.WoodenStorage, position = pair.Key.transform.position, yaw = pair.Key.transform.eulerAngles.y, storage = pair.Value, lockData = readLock(pair.Key) });
+                if (pair.Key) records.Add(new StationRecord { kind = ResourceKind.WoodenStorage, position = pair.Key.transform.position, yaw = pair.Key.transform.eulerAngles.y, containerName=NormalizeContainerName(pair.Key.name, DefaultContainerName(ResourceKind.WoodenStorage)), storage = pair.Value, lockData = readLock(pair.Key) });
             return records.ToArray();
         }
 
@@ -577,6 +578,8 @@ namespace IslandSurvival.Player
                         throw new InvalidDataException("Некорректная станция");
                     var root = CreateStationVisual(record.kind);
                     if (!root) throw new InvalidDataException("Модель станции не найдена");
+                    if (record.kind == ResourceKind.WoodenStorage || record.kind == ResourceKind.ClaimCore || record.kind == ResourceKind.Furnace)
+                        root.name = NormalizeContainerName(record.containerName, DefaultContainerName(record.kind));
                     created.Add(root);
                     var renderers = root.GetComponentsInChildren<Renderer>();
                     var bounds = renderers[0].bounds;
