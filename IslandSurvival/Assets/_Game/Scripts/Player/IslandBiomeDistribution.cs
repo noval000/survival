@@ -38,6 +38,22 @@ namespace IslandSurvival.Player
             return Mathf.PerlinNoise(u * 7.3f, v * 7.3f);
         }
 
+        // Permanent high-altitude cover for the generated island. Seasonal weather
+        // remains a separate runtime effect and does not repaint terrain data.
+        public static float SnowCover(float height, float slope, float sea)
+        {
+            if (float.IsNaN(height) || float.IsInfinity(height) ||
+                float.IsNaN(slope) || float.IsInfinity(slope) ||
+                float.IsNaN(sea) || float.IsInfinity(sea))
+                return 0f;
+
+            float elevation = Mathf.SmoothStep(0f, 1f,
+                Mathf.InverseLerp(sea + 100f, sea + 150f, height));
+            float exposedRock = Mathf.Lerp(1f, .55f,
+                Mathf.SmoothStep(38f, 60f, Mathf.Max(0f, slope)));
+            return Mathf.Clamp01(elevation * exposedRock);
+        }
+
         public static float ResourceSuitability(ResourceKind kind, Weights biome)
         {
             switch (kind)

@@ -8,7 +8,7 @@ namespace IslandSurvival.Editor
     {
         private const int AlphaMapResolution = 512;
         private const int AlphaMapTileSize = 64;
-        private const int AlphaMapLayers = 5;
+        private const int AlphaMapLayers = 6;
 
         public static void Generate(Terrain terrain, float sea, int seed, string root)
         {
@@ -19,7 +19,8 @@ namespace IslandSurvival.Editor
             var rock = Layer("Rock", new Color(.39f,.40f,.38f), root);
             var dryGrass = Layer("DryGrass", new Color(.48f,.43f,.27f), root);
             var marsh = Layer("Marsh", new Color(.25f,.31f,.22f), root);
-            data.terrainLayers = new[] { grass, sand, rock, dryGrass, marsh };
+            var snow = Layer("Snow", new Color(.86f,.90f,.91f), root);
+            data.terrainLayers = new[] { grass, sand, rock, dryGrass, marsh, snow };
             data.alphamapResolution = AlphaMapResolution;
             for (int tileZ = 0; tileZ < AlphaMapResolution; tileZ += AlphaMapTileSize)
             for (int tileX = 0; tileX < AlphaMapResolution; tileX += AlphaMapTileSize)
@@ -37,11 +38,13 @@ namespace IslandSurvival.Editor
                     float slope=data.GetSteepness(u,v);
                     var biome = IslandBiomeDistribution.Calculate(h, slope, sea,
                         IslandBiomeDistribution.Moisture(u, v));
+                    float snowWeight = biome.mountain * IslandBiomeDistribution.SnowCover(h, slope, sea);
                     weights[z,x,0] = biome.forest;
                     weights[z,x,1] = biome.beach;
-                    weights[z,x,2] = biome.mountain;
+                    weights[z,x,2] = biome.mountain - snowWeight;
                     weights[z,x,3] = biome.dry;
                     weights[z,x,4] = biome.marsh;
+                    weights[z,x,5] = snowWeight;
                 }
                 data.SetAlphamaps(tileX, tileZ, weights);
             }
@@ -142,6 +145,27 @@ namespace IslandSurvival.Editor
                 IslandBiomeDistribution.ResourceSuitability(ResourceKind.Wood, new IslandBiomeDistribution.Weights { dry = 1f }) <= 0f ||
                 IslandBiomeDistribution.ResourceSuitability(ResourceKind.DrinkingWater, new IslandBiomeDistribution.Weights { forest = 1f }) <= 0f)
                 throw new System.InvalidOperationException("Распределение ресурсов по биомам не соответствует правилам");
+            CheckSnowCover();
+        }
+
+        private static void CheckSnowCover()
+        {
+            const float sea = 22f;
+            float low = IslandBiomeDistribution.SnowCover(sea + 80f, 5f, sea);
+            float transition = IslandBiomeDistribution.SnowCover(sea + 125f, 5f, sea);
+            float high = IslandBiomeDistribution.SnowCover(sea + 160f, 5f, sea);
+            float steep = IslandBiomeDistribution.SnowCover(sea + 160f, 65f, sea);
+            float invalid = IslandBiomeDistribution.SnowCover(float.NaN, 5f, sea);
+            if (low != 0f || Mathf.Abs(transition - .5f) > .001f || high < .99f ||
+                steep <= 0f || steep >= high || invalid != 0f)
+                throw new System.InvalidOperationException("Некорректный диапазон снежного покрытия вершин");
+
+            var mountain = IslandBiomeDistribution.Calculate(sea + 160f, 5f, sea, .5f);
+            float snowWeight = mountain.mountain * high;
+            float rockWeight = mountain.mountain - snowWeight;
+            float total = mountain.forest + mountain.beach + rockWeight + mountain.dry + mountain.marsh + snowWeight;
+            if (snowWeight <= 0f || rockWeight < 0f || Mathf.Abs(total - 1f) > .0001f)
+                throw new System.InvalidOperationException("Снег должен заменять только горный вес, сохраняя сумму слоёв");
         }
 
         private static void CheckBiome(IslandBiomeDistribution.Weights expected, float height, float slope, float moisture, string label)
@@ -174,7 +198,7 @@ namespace IslandSurvival.Editor
             long fullArrayBytes = (long)AlphaMapResolution * AlphaMapResolution * AlphaMapLayers * sizeof(float);
             long tiledArrayBytes = AlphaMapTemporaryBytesForCheck(AlphaMapTileSize, AlphaMapLayers);
             if (AlphaMapTileCountForCheck(AlphaMapResolution, AlphaMapTileSize) != 64 ||
-                tiledArrayBytes != 81920 || tiledArrayBytes * 64 != fullArrayBytes ||
+                tiledArrayBytes != 98304 || tiledArrayBytes * 64 != fullArrayBytes ||
                 AlphaMapTileCountForCheck(513, 64) != 81 || AlphaMapTileCountForCheck(0, 64) != 0)
                 throw new System.InvalidOperationException("Некорректен бюджет памяти alphamap окружения");
         }
