@@ -199,6 +199,7 @@ namespace IslandSurvival.Player
             if(peers.TryGetValue(id,out var avatar)&&avatar)Destroy(avatar);
             pendingPoses.Remove(id);
             poseBudgets.Remove(id);
+            raidBudgets.Remove(id);
             ForgetIdentity(id);
             pickupOwners.Remove(id);
             boxOwners.Remove(id);
@@ -250,7 +251,9 @@ namespace IslandSurvival.Player
             if (id == localId || id == NetworkManager.ServerClientId) return;
             if (departedPeers.Add(id)) RemovePeer(id);
         }
-        private float nextRaid;
+        private readonly Dictionary<ulong, MessageBudget> raidBudgets = new();
+        private const int RaidBurst = 2;
+        private const double RaidsPerSecond = 0.5;
         private readonly Dictionary<ulong,float> nextMelee=new();
         private static float MeleeDamage(int kind)
         {
@@ -429,8 +432,7 @@ namespace IslandSurvival.Player
             if(net.IsServer)
             {
                 if(!peers.TryGetValue(sender,out var avatar)||!avatar||(avatar.transform.position-position).sqrMagnitude>3600f)return;
-                if(Time.unscaledTime<nextRaid)return;
-                nextRaid=Time.unscaledTime+.15f;
+                if (!SpendToken(raidBudgets, sender, Time.unscaledTimeAsDouble, RaidBurst, RaidsPerSecond)) return;
                 DamageRaidPeers(sender,position,heavy);
                 RaidEffects.Play(position,heavy);BroadcastRaid(sender,position,heavy);
             }
@@ -1649,6 +1651,15 @@ namespace IslandSurvival.Player
                 throw new System.InvalidOperationException("Сохранён запрет поз из предыдущей сессии LAN");
         }
 
+        private void CheckRaidMessageBudget()
+        {
+            var budgets = new Dictionary<ulong, MessageBudget>();
+            bool Accept(ulong sender, double now) => SpendToken(budgets, sender, now, RaidBurst, RaidsPerSecond);
+            if (!Accept(1, 0) || !Accept(1, .01) || Accept(1, .02) || !Accept(2, .02) ||
+                !Accept(2, .03) || Accept(2, .04) || !Accept(1, 2.01) || budgets.Count != 2)
+                throw new System.InvalidOperationException("Нарушен индивидуальный лимит рейдовых запросов LAN");
+        }
+
         internal static void CheckSessionStartup(GameObject root, bool dropsReady)
         {
             if (!dropsReady) { CheckAdmission(root, "предметы"); return; }
@@ -2723,6 +2734,7 @@ namespace IslandSurvival.Player
                     CheckWorldMessages();
                     network.CheckInitialSyncRequests();
                     network.CheckPoseMessages();
+                    network.CheckRaidMessageBudget();
                 }
                 RequestedMode = 1;
                 int calls = 0;
