@@ -64,6 +64,12 @@ namespace IslandSurvival.Player
         internal static bool IsMovementTouch(Vector2 point, float screenWidth, bool rightHandedLayout) =>
             screenWidth > 0f && (rightHandedLayout ? point.x >= screenWidth * .55f : point.x < screenWidth * .45f);
 
+        internal static bool IsMovementTouch(Vector2 point, Rect safeArea, bool rightHandedLayout)
+        {
+            if (safeArea.width <= 0f || safeArea.height <= 0f || !safeArea.Contains(point)) return false;
+            return rightHandedLayout ? point.x >= safeArea.center.x : point.x < safeArea.center.x;
+        }
+
         // Touch coordinates use a bottom-left origin, matching Screen.safeArea.
         // OnGUI converts the resulting rects back to its top-left origin in Draw.
         private Vector2 SafePoint(float x, float y)
@@ -169,7 +175,13 @@ namespace IslandSurvival.Player
                 !IsMovementTouch(new Vector2(900f, 300f), 1200f, true) ||
                 IsMovementTouch(new Vector2(300f, 300f), 1200f, true) ||
                 !IsMovementTouch(new Vector2(300f, 300f), 1200f, false) ||
-                IsMovementTouch(new Vector2(900f, 300f), 1200f, false))
+                IsMovementTouch(new Vector2(900f, 300f), 1200f, false) ||
+                !IsMovementTouch(new Vector2(700f, 400f), insetArea, true) ||
+                IsMovementTouch(new Vector2(500f, 400f), insetArea, true) ||
+                !IsMovementTouch(new Vector2(500f, 400f), insetArea, false) ||
+                IsMovementTouch(new Vector2(40f, 400f), insetArea, false) ||
+                IsMovementTouch(new Vector2(1100f, 400f), insetArea, true) ||
+                IsMovementTouch(new Vector2(500f, 400f), new Rect(0f, 0f, 0f, 0f), false))
                 throw new System.InvalidOperationException("Проверка раскладки сенсорного управления");
         }
 
@@ -194,12 +206,14 @@ namespace IslandSurvival.Player
                     var builder = GetComponent<HouseBuilder>();
                     if (builder && builder.HandleTouch(p)) continue;
                     if (inventory && inventory.IsOpen) continue;
+                    var safeArea = SafeArea;
+                    if (!safeArea.Contains(p)) continue;
                     if (GatherRect.Contains(p) && (!builder || !builder.Active)) { if (attackId < 0) attackId = id; }
                     else if (JumpRect.Contains(p)) player.Jump();
                     else if (SprintRect.Contains(p) && sprintId < 0) sprintId = id;
-                    else if (IsMovementTouch(p, Screen.width, rightHanded) && moveId < 0)
+                    else if (IsMovementTouch(p, safeArea, rightHanded) && moveId < 0)
                     { moveId = id; origin = p; }
-                    else if (!IsMovementTouch(p, Screen.width, rightHanded) && lookId < 0) lookId = id;
+                    else if (!IsMovementTouch(p, safeArea, rightHanded) && lookId < 0) lookId = id;
                 }
                 if (id == moveId)
                 {
