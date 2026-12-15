@@ -41,6 +41,7 @@ public static class PickupTransactionChecks
         finally { Object.DestroyImmediate(resourceCommitRoot); }
         CheckRaidDistanceCalculation();
         WorldSetupEditor.CheckGenerationDeterminism();
+        IslandEnvironment.CheckBiomeWeights();
         var researchUiRoot = new GameObject("Проверка safe area исследований и крафта");
         try { researchUiRoot.AddComponent<PlayerInventory>().CheckResearchUiSafeArea(); }
         finally { Object.DestroyImmediate(researchUiRoot); }

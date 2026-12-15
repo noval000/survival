@@ -8,7 +8,7 @@ namespace IslandSurvival.Editor
     {
         private const int AlphaMapResolution = 512;
         private const int AlphaMapTileSize = 64;
-        private const int AlphaMapLayers = 3;
+        private const int AlphaMapLayers = 5;
 
         public static void Generate(Terrain terrain, float sea, int seed, string root)
         {
@@ -17,7 +17,9 @@ namespace IslandSurvival.Editor
             var grass = data.terrainLayers[0];
             var sand = Layer("Sand", new Color(.68f,.58f,.39f), root);
             var rock = Layer("Rock", new Color(.39f,.40f,.38f), root);
-            data.terrainLayers = new[] { grass, sand, rock };
+            var dryGrass = Layer("DryGrass", new Color(.48f,.43f,.27f), root);
+            var marsh = Layer("Marsh", new Color(.25f,.31f,.22f), root);
+            data.terrainLayers = new[] { grass, sand, rock, dryGrass, marsh };
             data.alphamapResolution = AlphaMapResolution;
             for (int tileZ = 0; tileZ < AlphaMapResolution; tileZ += AlphaMapTileSize)
             for (int tileX = 0; tileX < AlphaMapResolution; tileX += AlphaMapTileSize)
@@ -33,11 +35,13 @@ namespace IslandSurvival.Editor
                     float u=mapX/(float)(AlphaMapResolution-1), v=mapZ/(float)(AlphaMapResolution-1);
                     float h=data.GetInterpolatedHeight(u,v);
                     float slope=data.GetSteepness(u,v);
-                    float beach=1-Mathf.SmoothStep(0,1,Mathf.InverseLerp(sea+2,sea+10,h));
-                    float stone=Mathf.SmoothStep(0,1,Mathf.InverseLerp(18,38,slope))*(1-beach);
-                    weights[z,x,0]=1-beach-stone;
-                    weights[z,x,1]=beach;
-                    weights[z,x,2]=stone;
+                    var biome = CalculateBiomeWeights(h, slope, sea,
+                        Mathf.PerlinNoise(u * 7.3f + seed * .001f, v * 7.3f - seed * .001f));
+                    weights[z,x,0] = biome.forest;
+                    weights[z,x,1] = biome.beach;
+                    weights[z,x,2] = biome.mountain;
+                    weights[z,x,3] = biome.dry;
+                    weights[z,x,4] = biome.marsh;
                 }
                 data.SetAlphamaps(tileX, tileZ, weights);
             }
@@ -114,6 +118,57 @@ namespace IslandSurvival.Editor
             EditorUtility.SetDirty(data);
         }
 
+        internal struct BiomeWeights
+        {
+            public float forest, beach, mountain, dry, marsh;
+        }
+
+        internal static BiomeWeights CalculateBiomeWeights(float height, float slope, float sea, float moisture)
+        {
+            float beach = 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(sea + 2f, sea + 10f, height));
+            float mountain = Mathf.Max(
+                Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(sea + 48f, sea + 105f, height)),
+                Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(22f, 42f, slope)));
+            mountain *= 1f - beach;
+            float inland = Mathf.Clamp01(1f - beach - mountain);
+            float marsh = inland * (1f - Mathf.SmoothStep(.22f, .52f, moisture)) *
+                (1f - Mathf.SmoothStep(sea + 16f, sea + 32f, height));
+            float dry = inland * Mathf.SmoothStep(.58f, .82f, moisture) *
+                (1f - Mathf.SmoothStep(sea + 58f, sea + 92f, height));
+            float forest = Mathf.Max(0f, inland - marsh - dry);
+            float total = beach + mountain + marsh + dry + forest;
+            if (total <= .0001f) return new BiomeWeights { forest = 1f };
+            return new BiomeWeights
+            {
+                forest = forest / total, beach = beach / total, mountain = mountain / total,
+                dry = dry / total, marsh = marsh / total
+            };
+        }
+
+        internal static void CheckBiomeWeights()
+        {
+            CheckBiome(new BiomeWeights { beach = 1f }, 20f, 0f, .5f, "берег");
+            CheckBiome(new BiomeWeights { mountain = 1f }, 150f, 45f, .5f, "горы");
+            CheckBiome(new BiomeWeights { marsh = 1f }, 33f, 1f, .05f, "болото");
+            CheckBiome(new BiomeWeights { dry = 1f }, 45f, 1f, .98f, "сухая равнина");
+            var transition = CalculateBiomeWeights(48f, 3f, 22f, .5f);
+            if (Mathf.Abs(transition.forest + transition.beach + transition.mountain + transition.dry + transition.marsh - 1f) > .0001f ||
+                transition.forest <= 0f || transition.beach < 0f || transition.mountain < 0f || transition.dry < 0f || transition.marsh < 0f)
+                throw new System.InvalidOperationException("Переход биомов не нормализован");
+        }
+
+        private static void CheckBiome(BiomeWeights expected, float height, float slope, float moisture, string label)
+        {
+            var actual = CalculateBiomeWeights(height, slope, 22f, moisture);
+            if (!ValidWeight(actual.forest, expected.forest) || !ValidWeight(actual.beach, expected.beach) ||
+                !ValidWeight(actual.mountain, expected.mountain) || !ValidWeight(actual.dry, expected.dry) ||
+                !ValidWeight(actual.marsh, expected.marsh))
+                throw new System.InvalidOperationException("Некорректный вес биома: " + label);
+        }
+
+        private static bool ValidWeight(float actual, float expected) => !float.IsNaN(actual) && !float.IsInfinity(actual) &&
+            actual >= 0f && Mathf.Abs(actual - expected) <= .001f;
+
         internal static int AlphaMapTileCountForCheck(int resolution, int tileSize)
         {
             if (resolution <= 0 || tileSize <= 0) return 0;
@@ -132,7 +187,7 @@ namespace IslandSurvival.Editor
             long fullArrayBytes = (long)AlphaMapResolution * AlphaMapResolution * AlphaMapLayers * sizeof(float);
             long tiledArrayBytes = AlphaMapTemporaryBytesForCheck(AlphaMapTileSize, AlphaMapLayers);
             if (AlphaMapTileCountForCheck(AlphaMapResolution, AlphaMapTileSize) != 64 ||
-                tiledArrayBytes != 49152 || tiledArrayBytes * 4 != fullArrayBytes ||
+                tiledArrayBytes != 81920 || tiledArrayBytes * 64 != fullArrayBytes ||
                 AlphaMapTileCountForCheck(513, 64) != 81 || AlphaMapTileCountForCheck(0, 64) != 0)
                 throw new System.InvalidOperationException("Некорректен бюджет памяти alphamap окружения");
         }
