@@ -145,16 +145,22 @@ namespace IslandSurvival.Player
         internal const int BoxLockCost = 30;
 
         // The lock journal uses capacity as the command and echoes it on denial.
-        // Only installation (30) reserves items.
+        // Upgrade prices also identify the expected source tier on retries.
+        private const int TierTwoCost = 45;
+        private const int TierThreeCost = 75;
+        private static int UpgradeCost(int tier) => tier == 1 ? TierTwoCost : tier == 2 ? TierThreeCost : 0;
+        internal static bool IsUpgradeCommand(int amount) => amount == TierTwoCost || amount == TierThreeCost;
         private const int UnlockCommand = 1;
         private const int LockCommand = 2;
         private static bool ValidLockCommand(int value)
-            => value == BoxLockCost || value == UnlockCommand || value == LockCommand;
+            => IsUpgradeCommand(value) || value == BoxLockCost || value == UnlockCommand || value == LockCommand;
 
-        internal bool BeginBoxLock(string endpoint, GameObject root, string identity)
+        internal bool BeginBoxLock(string endpoint, GameObject root, string identity, bool upgrade)
         {
             if (!root || !storages.ContainsKey(root)) return false;
             var current = GetLock(root);
+            if (upgrade) return HostSupportsBoxUpgrade && current != null && current.owner == identity &&
+                ReserveBoxLock(endpoint, root, SaveNow, UpgradeCost(current.tier));
             if (current == null) return HostSupportsBoxLock && ReserveBoxLock(endpoint, root, SaveNow);
             return HostSupportsBoxToggle && QueueLockState(endpoint, root, identity, SaveNow);
         }
@@ -167,16 +173,17 @@ namespace IslandSurvival.Player
                     current.locked ? UnlockCommand : LockCommand, 0, save);
         }
 
-        private bool ReserveBoxLock(string endpoint, GameObject root, Func<bool> save)
+        private bool ReserveBoxLock(string endpoint, GameObject root, Func<bool> save, int cost = BoxLockCost)
         {
-            if (!HostProfileReady || !root || !storages.ContainsKey(root) || GetLock(root) != null ||
-                Count(ResourceKind.Metal) < BoxLockCost) return false;
+            if (!HostProfileReady || !root || !storages.ContainsKey(root) || cost <= 0 ||
+                cost != (GetLock(root) is LockData current ? UpgradeCost(current.tier) : BoxLockCost) ||
+                Count(ResourceKind.Metal) < cost) return false;
             var before = (int[])counts.Clone();
             bool saved = false;
             try
             {
-                Remove(ResourceKind.Metal, BoxLockCost);
-                return saved = StoreRequest(endpoint, BoxId(root, -1), ResourceKind.Metal, BoxLockCost, 0, save);
+                Remove(ResourceKind.Metal, cost);
+                return saved = StoreRequest(endpoint, BoxId(root, -1), ResourceKind.Metal, cost, 0, save);
             }
             finally
             {
@@ -202,6 +209,7 @@ namespace IslandSurvival.Player
                 (previous == null && pickups.Count >= 1024)) return null;
             var result = new PickupTransaction(owner, endpoint);
             if (!result.Begin(sequence, id, kind, amount)) return null;
+            bool upgrade = IsUpgradeCommand(amount);
             GameObject target = null;
             LockData original = null;
             foreach (var root in storages.Keys)
@@ -211,7 +219,9 @@ namespace IslandSurvival.Player
                 original = GetLock(root);
                 if (amount == BoxLockCost
                     ? original == null && CanBuildAt(root.transform.position, identity)
-                    : original != null && original.owner == identity) target = root;
+                    : original != null && original.owner == identity &&
+                      (!upgrade || (UpgradeCost(original.tier) == amount && CanBuildAt(root.transform.position, identity))))
+                    target = root;
                 break;
             }
             int status = target ? 0 : amount;
@@ -224,8 +234,8 @@ namespace IslandSurvival.Player
             {
                 if (target)
                 {
-                    locks[target] = new LockData { owner = identity, tier = original?.tier ?? 1,
-                        locked = amount != UnlockCommand };
+                    locks[target] = new LockData { owner = identity, tier = upgrade ? original.tier + 1 : (original?.tier ?? 1),
+                        locked = upgrade ? original.locked : amount != UnlockCommand };
                     if (NetworkStations() == null) return null;
                 }
                 saved = save();
@@ -274,7 +284,7 @@ namespace IslandSurvival.Player
                 if (kind != ResourceKind.Metal || wear != 0 || (count != 0 && count != request.Capacity)) return;
                 pickingMessage = "";
                 lockNoticeUntil = Time.unscaledTime + 3f;
-                if (request.Capacity != BoxLockCost)
+                if (request.Capacity == UnlockCommand || request.Capacity == LockCommand)
                 {
                     inventoryMessage = !SettleLockState(request, count, SaveNow) ? "Запрос будет повторён" :
                         count != 0 ? "Хост отклонил изменение замка" :
@@ -291,7 +301,8 @@ namespace IslandSurvival.Player
                 inventoryMessage = "Не удалось сохранить перенос, запрос будет повторён";
             else if (lockOperation)
             {
-                inventoryMessage = count == 0 ? "Замок установлен" : "Установка отклонена, металл возвращён";
+                inventoryMessage = count != 0 ? "Хост отказал, металл возвращён" :
+                    IsUpgradeCommand(request.Capacity) ? "Замок улучшен" : "Замок установлен";
             }
             else if (deposit)
                 inventoryMessage = $"В ящик внесено {request.Capacity - count}, возвращено {count}";
@@ -623,6 +634,55 @@ namespace IslandSurvival.Player
             ForgetLock(root);
         }
 
+        private void CheckRemoteUpgrade(GameObject root)
+        {
+            const string endpoint = "box-lock-client:upgrade";
+            const string key = "lan-box-v1:upgrade";
+            const ResourceKind metal = ResourceKind.Metal;
+            Array.Clear(counts, 0, Capacity);
+            kinds[0] = kinds[1] = metal;
+            counts[0] = 100;
+            counts[1] = 20;
+            RestoreLock(root, new LockData { owner = key, locked = false });
+            bool Reserve(int cost, bool save = true) => ReserveBoxLock(endpoint, root, () => save, cost);
+            if (Reserve(75) || Reserve(45, false) || counts[0] != 100 || counts[1] != 20 ||
+                !Reserve(45) || Reserve(45) || Count(metal) != 75)
+                throw new InvalidOperationException("Ошибка резерва улучшения");
+            var pending = PickupToSend(endpoint);
+            PickupTransaction Send(string identity, bool save = true) =>
+                ResolveBoxLock(pending.Owner, pending.Sequence, pending.Id, metal, pending.Capacity,
+                    Vector3.zero, identity, () => save);
+            bool Accept(int amount, bool save = true) =>
+                ApplyPickup(pending, pending.Sequence, pending.Id, metal, amount, 0, () => save, true);
+            if (Send("other")?.Count != 45 || Send(key, false) != null || GetLock(root).tier != 1 ||
+                Send(key)?.Count != 0 || GetLock(root).tier != 2 || GetLock(root).locked)
+                throw new InvalidOperationException("Ошибка перехода на второй уровень");
+            var data = JsonUtility.FromJson<SaveData>(JsonUtility.ToJson(new SaveData
+            {
+                pickups = pickups, kinds = kinds, counts = counts, durability = durability
+            }));
+            ValidateInventory(data);
+            pickups = data.pickups;
+            pending = PickupToSend(endpoint);
+            if (Send(key)?.Count != 0 || GetLock(root).tier != 2 || !Accept(0) ||
+                !Reserve(75) || Count(metal) != 0)
+                throw new InvalidOperationException("Ошибка повтора улучшения после загрузки");
+            pending = PickupToSend(endpoint);
+            GetLock(root).tier = 1;
+            if (Send(key)?.Count != 75 || GetLock(root).tier != 1)
+                throw new InvalidOperationException("Пропущен уровень замка");
+            GetLock(root).tier = 2;
+            GetLock(root).locked = true;
+            if (Send(key)?.Count != 75 || Accept(75, false) || Count(metal) != 0 ||
+                !Accept(75) || Accept(75) || Count(metal) != 75 || !Reserve(75))
+                throw new InvalidOperationException("Ошибка возврата резерва улучшения");
+            pending = PickupToSend(endpoint);
+            if (Send(key)?.Count != 0 || !Accept(0) || Count(metal) != 0 ||
+                GetLock(root).tier != 3 || !GetLock(root).locked || GetLock(root).owner != key)
+                throw new InvalidOperationException("Ошибка перехода на третий уровень");
+            ForgetLock(root);
+        }
+
         private void CheckBoxLocks(GameObject root)
         {
             int mode = SandboxNetwork.RequestedMode;
@@ -632,6 +692,7 @@ namespace IslandSurvival.Player
                 SandboxNetwork.RequestedMode = 1;
                 CheckRemoteInstallation(root);
                 CheckRemoteLockState(root);
+                CheckRemoteUpgrade(root);
                 Array.Clear(counts, 0, Capacity);
                 for (int i = 0; i < 10; i++)
                 {

@@ -165,7 +165,7 @@ namespace IslandSurvival.Player
                     break;
                 case BoxLockAction.Upgrade:
                     if (!mine || next.tier >= 3 || !CanBuildAt(root.transform.position)) return false;
-                    cost = next.tier == 1 ? 45 : 75;
+                    cost = UpgradeCost(next.tier);
                     next.tier++;
                     break;
                 case BoxLockAction.BeginPicking:
@@ -308,14 +308,32 @@ namespace IslandSurvival.Player
             SaveNow();
         }
         private Rect LockUpgradeRect => new Rect(LockRect.x, LockRect.yMax+32, LockRect.width, LockRect.height);
+        // FindLockTarget already filters remote boxes by verified owner.
+        private bool CanOfferUpgrade(GameObject root)
+        {
+            var data = GetLock(root);
+            if (data == null || pickingTarget || UpgradeCost(data.tier) == 0) return false;
+            return SandboxNetwork.RequestedMode == 2 && storages.ContainsKey(root)
+                ? HostSupportsBoxUpgrade : data.owner == databasePlayer;
+        }
+
         private void UpgradeLock()
         {
             if (pickingTarget || expanded) return;
             var root=FindLockTarget();
             var data=GetLock(root);
-            if (data==null || data.owner!=databasePlayer || data.tier>=3 || !CanBuildAt(root.transform.position)) return;
+            if (!CanOfferUpgrade(root)) return;
+            int cost = UpgradeCost(data.tier);
+            if (SandboxNetwork.RequestedMode == 2 && storages.ContainsKey(root))
+            {
+                var network = GetComponent<SandboxNetwork>();
+                pickingMessage = Count(ResourceKind.Metal) < cost ? $"Нужно {cost} металла" :
+                    network && network.RequestBoxLock(root, upgrade: true) ? "Металл зарезервирован" :
+                    "Не удалось создать резерв";
+                return;
+            }
+            if (!CanBuildAt(root.transform.position)) return;
             if (storages.ContainsKey(root)) { SaveBoxLock(root, BoxLockAction.Upgrade); return; }
-            int cost=data.tier==1?45:75;
             if (Count(ResourceKind.Metal)<cost) return;
             Remove(ResourceKind.Metal,cost);
             data.tier++;
@@ -334,8 +352,8 @@ namespace IslandSurvival.Player
             GUI.Box(LockRect, data == null ? "Замок: 30 металла [L]" :
                 remoteBox || data.owner == databasePlayer ? (data.locked ? "Отпереть [L]" : "Запереть [L]") :
                 data.locked ? "Взломать [L]" : "Открыто");
-            if (!remoteBox && data!=null && data.owner==databasePlayer && data.tier<3 && !pickingTarget)
-                GUI.Box(LockUpgradeRect,$"Улучшить до {data.tier+1} [I]: {(data.tier==1?45:75)} металла");
+            if (CanOfferUpgrade(root))
+                GUI.Box(LockUpgradeRect,$"Улучшить до {data.tier+1} [I]: {UpgradeCost(data.tier)} металла");
             if (!string.IsNullOrEmpty(pickingMessage)) GUI.Label(new Rect(LockRect.x, LockRect.yMax, LockRect.width, 30), pickingMessage);
         }
         private readonly List<GameObject> claimCores = new List<GameObject>();
@@ -1052,7 +1070,7 @@ namespace IslandSurvival.Player
             for (int i = 0; i < HotbarSize; i++)
                 if (SlotRect(i, false).Contains(point)) { SelectSlot(i); return true; }
             if (pickingTarget && PickRect.Contains(point)) { PickAction(); return true; }
-            if (!expanded && LockUpgradeRect.Contains(point) && FindLockTarget() && GetLock(FindLockTarget())?.owner == databasePlayer) { UpgradeLock(); return true; }
+            if (!expanded && LockUpgradeRect.Contains(point) && CanOfferUpgrade(FindLockTarget())) { UpgradeLock(); return true; }
             if (!expanded && LockRect.Contains(point) && FindLockTarget()) { LockAction(); return true; }
             if (!expanded && StorageOpenRect.Contains(point)) { var storage = FindStorage(); if (storage) { OpenStorage(storage); return true; } }
             if (expanded)

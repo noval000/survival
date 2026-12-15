@@ -85,8 +85,9 @@ namespace IslandSurvival.Player
             public ClaimStock claimStock;
         }
 
-        [Serializable] private sealed class StationWorld {public StationRecord[] stations; public bool boxPut1; public bool boxIdentity1; public bool boxLock1; public bool boxToggle1;}
+        [Serializable] private sealed class StationWorld {public StationRecord[] stations; public bool boxPut1; public bool boxIdentity1; public bool boxLock1; public bool boxToggle1; public bool boxUpgrade1;}
         internal string BoxIdentityPath => SavePath + ".box-key";
+        internal bool HostSupportsBoxUpgrade { get; private set; }
         internal bool HostSupportsBoxToggle { get; private set; }
         internal bool HostSupportsBoxLock { get; private set; }
         internal bool HostSupportsIdentity { get; private set; }
@@ -109,7 +110,7 @@ namespace IslandSurvival.Player
             if (!saveReady) return null;
             var records = CaptureStations();
             if (StationIndex(records) == null) return null;
-            var json = JsonUtility.ToJson(new StationWorld { boxPut1 = true, boxIdentity1 = true, boxLock1 = true, boxToggle1 = true, stations = records });
+            var json = JsonUtility.ToJson(new StationWorld { boxPut1 = true, boxIdentity1 = true, boxLock1 = true, boxToggle1 = true, boxUpgrade1 = true, stations = records });
             return SandboxNetwork.FitsWorldMessage(json) ? json : null;
         }
         private const int MaxStationChanges = 100;
@@ -154,7 +155,7 @@ namespace IslandSurvival.Player
             }
             if (state.Count > MaxStations) return null;
             var result = new List<StationRecord>(state.Values).ToArray();
-            var snapshot = JsonUtility.ToJson(new StationWorld { boxPut1 = true, boxIdentity1 = true, boxLock1 = true, boxToggle1 = true, stations = result });
+            var snapshot = JsonUtility.ToJson(new StationWorld { boxPut1 = true, boxIdentity1 = true, boxLock1 = true, boxToggle1 = true, boxUpgrade1 = true, stations = result });
             // RestoreStations normalizes nested objects. Keep live storage and timers isolated.
             return SandboxNetwork.FitsWorldMessage(snapshot)
                 ? JsonUtility.FromJson<StationWorld>(snapshot).stations : null;
@@ -273,6 +274,7 @@ namespace IslandSurvival.Player
                 HostSupportsIdentity = state.boxIdentity1;
                 HostSupportsBoxLock = state.boxIdentity1 && state.boxLock1;
                 HostSupportsBoxToggle = HostSupportsBoxLock && state.boxToggle1;
+                HostSupportsBoxUpgrade = HostSupportsBoxToggle && state.boxUpgrade1;
                 return true;
             }
             catch (ArgumentException) { return false; }
@@ -432,7 +434,7 @@ namespace IslandSurvival.Player
                     var candidate = CaptureStations(tables, forges, restoredFurnaceStates, cores,
                         restoredHealth, restoredAccess, restoredStocks, restoredContainers, boxes, ReadLock);
                     if (StationIndex(candidate) == null ||
-                        !SandboxNetwork.FitsWorldMessage(JsonUtility.ToJson(new StationWorld { boxPut1 = true, boxIdentity1 = true, boxLock1 = true, boxToggle1 = true, stations = candidate })) ||
+                        !SandboxNetwork.FitsWorldMessage(JsonUtility.ToJson(new StationWorld { boxPut1 = true, boxIdentity1 = true, boxLock1 = true, boxToggle1 = true, boxUpgrade1 = true, stations = candidate })) ||
                         !persist(candidate))
                         return false;
                 }

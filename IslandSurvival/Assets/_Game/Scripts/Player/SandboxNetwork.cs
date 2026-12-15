@@ -406,10 +406,10 @@ namespace IslandSurvival.Player
         private readonly Dictionary<ulong, ulong> lockJournals = new();
         private string LockEndpoint => "box-lock-client:" + VerifiedBoxOwner + "/" + pickupEndpoint;
 
-        internal bool RequestBoxLock(GameObject root)
+        internal bool RequestBoxLock(GameObject root, bool upgrade = false)
         {
             if (RequestedMode != 2 || !InitialSyncReady || !stationInventory || VerifiedBoxOwner == null ||
-                !stationInventory.HostSupportsBoxLock || !stationInventory.BeginBoxLock(LockEndpoint, root, VerifiedBoxOwner)) return false;
+                !stationInventory.HostSupportsBoxLock || !stationInventory.BeginBoxLock(LockEndpoint, root, VerifiedBoxOwner, upgrade)) return false;
             SendBox();
             return true;
         }
@@ -446,8 +446,9 @@ namespace IslandSurvival.Player
             if (stationInventory.HostSupportsDeposits) SendBoxRequest(DepositEndpoint, true);
             if (VerifiedBoxOwner == null || !stationInventory.HostSupportsBoxLock) return;
             var request = stationInventory.PickupToSend(LockEndpoint);
-            if (request != null && !stationInventory.HostSupportsBoxToggle && request.Capacity != PlayerInventory.BoxLockCost) return;
             if (request == null || !request.Pending) return;
+            if (PlayerInventory.IsUpgradeCommand(request.Capacity) ? !stationInventory.HostSupportsBoxUpgrade :
+                request.Capacity != PlayerInventory.BoxLockCost && !stationInventory.HostSupportsBoxToggle) return;
             using var writer = new FastBufferWriter(40, Allocator.Temp);
             WritePickup(writer, request, request.Capacity);
             net.CustomMessagingManager.SendNamedMessage("sandbox.boxLock1", NetworkManager.ServerClientId,
@@ -2198,8 +2199,11 @@ namespace IslandSurvival.Player
                 client.AcceptStationSnapshot("{\"stations\":[],\"boxIdentity1\":true,\"boxLock1\":true}");
                 if (!inventory.HostSupportsBoxLock || inventory.HostSupportsBoxToggle)
                     throw new System.InvalidOperationException("Старому хосту доступно переключение замка");
+                client.AcceptStationSnapshot("{\"stations\":[],\"boxIdentity1\":true,\"boxLock1\":true,\"boxToggle1\":true}");
+                if (!inventory.HostSupportsBoxToggle || inventory.HostSupportsBoxUpgrade)
+                    throw new System.InvalidOperationException("Старому хосту доступно улучшение замка");
                 client.AcceptStationSnapshot(accepted);
-                if (!inventory.HostSupportsDeposits || !inventory.HostSupportsIdentity || !inventory.HostSupportsBoxLock || !inventory.HostSupportsBoxToggle)
+                if (!inventory.HostSupportsDeposits || !inventory.HostSupportsIdentity || !inventory.HostSupportsBoxLock || !inventory.HostSupportsBoxToggle || !inventory.HostSupportsBoxUpgrade)
                     throw new System.InvalidOperationException("Не распознана поддержка внесения");
                 client.AcceptStationSnapshot("{}");
                 if (client.stationBaseline != accepted || client.MissingInitialState() != 0)
