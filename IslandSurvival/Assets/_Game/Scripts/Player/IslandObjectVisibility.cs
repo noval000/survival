@@ -21,11 +21,14 @@ namespace IslandSurvival.Player
         private readonly List<bool> visibility = new List<bool>();
         private Transform target;
         private int cursor;
+        private int appliedQuality = -1;
         private float nextRefresh;
 
         public void Register(GameObject root)
         {
             if (!root) return;
+            for (int i = 0; i < groups.Count; i++)
+                if (groups[i].root == root) return;
             var renderers = root.GetComponentsInChildren<Renderer>(true);
             if (renderers.Length > 0)
             {
@@ -46,6 +49,11 @@ namespace IslandSurvival.Player
             }
             nextRefresh = Time.unscaledTime + RefreshInterval;
             int quality = PlayerPrefs.GetInt("game.graphics", 1);
+            if (quality != appliedQuality)
+            {
+                appliedQuality = quality;
+                cursor = 0;
+            }
             float range = RangeForQuality(quality);
             Vector3 position = target.position;
             int count = Mathf.Min(ObjectsPerFrame, groups.Count);
@@ -92,6 +100,9 @@ namespace IslandSurvival.Player
 
         internal static int ObjectsUpdatedForCheck(int count) => Mathf.Min(ObjectsPerFrame, Mathf.Max(0, count));
         internal static int RangeForQualityCheck(int quality) => RangeForQuality(quality);
+        internal int RegisteredCountForCheck => groups.Count;
+        internal static int RestartCursorForQuality(int currentQuality, int applied, int cursor) =>
+            currentQuality == applied ? cursor : 0;
         internal static int RemoveAtForCheck(List<int> values, int index)
         {
             if (values == null || index < 0 || index >= values.Count) return -1;
@@ -108,10 +119,30 @@ namespace IslandSurvival.Player
                 ObjectsUpdatedForCheck(128) != 128 || ObjectsUpdatedForCheck(129) != 128 ||
                 RangeForQuality(0) != 70 || RangeForQuality(1) != 110 || RangeForQuality(2) != 150)
                 throw new System.InvalidOperationException("Некорректны лимиты потоковой видимости окружения");
+            if (RestartCursorForQuality(1, 1, 128) != 128 ||
+                RestartCursorForQuality(2, 1, 128) != 0)
+                throw new System.InvalidOperationException("Смена качества должна перезапускать обход с начала");
             var sample = new List<int> { 10, 20, 30 };
             if (RemoveAtForCheck(sample, 1) != 2 || sample.Count != 2 ||
                 sample[0] != 10 || sample[1] != 30 || RemoveAtForCheck(sample, 2) != -1)
                 throw new System.InvalidOperationException("Некорректна очистка реестра видимости окружения");
+
+            var root = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            var registry = new GameObject("Проверка уникальности видимости").AddComponent<IslandObjectVisibility>();
+            try
+            {
+                registry.Register(root);
+                registry.Register(root);
+                if (registry.RegisteredCountForCheck != 1)
+                    throw new System.InvalidOperationException("Повторная регистрация объекта создала повтор реестра");
+                if (root.GetComponent<Collider>() == null || !root.GetComponent<Renderer>().enabled)
+                    throw new System.InvalidOperationException("Регистрация видимости изменила игровые компоненты");
+            }
+            finally
+            {
+                Object.DestroyImmediate(root);
+                Object.DestroyImmediate(registry.gameObject);
+            }
         }
 #endif
     }
