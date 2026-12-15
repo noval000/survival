@@ -26,6 +26,7 @@ namespace IslandSurvival.Player
         private Matrix4x4[][] berryBatches;
         private Matrix4x4[][] springBatches;
         private Source[] sources;
+        private int batchRebuildCount;
 
         internal void Initialize(Source[] resourceSources)
         {
@@ -116,6 +117,7 @@ namespace IslandSurvival.Player
 
         private void RebuildBatches()
         {
+            batchRebuildCount++;
             int foliageCount = 0, berryCount = 0, springCount = 0;
             foreach (var source in sources)
             {
@@ -190,6 +192,26 @@ namespace IslandSurvival.Player
                 visuals.Initialize(new[] { new Source { node = node, foliage = new Matrix4x4[5], berries = new Matrix4x4[8] } });
                 if (!node.enabled || !collider.enabled || visuals.sources == null || visuals.sources.Length != 1)
                     throw new InvalidOperationException("Отключение визуального backend затронуло игровой источник");
+
+                // A stable source set should reuse its built batches; rebuilding allocates
+                // three flattened arrays plus per-batch arrays and is only needed on change.
+                if (visuals.enabled)
+                {
+                    int built = visuals.batchRebuildCount;
+                    visuals.LateUpdate();
+                    visuals.LateUpdate();
+                    if (visuals.batchRebuildCount != built)
+                        throw new InvalidOperationException("Batch-буферы перестроены без изменения состояния источников");
+
+                    node.enabled = false;
+                    visuals.LateUpdate();
+                    if (visuals.batchRebuildCount != built + 1 || visuals.foliageBatches[0].Length != 0 ||
+                        visuals.berryBatches[0].Length != 0)
+                        throw new InvalidOperationException("Изменение источника не обновило batch-буферы ровно один раз");
+                    visuals.LateUpdate();
+                    if (visuals.batchRebuildCount != built + 1)
+                        throw new InvalidOperationException("Истощённый источник повторно перестраивает batch-буферы");
+                }
             }
             finally { Object.DestroyImmediate(root); }
         }
