@@ -121,7 +121,7 @@ namespace IslandSurvival.Player
             if(SandboxNetwork.RequestedMode==2 && (!GetComponent<SandboxNetwork>() || !GetComponent<SandboxNetwork>().InitialSyncReady))return;
             if(GamePause.Paused)return;
             SyncGyroscopePreference();
-            sensitivity=PlayerPrefs.GetFloat("game.sensitivity",.12f);
+            sensitivity=GamePause.NormalizeSensitivity(PlayerPrefs.GetFloat("game.sensitivity",.12f));
             if (!motor || !motor.enabled || !motor.gameObject.activeInHierarchy)
             {
                 vertical = 0f;
@@ -165,7 +165,7 @@ namespace IslandSurvival.Player
             if (!menu && Application.isMobilePlatform && PlayerPrefs.GetInt("game.gyro", 0) != 0 && gyro != null && gyro.enabled)
             {
                 Vector2 gyroDelta = MobileControls.ScaleGyroDelta(gyro.angularVelocity.ReadValue(), Time.deltaTime,
-                    PlayerPrefs.GetFloat("game.gyroSensitivity", 1f));
+                    GamePause.NormalizeGyroSensitivity(PlayerPrefs.GetFloat("game.gyroSensitivity", 1f)));
                 transform.Rotate(0f, gyroDelta.x, 0f);
                 pitch = Mathf.Clamp(pitch + gyroDelta.y, -85f, 85f);
             }

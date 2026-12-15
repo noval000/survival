@@ -23,6 +23,9 @@ namespace IslandSurvival.Player
         }
         internal static int NormalizeFrameRate(int value)=>value==60?60:30;
         internal static int NormalizeGraphicsLevel(int value)=>Mathf.Clamp(value,0,2);
+        internal static float NormalizeSensitivity(float value)=>!float.IsNaN(value)&&!float.IsInfinity(value)?Mathf.Clamp(value,.04f,.35f):.12f;
+        internal static float NormalizeGyroSensitivity(float value)=>!float.IsNaN(value)&&!float.IsInfinity(value)?Mathf.Clamp(value,.2f,2f):1f;
+        internal static float NormalizeVolume(float value)=>!float.IsNaN(value)&&!float.IsInfinity(value)?Mathf.Clamp01(value):1f;
         private void ApplyFrameRate(int value)
         {
             int frameRate=NormalizeFrameRate(value);
@@ -43,7 +46,13 @@ namespace IslandSurvival.Player
                 NormalizeFrameRate(24)!=30||NormalizeFrameRate(120)!=30||
                 NormalizeGraphicsLevel(-1)!=0||NormalizeGraphicsLevel(0)!=0||
                 NormalizeGraphicsLevel(1)!=1||NormalizeGraphicsLevel(2)!=2||
-                NormalizeGraphicsLevel(3)!=2)
+                NormalizeGraphicsLevel(3)!=2||
+                NormalizeSensitivity(.01f)!=.04f||NormalizeSensitivity(.2f)!=.2f||NormalizeSensitivity(.5f)!=.35f||
+                NormalizeSensitivity(float.NaN)!=.12f||NormalizeSensitivity(float.PositiveInfinity)!=.12f||
+                NormalizeGyroSensitivity(.1f)!=.2f||NormalizeGyroSensitivity(1f)!=1f||
+                NormalizeGyroSensitivity(3f)!=2f||NormalizeGyroSensitivity(float.NaN)!=1f||
+                NormalizeVolume(-1f)!=0f||NormalizeVolume(.5f)!=.5f||NormalizeVolume(2f)!=1f||
+                NormalizeVolume(float.NaN)!=1f||NormalizeVolume(float.NegativeInfinity)!=1f)
                 throw new System.InvalidOperationException("Некорректная нормализация графики или частоты кадров");
         }
         private void Update()
@@ -76,9 +85,11 @@ namespace IslandSurvival.Player
             GUILayout.Label("ПАУЗА");
             if(GUILayout.Button("Продолжить",GUILayout.Height(h)))Toggle();
             GUILayout.Label("Громкость");
-            float volume=GUILayout.HorizontalSlider(AudioListener.volume,0,1);if(volume!=AudioListener.volume){AudioListener.volume=volume;PlayerPrefs.SetFloat("menu.volume",volume);}
+            float volume=NormalizeVolume(AudioListener.volume);AudioListener.volume=volume;
+            float nextVolume=GUILayout.HorizontalSlider(volume,0,1);if(nextVolume!=volume){AudioListener.volume=nextVolume;PlayerPrefs.SetFloat("menu.volume",nextVolume);}
             GUILayout.Label("Чувствительность");
-            float sensitivity=PlayerPrefs.GetFloat("game.sensitivity",.12f);
+            float sensitivity=NormalizeSensitivity(PlayerPrefs.GetFloat("game.sensitivity",.12f));
+            if(sensitivity!=PlayerPrefs.GetFloat("game.sensitivity",.12f))PlayerPrefs.SetFloat("game.sensitivity",sensitivity);
             float next=GUILayout.HorizontalSlider(sensitivity,.04f,.35f);if(next!=sensitivity)PlayerPrefs.SetFloat("game.sensitivity",next);
             if(Application.isMobilePlatform)
             {
@@ -95,8 +106,9 @@ namespace IslandSurvival.Player
                 if(gyro)
                 {
                     GUILayout.Label("Чувствительность гироскопа");
-                    float gyroSensitivity=PlayerPrefs.GetFloat("game.gyroSensitivity",1f);
-                    float nextGyro=Mathf.Clamp(GUILayout.HorizontalSlider(gyroSensitivity,.2f,2f),.2f,2f);
+                    float gyroSensitivity=NormalizeGyroSensitivity(PlayerPrefs.GetFloat("game.gyroSensitivity",1f));
+                    if(gyroSensitivity!=PlayerPrefs.GetFloat("game.gyroSensitivity",1f))PlayerPrefs.SetFloat("game.gyroSensitivity",gyroSensitivity);
+                    float nextGyro=NormalizeGyroSensitivity(GUILayout.HorizontalSlider(gyroSensitivity,.2f,2f));
                     if(nextGyro!=gyroSensitivity)PlayerPrefs.SetFloat("game.gyroSensitivity",nextGyro);
                 }
             }

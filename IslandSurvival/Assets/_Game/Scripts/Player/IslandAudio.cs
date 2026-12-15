@@ -41,7 +41,7 @@ namespace IslandSurvival.Player
         {
             if(!motor||!steps)return;
             bool paused=GamePause.Paused;
-            float volume=paused?0:Mathf.Clamp01(PlayerPrefs.GetFloat("menu.volume",1));
+            float volume=paused?0:GamePause.NormalizeVolume(PlayerPrefs.GetFloat("menu.volume",1));
             wind.volume=volume*.18f;
             sea.volume=volume*.32f*(1-Mathf.InverseLerp(23,65,transform.position.y));
             steps.volume=volume*.45f;
