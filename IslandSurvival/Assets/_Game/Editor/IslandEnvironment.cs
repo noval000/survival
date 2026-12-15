@@ -43,6 +43,7 @@ namespace IslandSurvival.Editor
             }
             var rng=new System.Random(seed+17);
             var parent=new GameObject("Environment").transform;
+            var visibility = parent.gameObject.AddComponent<IslandObjectVisibility>();
             var shader=Shader.Find("Universal Render Pipeline/Lit");
             var pine = CreatePinePrefab(root);
             var bark=Material("Bark",new Color(.25f,.15f,.08f),shader,root);
@@ -72,12 +73,14 @@ namespace IslandSurvival.Editor
                         instance.transform.rotation = Quaternion.Euler(0, rng.Next(360), 0);
                         instance.transform.localScale = Vector3.one * s;
                         instance.AddComponent<ResourceNode>().Configure(ResourceKind.Wood, 100);
+                        visibility.Register(instance);
                         continue;
                     }
                     var trunk=Primitive(PrimitiveType.Cylinder,"Tree trunk",p+Vector3.up*2*s,new Vector3(.45f,2,.45f)*s,bark,parent);
                     var crown = Primitive(PrimitiveType.Sphere,"Tree crown",p+Vector3.up*4.5f*s,new Vector3(3,4,3)*s,leaves,trunk.transform.parent,false);
                     crown.transform.SetParent(trunk.transform, true);
                     trunk.AddComponent<ResourceNode>().Configure(ResourceKind.Wood, 100);
+                    visibility.Register(trunk);
                 }
                 else
                 {
@@ -91,6 +94,7 @@ namespace IslandSurvival.Editor
                         instance.transform.rotation=Quaternion.Euler(0,rng.Next(360),0);
                         instance.transform.localScale=Vector3.one*s;
                         instance.AddComponent<ResourceNode>().Configure(ResourceKind.Stone,60);
+                        visibility.Register(instance);
                         continue;
                     }
                     var obj=new GameObject(iron ? "Iron deposit" : "Stone deposit");
@@ -104,6 +108,7 @@ namespace IslandSurvival.Editor
                     obj.isStatic=true;
                     obj.transform.rotation=Quaternion.Euler(0,rng.Next(360),0);
                     obj.AddComponent<ResourceNode>().Configure(iron ? ResourceKind.IronOre : ResourceKind.Stone, iron ? 100 : 60);
+                    visibility.Register(obj);
                 }
             }
             EditorUtility.SetDirty(data);

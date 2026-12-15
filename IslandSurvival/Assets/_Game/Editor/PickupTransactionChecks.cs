@@ -36,6 +36,7 @@ public static class PickupTransactionChecks
         try { stationLodRoot.AddComponent<PlayerInventory>().CheckStationLodVisuals(); }
         finally { Object.DestroyImmediate(stationLodRoot); }
         IslandGrass.CheckGrassStreaming();
+        IslandObjectVisibility.CheckVisibilityBudget();
         IslandFoodVisuals.CheckInstanceBatches();
         PlayerInventory.CheckProfileWorldValidation();
         PlayerInventory.CheckStoredSlotValidation();
