@@ -2093,6 +2093,7 @@ namespace IslandSurvival.Player
                 inventory.CheckStationMerge();
                 inventory.CheckStationSave();
                 inventory.CheckFurnaceSave();
+                inventory.CheckStorageSave();
                 string duplicate = "{\"stations\":[" + records[0] + "," + records[0] + "]}";
                 client.SendStationChanges(duplicate);
                 client.SendStationChanges(large);

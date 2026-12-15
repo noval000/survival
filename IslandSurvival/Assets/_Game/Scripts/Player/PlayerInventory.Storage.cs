@@ -58,31 +58,160 @@ namespace IslandSurvival.Player
             if (claimContainers.ContainsKey(activeStorage) && !CanAccessClaim(activeStorage)) return false;
             if (!CanOpenLock(activeStorage)) return false;
             bool furnace = furnaceStates.TryGetValue(activeStorage, out var state);
-            if (furnace && FurnaceToggleRect.Contains(point)) { state.enabled = !state.enabled; SaveNow(); return true; }
+            if (furnace && FurnaceToggleRect.Contains(point))
+            {
+                ToggleFurnace(state, SaveNow);
+                return true;
+            }
             for (int i = 0; i < storage.counts.Length; i++)
             {
                 if (!StorageSlotRect(i).Contains(point)) continue;
-                if (moveFrom >= 0 && counts[moveFrom] > 0)
-                {
-                    int from = moveFrom;
-                    if (furnace && (i >= 2 || kinds[from] != FurnaceKinds[i])) return true;
-                    if (storage.counts[i] == 0 || (storage.kinds[i] == kinds[from] && !IsTool(kinds[from])))
-                    {
-                        int n = Mathf.Min(counts[from], Limit(kinds[from]) - storage.counts[i]);
-                        storage.kinds[i] = kinds[from];
-                        storage.durability[i] = durability[from];
-                        storage.counts[i] += n;
-                        counts[from] -= n;
-                        moveFrom = -1;
-                    }
-                }
-                else if (storage.counts[i] > 0)
-                    storage.counts[i] -= Add(storage.kinds[i], storage.counts[i], storage.durability[i]);
-                SaveNow();
+                TransferStorage(storage, i, furnace, SaveNow);
                 return true;
             }
             return false;
         }
+
+        private void ToggleFurnace(FurnaceState state, Func<bool> persist)
+        {
+            bool previous = state.enabled;
+            bool saved = false;
+            try
+            {
+                state.enabled = !previous;
+                saved = persist();
+                inventoryMessage = saved ? "" : "Не удалось сохранить режим печи";
+            }
+            finally
+            {
+                if (!saved) state.enabled = previous;
+            }
+        }
+
+        // Add can fill several stacks. Keep the existing arrays so any open UI retains its references.
+        private void TransferStorage(StorageData storage, int slot, bool furnace, Func<bool> persist)
+        {
+            int from = moveFrom;
+            bool deposit = from >= 0 && counts[from] > 0;
+            int amount = storage.counts[slot];
+            if (deposit)
+            {
+                var kind = kinds[from];
+                if (furnace && (slot >= 2 || kind != FurnaceKinds[slot])) return;
+                if (amount > 0 && (storage.kinds[slot] != kind || IsTool(kind))) return;
+                amount = Mathf.Min(counts[from], Limit(kind) - amount);
+            }
+            if (amount <= 0) return;
+
+            var previous = (storage.kinds[slot], storage.counts[slot], storage.durability[slot]);
+            var oldKinds = (ResourceKind[])kinds.Clone();
+            var oldCounts = (int[])counts.Clone();
+            var oldWear = (int[])durability.Clone();
+            bool saved = false;
+            try
+            {
+                if (deposit)
+                {
+                    storage.kinds[slot] = kinds[from];
+                    storage.durability[slot] = durability[from];
+                    storage.counts[slot] += amount;
+                    counts[from] -= amount;
+                }
+                else
+                {
+                    int moved = Add(storage.kinds[slot], amount, storage.durability[slot]);
+                    if (moved == 0) { inventoryMessage = "Нет свободного места"; return; }
+                    storage.counts[slot] -= moved;
+                }
+                saved = persist();
+                if (saved && deposit) moveFrom = -1;
+                inventoryMessage = saved ? "" : "Не удалось сохранить перенос предметов";
+            }
+            finally
+            {
+                if (!saved)
+                {
+                    (storage.kinds[slot], storage.counts[slot], storage.durability[slot]) = previous;
+                    oldKinds.CopyTo(kinds, 0);
+                    oldCounts.CopyTo(counts, 0);
+                    oldWear.CopyTo(durability, 0);
+                }
+            }
+        }
+
+#if UNITY_EDITOR
+        internal void CheckStorageSave()
+        {
+            var originalKinds = (ResourceKind[])kinds.Clone();
+            var originalCounts = (int[])counts.Clone();
+            var originalWear = (int[])durability.Clone();
+            int selection = moveFrom;
+            string message = inventoryMessage;
+            try
+            {
+                Array.Clear(counts, 0, Capacity);
+                int limit = Limit(ResourceKind.Wood);
+                kinds[0] = ResourceKind.Wood;
+                counts[0] = limit - 1;
+                moveFrom = -1;
+                var box = new StorageData();
+                box.kinds[0] = ResourceKind.Wood;
+                box.counts[0] = 3;
+                int writes = 0;
+                bool Persist() => ++writes % 2 == 0;
+                TransferStorage(box, 0, false, Persist);
+                if (writes != 1 || counts[0] != limit - 1 || counts[1] != 0 ||
+                    kinds[1] != originalKinds[1] || box.counts[0] != 3)
+                    throw new InvalidOperationException("Ошибка отката выдачи из ящика");
+                TransferStorage(box, 0, false, Persist);
+                if (writes != 2 || counts[0] != limit || counts[1] != 2 || box.counts[0] != 0)
+                    throw new InvalidOperationException("Ошибка повтора выдачи из ящика");
+
+                var oven = new FurnaceState();
+                moveFrom = 1;
+                TransferStorage(oven.storage, 2, true, Persist);
+                TransferStorage(oven.storage, 0, true, Persist);
+                if (writes != 2) throw new InvalidOperationException("Неверный слот печи");
+                TransferStorage(oven.storage, 1, true, Persist);
+                if (writes != 3 || moveFrom != 1 || counts[1] != 2 || oven.storage.counts[1] != 0)
+                    throw new InvalidOperationException("Ошибка отката загрузки печи");
+                TransferStorage(oven.storage, 1, true, Persist);
+                if (writes != 4 || moveFrom != -1 || counts[1] != 0 || oven.storage.counts[1] != 2)
+                    throw new InvalidOperationException("Ошибка повтора загрузки печи");
+                ToggleFurnace(oven, Persist);
+                if (!oven.enabled) throw new InvalidOperationException("Ошибка отката режима печи");
+                ToggleFurnace(oven, Persist);
+                if (oven.enabled || writes != 6) throw new InvalidOperationException("Ошибка повтора режима печи");
+
+                var claim = new StorageData(20);
+                claim.kinds[19] = ResourceKind.Wood;
+                claim.counts[19] = 3;
+                for (int i = 0; i < Capacity; i++)
+                {
+                    kinds[i] = ResourceKind.Wood;
+                    counts[i] = limit;
+                }
+                TransferStorage(claim, 19, false, Persist);
+                if (writes != 6 || claim.counts[19] != 3)
+                    throw new InvalidOperationException("Выдача в полный инвентарь");
+                counts[Capacity - 1]--;
+                TransferStorage(claim, 19, false, Persist);
+                if (writes != 7 || counts[Capacity - 1] != limit - 1 || claim.counts[19] != 3)
+                    throw new InvalidOperationException("Ошибка отката частичной выдачи");
+                TransferStorage(claim, 19, false, Persist);
+                if (writes != 8 || counts[Capacity - 1] != limit || claim.counts[19] != 2)
+                    throw new InvalidOperationException("Ошибка остатка в сердце дома");
+            }
+            finally
+            {
+                originalKinds.CopyTo(kinds, 0);
+                originalCounts.CopyTo(counts, 0);
+                originalWear.CopyTo(durability, 0);
+                moveFrom = selection;
+                inventoryMessage = message;
+            }
+        }
+#endif
         private Rect FurnaceToggleRect => new Rect(PanelRect.xMax+8, PanelRect.y+Cell*2.2f, Cell*2.6f, Cell*.7f);
         private void DrawStorage()
         {
