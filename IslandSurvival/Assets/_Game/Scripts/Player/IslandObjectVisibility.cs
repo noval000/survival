@@ -81,7 +81,7 @@ namespace IslandSurvival.Player
                     if (groups.Count == 0) return;
                     continue;
                 }
-                bool visible = (group.bounds.center - position).sqrMagnitude <= range * range;
+                bool visible = IsBoundsWithinRange(group.bounds, position, range);
                 if (visibility[index] != visible)
                 {
                     if (group.lod) group.lod.enabled = visible;
@@ -108,11 +108,23 @@ namespace IslandSurvival.Player
                 if (renderers[i] && renderers[i].enabled != visible) renderers[i].enabled = visible;
         }
 
+        private static bool IsBoundsWithinRange(Bounds bounds, Vector3 position, float range)
+        {
+            if (float.IsNaN(range) || float.IsInfinity(range) || range < 0f ||
+                !Finite(position.x) || !Finite(position.y) || !Finite(position.z)) return false;
+            Vector3 closest = bounds.ClosestPoint(position);
+            return (closest - position).sqrMagnitude <= range * range;
+        }
+
+        private static bool Finite(float value) => !float.IsNaN(value) && !float.IsInfinity(value);
+
         internal static int ObjectsUpdatedForCheck(int count) => Mathf.Min(ObjectsPerFrame, Mathf.Max(0, count));
         internal static int RangeForQualityCheck(int quality) => RangeForQuality(quality);
         internal int RegisteredCountForCheck => groups.Count;
         internal int RejectedRegistrationsForCheck => rejectedRegistrations;
         internal static int RegistrationCapacityForCheck => MaxRegisteredGroups;
+        internal static bool BoundsWithinRangeForCheck(Bounds bounds, Vector3 position, float range) =>
+            IsBoundsWithinRange(bounds, position, range);
         internal static int RestartCursorForQuality(int currentQuality, int applied, int cursor) =>
             currentQuality == applied ? cursor : 0;
         internal static int RemoveAtForCheck(List<int> values, int index)
@@ -134,6 +146,13 @@ namespace IslandSurvival.Player
             if (RestartCursorForQuality(1, 1, 128) != 128 ||
                 RestartCursorForQuality(2, 1, 128) != 0)
                 throw new System.InvalidOperationException("Смена качества должна перезапускать обход с начала");
+            var sampleBounds = new Bounds(Vector3.zero, new Vector3(20f, 4f, 4f));
+            if (!BoundsWithinRangeForCheck(sampleBounds, new Vector3(15f, 0f, 0f), 5f) ||
+                BoundsWithinRangeForCheck(sampleBounds, new Vector3(15.01f, 0f, 0f), 5f) ||
+                !BoundsWithinRangeForCheck(sampleBounds, Vector3.zero, 0f) ||
+                BoundsWithinRangeForCheck(sampleBounds, Vector3.zero, float.NaN) ||
+                BoundsWithinRangeForCheck(sampleBounds, new Vector3(float.PositiveInfinity, 0f, 0f), 5f))
+                throw new System.InvalidOperationException("Видимость объекта должна учитывать ближайшую точку его границ и отклонять некорректный диапазон");
             var sample = new List<int> { 10, 20, 30 };
             if (RemoveAtForCheck(sample, 1) != 2 || sample.Count != 2 ||
                 sample[0] != 10 || sample[1] != 30 || RemoveAtForCheck(sample, 2) != -1)
