@@ -142,16 +142,97 @@ namespace IslandSurvival.Player
             }
         }
 
+        private const int BoxLockCost = 30;
+
+        internal bool BeginBoxLock(string endpoint, GameObject root)
+            => ReserveBoxLock(endpoint, root, SaveNow);
+
+        private bool ReserveBoxLock(string endpoint, GameObject root, Func<bool> save)
+        {
+            if (!HostProfileReady || !root || !storages.ContainsKey(root) || GetLock(root) != null ||
+                Count(ResourceKind.Metal) < BoxLockCost) return false;
+            var before = (int[])counts.Clone();
+            bool saved = false;
+            try
+            {
+                Remove(ResourceKind.Metal, BoxLockCost);
+                return saved = StoreRequest(endpoint, BoxId(root, -1), ResourceKind.Metal, BoxLockCost, 0, save);
+            }
+            finally
+            {
+                if (!saved) before.CopyTo(counts, 0);
+            }
+        }
+
+        internal PickupTransaction GrantBoxLock(ulong owner, ulong sequence, string id, ResourceKind kind,
+            int amount, Vector3? position, string identity)
+            => ResolveBoxLock(owner, sequence, id, kind, amount, position, identity, SaveNow);
+
+        private PickupTransaction ResolveBoxLock(ulong owner, ulong sequence, string id, ResourceKind kind,
+            int amount, Vector3? position, string identity, Func<bool> save)
+        {
+            if (!HostProfileReady || SandboxNetwork.RequestedMode == 2 || string.IsNullOrEmpty(identity) ||
+                owner == 0 || kind != ResourceKind.Metal || amount != BoxLockCost) return null;
+            // Bind retries to the verified key as well as the client's journal.
+            string endpoint = "box-lock-host:" + identity + "/" + owner.ToString("x16");
+            var previous = FindPickup(endpoint);
+            if (previous != null && previous.Matches(sequence, id, kind, amount))
+                return previous.Settled ? previous : null;
+            if (!position.HasValue || sequence != (previous?.Sequence ?? 0UL) + 1 ||
+                (previous == null && pickups.Count >= 1024)) return null;
+            var result = new PickupTransaction(owner, endpoint);
+            if (!result.Begin(sequence, id, kind, amount)) return null;
+            GameObject target = null;
+            foreach (var root in storages.Keys)
+            {
+                if (!root || !((root.transform.position - position.Value).sqrMagnitude <= 16f) ||
+                    BoxId(root, -1) != id) continue;
+                if (GetLock(root) == null && CanBuildAt(root.transform.position, identity)) target = root;
+                break;
+            }
+            int refund = target ? 0 : amount;
+            if (!result.Complete(sequence, id, kind, refund, 0) || !result.Settle(sequence, 0)) return null;
+            int index = previous == null ? pickups.Count : pickups.IndexOf(previous);
+            if (previous == null) pickups.Add(result);
+            else pickups[index] = result;
+            bool saved = false;
+            try
+            {
+                if (target)
+                {
+                    locks[target] = new LockData { owner = identity };
+                    if (NetworkStations() == null) return null;
+                }
+                saved = save();
+                return saved ? result : null;
+            }
+            finally
+            {
+                if (!saved)
+                {
+                    if (target) ForgetLock(target);
+                    if (previous == null) pickups.RemoveAt(index);
+                    else pickups[index] = previous;
+                }
+            }
+        }
+
         internal bool BeginBox(string endpoint, string id, ResourceKind kind, int amount)
             => BeginRequest(endpoint, id, kind, amount);
 
         internal void ReceiveBox(string endpoint, ulong owner, ulong sequence, string id,
-            ResourceKind kind, int count, int wear, bool deposit = false)
+            ResourceKind kind, int count, int wear, bool deposit = false, bool installation = false)
         {
+            if (installation && (kind != ResourceKind.Metal || wear != 0 || (count != 0 && count != BoxLockCost))) return;
             var request = FindPickup(endpoint);
             if (request == null || !request.Pending || request.Owner != owner ||
                 !request.Matches(sequence, id, kind, request.Capacity) || count > request.Capacity) return;
             if (deposit && wear != (count == 0 ? 0 : request.ReservedWear)) return;
+            if (installation)
+            {
+                pickingMessage = "";
+                lockNoticeUntil = Time.unscaledTime + 3f;
+            }
             if (FreeFor(kind) < count)
             {
                 inventoryMessage = "Освободите место для получения предметов";
@@ -159,6 +240,10 @@ namespace IslandSurvival.Player
             }
             if (!ApplyPickup(request, sequence, id, kind, count, wear, SaveNow, true))
                 inventoryMessage = "Не удалось сохранить перенос, запрос будет повторён";
+            else if (installation)
+            {
+                inventoryMessage = count == 0 ? "Замок установлен" : "Установка отклонена, металл возвращён";
+            }
             else if (deposit)
                 inventoryMessage = $"В ящик внесено {request.Capacity - count}, возвращено {count}";
             else inventoryMessage = count == 0 ? "Ящик или предмет недоступен" : "Предметы получены";
@@ -400,6 +485,50 @@ namespace IslandSurvival.Player
             }
         }
 
+        private void CheckRemoteInstallation(GameObject root)
+        {
+            const string endpoint = "box-lock-client:test";
+            const string identity = "lan-box-v1:first";
+            const ResourceKind metal = ResourceKind.Metal;
+            Array.Clear(counts, 0, Capacity);
+            Array.Clear(durability, 0, Capacity);
+            kinds[0] = kinds[1] = metal;
+            counts[0] = counts[1] = 15;
+            bool Reserve(bool save) => ReserveBoxLock(endpoint, root, () => save);
+            if (Reserve(false) || counts[0] != 15 || counts[1] != 15 || FindPickup(endpoint) != null ||
+                !Reserve(true) || Count(metal) != 0)
+                throw new InvalidOperationException("Ошибка резерва металла");
+            var pending = PickupToSend(endpoint);
+            int writes = 0;
+            PickupTransaction Install(string key, Vector3? position) =>
+                ResolveBoxLock(pending.Owner, 1, pending.Id, metal, 30, position, key, () => ++writes > 1);
+            if (Install(null, Vector3.zero) != null || writes != 0 || Install(identity, Vector3.zero) != null ||
+                GetLock(root) != null || Install(identity, Vector3.zero)?.Count != 0 ||
+                GetLock(root)?.owner != identity || !GetLock(root).locked ||
+                Install("lan-box-v1:second", Vector3.zero)?.Count != 30 || GetLock(root).owner != identity)
+                throw new InvalidOperationException("Ошибка назначения владельца ящика");
+            var data = JsonUtility.FromJson<SaveData>(JsonUtility.ToJson(new SaveData
+            {
+                pickups = pickups, kinds = kinds, counts = counts, durability = durability
+            }));
+            ValidateInventory(data);
+            pickups = data.pickups;
+            pending = PickupToSend(endpoint);
+            ForgetLock(root);
+            if (Install(identity, null)?.Count != 0 || Install("lan-box-v1:second", Vector3.zero)?.Count != 30 ||
+                writes != 3 || GetLock(root) != null ||
+                !ApplyPickup(pending, 1, pending.Id, metal, 0, 0, () => true, true) || Count(metal) != 0)
+                throw new InvalidOperationException("Повтор установки после загрузки");
+            counts[0] = 30;
+            if (!Reserve(true)) throw new InvalidOperationException("Нет второго резерва металла");
+            pending = PickupToSend(endpoint);
+            var denied = ResolveBoxLock(pending.Owner, 2, pending.Id, metal, 30, Vector3.one * 10, identity, () => true);
+            bool Refund(bool save) => ApplyPickup(pending, 2, pending.Id, metal, 30, 0, () => save, true);
+            if (denied?.Count != 30 || Refund(false) || Count(metal) != 0 || !Refund(true) ||
+                Refund(true) || Count(metal) != 30 || GetLock(root) != null)
+                throw new InvalidOperationException("Ошибка возврата металла");
+        }
+
         private void CheckBoxLocks(GameObject root)
         {
             int mode = SandboxNetwork.RequestedMode;
@@ -407,6 +536,7 @@ namespace IslandSurvival.Player
             try
             {
                 SandboxNetwork.RequestedMode = 1;
+                CheckRemoteInstallation(root);
                 Array.Clear(counts, 0, Capacity);
                 for (int i = 0; i < 10; i++)
                 {

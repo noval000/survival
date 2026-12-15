@@ -24,6 +24,7 @@ namespace IslandSurvival.Player
             pickupOwners.Clear();
             boxOwners.Clear();
             depositOwners.Clear();
+            lockJournals.Clear();
             boxDeadline = 0;
             pickupBudgets.Clear();
             initialSyncDeadlines.Clear();
@@ -147,6 +148,7 @@ namespace IslandSurvival.Player
             pickupOwners.Remove(id);
             boxOwners.Remove(id);
             depositOwners.Remove(id);
+            lockJournals.Remove(id);
             pickupBudgets.Remove(id);
             initialSyncDeadlines.Remove(id);
             peers.Remove(id);peerPositions.Remove(id);peerRotations.Remove(id);peerHealth.Remove(id);nextMelee.Remove(id);
@@ -401,11 +403,54 @@ namespace IslandSurvival.Player
             return true;
         }
 
+        private readonly Dictionary<ulong, ulong> lockJournals = new();
+        private string LockEndpoint => "box-lock-client:" + VerifiedBoxOwner + "/" + pickupEndpoint;
+
+        internal bool RequestBoxLock(GameObject root)
+        {
+            if (RequestedMode != 2 || !InitialSyncReady || !stationInventory || VerifiedBoxOwner == null ||
+                !stationInventory.HostSupportsBoxLock || !stationInventory.BeginBoxLock(LockEndpoint, root)) return false;
+            SendBox();
+            return true;
+        }
+
+        private void ReceiveLockRequest(ulong sender, FastBufferReader reader)
+        {
+            if (!IsWorldChangeSender(sender) || !stationInventory || !verifiedOwners.TryGetValue(sender, out var identity) ||
+                !SpendToken(pickupBudgets, sender, Time.unscaledTimeAsDouble, PickupBurst, PickupMessagesPerSecond) ||
+                !TryReadPickup(reader, PickupMessage.Request, out var packet) ||
+                (lockJournals.TryGetValue(sender, out var bound) && bound != packet.owner)) return;
+            Vector3? position = peerPositions.TryGetValue(sender, out var peer) ? peer : null;
+            var result = stationInventory.GrantBoxLock(packet.owner, packet.sequence, packet.id,
+                packet.kind, packet.amount, position, identity);
+            if (result == null) return;
+            lockJournals[sender] = packet.owner;
+            using var writer = new FastBufferWriter(44, Allocator.Temp);
+            WritePickup(writer, result, result.Count);
+            writer.WriteValueSafe(result.Durability);
+            net.CustomMessagingManager.SendNamedMessage("sandbox.boxLockResult1", sender, writer, NetworkDelivery.ReliableSequenced);
+        }
+
+        private void ReceiveLockResult(ulong sender, FastBufferReader reader)
+        {
+            if (!IsWorldSnapshotSender(sender) || !stationInventory || VerifiedBoxOwner == null ||
+                !TryReadPickup(reader, PickupMessage.Grant, out var packet)) return;
+            stationInventory.ReceiveBox(LockEndpoint, packet.owner, packet.sequence, packet.id,
+                packet.kind, packet.amount, packet.durability, installation: true);
+        }
+
         private void SendBox()
         {
             boxDeadline = Time.unscaledTime + 3f;
             SendBoxRequest(BoxEndpoint, false);
             if (stationInventory.HostSupportsDeposits) SendBoxRequest(DepositEndpoint, true);
+            if (VerifiedBoxOwner == null || !stationInventory.HostSupportsBoxLock) return;
+            var request = stationInventory.PickupToSend(LockEndpoint);
+            if (request == null || !request.Pending) return;
+            using var writer = new FastBufferWriter(40, Allocator.Temp);
+            WritePickup(writer, request, request.Capacity);
+            net.CustomMessagingManager.SendNamedMessage("sandbox.boxLock1", NetworkManager.ServerClientId,
+                writer, NetworkDelivery.ReliableSequenced);
         }
 
         private void SendBoxRequest(string endpoint, bool deposit)
@@ -2146,11 +2191,11 @@ namespace IslandSurvival.Player
                 if (client.stationBaseline == null || client.stationBaseline != inventory.NetworkStations() ||
                     client.MissingInitialState() != 0)
                     throw new System.InvalidOperationException("Не принят повторный снимок станций");
-                if (inventory.HostSupportsDeposits || inventory.HostSupportsIdentity)
+                if (inventory.HostSupportsDeposits || inventory.HostSupportsIdentity || inventory.HostSupportsBoxLock)
                     throw new System.InvalidOperationException("Старый хост принял резерв");
                 string accepted = client.stationBaseline;
                 client.AcceptStationSnapshot(accepted);
-                if (!inventory.HostSupportsDeposits || !inventory.HostSupportsIdentity)
+                if (!inventory.HostSupportsDeposits || !inventory.HostSupportsIdentity || !inventory.HostSupportsBoxLock)
                     throw new System.InvalidOperationException("Не распознана поддержка внесения");
                 client.AcceptStationSnapshot("{}");
                 if (client.stationBaseline != accepted || client.MissingInitialState() != 0)
@@ -2306,6 +2351,8 @@ namespace IslandSurvival.Player
                 Register("sandbox.boxVerified1", ReceiveVerified);
                 Register("sandbox.boxTake1", (sender, reader) => ReceiveBoxRequest(sender, reader, false));
                 Register("sandbox.boxGrant1", (sender, reader) => ReceiveBoxGrant(sender, reader, false));
+                Register("sandbox.boxLock1", ReceiveLockRequest);
+                Register("sandbox.boxLockResult1", ReceiveLockResult);
                 Register("sandbox.boxPut1", (sender, reader) => ReceiveBoxRequest(sender, reader, true));
                 Register("sandbox.boxRefund1", (sender, reader) => ReceiveBoxGrant(sender, reader, true));
                 Register("sandbox.pickup3",ReceivePickup);

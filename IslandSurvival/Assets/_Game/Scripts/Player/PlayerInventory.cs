@@ -60,18 +60,20 @@ namespace IslandSurvival.Player
             public string[] authorized = new string[0];
         }
         private readonly Dictionary<GameObject, ClaimAccess> claimAccess = new Dictionary<GameObject, ClaimAccess>();
-        public bool CanAccessClaim(GameObject core)
+        public bool CanAccessClaim(GameObject core) => CanAccessClaim(core, databasePlayer);
+        private bool CanAccessClaim(GameObject core, string player)
         {
             if (!claimAccess.TryGetValue(core, out var access)) return false;
-            if (access.owner == databasePlayer) return true;
-            return access.authorized != null && System.Array.IndexOf(access.authorized, databasePlayer) >= 0;
+            if (access.owner == player) return true;
+            return access.authorized != null && System.Array.IndexOf(access.authorized, player) >= 0;
         }
-        public bool CanBuildAt(Vector3 point)
+        public bool CanBuildAt(Vector3 point) => CanBuildAt(point, databasePlayer);
+        private bool CanBuildAt(Vector3 point, string player)
         {
             var builder = GetComponent<HouseBuilder>();
             if (!builder) return false;
             foreach (var core in claimCores)
-                if (core && builder.IsInClaimTerritory(core.transform.position, point) && !CanAccessClaim(core)) return false;
+                if (core && builder.IsInClaimTerritory(core.transform.position, point) && !CanAccessClaim(core, player)) return false;
             return true;
         }
         [System.Serializable]
@@ -114,7 +116,7 @@ namespace IslandSurvival.Player
                 var door = hit.collider.GetComponentInParent<WoodDoor>();
                 if (door) return door.gameObject;
                 var root = hit.collider.gameObject;
-                if (SandboxNetwork.RequestedMode == 2 && storages.ContainsKey(root)) return null;
+                if (SandboxNetwork.RequestedMode == 2 && storages.ContainsKey(root) && GetLock(root) != null) return null;
                 return storages.ContainsKey(root) || claimContainers.ContainsKey(root) ? root : null;
             }
             return null;
@@ -150,7 +152,7 @@ namespace IslandSurvival.Player
             {
                 case BoxLockAction.Install:
                     if (previous != null || !CanBuildAt(root.transform.position)) return false;
-                    cost = 30;
+                    cost = BoxLockCost;
                     break;
                 case BoxLockAction.Toggle:
                     if (!mine) return false;
@@ -271,6 +273,15 @@ namespace IslandSurvival.Player
             var data = GetLock(root);
             if (storages.ContainsKey(root))
             {
+                if (SandboxNetwork.RequestedMode == 2)
+                {
+                    var network = GetComponent<SandboxNetwork>();
+                    pickingMessage = !HostSupportsBoxLock ? "Хост не поддерживает установку" :
+                        !network || network.VerifiedBoxOwner == null ? "Ожидание проверки ключа" :
+                        Count(ResourceKind.Metal) < BoxLockCost ? "Нужно 30 металла" :
+                        network.RequestBoxLock(root) ? "Металл зарезервирован" : "Не удалось создать резерв";
+                    return;
+                }
                 if (data == null) SaveBoxLock(root, BoxLockAction.Install);
                 else if (data.owner == databasePlayer) SaveBoxLock(root, BoxLockAction.Toggle);
                 else if (data.locked) StartPicking(root);
@@ -305,6 +316,7 @@ namespace IslandSurvival.Player
             GetComponent<HouseBuilder>().SaveBuildings();
             SaveNow();
         }
+        private float lockNoticeUntil;
         private void DrawLock()
         {
             var builder = GetComponent<HouseBuilder>();
@@ -1134,6 +1146,8 @@ namespace IslandSurvival.Player
             DrawSandboxGrant();
             if(GamePause.Paused)return;
             DrawClaimStatus();
+            if (!expanded && Time.unscaledTime < lockNoticeUntil)
+                GUI.Label(new Rect(Screen.width * .25f, Screen.height * .15f, Screen.width * .6f, Cell), inventoryMessage);
             DrawLock();
             DrawPicking();
             if (expanded) Tint(new Rect(0,0,Screen.width,Screen.height),new Color(.045f,.06f,.07f,.88f));
