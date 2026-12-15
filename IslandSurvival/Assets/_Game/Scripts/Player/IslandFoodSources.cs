@@ -1,48 +1,80 @@
+using System.Collections.Generic;
 using UnityEngine;
+
 namespace IslandSurvival.Player
 {
     public static class IslandFoodSources
     {
+        private const int BushCount = 180;
+        private const int SpringCount = 40;
+
         public static void Generate()
         {
-            var terrain=Terrain.activeTerrain;
-            if(!terrain)return;
-            var random=new System.Random(42018);
-            var origin=terrain.transform.position;
-            var size=terrain.terrainData.size;
-            var root=new GameObject("Island food sources");
-            var shader=Shader.Find("Universal Render Pipeline/Lit");
-            if(!shader)shader=Shader.Find("Standard");
-            if(!shader){Object.Destroy(root);return;}
-            var leaves=new Material(shader){color=new Color(.19f,.36f,.12f)};
-            var berries=new Material(shader){color=new Color(.55f,.08f,.12f)};
-            var water=new Material(shader){color=new Color(.18f,.48f,.65f)};
-            int bushes=0,springs=0;
-            for(int i=0;i<5000&&(bushes<180||springs<40);i++)
+            var terrain = Terrain.activeTerrain;
+            if (!terrain || Object.FindFirstObjectByType<IslandFoodVisuals>()) return;
+            if (!Shader.Find("Universal Render Pipeline/Lit") && !Shader.Find("Standard")) return;
+
+            var random = new System.Random(42018);
+            var origin = terrain.transform.position;
+            var size = terrain.terrainData.size;
+            var root = new GameObject("Island food sources");
+            var sources = new List<IslandFoodVisuals.Source>(BushCount + SpringCount);
+            int bushes = 0, springCount = 0;
+            for (int i = 0; i < 5000 && (bushes < BushCount || springCount < SpringCount); i++)
             {
-                float u=(float)random.NextDouble(),v=(float)random.NextDouble();
-                var p=origin+new Vector3(u*size.x,0,v*size.z);
-                p.y=terrain.SampleHeight(p)+origin.y;
-                if(p.y<28||terrain.terrainData.GetSteepness(u,v)>18)continue;
-                bool spring=springs<40&&(bushes>=180||i%5==0);
-                if(!spring&&bushes>=180)continue;
-                var node=new GameObject(spring?"Источник питьевой воды":"Ягодный куст");
-                node.transform.SetParent(root.transform);node.transform.position=p;
-                node.AddComponent<ResourceNode>().Configure(spring?ResourceKind.DrinkingWater:ResourceKind.Berries,spring?10:12);
-                var collider=node.AddComponent<SphereCollider>();collider.center=Vector3.up*.45f;collider.radius=.65f;
-                if(spring){Part(node.transform,PrimitiveType.Cylinder,new Vector3(0,.15f,0),new Vector3(1.2f,.15f,1.2f),water);springs++;}
-                else
+                float u = (float)random.NextDouble(), v = (float)random.NextDouble();
+                var p = origin + new Vector3(u * size.x, 0, v * size.z);
+                p.y = terrain.SampleHeight(p) + origin.y;
+                if (p.y < 28 || terrain.terrainData.GetSteepness(u, v) > 18) continue;
+
+                bool spring = springCount < SpringCount && (bushes >= BushCount || i % 5 == 0);
+                if (spring)
                 {
-                    for(int j=0;j<5;j++){float a=j*2.4f;Part(node.transform,PrimitiveType.Sphere,new Vector3(Mathf.Cos(a)*.3f,.45f,Mathf.Sin(a)*.3f),new Vector3(.7f,.8f,.7f),leaves);}
-                    for(int j=0;j<8;j++){float a=j*2.4f;Part(node.transform,PrimitiveType.Sphere,new Vector3(Mathf.Cos(a)*.55f,.6f,Mathf.Sin(a)*.55f),Vector3.one*.12f,berries);}
-                    bushes++;
+                    var node = CreateNode(root.transform, p, ResourceKind.DrinkingWater, 10, .65f);
+                    sources.Add(new IslandFoodVisuals.Source
+                    {
+                        node = node,
+                        hasSpring = true,
+                        spring = Matrix4x4.TRS(p + Vector3.up * .15f, Quaternion.identity,
+                            new Vector3(1.2f, .15f, 1.2f))
+                    });
+                    springCount++;
+                    continue;
                 }
+                if (bushes >= BushCount) continue;
+
+                var bush = CreateNode(root.transform, p, ResourceKind.Berries, 12, .65f);
+                var source = new IslandFoodVisuals.Source { node = bush, foliage = new Matrix4x4[5], berries = new Matrix4x4[8] };
+                for (int j = 0; j < 5; j++)
+                {
+                    float angle = j * 2.4f;
+                    var position = p + new Vector3(Mathf.Cos(angle) * .3f, .45f, Mathf.Sin(angle) * .3f);
+                    source.foliage[j] = Matrix4x4.TRS(position, Quaternion.identity, new Vector3(.7f, .8f, .7f));
+                }
+                for (int j = 0; j < 8; j++)
+                {
+                    float angle = j * 2.4f;
+                    var position = p + new Vector3(Mathf.Cos(angle) * .55f, .6f, Mathf.Sin(angle) * .55f);
+                    source.berries[j] = Matrix4x4.TRS(position, Quaternion.identity, Vector3.one * .12f);
+                }
+                sources.Add(source);
+                bushes++;
             }
+
+            var visuals = root.AddComponent<IslandFoodVisuals>();
+            visuals.Initialize(sources.ToArray());
         }
-        private static void Part(Transform parent,PrimitiveType type,Vector3 position,Vector3 scale,Material material)
+
+        private static ResourceNode CreateNode(Transform parent, Vector3 position, ResourceKind kind, int amount, float radius)
         {
-            var go=GameObject.CreatePrimitive(type);go.transform.SetParent(parent,false);go.transform.localPosition=position;go.transform.localScale=scale;
-            Object.Destroy(go.GetComponent<Collider>());go.GetComponent<Renderer>().sharedMaterial=material;
+            var node = new GameObject(kind == ResourceKind.DrinkingWater ? "Источник питьевой воды" : "Ягодный куст");
+            node.transform.SetParent(parent, false);
+            node.transform.position = position;
+            node.AddComponent<ResourceNode>().Configure(kind, amount);
+            var collider = node.AddComponent<SphereCollider>();
+            collider.center = Vector3.up * .45f;
+            collider.radius = radius;
+            return node.GetComponent<ResourceNode>();
         }
     }
 }

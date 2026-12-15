@@ -27,6 +27,7 @@ public static class PickupTransactionChecks
         MobileControls.CheckMobileInputValidation();
         MobileControls.CheckSafeAreaLayout();
         GamePause.CheckGraphicsSettings();
+        IslandFoodVisuals.CheckInstanceBatches();
         PlayerInventory.CheckProfileWorldValidation();
         PlayerInventory.CheckStoredSlotValidation();
         var transactionRoot = new GameObject("Проверка крафта и износа");
