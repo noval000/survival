@@ -1250,7 +1250,7 @@ namespace IslandSurvival.Player
                 }
                 int writes = 0;
                 bool Run(BoxLockAction action, bool save = true) =>
-                    ChangeBoxLock(root, action, () => { writes++; return save; });
+                    ChangeLocalLock(root, action, () => { writes++; return save; });
                 if (Run(BoxLockAction.Install, false) || GetLock(root) != null ||
                     counts[9] != 15 || counts[8] != 15 || !Run(BoxLockAction.Install) ||
                     Count(ResourceKind.Metal) != 120 || !CanOpenLock(root) || !GetLock(root).locked)
@@ -1350,13 +1350,14 @@ namespace IslandSurvival.Player
             var oldCounts = (int[])counts.Clone();
             try
             {
-                foreach (bool claim in new[] { false, true })
+                foreach (string target in new[] { "box", "claim", "door" })
                 {
-                    if (claim)
+                    if (target == "claim")
                     {
                         claimContainers.Add(root, new StorageData(20));
                         claimAccess.Add(root, new ClaimAccess { owner = databasePlayer });
                     }
+                    else if (target == "door") root.AddComponent<WoodDoor>();
                     else storages.Add(root, new StorageData());
                     Array.Clear(counts, 0, Capacity);
                     for (int i = 0; i < 5; i++)
@@ -1366,7 +1367,9 @@ namespace IslandSurvival.Player
                     }
                     int writes = 0;
                     bool Run(BoxLockAction action, bool save = true) =>
-                        ChangeBoxLock(root, action, () => { writes++; return save; });
+                        ChangeLocalLock(root, action, () => { writes++; return save; });
+                    if (Run(BoxLockAction.Install, false) || GetLock(root) != null || Count(ResourceKind.Metal) != 75)
+                        throw new InvalidOperationException("Не отменена установка замка");
                     if (Run(BoxLockAction.Install) != allowed || (GetLock(root) != null) != allowed ||
                         Count(ResourceKind.Metal) != (allowed ? 45 : 75))
                         throw new InvalidOperationException("Ошибка допуска установки замка");
@@ -1374,8 +1377,10 @@ namespace IslandSurvival.Player
                     var original = GetLock(root);
                     if (Run(BoxLockAction.Toggle, false) || GetLock(root) != original || !original.locked ||
                         Run(BoxLockAction.Toggle) != allowed || GetLock(root).locked == allowed ||
+                        Run(BoxLockAction.Upgrade, false) || GetLock(root).tier != 1 ||
+                        Count(ResourceKind.Metal) != (allowed ? 45 : 75) ||
                         Run(BoxLockAction.Upgrade) != allowed || GetLock(root).tier != (allowed ? 2 : 1) ||
-                        Count(ResourceKind.Metal) != (allowed ? 0 : 75) || writes != (allowed ? 4 : 0))
+                        Count(ResourceKind.Metal) != (allowed ? 0 : 75) || writes != (allowed ? 6 : 0))
                         throw new InvalidOperationException("Ошибка допуска изменения замка");
                     RestoreLock(root, new LockData { owner = "other" });
                     kinds[0] = ResourceKind.Lockpick;
@@ -1389,6 +1394,8 @@ namespace IslandSurvival.Player
                         throw new InvalidOperationException("Ошибка допуска взлома замка");
                     ForgetLock(root);
                     storages.Remove(root);
+                    claimContainers.Remove(root);
+                    claimAccess.Remove(root);
                 }
             }
             finally

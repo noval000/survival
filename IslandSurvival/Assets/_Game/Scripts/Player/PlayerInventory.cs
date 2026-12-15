@@ -116,7 +116,7 @@ namespace IslandSurvival.Player
             {
                 if (hit.collider.transform.IsChildOf(transform)) continue;
                 var door = hit.collider.GetComponentInParent<WoodDoor>();
-                if (door) return door.gameObject;
+                if (door) return SandboxNetwork.RequestedMode == 2 ? null : door.gameObject;
                 var root = hit.collider.gameObject;
                 if (claimContainers.ContainsKey(root) && GetLock(root) == null)
                     return OwnsClaim(root, ClaimPlayer) && (SandboxNetwork.RequestedMode != 2 || HostSupportsClaimLock)
@@ -147,19 +147,26 @@ namespace IslandSurvival.Player
         private float PickPhase => Mathf.Repeat((Time.unscaledTime - pickingStart)*.7f, 1f);
         private enum BoxLockAction { Install, Toggle, Upgrade, BeginPicking, FinishPicking }
 
-        private bool SaveBoxLock(GameObject root, BoxLockAction action)
+        private bool SaveLocalLock(GameObject root, BoxLockAction action)
         {
-            if (ChangeBoxLock(root, action, SaveNow)) { pickingMessage = ""; return true; }
+            bool Persist()
+            {
+                if (!root.GetComponent<WoodDoor>()) return SaveNow();
+                var builder = GetComponent<HouseBuilder>();
+                if (!builder || !builder.TryCaptureDoor(root, out var file, out var world)) return false;
+                return SaveWorldChange(file, world);
+            }
+            if (ChangeLocalLock(root, action, Persist)) { pickingMessage = ""; return true; }
             pickingMessage = "Не удалось изменить замок";
             return false;
         }
 
-        private bool ChangeBoxLock(GameObject root, BoxLockAction action, System.Func<bool> persist)
+        private bool ChangeLocalLock(GameObject root, BoxLockAction action, System.Func<bool> persist)
         {
             if (!root || SandboxNetwork.RequestedMode == 2 || !LocalWorldReady ||
                 !HostProfileReady || string.IsNullOrWhiteSpace(databasePlayer)) return false;
             bool picking = action == BoxLockAction.BeginPicking || action == BoxLockAction.FinishPicking;
-            if (!storages.ContainsKey(root) &&
+            if (!root.GetComponent<WoodDoor>() && !storages.ContainsKey(root) &&
                 (!claimContainers.ContainsKey(root) || (!picking && !OwnsClaim(root, databasePlayer)))) return false;
             var previous = GetLock(root);
             bool mine = previous != null && previous.owner == databasePlayer;
@@ -191,7 +198,7 @@ namespace IslandSurvival.Player
                 default: return false;
             }
             if (Count(resource) < cost) return false;
-            // Remove changes only counts. SaveNow captures both the station and these slots.
+            // Remove changes only counts. The persistence callback captures the lock and slots together.
             var before = cost > 0 ? (int[])counts.Clone() : null;
             bool saved = false;
             try
@@ -215,19 +222,13 @@ namespace IslandSurvival.Player
         private void StartPicking(GameObject root)
         {
             if (Count(ResourceKind.Lockpick) < 1) { pickingMessage = "Нужна отмычка"; return; }
-            bool station = storages.ContainsKey(root) || claimContainers.ContainsKey(root);
-            if (station)
-            {
-                if (!SaveBoxLock(root, BoxLockAction.BeginPicking)) return;
-            }
-            else Remove(ResourceKind.Lockpick, 1);
+            if (!SaveLocalLock(root, BoxLockAction.BeginPicking)) return;
             pickingTarget = root;
             pickingOrigin = transform.position;
             pickingHits = pickingErrors = 0;
             pickingStart = Time.unscaledTime;
             pickingZone = UnityEngine.Random.Range(.15f,.75f);
             pickingMessage = "";
-            if (!station) SaveNow();
         }
         private void StopPicking(string message)
         {
@@ -252,15 +253,7 @@ namespace IslandSurvival.Player
             if (pickingErrors >= 2) { StopPicking("Отмычка сломана"); return; }
             if (pickingHits >= data.tier*2+1)
             {
-                if (storages.ContainsKey(pickingTarget) || claimContainers.ContainsKey(pickingTarget))
-                {
-                    if (SaveBoxLock(pickingTarget, BoxLockAction.FinishPicking)) StopPicking("Замок взломан");
-                    return;
-                }
-                data.locked = false;
-                StopPicking("Замок взломан");
-                GetComponent<HouseBuilder>().SaveBuildings();
-                SaveNow();
+                if (SaveLocalLock(pickingTarget, BoxLockAction.FinishPicking)) StopPicking("Замок взломан");
                 return;
             }
             pickingZone = UnityEngine.Random.Range(.15f,.75f);
@@ -291,36 +284,20 @@ namespace IslandSurvival.Player
             if (!builder || builder.Active) return;
             var data = GetLock(root);
             bool claim = claimContainers.ContainsKey(root);
-            if (storages.ContainsKey(root) || claim)
+            if (SandboxNetwork.RequestedMode == 2)
             {
-                if (SandboxNetwork.RequestedMode == 2)
-                {
-                    var network = GetComponent<SandboxNetwork>();
-                    pickingMessage = !(claim ? HostSupportsClaimLock : HostSupportsBoxLock) ? "Хост не поддерживает установку" :
-                        !network || network.VerifiedBoxOwner == null ? "Ожидание проверки ключа" :
-                        data != null ? (network.RequestBoxLock(root, claim: claim) ? "Запрос отправлен" : "Не удалось отправить запрос") :
-                        Count(ResourceKind.Metal) < BoxLockCost ? "Нужно 30 металла" :
-                        network.RequestBoxLock(root, claim: claim) ? "Металл зарезервирован" : "Не удалось создать резерв";
-                    return;
-                }
-                if (data == null) SaveBoxLock(root, BoxLockAction.Install);
-                else if (data.owner == databasePlayer) SaveBoxLock(root, BoxLockAction.Toggle);
-                else if (data.locked) StartPicking(root);
+                if (!claim && !storages.ContainsKey(root)) return;
+                var network = GetComponent<SandboxNetwork>();
+                pickingMessage = !(claim ? HostSupportsClaimLock : HostSupportsBoxLock) ? "Хост не поддерживает установку" :
+                    !network || network.VerifiedBoxOwner == null ? "Ожидание проверки ключа" :
+                    data != null ? (network.RequestBoxLock(root, claim: claim) ? "Запрос отправлен" : "Не удалось отправить запрос") :
+                    Count(ResourceKind.Metal) < BoxLockCost ? "Нужно 30 металла" :
+                    network.RequestBoxLock(root, claim: claim) ? "Металл зарезервирован" : "Не удалось создать резерв";
                 return;
             }
-            if (data == null)
-            {
-                if (!CanBuildAt(root.transform.position) || Count(ResourceKind.Metal) < 30) return;
-                Remove(ResourceKind.Metal, 30);
-                locks.Add(root, new LockData { owner = databasePlayer });
-            }
-            else
-            {
-                if (data.owner != databasePlayer) { if (data.locked) StartPicking(root); return; }
-                data.locked = !data.locked;
-            }
-            builder.SaveBuildings();
-            SaveNow();
+            if (data == null) SaveLocalLock(root, BoxLockAction.Install);
+            else if (data.owner == databasePlayer) SaveLocalLock(root, BoxLockAction.Toggle);
+            else if (data.locked) StartPicking(root);
         }
         private Rect LockUpgradeRect => new Rect(LockRect.x, LockRect.yMax+32, LockRect.width, LockRect.height);
         // FindLockTarget already filters remote boxes by verified owner.
@@ -354,13 +331,7 @@ namespace IslandSurvival.Player
                     "Не удалось создать резерв";
                 return;
             }
-            if (!CanBuildAt(root.transform.position)) return;
-            if (claim || storages.ContainsKey(root)) { SaveBoxLock(root, BoxLockAction.Upgrade); return; }
-            if (Count(ResourceKind.Metal)<cost) return;
-            Remove(ResourceKind.Metal,cost);
-            data.tier++;
-            GetComponent<HouseBuilder>().SaveBuildings();
-            SaveNow();
+            SaveLocalLock(root, BoxLockAction.Upgrade);
         }
         private float lockNoticeUntil;
         private void DrawLock()

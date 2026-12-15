@@ -453,6 +453,7 @@ namespace IslandSurvival.Player
             BuildingMaterials.Apply(stone,2);
             BuildingMaterials.Apply(metal,3);
             BuildingMaterials.Apply(concrete,4);
+            if (!inventory || inventory.RecoveryBlocked) return;
             if (SandboxNetwork.RequestedMode == 1) StartCoroutine(LoadHostBuildings(inventory, BuildingPath));
             else if (SandboxNetwork.RequestedMode == 2) buildingsReady = true;
             else if (IslandSurvival.UI.LocalSession.Active) StartCoroutine(LoadRemoteBuildings());
@@ -796,13 +797,13 @@ namespace IslandSurvival.Player
         {
             if(!buildingsReady||!remoteReady||remoteBusy||Time.unscaledTime<nextRemoteSave)return;
             nextRemoteSave=Time.unscaledTime+5;
-            SaveBuildings();
-            if(!System.IO.File.Exists(BuildingPath))return;
+            if (!TrySaveBuildings()) return;
             string json=System.IO.File.ReadAllText(BuildingPath);
             if(json!=lastRemotePayload)StartCoroutine(PushRemoteBuildings(json));
         }
         internal IEnumerator LoadHostBuildings(PlayerInventory profile, string path)
         {
+            inventory = profile;
             hostBuildingPath = path;
             return Startup.Run(this, profile, LoadBuildings);
         }
@@ -868,6 +869,33 @@ namespace IslandSurvival.Player
 
 #if UNITY_EDITOR
         private Transform testFoundationParent;
+
+        internal void CheckDoorSave(PlayerInventory profile, string path, System.Action<GameObject, bool> install)
+        {
+            inventory = profile;
+            hostBuildingPath = path;
+            buildingsReady = true;
+            var door = new GameObject("Проверка сохранения двери");
+            try
+            {
+                door.AddComponent<WoodDoor>();
+                install(door, false);
+                placed.Add(new Placed { Kind = Piece.Door, Root = door.transform });
+                install(door, true);
+                string json = System.IO.File.ReadAllText(path);
+                if (!ReadBuildingSnapshot(json, out var saved) || saved.pieces.Count != 1 ||
+                    saved.pieces[0].kind != (int)Piece.Door || saved.pieces[0].lockData?.tier != 1 ||
+                    !saved.pieces[0].lockData.locked || saved.pieces[0].lockData.owner != profile.GetLock(door).owner ||
+                    System.IO.File.ReadAllText(path + ".bak") != json)
+                    throw new System.InvalidOperationException("Замок двери не сохранён в обеих копиях построек");
+            }
+            finally
+            {
+                profile.ForgetLock(door);
+                placed.Clear();
+                DestroyImmediate(door);
+            }
+        }
 
         internal void WithTestFoundations(int count, System.Action check)
         {
@@ -1002,9 +1030,21 @@ namespace IslandSurvival.Player
 
             return true;
         }
-        public void SaveBuildings()
+        internal bool TryCaptureDoor(GameObject root, out string file, out string world)
         {
-            if (!buildingsReady || !Startup.CanWrite) return;
+            file = world = null;
+            if (!root || !CanEdit || !Startup.CanWrite || SandboxNetwork.RequestedMode == 2 ||
+                !placed.Exists(piece => piece.Kind == Piece.Door && piece.Root == root.transform)) return false;
+            file = System.IO.Path.GetFileName(BuildingPath);
+            world = NetworkBuildings();
+            return SandboxNetwork.RequestedMode == 0 || IsValidBuildingSnapshot(world);
+        }
+
+        public void SaveBuildings() => TrySaveBuildings();
+
+        private bool TrySaveBuildings()
+        {
+            if (!buildingsReady || !Startup.CanWrite || !inventory || !inventory.FlushHostPickup()) return false;
             try
             {
                 var data = CaptureBuildings();
@@ -1013,8 +1053,9 @@ namespace IslandSurvival.Player
                 if (System.IO.File.Exists(BuildingPath))
                     System.IO.File.Replace(temp, BuildingPath, BuildingPath + ".bak");
                 else System.IO.File.Move(temp, BuildingPath);
+                return true;
             }
-            catch (System.Exception e) { Debug.LogWarning("Ошибка сохранения построек: " + e.Message); }
+            catch (System.Exception e) { Debug.LogWarning("Ошибка сохранения построек: " + e.Message); return false; }
         }
         private void OnApplicationPause(bool paused) { if (paused) SaveBuildings(); }
         private void OnApplicationQuit() => SaveBuildings();

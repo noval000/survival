@@ -205,7 +205,7 @@ namespace IslandSurvival.Player
             Directory.CreateDirectory(directory);
             try
             {
-                string path = Path.Combine(directory, "player.json");
+                string path = Path.Combine(directory, "sandbox-player-v1.json");
                 collected = JsonUtility.FromJson<SaveData>(JsonUtility.ToJson(collected));
                 collected.kinds[0] = ResourceKind.Wood;
                 collected.counts[0] = 3;
