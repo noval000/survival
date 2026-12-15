@@ -832,9 +832,18 @@ namespace IslandSurvival.Player
                 if (!Enum.IsDefined(typeof(ResourceKind), data.kinds[i]) ||
                     data.counts[i] < 0 || data.counts[i] > Limit(data.kinds[i]))
                     throw new InvalidDataException("Invalid slot");
-                if (data.counts[i] > 0 && IsTool(data.kinds[i]) &&
-                    (data.durability[i] < 1 || data.durability[i] > ItemCatalog.Get(data.kinds[i]).Durability))
-                    throw new InvalidDataException("Invalid durability");
+                int wear = data.durability[i];
+                if (data.counts[i] == 0)
+                {
+                    if (wear != 0) throw new InvalidDataException("Прочность пустого слота должна быть нулевой");
+                }
+                else if (IsTool(data.kinds[i]))
+                {
+                    if (wear < 1 || wear > ItemCatalog.Get(data.kinds[i]).Durability)
+                        throw new InvalidDataException("Invalid durability");
+                }
+                else if (wear != 0)
+                    throw new InvalidDataException("У предмета нет прочности");
             }
             return restoredJobs;
         }
@@ -869,6 +878,21 @@ namespace IslandSurvival.Player
             var badVitals = Valid(); badVitals.hunger = float.NaN; Reject(badVitals, "hunger");
             var highVitals = Valid(); highVitals.health = 101; Reject(highVitals, "health range");
             var badBleeding = Valid(); badBleeding.bleeding = 3.1f; Reject(badBleeding, "bleeding range");
+
+            // Existing v1 saves retain the same slot shape; optional world fields remain optional.
+            var oldV1 = Valid();
+            oldV1.hasPosition = oldV1.hasBag = oldV1.hasVitals = false;
+            oldV1.kinds[0] = ResourceKind.Wood; oldV1.counts[0] = 12;
+            oldV1.kinds[1] = ResourceKind.StoneAxe; oldV1.counts[1] = 1;
+            oldV1.durability[1] = ItemCatalog.Get(ResourceKind.StoneAxe).Durability;
+            _ = new PlayerInventory().ValidateInventory(JsonUtility.FromJson<SaveData>(JsonUtility.ToJson(oldV1)));
+
+            var emptyWithWear = Valid(); emptyWithWear.durability[0] = 1; Reject(emptyWithWear, "empty slot durability");
+            var resourceWithWear = Valid(); resourceWithWear.kinds[0] = ResourceKind.Wood;
+            resourceWithWear.counts[0] = 1; resourceWithWear.durability[0] = 1;
+            Reject(resourceWithWear, "resource durability");
+            var missingToolWear = Valid(); missingToolWear.kinds[0] = ResourceKind.StoneAxe;
+            missingToolWear.counts[0] = 1; Reject(missingToolWear, "missing tool durability");
         }
 #endif
 
