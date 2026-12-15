@@ -1140,7 +1140,8 @@ namespace IslandSurvival.Player
         }
 
         private enum BuildingRetry { Single, Accumulate, Undo, HostConflict, HostRemoval, HostClear,
-                                     RetryAfterClear, CancelAfterClear }
+                                     RetryAfterClear, CancelAfterClear, EditAfterConflict, BuildAfterConflict,
+                                     RemoveAfterConflict }
 
         private void CheckMixedBuildingRoundTrip(BuildingRetry retry)
         {
@@ -1284,7 +1285,11 @@ namespace IslandSurvival.Player
                 }
 
                 var pendingUpdate = retained;
-                bool retryCreation = retry == BuildingRetry.RetryAfterClear || retry == BuildingRetry.CancelAfterClear;
+                bool removeAfterConflict = retry == BuildingRetry.RemoveAfterConflict;
+                bool creationConflict = removeAfterConflict || retry == BuildingRetry.EditAfterConflict ||
+                                        retry == BuildingRetry.BuildAfterConflict;
+                bool retryCreation = creationConflict || retry == BuildingRetry.RetryAfterClear ||
+                                     retry == BuildingRetry.CancelAfterClear;
                 bool hostClears = retry == BuildingRetry.HostClear || retryCreation;
                 bool hostDeletes = retry == BuildingRetry.HostRemoval || hostClears;
                 bool hostChanged = retry == BuildingRetry.HostConflict || hostDeletes;
@@ -1401,14 +1406,70 @@ namespace IslandSurvival.Player
                             pendingUpdate.position = Vector3.left * 9f;
                             expected.pieces.Add(pendingUpdate);
                         }
-                        pendingUpdate.health = 243;
-                        pendingUpdate.decayFraction = .375f;
+                        else if (creationConflict)
+                        {
+                            // Replay a competing creation on the empty host, then resume the offline client.
+                            var winner = JsonUtility.FromJson<PieceState>(JsonUtility.ToJson(pendingUpdate));
+                            winner.health = 241;
+                            winner.decayFraction = .625f;
+                            expected.pieces[0] = winner;
+                            if (winner.health == pendingUpdate.health || Key(winner) != Key(pendingUpdate) ||
+                                !builder.ApplyNetworkBuildings(synchronized) || builder.NetworkBuildings() != synchronized)
+                                throw new System.InvalidOperationException("Не подготовлен конфликт строительства LAN");
+                            var creation = new WorldDelta { upserts = { winner } };
+                            string authoritative = ApplyAndCheckPublication(JsonUtility.ToJson(creation));
+                            if (!builder.ApplyNetworkBuildings(firstCreation) || builder.NetworkBuildings() != firstCreation ||
+                                baseline != synchronized)
+                                throw new System.InvalidOperationException("Потеряна локальная постройка до приёма снимка LAN");
+
+                            captureWorldMessage = connectedCapture;
+                            AcceptBuildingSnapshot(authoritative);
+                            synchronized = authoritative;
+                            for (int tick = 0; tick < 2; tick++)
+                            {
+                                if (baseline != synchronized || builder.NetworkBuildings() != synchronized ||
+                                    !worldReady || MissingInitialState() != 0)
+                                    throw new System.InvalidOperationException("Не принята постройка хоста при конфликте LAN");
+                                SendBuildingChanges(builder.NetworkBuildings());
+                                if (sent != 1)
+                                    throw new System.InvalidOperationException("Повторно отправлена спорная постройка LAN");
+                            }
+
+                            if (removeAfterConflict)
+                            {
+                                pendingUpdate = winner;
+                                removed.Add(Key(winner));
+                                expected.pieces.Clear();
+                            }
+                            else if (retry == BuildingRetry.EditAfterConflict)
+                            {
+                                pendingUpdate = JsonUtility.FromJson<WorldState>(builder.NetworkBuildings()).pieces[0];
+                                expected.pieces[0] = pendingUpdate;
+                            }
+                            else
+                            {
+                                pendingUpdate.position = Vector3.left * 9f;
+                                expected.pieces.Add(pendingUpdate);
+                            }
+                        }
+                        // A health-only edit must preserve the host's fractional decay.
+                        if (retry == BuildingRetry.EditAfterConflict) pendingUpdate.health = 240;
+                        else if (!removeAfterConflict)
+                        {
+                            pendingUpdate.health = 243;
+                            pendingUpdate.decayFraction = .375f;
+                        }
                         if (!builder.ApplyNetworkBuildings(JsonUtility.ToJson(expected)))
                             throw new System.InvalidOperationException("Не применены изменения новой постройки LAN");
                         next = builder.NetworkBuildings();
                         if (next == firstCreation || next == synchronized || baseline != synchronized)
                             throw new System.InvalidOperationException("Неверное состояние перед повтором строительства LAN");
-                        if (retry == BuildingRetry.RetryAfterClear) CheckFailedSend(next);
+                        if (removeAfterConflict)
+                        {
+                            captureWorldMessage = null;
+                            CheckFailedSend(next);
+                        }
+                        else if (retry == BuildingRetry.RetryAfterClear) CheckFailedSend(next);
                     }
                 }
 
@@ -1417,7 +1478,13 @@ namespace IslandSurvival.Player
                 if (sent != 2 || baseline != next)
                     throw new System.InvalidOperationException("Ошибка отправки следующей правки LAN");
                 var followUp = JsonUtility.FromJson<WorldDelta>(payload);
-                if (followUp.removals.Count != (retry == BuildingRetry.Accumulate ? 1 : 0) ||
+                if (removeAfterConflict)
+                {
+                    if (followUp.upserts.Count != 0 || followUp.removals.Count != 1 ||
+                        followUp.removals[0] != Key(pendingUpdate))
+                        throw new System.InvalidOperationException("Ожидалось только удаление спорного фундамента LAN");
+                }
+                else if (followUp.removals.Count != (retry == BuildingRetry.Accumulate ? 1 : 0) ||
                     (retry == BuildingRetry.Accumulate && followUp.removals[0] != Key(added)) ||
                     followUp.upserts.Count != 1 ||
                     JsonUtility.ToJson(followUp.upserts[0]) != JsonUtility.ToJson(pendingUpdate))
@@ -1430,8 +1497,15 @@ namespace IslandSurvival.Player
                 if (!builder.ApplyNetworkBuildings(synchronized) || builder.NetworkBuildings() != synchronized)
                     throw new System.InvalidOperationException("Не восстановлен мир хоста перед повтором LAN");
                 string confirmed = ApplyAndCheckPublication(payload);
+                if (removeAfterConflict)
+                {
+                    // Simulate a delayed snapshot so ignoring the empty confirmation would fail.
+                    AcceptBuildingSnapshot(synchronized);
+                    if (confirmed != next || baseline != synchronized || builder.NetworkBuildings() != synchronized)
+                        throw new System.InvalidOperationException("Не восстановлен спорный фундамент перед подтверждением LAN");
+                }
                 AcceptBuildingSnapshot(confirmed);
-                if (baseline != confirmed || !worldReady)
+                if (baseline != confirmed || !worldReady || MissingInitialState() != 0)
                     throw new System.InvalidOperationException("Не принят снимок хоста после повтора LAN");
                 SendBuildingChanges(builder.NetworkBuildings());
                 if (baseline != confirmed || builder.NetworkBuildings() != confirmed || sent != 2)
