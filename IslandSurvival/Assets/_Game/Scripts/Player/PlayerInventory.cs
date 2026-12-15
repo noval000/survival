@@ -23,6 +23,7 @@ namespace IslandSurvival.Player
         internal System.Func<bool> dropSaveOverride;
         internal System.Func<bool> craftSaveOverride;
         internal System.Func<bool> buildingSaveOverride;
+        internal System.Func<bool> researchSaveOverride;
         private bool PersistBuildingInventory()
         {
             if (buildingSaveOverride != null) return buildingSaveOverride();
@@ -1008,13 +1009,70 @@ namespace IslandSurvival.Player
             const int wood = 50, stone = 25;
             if (Count(ResourceKind.Wood) < wood || Count(ResourceKind.Stone) < stone)
             { inventoryMessage = "Для исследования нужно 50 дерева и 25 камня"; return false; }
+            var oldKinds = (ResourceKind[])kinds.Clone();
+            var oldCounts = (int[])counts.Clone();
+            var oldWear = (int[])durability.Clone();
             Remove(ResourceKind.Wood, wood);
             Remove(ResourceKind.Stone, stone);
             learnedRecipes.Add(recipe.Output);
+            bool saved;
+#if UNITY_EDITOR
+            saved = researchSaveOverride != null ? researchSaveOverride() : SaveNow();
+#else
+            saved = SaveNow();
+#endif
+            if (!saved)
+            {
+                oldKinds.CopyTo(kinds, 0);
+                oldCounts.CopyTo(counts, 0);
+                oldWear.CopyTo(durability, 0);
+                learnedRecipes.Remove(recipe.Output);
+                inventoryMessage = "Не удалось сохранить исследование";
+                return false;
+            }
             inventoryMessage = "Рецепт изучен";
-            SaveNow();
             return true;
         }
+#if UNITY_EDITOR
+        internal void CheckResearchSave()
+        {
+            var oldKinds = (ResourceKind[])kinds.Clone();
+            var oldCounts = (int[])counts.Clone();
+            var oldWear = (int[])durability.Clone();
+            var oldLearned = new List<ResourceKind>(learnedRecipes);
+            var oldStations = new List<GameObject>(researchStations);
+            bool oldOpen = researchOpen;
+            bool oldReady = saveReady;
+            var station = new GameObject("Проверка исследовательского стола");
+            try
+            {
+                System.Array.Clear(kinds, 0, Capacity);
+                System.Array.Clear(counts, 0, Capacity);
+                System.Array.Clear(durability, 0, Capacity);
+                learnedRecipes.Clear(); researchStations.Clear(); researchStations.Add(station);
+                station.transform.position = transform.position;
+                kinds[0] = ResourceKind.Wood; counts[0] = 50;
+                kinds[1] = ResourceKind.Stone; counts[1] = 25;
+                researchOpen = true; saveReady = true;
+                var recipe = RecipeCatalog.Get(ResourceKind.StonePickaxe);
+                researchSaveOverride = () => false;
+                if (Research(recipe) || counts[0] != 50 || counts[1] != 25 || learnedRecipes.Contains(recipe.Output))
+                    throw new System.InvalidOperationException("Отказ записи исследования не откатил материалы и рецепт");
+                researchSaveOverride = () => true;
+                if (!Research(recipe) || counts[0] != 0 || counts[1] != 0 || !learnedRecipes.Contains(recipe.Output))
+                    throw new System.InvalidOperationException("Повтор исследования не сохранил расход и рецепт");
+            }
+            finally
+            {
+                researchSaveOverride = null;
+                oldKinds.CopyTo(kinds, 0); oldCounts.CopyTo(counts, 0); oldWear.CopyTo(durability, 0);
+                learnedRecipes.Clear(); foreach (var kind in oldLearned) learnedRecipes.Add(kind);
+                researchStations.Clear(); researchStations.AddRange(oldStations);
+                researchOpen = oldOpen; saveReady = oldReady;
+                DestroyImmediate(station);
+            }
+        }
+#endif
         private int craftPage;
         private bool craftOpen;
         private Rect CraftToggleRect => new Rect(ToggleRect.xMax + 8, ToggleRect.y, ToggleRect.width, ToggleRect.height);

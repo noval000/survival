@@ -21,6 +21,9 @@ public static class PickupTransactionChecks
         var transactionRoot = new GameObject("Проверка крафта и износа");
         try { transactionRoot.AddComponent<PlayerInventory>().CheckCraftAndWearSave(); }
         finally { Object.DestroyImmediate(transactionRoot); }
+        var researchRoot = new GameObject("Проверка сохранения исследования");
+        try { researchRoot.AddComponent<PlayerInventory>().CheckResearchSave(); }
+        finally { Object.DestroyImmediate(researchRoot); }
         var dropRoot = new GameObject("Проверка сохранения выброса");
         try { dropRoot.AddComponent<PlayerInventory>().CheckDropInventoryCommit(); }
         finally { Object.DestroyImmediate(dropRoot); }
