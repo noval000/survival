@@ -27,6 +27,7 @@ public static class PickupTransactionChecks
         MobileControls.CheckMobileInputValidation();
         MobileControls.CheckSafeAreaLayout();
         GamePause.CheckGraphicsSettings();
+        IslandGrass.CheckGrassStreaming();
         IslandFoodVisuals.CheckInstanceBatches();
         PlayerInventory.CheckProfileWorldValidation();
         PlayerInventory.CheckStoredSlotValidation();

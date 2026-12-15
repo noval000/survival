@@ -7,14 +7,18 @@ namespace IslandSurvival.Player
     public sealed class IslandGrass : MonoBehaviour
     {
         private const int Tile=12;
-        private int Radius=>PlayerPrefs.GetInt("game.graphics",1)==0?1:PlayerPrefs.GetInt("game.graphics",1)==2?4:3;
-        private int Samples=>PlayerPrefs.GetInt("game.graphics",1)==0?100:PlayerPrefs.GetInt("game.graphics",1)==2?340:260;
+        private const int MaxInstancesPerBatch=1023;
+        private static int RadiusForQuality(int quality)=>quality==0?1:quality==2?4:3;
+        private static int SamplesForQuality(int quality)=>quality==0?100:quality==2?340:260;
+        private int Radius=>RadiusForQuality(PlayerPrefs.GetInt("game.graphics",1));
+        private int Samples=>SamplesForQuality(PlayerPrefs.GetInt("game.graphics",1));
         private int lastQuality=-1;
         private readonly Dictionary<Vector2Int,Matrix4x4[]> patches=new Dictionary<Vector2Int,Matrix4x4[]>();
         private readonly List<Vector2Int> remove=new List<Vector2Int>();
         private Mesh mesh;
         private Material material;
         private Terrain terrain;
+        private readonly Matrix4x4[] drawBatch=new Matrix4x4[MaxInstancesPerBatch];
         private Vector2Int last=new Vector2Int(int.MinValue,int.MinValue);
         private void Start()
         {
@@ -48,14 +52,25 @@ namespace IslandSurvival.Player
                 last=center;remove.Clear();
                 foreach(var key in patches.Keys)if(Mathf.Abs(key.x-center.x)>Radius||Mathf.Abs(key.y-center.y)>Radius)remove.Add(key);
                 foreach(var key in remove)patches.Remove(key);
-                for(int z=-Radius;z<=Radius;z++)for(int x=-Radius;x<=Radius;x++)
+                var terrainOrigin=terrain.transform.position;
+                var terrainSize=terrain.terrainData.size;
+                int minX=Mathf.Max(-Radius,Mathf.FloorToInt(terrainOrigin.x/Tile)-center.x);
+                int maxX=Mathf.Min(Radius,Mathf.CeilToInt((terrainOrigin.x+terrainSize.x)/Tile)-1-center.x);
+                int minZ=Mathf.Max(-Radius,Mathf.FloorToInt(terrainOrigin.z/Tile)-center.y);
+                int maxZ=Mathf.Min(Radius,Mathf.CeilToInt((terrainOrigin.z+terrainSize.z)/Tile)-1-center.y);
+                for(int z=minZ;z<=maxZ;z++)for(int x=minX;x<=maxX;x++)
                 {
                     var key=center+new Vector2Int(x,z);
                     if(!patches.ContainsKey(key))patches.Add(key,Generate(key));
                 }
             }
-            foreach(var patch in patches.Values)if(patch.Length>0)
-                Graphics.DrawMeshInstanced(mesh,0,material,patch,patch.Length,null,ShadowCastingMode.Off,false);
+            foreach(var patch in patches.Values)
+                for(int start=0;start<patch.Length;start+=MaxInstancesPerBatch)
+                {
+                    int count=Mathf.Min(MaxInstancesPerBatch,patch.Length-start);
+                    System.Array.Copy(patch,start,drawBatch,0,count);
+                    Graphics.DrawMeshInstanced(mesh,0,material,drawBatch,count,null,ShadowCastingMode.Off,false);
+                }
         }
         private Matrix4x4[] Generate(Vector2Int key)
         {
@@ -75,5 +90,18 @@ namespace IslandSurvival.Player
             return list.ToArray();
         }
         private void OnDestroy(){if(mesh)Destroy(mesh);if(material)Destroy(material);}
+
+#if UNITY_EDITOR
+        internal static int RadiusForQualityCheck(int quality)=>RadiusForQuality(quality);
+        internal static int SamplesForQualityCheck(int quality)=>SamplesForQuality(quality);
+        internal static int BatchCountForCheck(int instances)=>instances<=0?0:(instances+MaxInstancesPerBatch-1)/MaxInstancesPerBatch;
+        public static void CheckGrassStreaming()
+        {
+            if(RadiusForQuality(-1)!=3||RadiusForQuality(0)!=1||RadiusForQuality(1)!=3||RadiusForQuality(2)!=4||RadiusForQuality(3)!=3||
+                SamplesForQuality(0)!=100||SamplesForQuality(1)!=260||SamplesForQuality(2)!=340||
+                BatchCountForCheck(0)!=0||BatchCountForCheck(1)!=1||BatchCountForCheck(1023)!=1||BatchCountForCheck(1024)!=2||BatchCountForCheck(2047)!=3)
+                throw new System.InvalidOperationException("Некорректные лимиты потоковой отрисовки травы");
+        }
+#endif
     }
 }
