@@ -2642,6 +2642,7 @@ namespace IslandSurvival.Player
                     throw new System.InvalidOperationException("Принят слишком большой снимок станций");
                 inventory.CheckStationMerge();
                 inventory.CheckStationSave();
+                inventory.CheckClaimUpkeepSave();
                 inventory.CheckFurnaceSave();
                 inventory.CheckStorageSave();
                 inventory.CheckBoxTransfer();

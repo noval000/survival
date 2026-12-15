@@ -25,6 +25,45 @@ namespace IslandSurvival.Player
         internal System.Func<bool> buildingSaveOverride;
         internal System.Func<bool> researchSaveOverride;
         internal System.Func<StationRecord[], bool> claimSaveOverride;
+        internal System.Func<bool> upkeepSaveOverride;
+        private bool SaveUpkeepState() => upkeepSaveOverride != null ? upkeepSaveOverride() : SaveNow();
+        internal void CheckClaimUpkeepSave()
+        {
+            var oldStocks = new Dictionary<GameObject, ClaimStock>(claimStocks);
+            var oldContainers = new Dictionary<GameObject, StorageData>(claimContainers);
+            var oldCounts = new Dictionary<GameObject, int[]>();
+            foreach (var pair in claimContainers) oldCounts[pair.Key] = (int[])pair.Value.counts.Clone();
+            bool ready = saveReady; int mode = SandboxNetwork.RequestedMode;
+            var core = new GameObject("Проверка содержания сердца");
+            try
+            {
+                SandboxNetwork.RequestedMode = 0; saveReady = true;
+                RegisterClaim(core, "test-owner");
+                var stock = claimContainers[core]; stock.kinds[0] = ResourceKind.Wood; stock.counts[0] = 100;
+                var fraction = claimStocks[core]; fraction.wood = .5f;
+                int writes = 0;
+                upkeepSaveOverride = () => ++writes > 1;
+                var clone = (ResourceKind[])stock.kinds.Clone();
+                var counts = (int[])stock.counts.Clone();
+                ConsumeUpkeep(stock, ResourceKind.Wood, 86400f, ref fraction.wood);
+                if (SaveUpkeepState() || stock.counts[0] != 100 || fraction.wood != .5f)
+                    throw new System.InvalidOperationException("Отказ записи содержания изменил запас/долю");
+                stock.kinds = clone; stock.counts = counts; fraction.wood = .5f;
+                if (!SaveUpkeepState() || stock.counts[0] != 99 || fraction.wood != .5f)
+                    throw new System.InvalidOperationException("Повтор содержания не записал расход");
+            }
+            finally
+            {
+                upkeepSaveOverride = null;
+                foreach (var root in claimCores) if (root && root != core && !oldStocks.ContainsKey(root)) DestroyImmediate(root);
+                claimCores.Remove(core); claimHealth.Remove(core); claimAccess.Remove(core); locks.Remove(core);
+                claimStocks.Clear(); foreach (var pair in oldStocks) claimStocks.Add(pair.Key, pair.Value);
+                claimContainers.Clear(); foreach (var pair in oldContainers) claimContainers.Add(pair.Key, pair.Value);
+                foreach (var pair in oldCounts) if (pair.Key && claimContainers.TryGetValue(pair.Key, out var storage))
+                    System.Array.Copy(pair.Value, storage.counts, pair.Value.Length);
+                saveReady = ready; SandboxNetwork.RequestedMode = mode; DestroyImmediate(core);
+            }
+        }
         private bool SaveClaimState(GameObject removed = null)
         {
             var snapshot = removed ? CaptureStationsWithout(removed) : CaptureStations();
@@ -597,13 +636,44 @@ namespace IslandSurvival.Player
             {
                 if (!pair.Key || !claimContainers.ContainsKey(pair.Key) || !builder.TryCalculateUpkeep(pair.Key.transform.position, out _, out var wood, out var stone, out var metal)) continue;
                 var fraction = claimStocks[pair.Key];
+                var oldWoodFraction = fraction.wood; var oldStoneFraction = fraction.stone; var oldMetalFraction = fraction.metal;
+                var oldKinds = (ResourceKind[])pair.Value.kinds.Clone();
+                var oldCounts = (int[])pair.Value.counts.Clone();
+                var oldDurability = (int[])pair.Value.durability.Clone();
                 bool woodMissing = wood > 0 && ContainerCount(pair.Value, ResourceKind.Wood) == 0;
                 bool stoneMissing = stone > 0 && ContainerCount(pair.Value, ResourceKind.Stone) == 0;
                 ConsumeUpkeep(pair.Value, ResourceKind.Wood, wood, ref fraction.wood);
                 ConsumeUpkeep(pair.Value, ResourceKind.Stone, stone, ref fraction.stone);
                 bool metalMissing = metal > 0 && ContainerCount(pair.Value, ResourceKind.Metal) == 0;
                 ConsumeUpkeep(pair.Value, ResourceKind.Metal, metal, ref fraction.metal);
-                if (woodMissing || stoneMissing || metalMissing) builder.TickClaimDecay(pair.Key.transform.position, woodMissing, stoneMissing, metalMissing, 1f);
+                string beforeWorld = null;
+                if (woodMissing || stoneMissing || metalMissing)
+                    beforeWorld = builder.NetworkBuildings();
+                string stagedWorld = null;
+                if (beforeWorld != null)
+                    stagedWorld = builder.StageClaimDecay(pair.Key.transform.position, woodMissing, stoneMissing, metalMissing, 1f);
+                bool changed = oldWoodFraction != fraction.wood || oldStoneFraction != fraction.stone || oldMetalFraction != fraction.metal ||
+                    !System.Linq.Enumerable.SequenceEqual(oldCounts, pair.Value.counts) || stagedWorld != null;
+                if (!changed) continue;
+                if (!SaveUpkeepState())
+                {
+                    System.Array.Copy(oldKinds, pair.Value.kinds, oldKinds.Length);
+                    System.Array.Copy(oldCounts, pair.Value.counts, oldCounts.Length);
+                    System.Array.Copy(oldDurability, pair.Value.durability, oldDurability.Length);
+                    fraction.wood = oldWoodFraction; fraction.stone = oldStoneFraction; fraction.metal = oldMetalFraction;
+                    if (stagedWorld != null) builder.RestoreClaimDecaySnapshot(beforeWorld);
+                    continue;
+                }
+                if (stagedWorld != null && !builder.ApplyClaimDecaySnapshot(stagedWorld))
+                {
+                    if (!builder.RollbackClaimDecaySnapshot(beforeWorld))
+                        Debug.LogError("Не удалось откатить износ построек после отказа записи");
+                    System.Array.Copy(oldKinds, pair.Value.kinds, oldKinds.Length);
+                    System.Array.Copy(oldCounts, pair.Value.counts, oldCounts.Length);
+                    System.Array.Copy(oldDurability, pair.Value.durability, oldDurability.Length);
+                    fraction.wood = oldWoodFraction; fraction.stone = oldStoneFraction; fraction.metal = oldMetalFraction;
+                    if (!SaveUpkeepState()) Debug.LogError("Не удалось откатить запасы сердца после отказа записи построек");
+                }
             }
         }
         private GameObject FindClaimTarget()

@@ -298,7 +298,7 @@ namespace IslandSurvival.Player
                 if (p.Health == 0) { RemovePiece(p); destroyed = true; }
             }
             if (destroyed) CollapseUnsupported();
-            SaveBuildings();
+            // The caller persists this mutation together with the claim storage.
         }
         private void RemovePiece(Placed p)
         {
@@ -349,6 +349,31 @@ namespace IslandSurvival.Player
             } while (changed);
             inventory.RemoveUnsupportedClaims();
         }
+
+        internal string StageClaimDecay(Vector3 corePosition, bool woodMissing, bool stoneMissing, bool metalMissing, float seconds)
+        {
+            if (SandboxNetwork.RequestedMode != 0 || !CanEdit || !Startup.CanWrite) return null;
+            var before = NetworkBuildings();
+            if (!IsValidBuildingSnapshot(before)) return null;
+            var backup = CaptureBuildings();
+            TickClaimDecay(corePosition, woodMissing, stoneMissing, metalMissing, seconds);
+            var after = NetworkBuildings();
+            if (!IsValidBuildingSnapshot(after)) { RestoreBuildings(backup); return null; }
+            RestoreBuildings(backup);
+            return after;
+        }
+        internal bool RollbackClaimDecaySnapshot(string snapshot)
+        {
+            if (!IsValidBuildingSnapshot(snapshot)) return false;
+            return RestoreClaimDecaySnapshot(snapshot) && TrySaveBuildings();
+        }
+        internal bool ApplyClaimDecaySnapshot(string snapshot)
+        {
+            if (!IsValidBuildingSnapshot(snapshot) || !ApplyNetworkBuildings(snapshot, false)) return false;
+            return TrySaveBuildings();
+        }
+        internal bool RestoreClaimDecaySnapshot(string snapshot) =>
+            IsValidBuildingSnapshot(snapshot) && ApplyNetworkBuildings(snapshot, false);
         // Ordinary tools cannot damage structural pieces. Raid damage is reserved for the future explosive system.
         public bool TryRaidCharge(bool heavy)
         {
