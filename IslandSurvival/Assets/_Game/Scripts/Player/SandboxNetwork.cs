@@ -1002,11 +1002,29 @@ namespace IslandSurvival.Player
                     !float.IsFinite(piece.decayFraction)) return;
                 string key = Key(piece);
                 if (!changed.Add(key)) return;
+                if (state.TryGetValue(key, out var current))
+                    PreserveHostDoorState(current, piece);
                 state[key] = piece;
             }
             if (state.Count > HouseBuilder.MaxNetworkBuildings) return;
             var merged = new WorldState { pieces = new List<PieceState>(state.Values) };
             if (builder.ApplyNetworkBuildings(JsonUtility.ToJson(merged))) publish();
+        }
+
+        private static void PreserveHostDoorState(PieceState current, PieceState incoming)
+        {
+            // Door locks are profile-owned host state. A guest's building snapshot may
+            // contain an older copy, so accept structural changes while retaining the
+            // host's current lock and door position for the same door key.
+            const int doorKind = 3;
+            if (current == null || incoming == null || current.kind != doorKind || incoming.kind != doorKind) return;
+            incoming.lockData = current.lockData == null ? null : new PlayerInventory.LockData
+            {
+                owner = current.lockData.owner,
+                tier = current.lockData.tier,
+                locked = current.lockData.locked
+            };
+            incoming.open = current.open;
         }
         private void TickWorld()
         {
@@ -2122,6 +2140,7 @@ namespace IslandSurvival.Player
 
         private static void CheckBuildingSync(GameObject root, HouseBuilder houses)
         {
+            CheckHostDoorStateMerge();
             int previousMode = RequestedMode;
             var client = root.AddComponent<SandboxNetwork>();
             try
@@ -2186,6 +2205,32 @@ namespace IslandSurvival.Player
                 RequestedMode = previousMode;
                 DestroyImmediate(client);
             }
+        }
+
+        private static void CheckHostDoorStateMerge()
+        {
+            var host = new PieceState
+            {
+                kind = 3, open = true,
+                lockData = new PlayerInventory.LockData { owner = "host-player", tier = 2, locked = false }
+            };
+            var guest = new PieceState
+            {
+                kind = 3, health = 200, open = false,
+                lockData = new PlayerInventory.LockData { owner = "stale-owner", tier = 1, locked = true }
+            };
+            PreserveHostDoorState(host, guest);
+            if (guest.health != 200 || !guest.open || guest.lockData == null ||
+                guest.lockData.owner != "host-player" || guest.lockData.tier != 2 || guest.lockData.locked)
+                throw new System.InvalidOperationException("Гостевая дельта изменила замок двери хоста");
+            host.lockData = null;
+            guest.lockData = new PlayerInventory.LockData { owner = "stale-owner" };
+            PreserveHostDoorState(host, guest);
+            if (guest.lockData != null) throw new System.InvalidOperationException("Гостевая дельта восстановила отсутствующий замок двери");
+            var foundation = new PieceState { kind = 0, open = false };
+            var incoming = new PieceState { kind = 0, open = true };
+            PreserveHostDoorState(foundation, incoming);
+            if (!incoming.open) throw new System.InvalidOperationException("Изменено несвязанное состояние постройки");
         }
 
         private static void CheckResourceSync(GameObject root, ResourcePersistence store)
