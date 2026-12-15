@@ -33,6 +33,9 @@ public static class PickupTransactionChecks
         var claimRoot = new GameObject("Проверка сохранения сердца дома");
         try { claimRoot.AddComponent<PlayerInventory>().CheckClaimDamageSave(); }
         finally { Object.DestroyImmediate(claimRoot); }
+        var unsupportedClaimRoot = new GameObject("Проверка удаления неподдерживаемого сердца");
+        try { unsupportedClaimRoot.AddComponent<PlayerInventory>().CheckUnsupportedClaimSave(); }
+        finally { Object.DestroyImmediate(unsupportedClaimRoot); }
         PlayerInventory.CheckPickupRecovery();
         PlayerInventory.CheckLocalHostRecovery();
         DropPersistence.CheckLocalHostCounts();

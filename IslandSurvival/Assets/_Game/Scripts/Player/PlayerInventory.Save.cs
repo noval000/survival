@@ -486,6 +486,23 @@ namespace IslandSurvival.Player
                 Filter(claimHealth, removed), Filter(claimAccess, removed), Filter(claimStocks, removed),
                 Filter(claimContainers, removed), storages, root => root == removed ? null : GetLock(root));
 
+        private StationRecord[] CaptureStationsWithoutClaims(ISet<GameObject> removed)
+        {
+            var retained = claimCores.FindAll(core => core && !removed.Contains(core));
+            var health = new Dictionary<GameObject, int>(claimHealth);
+            var access = new Dictionary<GameObject, ClaimAccess>(claimAccess);
+            var stocks = new Dictionary<GameObject, ClaimStock>(claimStocks);
+            var containers = new Dictionary<GameObject, StorageData>(claimContainers);
+            var filteredLocks = new Dictionary<GameObject, LockData>(locks);
+            foreach (var core in removed)
+            {
+                health.Remove(core); access.Remove(core); stocks.Remove(core); containers.Remove(core); filteredLocks.Remove(core);
+            }
+            return CaptureStations(researchStations, forgeStations, furnaceStates, retained,
+                health, access, stocks, containers, storages,
+                root => filteredLocks.TryGetValue(root, out var data) ? data : null);
+        }
+
 #if UNITY_EDITOR
         internal static bool CheckStationRemovalSnapshot(StationRecord[] records, GameObject removed)
         {

@@ -133,6 +133,51 @@ namespace IslandSurvival.Player
                 saveReady = ready; SandboxNetwork.RequestedMode = mode;
             }
         }
+        internal void CheckUnsupportedClaimSave()
+        {
+            var oldCores = new List<GameObject>(claimCores);
+            var oldHealth = new Dictionary<GameObject, int>(claimHealth);
+            var oldAccess = new Dictionary<GameObject, ClaimAccess>(claimAccess);
+            var oldStocks = new Dictionary<GameObject, ClaimStock>(claimStocks);
+            var oldContainers = new Dictionary<GameObject, StorageData>(claimContainers);
+            var oldLocks = new Dictionary<GameObject, LockData>(locks);
+            bool ready = saveReady; int mode = SandboxNetwork.RequestedMode;
+            var core = new GameObject("Проверка неподдерживаемого сердца");
+            var builder = gameObject.AddComponent<HouseBuilder>();
+            try
+            {
+                SandboxNetwork.RequestedMode = 0; saveReady = true;
+                RegisterClaim(core, "test-owner");
+                var storage = claimContainers[core]; storage.kinds[0] = ResourceKind.Wood; storage.counts[0] = 3;
+                int writes = 0;
+                claimSaveOverride = snapshot =>
+                {
+                    writes++;
+                    return snapshot.Length == 0 && CheckStationRemovalSnapshot(snapshot, core) && writes > 1;
+                };
+                RemoveUnsupportedClaims();
+                if (writes != 1 || !claimCores.Contains(core) || !core.activeSelf || storage.counts[0] != 3 ||
+                    Object.FindObjectsByType<DroppedItem>(FindObjectsSortMode.None).Length != 0)
+                    throw new System.InvalidOperationException("Отказ записи удалил неподдерживаемое сердце или его содержимое");
+                RemoveUnsupportedClaims();
+                if (writes != 2 || claimCores.Contains(core) || core.activeSelf || storage.counts[0] != 0)
+                    throw new System.InvalidOperationException("Повтор записи не удалил неподдерживаемое сердце после фиксации снимка");
+            }
+            finally
+            {
+                claimSaveOverride = null;
+                foreach (var root in claimCores) if (root && !oldCores.Contains(root)) DestroyImmediate(root);
+                if (core) DestroyImmediate(core);
+                claimCores.Clear(); claimCores.AddRange(oldCores);
+                claimHealth.Clear(); foreach (var pair in oldHealth) claimHealth.Add(pair.Key, pair.Value);
+                claimAccess.Clear(); foreach (var pair in oldAccess) claimAccess.Add(pair.Key, pair.Value);
+                claimStocks.Clear(); foreach (var pair in oldStocks) claimStocks.Add(pair.Key, pair.Value);
+                claimContainers.Clear(); foreach (var pair in oldContainers) claimContainers.Add(pair.Key, pair.Value);
+                locks.Clear(); foreach (var pair in oldLocks) locks.Add(pair.Key, pair.Value);
+                if (builder) DestroyImmediate(builder);
+                saveReady = ready; SandboxNetwork.RequestedMode = mode;
+            }
+        }
         private bool PersistBuildingInventory()
         {
             if (buildingSaveOverride != null) return buildingSaveOverride();
@@ -787,13 +832,17 @@ namespace IslandSurvival.Player
         public void RemoveUnsupportedClaims()
         {
             var builder = GetComponent<HouseBuilder>();
-            if (!builder) return;
-            for (int i = claimCores.Count - 1; i >= 0; i--)
-            {
-                var core = claimCores[i];
-                if (core && !builder.TryGetClaimFoundation(core.transform.position, out _)) RemoveClaim(core);
-            }
-            SaveNow();
+            if (!builder || !saveReady || (SandboxNetwork.RequestedMode == 1 &&
+                (!GetComponent<SandboxNetwork>() || !GetComponent<SandboxNetwork>().IsAdmittedHost))) return;
+            var unsupported = new HashSet<GameObject>();
+            foreach (var core in claimCores)
+                if (core && !builder.TryGetClaimFoundation(core.transform.position, out _)) unsupported.Add(core);
+            if (unsupported.Count == 0) return;
+            if (SandboxNetwork.RequestedMode == 2) return;
+            var snapshot = CaptureStationsWithoutClaims(unsupported);
+            bool saved = claimSaveOverride != null ? claimSaveOverride(snapshot) : SaveNow(null, snapshot);
+            if (!saved) return;
+            foreach (var core in unsupported) RemoveClaim(core);
         }
         private void DrawClaimStatus()
         {
