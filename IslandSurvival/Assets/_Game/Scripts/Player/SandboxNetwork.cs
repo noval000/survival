@@ -171,6 +171,14 @@ namespace IslandSurvival.Player
         private readonly Dictionary<ulong,Vector3> peerPositions=new();
         private readonly Dictionary<ulong,Quaternion> peerRotations=new();
         private readonly Dictionary<ulong,float> peerHealth=new();
+        private readonly Dictionary<ulong, ulong> doorDestroySequences = new();
+        private readonly Dictionary<ulong, string> doorDestroyKeys = new();
+        private readonly Dictionary<ulong, MessageBudget> doorDestroyBudgets = new();
+        private readonly HashSet<string> demolishedDoorKeys = new();
+        private ulong nextDoorDestroySequence;
+        private ulong pendingDoorDestroySequence;
+        private string pendingDoorDestroyKey;
+        private float nextDoorDestroyRetry;
         private float LocalHealth=>GetComponent<SurvivalVitals>() is SurvivalVitals v?Mathf.Clamp(v.Health,0,100):100;
         private void SmoothPeers()
         {
@@ -199,6 +207,9 @@ namespace IslandSurvival.Player
             placementJournals.Remove(id);
             claimLockJournals.Remove(id);
             lockJournals.Remove(id);
+            doorDestroySequences.Remove(id);
+            doorDestroyKeys.Remove(id);
+            doorDestroyBudgets.Remove(id);
             pickupBudgets.Remove(id);
             initialSyncDeadlines.Remove(id);
             peers.Remove(id);peerPositions.Remove(id);peerRotations.Remove(id);peerHealth.Remove(id);nextMelee.Remove(id);
@@ -996,6 +1007,116 @@ namespace IslandSurvival.Player
             catch (System.Exception e) { Debug.LogWarning("LAN: ошибка изменений построек " + e.Message); }
         }
 
+        internal bool RequestDoorDemolition(string key)
+        {
+            if (RequestedMode != 2 || !InitialSyncReady || !net || net.IsServer ||
+                string.IsNullOrEmpty(key) || key.Length > 128 || pendingDoorDestroySequence != 0)
+                return false;
+            nextDoorDestroySequence++;
+            if (nextDoorDestroySequence == 0) nextDoorDestroySequence++;
+            pendingDoorDestroySequence = nextDoorDestroySequence;
+            pendingDoorDestroyKey = key;
+            nextDoorDestroyRetry = 0;
+            TickDoorDemolition();
+            return true;
+        }
+
+        private void TickDoorDemolition()
+        {
+            if (pendingDoorDestroySequence == 0 || !registered || !net || net.IsServer ||
+                !net.IsConnectedClient || Time.unscaledTime < nextDoorDestroyRetry) return;
+            nextDoorDestroyRetry = Time.unscaledTime + 1f;
+            using var writer = new FastBufferWriter(320, Allocator.Temp);
+            writer.WriteValueSafe(pendingDoorDestroySequence);
+            writer.WriteValueSafe(pendingDoorDestroyKey);
+            net.CustomMessagingManager.SendNamedMessage("sandbox.doorDestroy1", NetworkManager.ServerClientId,
+                writer, NetworkDelivery.ReliableSequenced);
+        }
+
+        private void ReceiveDoorDemolition(ulong sender, FastBufferReader reader)
+        {
+            if (!IsWorldChangeSender(sender) || !builder || !worldReady ||
+                !verifiedOwners.TryGetValue(sender, out var identity) ||
+                !peerPositions.TryGetValue(sender, out var actorPosition) ||
+                !SpendToken(doorDestroyBudgets, sender, Time.unscaledTimeAsDouble, 3, 1)) return;
+            ulong sequence;
+            string key;
+            try
+            {
+                int remaining = reader.Length - reader.Position;
+                if (remaining < sizeof(ulong) + sizeof(uint) || remaining > sizeof(ulong) + sizeof(uint) + 128 * sizeof(char)) return;
+                reader.ReadValueSafe(out sequence);
+                reader.ReadValueSafe(out key);
+                if (reader.Position != reader.Length || sequence == 0 || string.IsNullOrEmpty(key) || key.Length > 128) return;
+            }
+            catch { return; }
+
+            if (doorDestroySequences.TryGetValue(sender, out ulong previous))
+            {
+                if (sequence == previous && doorDestroyKeys.TryGetValue(sender, out var previousKey) && previousKey == key)
+                {
+                    SendDoorDemolitionResult(sender, sequence, builder.NetworkBuildings());
+                    return;
+                }
+                if (sequence <= previous)
+                {
+                    SendDoorDemolitionResult(sender, sequence, builder.NetworkBuildings());
+                    return;
+                }
+            }
+
+            doorDestroySequences[sender] = sequence;
+            doorDestroyKeys[sender] = key;
+            bool demolished = builder.TryDemolishDoor(key, identity, actorPosition, out var snapshot);
+            if (!demolished)
+                snapshot = builder.NetworkBuildings();
+            else demolishedDoorKeys.Add(key);
+            SendDoorDemolitionResult(sender, sequence, snapshot);
+            if (snapshot != null && snapshot != baseline) PublishWorld(snapshot);
+        }
+
+        internal void RecordHostDoorPlacement(Vector3 position, int rotation)
+        {
+            if (RequestedMode == 1)
+                demolishedDoorKeys.Remove(BuildingKey(3, rotation, position));
+        }
+
+        internal void RecordHostDoorDemolition(Vector3 position, int rotation)
+        {
+            if (RequestedMode == 1)
+                demolishedDoorKeys.Add(BuildingKey(3, rotation, position));
+        }
+
+        private void SendDoorDemolitionResult(ulong target, ulong sequence, string snapshot)
+        {
+            if (!FitsWorldMessage(snapshot)) return;
+            using var writer = new FastBufferWriter(snapshot.Length * 2 + 32, Allocator.Temp);
+            writer.WriteValueSafe(sequence);
+            writer.WriteValueSafe(snapshot);
+            net.CustomMessagingManager.SendNamedMessage("sandbox.doorDestroyResult1", target, writer,
+                NetworkDelivery.ReliableFragmentedSequenced);
+        }
+
+        private void ReceiveDoorDemolitionResult(ulong sender, FastBufferReader reader)
+        {
+            if (net.IsServer || sender != NetworkManager.ServerClientId || pendingDoorDestroySequence == 0) return;
+            try
+            {
+                if (reader.Length - reader.Position < sizeof(ulong) + sizeof(uint)) return;
+                reader.ReadValueSafe(out ulong sequence);
+                reader.ReadValueSafe(out string snapshot);
+                if (reader.Position != reader.Length || sequence != pendingDoorDestroySequence ||
+                    !builder || !HouseBuilder.IsValidBuildingSnapshot(snapshot) ||
+                    !builder.ApplyNetworkBuildings(snapshot)) return;
+                baseline = builder.NetworkBuildings();
+                worldReady = baseline != null;
+                pendingDoorDestroySequence = 0;
+                pendingDoorDestroyKey = null;
+                nextDoorDestroyRetry = 0;
+            }
+            catch (System.Exception e) { Debug.LogWarning("LAN: ошибка результата разрушения двери " + e.Message); }
+        }
+
         private void AcceptBuildingDelta(string json, System.Action publish)
         {
             if (!FitsWorldMessage(json)) return;
@@ -1019,6 +1140,11 @@ namespace IslandSurvival.Player
                     !float.IsFinite(piece.decayFraction)) return;
                 string key = Key(piece);
                 if (!changed.Add(key)) return;
+                if (piece.kind == 3 && demolishedDoorKeys.Contains(key))
+                {
+                    SendWorld("sandbox.world", sender, builder.NetworkBuildings());
+                    return;
+                }
                 if (state.TryGetValue(key, out var current))
                     PreserveHostDoorState(current, piece);
                 state[key] = piece;
@@ -2557,6 +2683,8 @@ namespace IslandSurvival.Player
                 Register("sandbox.pose",Receive);
                 Register("sandbox.world",ReceiveWorld);
                 Register("sandbox.delta",ReceiveDelta);
+                Register("sandbox.doorDestroy1",ReceiveDoorDemolition);
+                Register("sandbox.doorDestroyResult1",ReceiveDoorDemolitionResult);
                 Register("sandbox.resources",ReceiveResources);
                 Register("sandbox.resourceChanges",ReceiveResourceChanges);
                 Register("sandbox.drops",ReceiveDrops);
@@ -2721,6 +2849,7 @@ namespace IslandSurvival.Player
             }
             SmoothPeers();
             TickReconnect();
+            TickDoorDemolition();
             if(!registered||!net||!net.IsConnectedClient||Time.unscaledTime<next)return;
             next=Time.unscaledTime+PoseInterval;
             TickWorld();

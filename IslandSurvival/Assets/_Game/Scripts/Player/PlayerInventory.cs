@@ -73,7 +73,7 @@ namespace IslandSurvival.Player
             return access.authorized != null && System.Array.IndexOf(access.authorized, player) >= 0;
         }
         public bool CanBuildAt(Vector3 point) => CanBuildAt(point, ClaimPlayer);
-        private bool CanBuildAt(Vector3 point, string player)
+        internal bool CanBuildAt(Vector3 point, string player)
         {
             var builder = GetComponent<HouseBuilder>();
             if (!builder) return false;

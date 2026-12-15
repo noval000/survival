@@ -170,6 +170,15 @@ namespace IslandSurvival.Player
                 if (demolitionTarget != p || Time.unscaledTime > demolitionUntil)
                 { demolitionTarget = p; demolitionUntil = Time.unscaledTime + 3f; return; }
                 demolitionTarget = null;
+                if (SandboxNetwork.RequestedMode == 1 && p.Kind == Piece.Door)
+                    GetComponent<SandboxNetwork>()?.RecordHostDoorDemolition(p.Position, p.Rotation);
+                if (SandboxNetwork.RequestedMode == 2 && p.Kind == Piece.Door)
+                {
+                    var network = GetComponent<SandboxNetwork>();
+                    if (network) network.RequestDoorDemolition(
+                        SandboxNetwork.BuildingKey((int)p.Kind, p.Rotation, p.Position));
+                    return;
+                }
                 RemovePiece(p);
                 CollapseUnsupported();
             }
@@ -640,6 +649,8 @@ namespace IslandSurvival.Player
             root.transform.SetPositionAndRotation(preview.transform.position,preview.transform.rotation);
             var piece = new Placed { Kind=(Piece)selected, Position=root.transform.position, Rotation=Mathf.RoundToInt(root.transform.eulerAngles.y/90)%4, Root=root.transform, Tier=0, Health=50 };
             placed.Add(piece);
+            if (piece.Kind == Piece.Door && SandboxNetwork.RequestedMode == 1)
+                GetComponent<SandboxNetwork>()?.RecordHostDoorPlacement(piece.Position, piece.Rotation);
             ApplyTier(piece);
             valid=false;
             SaveBuildings();
@@ -990,14 +1001,44 @@ namespace IslandSurvival.Player
             return data;
         }
         public string NetworkBuildings() => buildingsReady ? JsonUtility.ToJson(CaptureBuildings()) : null;
-        public bool ApplyNetworkBuildings(string json)
+        public bool ApplyNetworkBuildings(string json, bool persistHost = true)
         {
             if (!buildingsReady || !ReadBuildingSnapshot(json, out var data)) return false;
             if (data.pieces.Count > 0 && !inventory) return false;
             foreach (var piece in placed.ToArray()) RemovePiece(piece);
             foreach (var record in data.pieces) CreateBuilding(record, false);
-            if (SandboxNetwork.RequestedMode == 1) SaveBuildings();
+            if (persistHost && SandboxNetwork.RequestedMode == 1) SaveBuildings();
             return true;
+        }
+
+        internal bool TryDemolishDoor(string key, string identity, Vector3 actorPosition, out string snapshot)
+        {
+            snapshot = NetworkBuildings();
+            if (SandboxNetwork.RequestedMode != 1 || !buildingsReady || !inventory ||
+                string.IsNullOrWhiteSpace(identity) || !float.IsFinite(actorPosition.sqrMagnitude) ||
+                !IsValidBuildingSnapshot(snapshot)) return false;
+
+            Placed target = null;
+            foreach (var piece in placed)
+                if (piece.Kind == Piece.Door && piece.Root &&
+                    SandboxNetwork.BuildingKey((int)piece.Kind, piece.Rotation, piece.Position) == key)
+                { target = piece; break; }
+            if (target == null || (actorPosition - target.Position).sqrMagnitude > 16f ||
+                !inventory.CanBuildAt(target.Position, identity)) return false;
+
+            RemovePiece(target);
+            CollapseUnsupported();
+            var updated = NetworkBuildings();
+            if (IsValidBuildingSnapshot(updated) && TrySaveBuildings())
+            {
+                snapshot = updated;
+                return true;
+            }
+
+            // Restore the exact previous world if the durable write failed.
+            if (!ApplyNetworkBuildings(snapshot, false))
+                Debug.LogError("LAN: не удалось откатить дверь после отказа сохранения построек");
+            return false;
         }
 
         internal const int MaxNetworkBuildings = 2000;
