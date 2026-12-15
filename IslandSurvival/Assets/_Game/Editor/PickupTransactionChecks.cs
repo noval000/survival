@@ -30,6 +30,7 @@ public static class PickupTransactionChecks
         MobileControls.CheckMobileInputValidation();
         MobileControls.CheckSafeAreaLayout();
         GamePause.CheckGraphicsSettings();
+        CheckRaidDistanceCalculation();
         var researchUiRoot = new GameObject("Проверка safe area исследований и крафта");
         try { researchUiRoot.AddComponent<PlayerInventory>().CheckResearchUiSafeArea(); }
         finally { Object.DestroyImmediate(researchUiRoot); }
@@ -139,6 +140,28 @@ public static class PickupTransactionChecks
         {
             Object.DestroyImmediate(item.gameObject);
         }
+    }
+
+    private static void CheckRaidDistanceCalculation()
+    {
+        var root = new GameObject("Проверка дистанции взрывного урона");
+        var first = root.AddComponent<BoxCollider>();
+        first.center = Vector3.zero;
+        first.size = Vector3.one;
+        var child = new GameObject("Отключённый коллайдер");
+        child.transform.SetParent(root.transform, false);
+        var disabled = child.AddComponent<BoxCollider>();
+        disabled.enabled = false;
+        try
+        {
+            var colliders = root.GetComponentsInChildren<Collider>();
+            float distance = HouseBuilder.ClosestColliderDistanceForCheck(colliders, new Vector3(2f, 0f, 0f));
+            Check(Mathf.Abs(distance - 1.5f) < .001f,
+                "Взрывная дистанция должна учитывать ближайшую точку включенного коллайдера");
+            Check(float.IsPositiveInfinity(HouseBuilder.ClosestColliderDistanceForCheck(new Collider[0], Vector3.zero)),
+                "При отсутствии включенных коллайдеров дистанция должна остаться бесконечной");
+        }
+        finally { Object.DestroyImmediate(root); }
     }
 
     private static void CheckPlayerComponentSetup()

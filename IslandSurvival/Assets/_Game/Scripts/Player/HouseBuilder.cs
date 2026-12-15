@@ -352,6 +352,22 @@ namespace IslandSurvival.Player
             inventory.RemoveUnsupportedClaims();
         }
 
+        private static float ClosestColliderDistance(Collider[] colliders, Vector3 center)
+        {
+            float distance = float.PositiveInfinity;
+            if (colliders == null) return distance;
+            for (int i = 0; i < colliders.Length; i++)
+            {
+                var collider = colliders[i];
+                if (collider && collider.enabled)
+                    distance = Mathf.Min(distance, Vector3.Distance(center, collider.ClosestPoint(center)));
+            }
+            return distance;
+        }
+
+        internal static float ClosestColliderDistanceForCheck(Collider[] colliders, Vector3 center) =>
+            ClosestColliderDistance(colliders, center);
+
         internal string StageClaimDecay(Vector3 corePosition, bool woodMissing, bool stoneMissing, bool metalMissing, float seconds)
         {
             if (SandboxNetwork.RequestedMode != 0 || !CanEdit || !Startup.CanWrite) return null;
@@ -407,12 +423,11 @@ namespace IslandSurvival.Player
             float radius=heavy?3f:2f;
             int damage=heavy?650:180;
             bool destroyed=false;
-            foreach(var p in placed.ToArray())
+            for (int i = placed.Count - 1; i >= 0; i--)
             {
+                var p = placed[i];
                 if(!p.Root)continue;
-                float distance=float.PositiveInfinity;
-                foreach(var collider in p.Root.GetComponentsInChildren<Collider>())
-                    if(collider.enabled)distance=Mathf.Min(distance,Vector3.Distance(center,collider.ClosestPoint(center)));
+                float distance=ClosestColliderDistance(p.Root.GetComponentsInChildren<Collider>(), center);
                 if(distance>=radius)continue;
                 p.Health=Mathf.Max(0,p.Health-Mathf.CeilToInt(damage*(1-distance/radius)));
                 if(p.Health==0){RemovePiece(p);destroyed=true;}
