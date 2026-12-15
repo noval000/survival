@@ -242,6 +242,7 @@ namespace IslandSurvival.Player
             float oldRemaining = craftRemaining;
             bool oldBlocked = outputBlocked;
             bool oldReady = saveReady;
+            int previousMode = SandboxNetwork.RequestedMode;
             try
             {
                 System.Array.Clear(kinds, 0, kinds.Length); System.Array.Clear(counts, 0, counts.Length);
@@ -282,6 +283,17 @@ namespace IslandSurvival.Player
                 craftSaveOverride = () => true; counts[1] = 1; kinds[1] = ResourceKind.StoneAxe; durability[1] = 2; WearTool();
                 if (counts[1] != 0 || durability[1] != 0)
                     throw new System.InvalidOperationException("Износ не сломал и не сохранил инструмент");
+
+                SandboxNetwork.RequestedMode = 2;
+                System.Array.Clear(kinds, 0, kinds.Length); System.Array.Clear(counts, 0, counts.Length);
+                System.Array.Clear(durability, 0, durability.Length);
+                craftSaveOverride = () => false;
+                if (Craft(ResourceKind.StoneAxe) || System.Array.Exists(counts, n => n > 0) ||
+                    System.Array.Exists(kinds, k => k != ResourceKind.Wood))
+                    throw new System.InvalidOperationException("Отказ сохранения LAN-крафта оставил предмет в инвентаре");
+                writes = 0; craftSaveOverride = () => { writes++; return true; };
+                if (!Craft(ResourceKind.StoneAxe) || writes != 1 || Count(ResourceKind.StoneAxe) != 1)
+                    throw new System.InvalidOperationException("Повтор LAN-крафта не сохранил один предмет");
             }
             finally
             {
@@ -290,6 +302,7 @@ namespace IslandSurvival.Player
                 jobs.Clear(); foreach (var job in oldJobs) jobs.Enqueue(job);
                 learnedRecipes.Clear(); foreach (var kind in oldLearned) learnedRecipes.Add(kind);
                 selected = oldSelected; craftRemaining = oldRemaining; outputBlocked = oldBlocked; saveReady = oldReady;
+                SandboxNetwork.RequestedMode = previousMode;
             }
         }
 #endif
@@ -1497,7 +1510,19 @@ namespace IslandSurvival.Player
         public bool Craft(ResourceKind kind)
         {
             var recipe = RecipeCatalog.Get(kind);
-            if(SandboxNetwork.RequestedMode!=0){if(!saveReady||recipe==null||FreeFor(kind)<1)return false;Add(kind,1);SaveNow();return true;}
+            if(SandboxNetwork.RequestedMode!=0)
+            {
+                if (!saveReady || recipe == null || FreeFor(kind) < 1) return false;
+                var oldKinds = (ResourceKind[])kinds.Clone();
+                var oldCounts = (int[])counts.Clone();
+                var oldWear = (int[])durability.Clone();
+                if (Add(kind, 1) != 1 || !PersistInventory())
+                {
+                    oldKinds.CopyTo(kinds, 0); oldCounts.CopyTo(counts, 0); oldWear.CopyTo(durability, 0);
+                    return false;
+                }
+                return true;
+            }
             if (recipe == null || !IsLearned(recipe) || (recipe.Station == CraftStation.Forge && !CanUseForge)) return false;
             int wood = recipe.Wood, stone = recipe.Stone;
             if (jobs.Count >= QueueLimit || Count(ResourceKind.Wood) < wood || Count(ResourceKind.Stone) < stone || Count(ResourceKind.Metal) < recipe.Metal) return false;
