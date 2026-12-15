@@ -12,6 +12,8 @@ namespace IslandSurvival.Player
             public Renderer[] renderers;
             public LODGroup lod;
             public Bounds bounds;
+            public bool[] authoredRendererState;
+            public bool authoredLodState;
         }
         private const float RefreshInterval = .25f;
         private const int ObjectsPerFrame = 128;
@@ -47,7 +49,18 @@ namespace IslandSurvival.Player
             if (renderers.Length > 0)
             {
                 var lod = root.GetComponent<LODGroup>();
-                groups.Add(new VisualGroup { root = root, renderers = renderers, lod = lod, bounds = lod ? lod.bounds : renderers[0].bounds });
+                var authoredRendererState = new bool[renderers.Length];
+                for (int i = 0; i < renderers.Length; i++)
+                    authoredRendererState[i] = renderers[i] && renderers[i].enabled;
+                groups.Add(new VisualGroup
+                {
+                    root = root,
+                    renderers = renderers,
+                    lod = lod,
+                    bounds = lod ? lod.bounds : renderers[0].bounds,
+                    authoredRendererState = authoredRendererState,
+                    authoredLodState = !lod || lod.enabled
+                });
                 visibility.Add(true);
             }
         }
@@ -90,7 +103,7 @@ namespace IslandSurvival.Player
                 if (visibility[index] != visible)
                 {
                     if (group.lod) group.lod.enabled = visible;
-                    else SetGroup(group.renderers, visible);
+                    else SetGroup(group.renderers, group.authoredRendererState, visible);
                     visibility[index] = visible;
                 }
             }
@@ -120,6 +133,8 @@ namespace IslandSurvival.Player
         {
             int previousCount = groups.Count;
             int last = groups.Count - 1;
+            if (groups[index].root && groups[index].root.activeInHierarchy)
+                RestoreAuthoredState(groups[index]);
             groups[index] = groups[last];
             groups.RemoveAt(last);
             visibility[index] = visibility[last];
@@ -130,10 +145,23 @@ namespace IslandSurvival.Player
             if (cleanupCursor >= previousCount - 1) cleanupCursor = 0;
         }
 
-        private static void SetGroup(Renderer[] renderers, bool visible)
+        private static void SetGroup(Renderer[] renderers, bool[] authoredState, bool visible)
         {
             for (int i = 0; i < renderers.Length; i++)
-                if (renderers[i] && renderers[i].enabled != visible) renderers[i].enabled = visible;
+            {
+                if (!renderers[i]) continue;
+                bool enabled = visible && authoredState[i];
+                if (renderers[i].enabled != enabled) renderers[i].enabled = enabled;
+            }
+        }
+
+        private static void RestoreAuthoredState(VisualGroup group)
+        {
+            if (group == null) return;
+            if (group.lod)
+                group.lod.enabled = group.authoredLodState;
+            else
+                SetGroup(group.renderers, group.authoredRendererState, true);
         }
 
         private static bool IsBoundsWithinRange(Bounds bounds, Vector3 position, float range)
@@ -207,12 +235,50 @@ namespace IslandSurvival.Player
                     throw new System.InvalidOperationException("Повторная регистрация объекта создала повтор реестра");
                 if (root.GetComponent<Collider>() == null || !root.GetComponent<Renderer>().enabled)
                     throw new System.InvalidOperationException("Регистрация видимости изменила игровые компоненты");
+                root.GetComponent<Renderer>().enabled = false;
                 root.SetActive(false);
                 registry.CleanupInactiveGroupsForCheck();
-                if (registry.RegisteredCountForCheck != 0)
+                if (registry.RegisteredCountForCheck != 0 || root.GetComponent<Renderer>().enabled)
                     throw new System.InvalidOperationException("Неактивный корень должен освобождать ссылки реестра видимости");
                 root.SetActive(true);
                 registry.Register(root);
+                if (root.GetComponent<Renderer>().enabled)
+                    throw new System.InvalidOperationException("Повторная регистрация должна сохранять исходно отключённый Renderer");
+                root.GetComponent<Renderer>().enabled = true;
+                root.transform.position = new Vector3(10000f, 0f, 0f);
+                registry.target = registry.transform;
+                registry.appliedQuality = 1;
+                registry.nextRefresh = 0f;
+                registry.LateUpdate();
+                if (root.GetComponent<Renderer>().enabled)
+                    throw new System.InvalidOperationException("Дистанционное скрытие должно отключать Renderer");
+                root.SetActive(false);
+                registry.CleanupInactiveGroupsForCheck();
+                if (!root.GetComponent<Renderer>().enabled)
+                    throw new System.InvalidOperationException("Очистка должна восстанавливать исходную видимость Renderer");
+                root.SetActive(true);
+
+                var authoredLodRoot = new GameObject("Проверка authored LOD");
+                var authoredLod = authoredLodRoot.AddComponent<LODGroup>();
+                authoredLod.enabled = false;
+                var authoredMesh = new GameObject("Renderer LOD");
+                authoredMesh.transform.SetParent(authoredLodRoot.transform, false);
+                authoredMesh.AddComponent<MeshRenderer>();
+                registry.Register(authoredLodRoot);
+                authoredLodRoot.transform.position = new Vector3(10000f, 0f, 0f);
+                registry.nextRefresh = 0f;
+                registry.LateUpdate();
+                if (authoredLod.enabled)
+                    throw new System.InvalidOperationException("Дистанционное скрытие должно отключать LODGroup");
+                authoredLodRoot.SetActive(false);
+                if (authoredLod.enabled)
+                    throw new System.InvalidOperationException("Удаление не должно менять LODGroup неактивного корня");
+                registry.CleanupInactiveGroupsForCheck();
+                authoredLodRoot.SetActive(true);
+                registry.Register(authoredLodRoot);
+                if (authoredLod.enabled)
+                    throw new System.InvalidOperationException("Повторная регистрация должна сохранять исходно отключённый LODGroup");
+                registry.CleanupInactiveGroupsForCheck();
                 var inactive = new List<GameObject>();
                 for (int i = 0; i < 3; i++)
                 {
