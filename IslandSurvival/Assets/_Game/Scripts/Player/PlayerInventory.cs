@@ -1963,6 +1963,7 @@ namespace IslandSurvival.Player
 #if UNITY_EDITOR
         internal System.Func<bool> deathSaveOverride;
         internal System.Func<bool> combatVitalsSaveOverride;
+        internal System.Func<bool> vitalsTickSaveOverride;
         internal System.Action<Vector3,ResourceKind,int,int> deathDropOverride;
         internal void CheckCombatVitalsSave()
         {
@@ -1986,6 +1987,31 @@ namespace IslandSurvival.Player
                 combatVitalsSaveOverride = null;
                 vitals.Restore(health, hunger, thirst, stamina);
                 saveReady = ready;
+            }
+        }
+        internal void CheckSurvivalTickSave()
+        {
+            var vitals=GetComponent<SurvivalVitals>();
+            if(!vitals)throw new System.InvalidOperationException("Нет виталов для проверки тика выживания");
+            var old=(vitals.Health,vitals.Hunger,vitals.Thirst,vitals.Stamina,vitals.Bleeding);
+            bool ready=saveReady;int mode=SandboxNetwork.RequestedMode;
+            try
+            {
+                SandboxNetwork.RequestedMode=0;saveReady=true;
+                vitals.Restore(70,50,40,100);vitals.RestoreBleeding(1.5f);
+                vitalsTickSaveOverride=()=>false;
+                vitals.CheckTick(1f);
+                if(vitals.Health!=70||vitals.Hunger!=50||vitals.Thirst!=40||vitals.Bleeding!=1.5f)
+                    throw new System.InvalidOperationException("Отказ записи тика выживания изменил виталы");
+                vitalsTickSaveOverride=()=>true;
+                vitals.CheckTick(1f);
+                if(Mathf.Abs(vitals.Health-68.5f)>.001f||Mathf.Abs(vitals.Hunger-49.965f)>.001f||Mathf.Abs(vitals.Thirst-39.945f)>.001f||vitals.Bleeding!=1.5f)
+                    throw new System.InvalidOperationException("Повтор тика выживания не применил показатели ровно один раз");
+            }
+            finally
+            {
+                vitalsTickSaveOverride=null;vitals.Restore(old.Health,old.Hunger,old.Thirst,old.Stamina);vitals.RestoreBleeding(old.Bleeding);
+                saveReady=ready;SandboxNetwork.RequestedMode=mode;
             }
         }
         internal void CheckDeathDropSave()

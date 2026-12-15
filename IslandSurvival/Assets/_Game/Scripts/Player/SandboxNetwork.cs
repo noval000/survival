@@ -2683,6 +2683,7 @@ namespace IslandSurvival.Player
                 inventory.CheckClaimUpkeepSave();
                 inventory.CheckFurnaceSave();
                 inventory.CheckCombatVitalsSave();
+                inventory.CheckSurvivalTickSave();
                 inventory.CheckStorageSave();
                 inventory.CheckBoxTransfer();
                 string duplicate = "{\"stations\":[" + records[0] + "," + records[0] + "]}";

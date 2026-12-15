@@ -16,6 +16,7 @@ namespace IslandSurvival.Player
         private bool exhausted;
         private float deathNoticeUntil;
         private float deathRetryAt;
+        private float nextSurvivalSave;
         private static float Valid(float v,float min=0)=>float.IsNaN(v)||float.IsInfinity(v)?100:Mathf.Clamp(v,min,100);
         public void Restore(float health,float hunger,float thirst,float stamina){Health=Valid(health,1);Hunger=Valid(hunger);Thirst=Valid(thirst);Stamina=Valid(stamina);exhausted=Stamina<25;}
         public void Nourish(float food,float water,float healing){Hunger=Valid(Hunger+food);Thirst=Valid(Thirst+water);if(Health>0)Health=Valid(Health+healing,0);}
@@ -33,12 +34,31 @@ namespace IslandSurvival.Player
             if(SandboxNetwork.RequestedMode==2 && (!GetComponent<SandboxNetwork>() || !GetComponent<SandboxNetwork>().InitialSyncReady))return;
             if(GamePause.Paused||!GetComponent<PlayerInventory>().SaveReady)return;
             if(Health<=0){Respawn();return;}
-            Hunger=Mathf.Max(0,Hunger-Time.deltaTime*.035f);
-            Thirst=Mathf.Max(0,Thirst-Time.deltaTime*.055f);
-            if(Hunger<=0||Thirst<=0)Health=Mathf.Max(0,Health-Time.deltaTime*.5f);
-            if(Bleeding>0)Damage(Bleeding*Time.deltaTime);
+            TickSurvival(Time.deltaTime);
             if(Health<=0)Respawn();
         }
+        private void TickSurvival(float deltaTime)
+        {
+            if(float.IsNaN(deltaTime)||float.IsInfinity(deltaTime)||deltaTime<=0)return;
+            float oldHealth=Health,oldHunger=Hunger,oldThirst=Thirst;
+            float hunger=Mathf.Max(0,Hunger-deltaTime*.035f);
+            float thirst=Mathf.Max(0,Thirst-deltaTime*.055f);
+            float health=Health;
+            if(hunger<=0||thirst<=0)health=Mathf.Max(0,health-deltaTime*.5f);
+            if(Bleeding>0)health=Mathf.Max(0,health-Bleeding*deltaTime);
+            Hunger=hunger;Thirst=thirst;Health=health;
+            // Persist changed vitals at a bounded cadence; rollback the staged tick
+            // when the profile cannot be written so a later tick can retry it.
+            if(Time.unscaledTime<nextSurvivalSave)return;
+            nextSurvivalSave=Time.unscaledTime+5f;
+            var inventory=GetComponent<PlayerInventory>();
+            if(inventory&&inventory.SaveVitalsTick())return;
+            Health=oldHealth;Hunger=oldHunger;Thirst=oldThirst;
+            nextSurvivalSave=Time.unscaledTime+1f;
+        }
+#if UNITY_EDITOR
+        internal void CheckTick(float deltaTime)=>TickSurvival(deltaTime);
+#endif
         private void Respawn()
         {
             if(Time.unscaledTime<deathRetryAt)return;
