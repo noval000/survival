@@ -31,6 +31,21 @@ namespace IslandSurvival.Player
         public void Restore(float health,float hunger,float thirst,float stamina){Health=Valid(health,1);Hunger=Valid(hunger);Thirst=Valid(thirst);Stamina=Valid(stamina);exhausted=Stamina<25;}
         public void Nourish(float food,float water,float healing){Hunger=Valid(Hunger+food);Thirst=Valid(Thirst+water);if(Health>0)Health=Valid(Health+healing,0);}
         public bool CanSprint=>!exhausted&&Stamina>0;
+        internal const float MeleeStaminaCost=8f;
+        public bool TrySpendMeleeStamina()
+        {
+            if(GamePause.Paused||Health<=0||Stamina<MeleeStaminaCost)return false;
+            var inventory=GetComponent<PlayerInventory>();
+            if(!inventory||!inventory.SaveReady)return false;
+            float oldStamina=Stamina;
+            bool oldExhausted=exhausted;
+            Stamina=Mathf.Max(0,Stamina-MeleeStaminaCost);
+            if(Stamina<=0)exhausted=true;
+            if(inventory.SaveVitalsTickImmediate())return true;
+            Stamina=oldStamina;
+            exhausted=oldExhausted;
+            return false;
+        }
         public void TickMovement(bool sprint,bool jump)
         {
             if(sprint)Stamina=Mathf.Max(0,Stamina-Time.deltaTime*12);
@@ -125,6 +140,30 @@ namespace IslandSurvival.Player
             return Mathf.Clamp01(1f-Mathf.Max(heat,cold));
         }
 #if UNITY_EDITOR
+        internal void CheckMeleeStaminaSave(PlayerInventory inventory)
+        {
+            if(!inventory)throw new System.InvalidOperationException("Нет профиля для проверки удара");
+            float oldHealth=Health,oldStamina=Stamina;
+            bool oldExhausted=exhausted,ready=inventory.SaveReady;
+            try
+            {
+                inventory.saveReady=true;
+                Restore(100,50,50,20);
+                inventory.vitalsTickSaveOverride=()=>false;
+                if(TrySpendMeleeStamina()||Stamina!=20)throw new System.InvalidOperationException("Отказ записи применил расход выносливости удара");
+                inventory.vitalsTickSaveOverride=()=>true;
+                if(!TrySpendMeleeStamina()||Stamina!=20-MeleeStaminaCost)throw new System.InvalidOperationException("Успешный удар не сохранил расход выносливости");
+                Restore(100,50,50,7.99f);
+                if(TrySpendMeleeStamina()||Stamina!=7.99f)throw new System.InvalidOperationException("Удар разрешён при недостаточной выносливости");
+                Restore(100,50,50,MeleeStaminaCost);
+                if(!TrySpendMeleeStamina()||Stamina!=0||CanSprint)throw new System.InvalidOperationException("Удар до нулевой выносливости обработан неверно");
+            }
+            finally
+            {
+                inventory.vitalsTickSaveOverride=null;
+                Restore(oldHealth,50,50,oldStamina);exhausted=oldExhausted;inventory.saveReady=ready;
+            }
+        }
         internal void CheckTick(float deltaTime)
         {
             var old=atmosphere;atmosphere=null;

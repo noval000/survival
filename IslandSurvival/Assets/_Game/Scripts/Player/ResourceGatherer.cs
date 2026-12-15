@@ -63,6 +63,8 @@ namespace IslandSurvival.Player
             if (!CanGather) return;
             if(GamePause.Paused)return;
             if (GetComponent<HouseBuilder>().Active || inventory.IsOpen || swinging || Time.time < nextGather) return;
+            var vitals=GetComponent<SurvivalVitals>();
+            if(!vitals||!vitals.TrySpendMeleeStamina())return;
             pending = FindTarget(); attackItem = inventory.Equipped;
             swinging = true; impactAt = Time.time + .16f; nextGather = Time.time + .55f;
             toolView.Swing(.55f);
