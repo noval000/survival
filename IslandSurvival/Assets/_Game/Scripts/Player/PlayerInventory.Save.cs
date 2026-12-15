@@ -510,6 +510,8 @@ namespace IslandSurvival.Player
                         SaveNow();
                         return;
                     }
+                    // A valid island in another scene must never fall back to an older .bak.
+                    catch (StationSceneMismatch e) { BlockStationRecovery(e); return; }
                     catch (Exception e) { Debug.LogWarning("Cannot restore " + path + ": " + e.Message); }
                 }
                 Debug.LogError("Сохранение повреждено. Запись отключена для защиты данных.");
@@ -627,6 +629,23 @@ namespace IslandSurvival.Player
         private static string StationScene(SaveData data) =>
             string.IsNullOrEmpty(data.stationScene) ? data.scene : data.stationScene;
 
+        private sealed class StationSceneMismatch : Exception
+        {
+            public StationSceneMismatch(string scene) : base(string.IsNullOrEmpty(scene)
+                ? "В сохранении не указана сцена станций."
+                : $"Станции сохранены на другом острове. Откройте «{scene}».") { }
+        }
+
+        private string stationRecoveryMessage;
+
+        private void BlockStationRecovery(StationSceneMismatch error)
+        {
+            saveReady = databaseReady = false;
+            RecoveryBlocked = recoveryFailed = profileConflict = true;
+            stationRecoveryMessage = error.Message + "\nЗапись профиля и подбор отключены.";
+            Debug.LogError(stationRecoveryMessage);
+        }
+
         private void LoadProfileStations(SaveData data, bool client)
         {
             if (client)
@@ -635,8 +654,14 @@ namespace IslandSurvival.Player
                 retainedHostScene = StationScene(data);
                 return;
             }
-            if (data.stations != null && StationScene(data) == gameObject.scene.name &&
-                !RestoreStations(data.stations))
+            if (data.stations == null) return;
+            string scene = StationScene(data);
+            if (string.IsNullOrEmpty(scene) || scene != gameObject.scene.name)
+            {
+                if (data.stations.Length != 0) throw new StationSceneMismatch(scene);
+                return;
+            }
+            if (!RestoreStations(data.stations))
                 throw new InvalidDataException("Не удалось восстановить станции острова");
         }
 

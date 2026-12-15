@@ -869,6 +869,43 @@ namespace IslandSurvival.Player
                 throw new InvalidOperationException("Потеряно подтверждение снимка станций");
         }
 
+        private void CheckStationSceneRecovery(SaveData guest)
+        {
+            string original = JsonUtility.ToJson(guest);
+            string Snapshot() => JsonUtility.ToJson(new StationWorld { stations = CaptureStations() });
+            string live = Snapshot();
+            var host = JsonUtility.FromJson<SaveData>(original);
+            string other = gameObject.scene.name + "_Other";
+            void ExpectBlocked()
+            {
+                string before = JsonUtility.ToJson(host);
+                try { LoadProfileStations(host, false); }
+                catch (StationSceneMismatch)
+                {
+                    if (JsonUtility.ToJson(host) != before || Snapshot() != live)
+                        throw new InvalidOperationException("Отказ загрузки изменил станции или квитанции");
+                    return;
+                }
+                throw new InvalidOperationException("Разрешена запись поверх другого острова");
+            }
+
+            // The player position matches the active scene, but the island does not.
+            host.scene = gameObject.scene.name;
+            host.stationScene = other;
+            ExpectBlocked();
+            host.stationScene = null;
+            host.scene = other;
+            ExpectBlocked();
+            host.scene = null;
+            ExpectBlocked();
+
+            host.scene = other;
+            host.stations = Array.Empty<StationRecord>();
+            LoadProfileStations(host, false);
+            if (Snapshot() != live || JsonUtility.ToJson(guest) != original)
+                throw new InvalidOperationException("Пустой остров изменил станции после смены роли");
+        }
+
         private SaveData CheckLockRoleRecovery(GameObject root, bool claim, string key)
         {
             var previousStations = retainedHostStations;
@@ -901,6 +938,7 @@ namespace IslandSurvival.Player
                 if (StationScene(data) != "HostIsland" || data.scene != "GuestIsland" ||
                     record?.lockData?.tier != 2 || record.lockData.owner != key || record.lockData.locked)
                     throw new InvalidOperationException("Потерян замок хоста после смены роли");
+                CheckStationSceneRecovery(data);
                 CheckStationProfileRecovery(data, Array.IndexOf(data.stations, record));
                 return data;
             }

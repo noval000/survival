@@ -660,6 +660,7 @@ namespace IslandSurvival.Player
                             SaveNow();
                         }
                     }
+                    catch (StationSceneMismatch e) { BlockStationRecovery(e); }
                     catch (Exception e)
                     {
                         invalidProfile = true;
@@ -679,6 +680,7 @@ namespace IslandSurvival.Player
                     if (invalidProfile) throw new InvalidDataException("Повреждён серверный профиль");
                     LoadProfile(profile, missing || profile != null);
                 }
+                catch (StationSceneMismatch e) { BlockStationRecovery(e); }
                 catch (Exception e)
                 {
                     recoveryFailed = profileConflict = true;
@@ -686,7 +688,7 @@ namespace IslandSurvival.Player
                     Debug.LogError("Восстановление профиля остановлено: " + e.Message);
                 }
             }
-            else if (!saveReady)
+            else if (!saveReady && !RecoveryBlocked)
             {
                 InitializeLocalSave();
                 databaseReady = missing && saveReady;
