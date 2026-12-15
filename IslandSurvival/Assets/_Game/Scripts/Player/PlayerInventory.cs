@@ -27,6 +27,7 @@ namespace IslandSurvival.Player
         internal System.Func<bool> craftSaveOverride;
         internal System.Func<bool> buildingSaveOverride;
         internal System.Func<bool> researchSaveOverride;
+        internal System.Func<bool> mapSaveOverride;
         internal System.Func<StationRecord[], bool> claimSaveOverride;
         internal System.Func<bool> upkeepSaveOverride;
         private bool SaveUpkeepState() => upkeepSaveOverride != null ? upkeepSaveOverride() : SaveNow();
@@ -447,6 +448,104 @@ namespace IslandSurvival.Player
         internal bool ProfileReadyForMap => saveReady;
         internal bool[] CopyExploredMap() => exploredMap == null ? null : (bool[])exploredMap.Clone();
         internal void SetExploredMap(bool[] value) => exploredMap = value == null ? new bool[100] : (bool[])value.Clone();
+        private bool soloMapOpen;
+        private Texture2D soloMapTexture;
+        private Terrain soloMapTerrain;
+        private readonly bool[] soloMapVisible = new bool[100];
+        private readonly List<int> soloMapPendingReveal = new List<int>(12);
+        private float soloMapNextReveal;
+        private bool[] soloMapProfileSnapshot;
+        private bool soloMapInitialized;
+        private int SoloMapCell(Vector3 position)
+        {
+            if (!soloMapTerrain) return -1;
+            var local = position - soloMapTerrain.transform.position;
+            var size = soloMapTerrain.terrainData.size;
+            if (size.x <= 0f || size.z <= 0f || local.x < 0f || local.z < 0f || local.x >= size.x || local.z >= size.z) return -1;
+            int x = Mathf.Clamp(Mathf.FloorToInt(local.x / size.x * 10), 0, 9);
+            int y = Mathf.Clamp(Mathf.FloorToInt((1f - local.z / size.z) * 10), 0, 9);
+            return y * 10 + x;
+        }
+        private string SoloMapSquare(Vector3 position)
+        {
+            int cell = SoloMapCell(position);
+            return cell < 0 ? "—" : ((char)('A' + cell % 10)).ToString() + (cell / 10 + 1);
+        }
+        private void RevealSoloMap()
+        {
+            if (SandboxNetwork.RequestedMode != 0 || Time.unscaledTime < soloMapNextReveal) return;
+            soloMapNextReveal = Time.unscaledTime + 2f;
+            if (!soloMapTerrain) soloMapTerrain = Terrain.activeTerrain;
+            if (!soloMapTerrain || !saveReady) return;
+            if (!soloMapInitialized || soloMapProfileSnapshot != exploredMap)
+            {
+                soloMapInitialized = true;
+                soloMapProfileSnapshot = exploredMap;
+                for (int i = 0; i < soloMapVisible.Length; i++) soloMapVisible[i] = exploredMap != null && exploredMap.Length == soloMapVisible.Length && exploredMap[i];
+            }
+            int center = SoloMapCell(transform.position);
+            if (center < 0) return;
+            int cx = center % 10, cy = center / 10;
+            for (int y = Mathf.Max(0, cy - 2); y <= Mathf.Min(9, cy + 2); y++)
+            for (int x = Mathf.Max(0, cx - 2); x <= Mathf.Min(9, cx + 2); x++)
+            {
+                int dx = x - cx, dy = y - cy;
+                if (dx * dx + dy * dy > 2.25f) continue;
+                int index = y * 10 + x;
+                if (!soloMapVisible[index]) soloMapPendingReveal.Add(index);
+            }
+            if (soloMapPendingReveal.Count > 0 && ExploreMapCells(soloMapPendingReveal))
+                foreach (int index in soloMapPendingReveal) soloMapVisible[index] = true;
+            soloMapPendingReveal.Clear();
+        }
+        private void BuildSoloMap()
+        {
+            soloMapTerrain = Terrain.activeTerrain;
+            if (!soloMapTerrain || soloMapTexture) return;
+            soloMapTexture = new Texture2D(256, 256, TextureFormat.RGB24, false);
+            soloMapTexture.filterMode = FilterMode.Bilinear;
+            var data = soloMapTerrain.terrainData;
+            var pixels = new Color[256 * 256];
+            for (int y = 0; y < 256; y++) for (int x = 0; x < 256; x++)
+            {
+                float height = data.GetInterpolatedHeight(x / 255f, y / 255f) + soloMapTerrain.transform.position.y;
+                pixels[y * 256 + x] = height < 22f ? new Color(.16f, .32f, .42f) : height < 28f ? new Color(.72f, .65f, .45f) : Color.Lerp(new Color(.22f, .39f, .20f), new Color(.68f, .69f, .64f), Mathf.InverseLerp(30f, 150f, height));
+            }
+            soloMapTexture.SetPixels(pixels);
+            soloMapTexture.Apply(false, true);
+        }
+        private void DrawSoloMap()
+        {
+            RevealSoloMap();
+            if (!soloMapTexture) BuildSoloMap();
+            if (!soloMapTexture) return;
+            var safe = MobileControls.ToGuiSafeArea(Screen.safeArea.width > 0f ? Screen.safeArea : new Rect(0f, 0f, Screen.width, Screen.height), Screen.height);
+            float size = Mathf.Max(0f, Mathf.Min(Mathf.Min(safe.height * .76f, safe.width * .65f), Mathf.Min(safe.width - 60f, safe.height - 60f)));
+            var rect = new Rect(safe.center.x - size / 2f, safe.center.y - size / 2f, size, size);
+            GUI.Box(MobileControls.FitRectToArea(new Rect(rect.x - 30f, rect.y - 30f, size + 60f, size + 60f), safe), "Карта острова");
+            GUI.DrawTexture(rect, soloMapTexture);
+            for (int y = 0; y < 10; y++) for (int x = 0; x < 10; x++)
+                if (!soloMapVisible[y * 10 + x])
+                    GUI.DrawTexture(new Rect(rect.x + x * size / 10f, rect.y + y * size / 10f, size / 10f + 1f, size / 10f + 1f), Texture2D.blackTexture);
+            var old = GUI.color;
+            GUI.color = new Color(1f, 1f, 1f, .35f);
+            for (int i = 0; i <= 10; i++)
+            {
+                float offset = i * size / 10f;
+                GUI.DrawTexture(new Rect(rect.x + offset, rect.y, 1f, size), Texture2D.whiteTexture);
+                GUI.DrawTexture(new Rect(rect.x, rect.y + offset, size, 1f), Texture2D.whiteTexture);
+            }
+            GUI.color = Color.yellow;
+            int cell = SoloMapCell(transform.position);
+            if (cell >= 0)
+            {
+                float x = rect.x + (cell % 10 + .5f) * size / 10f;
+                float y = rect.y + (cell / 10 + .5f) * size / 10f;
+                GUI.DrawTexture(new Rect(x - 5f, y - 5f, 10f, 10f), Texture2D.whiteTexture);
+            }
+            GUI.color = old;
+            GUI.Label(new Rect(rect.x, rect.yMax + 6f, size, 28f), "Вы • " + SoloMapSquare(transform.position), ItemText);
+        }
         internal bool ExploreMapCells(List<int> cells)
         {
             if (cells == null || cells.Count == 0) return true;
@@ -459,10 +558,39 @@ namespace IslandSurvival.Player
                 exploredMap[index] = true;
                 changed.Add(index);
             }
-            if (changed.Count == 0 || SaveNow()) return true;
+            if (changed.Count == 0 || (mapSaveOverride != null ? mapSaveOverride() : SaveNow())) return true;
             foreach (int index in changed) exploredMap[index] = false;
             return false;
         }
+#if UNITY_EDITOR
+        internal void CheckSoloMapSave()
+        {
+            bool oldReady = saveReady;
+            int previousMode = SandboxNetwork.RequestedMode;
+            var previous = exploredMap;
+            try
+            {
+                SandboxNetwork.RequestedMode = 0;
+                saveReady = true;
+                exploredMap = new bool[100];
+                mapSaveOverride = () => false;
+                if (ExploreMapCells(new List<int> { 11, 12 }) || exploredMap[11] || exploredMap[12])
+                    throw new System.InvalidOperationException("Отказ записи открыл клетки карты");
+                mapSaveOverride = () => true;
+                if (!ExploreMapCells(new List<int> { 11, 12 }) || !exploredMap[11] || !exploredMap[12])
+                    throw new System.InvalidOperationException("Клетки карты не сохранились при успешной записи");
+                if (!ExploreMapCells(new List<int> { 11, 12 }) || !exploredMap[11] || !exploredMap[12])
+                    throw new System.InvalidOperationException("Повтор исследования изменил сохранённые клетки");
+            }
+            finally
+            {
+                mapSaveOverride = null;
+                exploredMap = previous;
+                saveReady = oldReady;
+                SandboxNetwork.RequestedMode = previousMode;
+            }
+        }
+#endif
         internal bool TryGetDeathPosition(out Vector3 position)
         {
             position = deathPosition;
@@ -2478,6 +2606,22 @@ namespace IslandSurvival.Player
                 DrawSlot(i, expanded);
             if (expanded)
                 for (int i = 0; i < HotbarSize; i++) DrawSlot(i, false);
+            if (SandboxNetwork.RequestedMode == 0)
+            {
+                RevealSoloMap();
+                var safe = MobileControls.ToGuiSafeArea(Screen.safeArea.width > 0f ? Screen.safeArea : new Rect(0f, 0f, Screen.width, Screen.height), Screen.height);
+                var mapButton = MobileControls.FitRectToArea(new Rect(safe.xMax - 158f, safe.yMin + 8f, 150f, 42f), safe);
+                if (GUI.Button(mapButton, soloMapOpen ? "Закрыть карту" : "Карта • " + SoloMapSquare(transform.position)))
+                {
+                    soloMapOpen = !soloMapOpen;
+                    if (soloMapOpen) BuildSoloMap();
+                }
+                if (soloMapOpen) DrawSoloMap();
+            }
+        }
+        private void OnDestroy()
+        {
+            if (soloMapTexture) Destroy(soloMapTexture);
         }
         private void DrawSlot(int i, bool grid)
         {

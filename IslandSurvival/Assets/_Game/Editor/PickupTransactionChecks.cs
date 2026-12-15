@@ -47,6 +47,9 @@ public static class PickupTransactionChecks
         IslandGrass.CheckGrassStreaming();
         IslandObjectVisibility.CheckVisibilityBudget();
         IslandFoodVisuals.CheckInstanceBatches();
+        var mapRoot = new GameObject("Проверка карты одиночной игры");
+        try { mapRoot.AddComponent<PlayerInventory>().CheckSoloMapSave(); }
+        finally { Object.DestroyImmediate(mapRoot); }
         PlayerInventory.CheckProfileWorldValidation();
         PlayerInventory.CheckStoredSlotValidation();
         var transactionRoot = new GameObject("Проверка крафта и износа");
