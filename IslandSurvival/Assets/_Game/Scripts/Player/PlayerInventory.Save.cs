@@ -549,18 +549,7 @@ namespace IslandSurvival.Player
                     if (record.kind == ResourceKind.WoodenStorage)
                     {
                         var storage = record.storage;
-                        if (storage == null || storage.kinds == null || storage.counts == null || storage.durability == null ||
-                            storage.kinds.Length != 12 || storage.counts.Length != 12 || storage.durability.Length != 12)
-                            throw new InvalidDataException("Некорректный ящик");
-                        for (int i = 0; i < 12; i++)
-                        {
-                            if (!Enum.IsDefined(typeof(ResourceKind), storage.kinds[i]) || storage.counts[i] < 0 ||
-                                storage.counts[i] > Limit(storage.kinds[i]))
-                                throw new InvalidDataException("Некорректный слот ящика");
-                            if (storage.counts[i] > 0 && IsTool(storage.kinds[i]) &&
-                                (storage.durability[i] < 1 || storage.durability[i] > ItemCatalog.Get(storage.kinds[i]).Durability))
-                                throw new InvalidDataException("Некорректная прочность");
-                        }
+                        ValidateStoredSlots(storage, 12, null, "ящик");
                         boxes.Add(root, storage);
                         restoredLocks.Add(root, record.lockData);
                     }
@@ -590,17 +579,7 @@ namespace IslandSurvival.Player
                             }
                             stock = new ClaimStock();
                         }
-                        if (container.kinds == null || container.counts == null || container.durability == null ||
-                            container.kinds.Length != 20 || container.counts.Length != 20 || container.durability.Length != 20)
-                            throw new InvalidDataException("Некорректное сердце");
-                        for (int i = 0; i < 20; i++)
-                        {
-                            if (!Enum.IsDefined(typeof(ResourceKind), container.kinds[i]) || container.counts[i] < 0 || container.counts[i] > Limit(container.kinds[i]))
-                                throw new InvalidDataException("Некорректный слот сердца");
-                            if (container.counts[i] > 0 && IsTool(container.kinds[i]) &&
-                                (container.durability[i] < 1 || container.durability[i] > ItemCatalog.Get(container.kinds[i]).Durability))
-                                throw new InvalidDataException("Некорректная прочность");
-                        }
+                        ValidateStoredSlots(container, 20, null, "сердце");
                         stock.wood = Mathf.Clamp(stock.wood, 0, .999999f);
                         stock.stone = Mathf.Clamp(stock.stone, 0, .999999f);
                         stock.metal = float.IsNaN(stock.metal) || float.IsInfinity(stock.metal) ? 0 : Mathf.Clamp(stock.metal,0,.999999f);
@@ -610,12 +589,9 @@ namespace IslandSurvival.Player
                     else if (record.kind == ResourceKind.Furnace)
                     {
                         var state=record.furnace ?? new FurnaceState();
+                        if (record.furnace == null) FurnaceKinds.CopyTo(state.storage.kinds, 0);
                         var slots=state.storage;
-                        if (slots==null || slots.kinds==null || slots.counts==null || slots.durability==null || slots.kinds.Length!=4 || slots.counts.Length!=4 || slots.durability.Length!=4)
-                            throw new InvalidDataException("Некорректная печь");
-                        for (int i=0;i<4;i++)
-                            if (slots.counts[i]<0 || slots.counts[i]>Limit(FurnaceKinds[i]) || (slots.counts[i]>0 && slots.kinds[i]!=FurnaceKinds[i]))
-                                throw new InvalidDataException("Некорректный слот печи");
+                        ValidateStoredSlots(slots, 4, FurnaceKinds, "печь");
                         if (float.IsNaN(state.remaining)||float.IsInfinity(state.remaining)) throw new InvalidDataException("Некорректный таймер печи");
                         state.remaining=Mathf.Clamp(state.remaining,0,30);
                         restoredFurnaces.Add(root); restoredFurnaceStates.Add(root,state);
@@ -666,6 +642,57 @@ namespace IslandSurvival.Player
             furnaces.Clear(); furnaces.AddRange(restoredFurnaces);
             furnaceStates.Clear(); foreach (var pair in restoredFurnaceStates) furnaceStates.Add(pair.Key,pair.Value);
             return true;
+        }
+
+        private static void ValidateStoredSlots(StorageData storage, int size, ResourceKind[] expected, string label)
+        {
+            if (storage == null || storage.kinds == null || storage.counts == null || storage.durability == null ||
+                storage.kinds.Length != size || storage.counts.Length != size || storage.durability.Length != size ||
+                (expected != null && expected.Length != size))
+                throw new InvalidDataException("Некорректные данные: " + label);
+            for (int i = 0; i < size; i++)
+            {
+                var kind = storage.kinds[i];
+                int count = storage.counts[i], wear = storage.durability[i];
+                // Older empty furnace slots inherited ResourceKind's zero value (Wood).
+                // Normalize only empty slots; a populated slot must match its furnace role.
+                if (expected != null && count == 0) storage.kinds[i] = kind = expected[i];
+                if (!Enum.IsDefined(typeof(ResourceKind), kind) ||
+                    (expected != null && kind != expected[i]) || count < 0 || count > Limit(kind))
+                    throw new InvalidDataException("Некорректный слот: " + label);
+                int maxWear = IsTool(kind) ? ItemCatalog.Get(kind).Durability : 0;
+                if (wear < 0 || wear > maxWear || (count > 0 && IsTool(kind) && wear == 0))
+                    throw new InvalidDataException("Некорректная прочность: " + label);
+            }
+        }
+
+        internal static void CheckStoredSlotValidation()
+        {
+            var box = new StorageData(12);
+            ValidateStoredSlots(box, 12, null, "ящик");
+            box.kinds[0] = ResourceKind.Stone; box.counts[0] = 4;
+            ValidateStoredSlots(box, 12, null, "ящик");
+            box.kinds[1] = ResourceKind.StonePickaxe; box.counts[1] = 1; box.durability[1] = 10;
+            ValidateStoredSlots(box, 12, null, "ящик");
+            void Reject(StorageData value, int size, ResourceKind[] expected, string label)
+            {
+                try { ValidateStoredSlots(value, size, expected, label); }
+                catch (InvalidDataException) { return; }
+                throw new InvalidOperationException("Не отклонён повреждённый слот контейнера: " + label);
+            }
+            var badWear = new StorageData(12); badWear.kinds[0] = ResourceKind.Stone; badWear.durability[0] = 1;
+            Reject(badWear, 12, null, "прочность ресурса");
+            var missingToolWear = new StorageData(12); missingToolWear.kinds[0] = ResourceKind.StonePickaxe; missingToolWear.counts[0] = 1;
+            Reject(missingToolWear, 12, null, "прочность инструмента");
+            var emptyTool = new StorageData(12); emptyTool.kinds[0] = ResourceKind.StonePickaxe; emptyTool.durability[0] = 10;
+            ValidateStoredSlots(emptyTool, 12, null, "ящик legacy с остаточной прочностью");
+            var badFurnace = new StorageData(4); badFurnace.kinds[0] = ResourceKind.Wood; badFurnace.counts[0] = 1;
+            Reject(badFurnace, 4, FurnaceKinds, "тип слота печи");
+            var legacyFurnace = new StorageData(4);
+            ValidateStoredSlots(legacyFurnace, 4, FurnaceKinds, "пустые legacy-слоты печи");
+            for (int i = 0; i < 4; i++)
+                if (legacyFurnace.kinds[i] != FurnaceKinds[i]) throw new InvalidOperationException("Не нормализован пустой слот печи");
+            Reject(new StorageData(11), 12, null, "размер массива");
         }
 
         private void InitializeLocalSave()

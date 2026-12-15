@@ -15,6 +15,7 @@ public static class PickupTransactionChecks
         CheckPlayerComponentSetup();
         SandboxNetwork.CheckClockSync();
         PlayerInventory.CheckProfileWorldValidation();
+        PlayerInventory.CheckStoredSlotValidation();
         PlayerInventory.CheckPickupRecovery();
         PlayerInventory.CheckLocalHostRecovery();
         DropPersistence.CheckLocalHostCounts();
