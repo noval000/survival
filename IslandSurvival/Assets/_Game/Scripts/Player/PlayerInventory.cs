@@ -98,6 +98,8 @@ namespace IslandSurvival.Player
                 cameraObject.transform.rotation = Quaternion.identity;
                 cameraObject.AddComponent<Camera>();
                 RegisterClaim(core, "test-owner"); claimHealth[core] = 12;
+                if (!HasClaimNear(core.transform.position + Vector3.right * 29.99f, 30))
+                    throw new System.InvalidOperationException("Сердце дома не защищает радиус возрождения ресурсов");
                 var storage = claimContainers[core];
                 storage.kinds[0] = ResourceKind.Wood; storage.counts[0] = 3;
                 claimSaveOverride = snapshot => false;
@@ -1298,6 +1300,23 @@ namespace IslandSurvival.Player
             claimAccess.Add(root, new ClaimAccess { owner = owner });
             claimStocks.Add(root, new ClaimStock());
             claimContainers.Add(root, new StorageData(20));
+        }
+
+        internal bool HasClaimNear(Vector3 position, float radius)
+        {
+            if (float.IsNaN(radius) || float.IsInfinity(radius) || radius < 0 ||
+                float.IsNaN(position.x) || float.IsInfinity(position.x) ||
+                float.IsNaN(position.y) || float.IsInfinity(position.y) ||
+                float.IsNaN(position.z) || float.IsInfinity(position.z)) return true;
+            float radiusSquared = radius * radius;
+            foreach (var core in claimCores)
+            {
+                if (!core) continue;
+                var delta = core.transform.position - position;
+                if (float.IsNaN(delta.sqrMagnitude) || float.IsInfinity(delta.sqrMagnitude) ||
+                    delta.sqrMagnitude < radiusSquared) return true;
+            }
+            return false;
         }
 
         private void PlaceStation()

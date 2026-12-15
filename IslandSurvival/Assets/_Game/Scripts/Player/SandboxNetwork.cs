@@ -173,6 +173,21 @@ namespace IslandSurvival.Player
         private readonly Dictionary<ulong,Vector3> peerPositions=new();
         private readonly Dictionary<ulong,Quaternion> peerRotations=new();
         private readonly Dictionary<ulong,float> peerHealth=new();
+        internal bool HasPeerNear(Vector3 position, float radius)
+        {
+            if (!IsFinite(position) || float.IsNaN(radius) || float.IsInfinity(radius) || radius < 0) return true;
+            float radiusSquared = radius * radius;
+            foreach (var peer in peerPositions.Values)
+            {
+                if (!IsFinite(peer)) return true;
+                if ((peer - position).sqrMagnitude < radiusSquared) return true;
+            }
+            return false;
+        }
+        private static bool IsFinite(Vector3 value) =>
+            !float.IsNaN(value.x) && !float.IsInfinity(value.x) &&
+            !float.IsNaN(value.y) && !float.IsInfinity(value.y) &&
+            !float.IsNaN(value.z) && !float.IsInfinity(value.z);
         private readonly Dictionary<ulong,ulong> nextCombatReceipt=new();
         private ulong lastCombatReceipt;
         private readonly Dictionary<ulong, ulong> doorDestroySequences = new();
@@ -1690,6 +1705,10 @@ namespace IslandSurvival.Player
                     throw new System.InvalidOperationException("Не восстановлен приём поз LAN");
             if (Submit(1, 20, now: 60))
                 throw new System.InvalidOperationException("Накоплен лишний запас поз LAN");
+            peerPositions[1] = point;
+            if (!HasPeerNear(point + Vector3.right * 14.99f, 15) ||
+                HasPeerNear(point + Vector3.right * 15, 15))
+                throw new System.InvalidOperationException("Позиция LAN-участника неверно учитывается при возрождении ресурса");
             RemovePeer(1);
             if (pendingPoses.Count != 1 || !pendingPoses.ContainsKey(2) || poseBudgets.ContainsKey(1))
                 throw new System.InvalidOperationException("Осталась поза отключённого игрока");

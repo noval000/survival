@@ -107,6 +107,29 @@ namespace IslandSurvival.Player
         {
             return deadline>0&&deadline<=now&&!occupied;
         }
+        private const float PlayerRespawnRadius = 15f;
+        private const float ClaimRespawnRadius = 30f;
+        internal static bool WithinRespawnRadius(Vector3 resource, Vector3 protectedPosition, float radius)
+        {
+            if (float.IsNaN(radius) || float.IsInfinity(radius) || radius < 0 ||
+                !Finite(resource) || !Finite(protectedPosition)) return true;
+            return (resource - protectedPosition).sqrMagnitude < radius * radius;
+        }
+        private static bool Finite(Vector3 value) =>
+            !float.IsNaN(value.x) && !float.IsInfinity(value.x) &&
+            !float.IsNaN(value.y) && !float.IsInfinity(value.y) &&
+            !float.IsNaN(value.z) && !float.IsInfinity(value.z);
+        private bool HasNearbyPlayer(Vector3 position)
+        {
+            if (WithinRespawnRadius(position, transform.position, PlayerRespawnRadius)) return true;
+            var network = GetComponent<SandboxNetwork>();
+            return network && network.HasPeerNear(position, PlayerRespawnRadius);
+        }
+        private bool HasNearbyClaim(Vector3 position)
+        {
+            var inventory = GetComponent<PlayerInventory>();
+            return inventory && inventory.HasClaimNear(position, ClaimRespawnRadius);
+        }
 
         private void RestoreResources(State state)
         {
@@ -374,7 +397,7 @@ namespace IslandSurvival.Player
                 var node=pair.Value;
                 if(!node||node.Remaining!=0||!CanRespawn(node.RespawnAt,now,false))continue;
                 var p=node.transform.position;
-                if((transform.position-p).sqrMagnitude<225f)continue;
+                if(HasNearbyPlayer(p)||HasNearbyClaim(p))continue;
                 var bounds=new Bounds(p+Vector3.up,Vector3.one*3);
                 bool blocked=false;
                 foreach(var hit in Physics.OverlapBox(bounds.center,bounds.extents))
@@ -401,7 +424,12 @@ namespace IslandSurvival.Player
         internal static void CheckResourceRespawn()
         {
             if(CanRespawn(0,100,false)||CanRespawn(101,100,false)||CanRespawn(100,100,true)||
-                !CanRespawn(100,100,false)||!CanRespawn(1,100,false))
+                !CanRespawn(100,100,false)||!CanRespawn(1,100,false)||
+                !WithinRespawnRadius(Vector3.zero,new Vector3(14.99f,0,0),15)||
+                WithinRespawnRadius(Vector3.zero,new Vector3(15,0,0),15)||
+                !WithinRespawnRadius(Vector3.zero,new Vector3(29.99f,0,0),30)||
+                WithinRespawnRadius(Vector3.zero,new Vector3(30,0,0),30)||
+                !WithinRespawnRadius(Vector3.zero,new Vector3(float.NaN,0,0),30))
                 throw new InvalidOperationException("Некорректен срок или занятость площадки возрождения ресурса");
         }
 #endif
