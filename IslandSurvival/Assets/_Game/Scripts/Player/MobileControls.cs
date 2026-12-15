@@ -124,6 +124,18 @@ namespace IslandSurvival.Player
             return IsValidLookDelta(delta, screenHeight) ? delta * (1080f / screenHeight) : Vector2.zero;
         }
 
+        internal static Vector2 ScaleGyroDelta(Vector3 angularVelocity, float deltaTime, float sensitivity)
+        {
+            if (float.IsNaN(angularVelocity.x) || float.IsInfinity(angularVelocity.x) ||
+                float.IsNaN(angularVelocity.y) || float.IsInfinity(angularVelocity.y) ||
+                float.IsNaN(angularVelocity.z) || float.IsInfinity(angularVelocity.z) ||
+                float.IsNaN(deltaTime) || float.IsInfinity(deltaTime) || deltaTime <= 0f ||
+                float.IsNaN(sensitivity) || float.IsInfinity(sensitivity)) return Vector2.zero;
+            angularVelocity = Vector3.ClampMagnitude(angularVelocity, 20f);
+            float scale = Mathf.Clamp(sensitivity, .2f, 2f) * Mathf.Rad2Deg * Mathf.Min(deltaTime, .1f);
+            return new Vector2(angularVelocity.y, -angularVelocity.x) * scale;
+        }
+
         internal static void CheckMobileInputValidation()
         {
             var insetArea = new Rect(80f, 60f, 1000f, 1800f);
@@ -136,6 +148,9 @@ namespace IslandSurvival.Player
                 IsValidLookDelta(Vector2.one, 0f) ||
                 ScaleLookDelta(new Vector2(12f, -8f), 1920f) != new Vector2(6.75f, -4.5f) ||
                 ScaleLookDelta(new Vector2(float.NaN, 0f), 1920f) != Vector2.zero ||
+                ScaleGyroDelta(new Vector3(1f, 2f, 0f), .5f, 1f) != new Vector2(2f, -1f) * (Mathf.Rad2Deg * .1f) ||
+                ScaleGyroDelta(new Vector3(float.NaN, 0f, 0f), .02f, 1f) != Vector2.zero ||
+                ScaleGyroDelta(Vector3.one * 10000f, .02f, 1f).magnitude > 20f * Mathf.Rad2Deg * .02f + .001f ||
                 insetButton.xMin < insetArea.xMin || insetButton.yMin < insetArea.yMin ||
                 insetButton.xMax > insetArea.xMax || insetButton.yMax > insetArea.yMax ||
                 insetButton == fullButton ||

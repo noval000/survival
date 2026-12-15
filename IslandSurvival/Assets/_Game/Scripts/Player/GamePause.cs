@@ -48,6 +48,19 @@ namespace IslandSurvival.Player
             GUILayout.Label("Чувствительность");
             float sensitivity=PlayerPrefs.GetFloat("game.sensitivity",.12f);
             float next=GUILayout.HorizontalSlider(sensitivity,.04f,.35f);if(next!=sensitivity)PlayerPrefs.SetFloat("game.sensitivity",next);
+            if(Application.isMobilePlatform)
+            {
+                bool gyro=PlayerPrefs.GetInt("game.gyro",0)!=0;
+                if(GUILayout.Button(gyro?"Гироскопический обзор: включён":"Гироскопический обзор: выключен",GUILayout.Height(h)))
+                    PlayerPrefs.SetInt("game.gyro",gyro?0:1);
+                if(gyro)
+                {
+                    GUILayout.Label("Чувствительность гироскопа");
+                    float gyroSensitivity=PlayerPrefs.GetFloat("game.gyroSensitivity",1f);
+                    float nextGyro=Mathf.Clamp(GUILayout.HorizontalSlider(gyroSensitivity,.2f,2f),.2f,2f);
+                    if(nextGyro!=gyroSensitivity)PlayerPrefs.SetFloat("game.gyroSensitivity",nextGyro);
+                }
+            }
             GUILayout.Label("Качество графики");
             GUILayout.BeginHorizontal();
             if(GUILayout.Button("Низкое"))ApplyGraphics(0);

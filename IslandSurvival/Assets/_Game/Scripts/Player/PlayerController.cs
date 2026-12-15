@@ -15,6 +15,7 @@ namespace IslandSurvival.Player
         private CharacterController motor;
         private PlayerInventory inventory;
         private float vertical, pitch;
+        private UnityEngine.InputSystem.Gyroscope gyro;
         private Vector3 initialSpawn;
         private Quaternion initialRotation;
         public bool HasBag {get;private set;}
@@ -42,7 +43,18 @@ namespace IslandSurvival.Player
 
         private void Start()
         {
+            SyncGyroscopePreference();
             if (!Application.isMobilePlatform) LockCursor();
+        }
+
+        private void SyncGyroscopePreference()
+        {
+            if (!Application.isMobilePlatform) return;
+            gyro = UnityEngine.InputSystem.Gyroscope.current;
+            if (gyro == null) return;
+            bool wanted = PlayerPrefs.GetInt("game.gyro", 0) != 0;
+            if (wanted && !gyro.enabled) InputSystem.EnableDevice(gyro);
+            else if (!wanted && gyro.enabled) InputSystem.DisableDevice(gyro);
         }
 
         public void SetMove(Vector2 value) => mobileMove = Vector2.ClampMagnitude(value, 1f);
@@ -61,6 +73,7 @@ namespace IslandSurvival.Player
         {
             if(SandboxNetwork.RequestedMode==2 && (!GetComponent<SandboxNetwork>() || !GetComponent<SandboxNetwork>().InitialSyncReady))return;
             if(GamePause.Paused)return;
+            SyncGyroscopePreference();
             sensitivity=PlayerPrefs.GetFloat("game.sensitivity",.12f);
             if (!motor || !motor.enabled || !motor.gameObject.activeInHierarchy)
             {
@@ -102,6 +115,13 @@ namespace IslandSurvival.Player
                 }
             }
             if (menu) { move = look = Vector2.zero; jump = sprint = false; }
+            if (!menu && Application.isMobilePlatform && PlayerPrefs.GetInt("game.gyro", 0) != 0 && gyro != null && gyro.enabled)
+            {
+                Vector2 gyroDelta = MobileControls.ScaleGyroDelta(gyro.angularVelocity.ReadValue(), Time.deltaTime,
+                    PlayerPrefs.GetFloat("game.gyroSensitivity", 1f));
+                transform.Rotate(0f, gyroDelta.x, 0f);
+                pitch = Mathf.Clamp(pitch + gyroDelta.y, -85f, 85f);
+            }
             if (Mathf.Abs(look.x) > 0.0001f)
             {
                 transform.Rotate(0, look.x * sensitivity, 0);
