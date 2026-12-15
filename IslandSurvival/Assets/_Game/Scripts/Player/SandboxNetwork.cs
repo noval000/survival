@@ -18,6 +18,7 @@ namespace IslandSurvival.Player
         private float retryConnectionAt;
         private void ResetClientSync()
         {
+            pendingPoses.Clear();
             worldReady=false;baseline=null;resourceBaseline=null;dropBaseline=null;stationBaseline=null;
             nextInitialSync=0;pickupDeadline = 0;
             foreach(var key in new List<ulong>(peers.Keys))RemovePeer(key);
@@ -107,6 +108,7 @@ namespace IslandSurvival.Player
         private void RemovePeer(ulong id)
         {
             if(peers.TryGetValue(id,out var avatar)&&avatar)Destroy(avatar);
+            pendingPoses.Remove(id);
             peers.Remove(id);peerPositions.Remove(id);peerRotations.Remove(id);peerHealth.Remove(id);nextMelee.Remove(id);
         }
         private void PeerDisconnected(ulong id)
@@ -129,6 +131,7 @@ namespace IslandSurvival.Player
         private void ReceiveLeave(ulong sender,FastBufferReader reader)
         {
             if(net.IsServer||sender!=NetworkManager.ServerClientId)return;
+            if (reader.Length - reader.Position != sizeof(ulong)) return;
             reader.ReadValueSafe(out ulong id);RemovePeer(id);
         }
         private float nextRaid;
@@ -800,10 +803,67 @@ namespace IslandSurvival.Player
         }
 
 #if UNITY_EDITOR
+        private void CheckPoseMessages()
+        {
+            void Check(Vector3 position, Quaternion rotation, float health, bool expected,
+                int sizeChange = 0)
+            {
+                using var writer = new FastBufferWriter(PoseBytes + 1, Allocator.Temp);
+                var sample = new PoseSample { position = position, rotation = rotation, health = health };
+                sample.Write(writer, 73);
+                if (writer.Length != PoseBytes)
+                    throw new System.InvalidOperationException("Изменился формат позы LAN");
+                if (sizeChange > 0) writer.WriteValueSafe((byte)0);
+                using var reader = new FastBufferReader(writer, Allocator.Temp);
+                if (sizeChange < 0) reader.Seek(1);
+                bool accepted = TryReadPose(reader, out var id, out var decoded);
+                if (accepted != expected || (accepted && (id != 73 || decoded.position != position ||
+                    decoded.health != Mathf.Clamp(health, 0, 100) ||
+                    Mathf.Abs(Quaternion.Dot(decoded.rotation, rotation.normalized) - 1f) > .00001f)))
+                    throw new System.InvalidOperationException("Ошибка проверки позы LAN");
+            }
+
+            var point = new Vector3(8000, 12, -8000);
+            Check(point, Quaternion.Euler(0, 85, 0), 42, true);
+            Check(point, new Quaternion(0, 0, 0, .999f), 101, true);
+            Check(point, Quaternion.identity, -1, true);
+            Check(point, Quaternion.identity, 42, false, -1);
+            Check(point, Quaternion.identity, 42, false, 1);
+            Check(point, default, 42, false);
+            Check(point, new Quaternion(2, 0, 0, 0), 42, false);
+            Check(Vector3.right * 20001, Quaternion.identity, 42, false);
+            foreach (float invalid in new[] { float.NaN, float.PositiveInfinity, float.NegativeInfinity })
+            {
+                Check(new Vector3(0, invalid, 0), Quaternion.identity, 42, false);
+                Check(point, new Quaternion(0, invalid, 0, 1), 42, false);
+                Check(point, Quaternion.identity, invalid, false);
+            }
+
+            bool Submit(ulong sender, float health, bool host = true)
+            {
+                using var writer = new FastBufferWriter(PoseBytes, Allocator.Temp);
+                var sample = new PoseSample { position = point, rotation = Quaternion.identity, health = health };
+                sample.Write(writer, 73);
+                using var reader = new FastBufferReader(writer, Allocator.Temp);
+                return AcceptPose(reader, host, sender, 0, out _, out _);
+            }
+
+            if (!Submit(1, 50) || !Submit(2, 60) || !Submit(1, 40) || Submit(1, float.NaN) ||
+                Submit(0, 20) || !Submit(0, 30, false) || pendingPoses.Count != 2 ||
+                pendingPoses[1].health != 40 || pendingPoses[2].health != 60)
+                throw new System.InvalidOperationException("Нарушена очередь поз LAN");
+            RemovePeer(1);
+            if (pendingPoses.Count != 1 || !pendingPoses.ContainsKey(2))
+                throw new System.InvalidOperationException("Осталась поза отключённого игрока");
+            ResetClientSync();
+            if (pendingPoses.Count != 0)
+                throw new System.InvalidOperationException("Не сброшена очередь поз LAN");
+        }
+
         internal static void CheckSessionStartup(GameObject root, bool dropsReady)
         {
             if (!dropsReady) { CheckAdmission(root, "предметы"); return; }
-            CheckAdmission(root, "постройки");
+            CheckAdmission(root, "постройки", checkPoses: true);
             var houses = root.AddComponent<HouseBuilder>();
             try
             {
@@ -1751,13 +1811,15 @@ namespace IslandSurvival.Player
         }
 
         internal static void CheckAdmission(GameObject root, string failure,
-            PlayerInventory inventory = null, System.Action finishLoad = null, System.Action invalidate = null)
+            PlayerInventory inventory = null, System.Action finishLoad = null, System.Action invalidate = null,
+            bool checkPoses = false)
         {
             bool ready = failure == null;
             int previous = RequestedMode;
             var network = root.AddComponent<SandboxNetwork>();
             try
             {
+                if (checkPoses) network.CheckPoseMessages();
                 RequestedMode = 1;
                 int calls = 0;
                 bool hosting = false;
@@ -1854,19 +1916,56 @@ namespace IslandSurvival.Player
                 registered=true;
             }
         }
-        private void Receive(ulong sender,FastBufferReader reader)
+        // sandbox.pose uses an uncompressed ulong followed by eight floats.
+        private const int PoseBytes = sizeof(ulong) + 8 * sizeof(float);
+        private const float PoseInterval = .1f;
+        private struct PoseSample
         {
-            reader.ReadValueSafe(out ulong id);
-            reader.ReadValueSafe(out Vector3 position);
-            reader.ReadValueSafe(out Quaternion rotation);
-            reader.ReadValueSafe(out float health);
-            if(float.IsNaN(health)||float.IsInfinity(health))return;
-            health=Mathf.Clamp(health,0,100);
-            if(float.IsNaN(position.sqrMagnitude)||float.IsInfinity(position.sqrMagnitude))return;
-            if(float.IsNaN(rotation.x)||float.IsNaN(rotation.y)||float.IsNaN(rotation.z)||float.IsNaN(rotation.w)||float.IsInfinity(rotation.x)||float.IsInfinity(rotation.y)||float.IsInfinity(rotation.z)||float.IsInfinity(rotation.w))return;
-            if(net.IsServer){if(!net.ConnectedClients.ContainsKey(sender))return;id=sender;}
-            else if(sender!=NetworkManager.ServerClientId)return;
-            if(id==net.LocalClientId)return;
+            public Vector3 position;
+            public Quaternion rotation;
+            public float health;
+
+            public bool Validate()
+            {
+                float norm = Quaternion.Dot(rotation, rotation);
+                if (!(norm >= .99f && norm <= 1.01f) ||
+                    !(position.sqrMagnitude <= 20000f * 20000f) ||
+                    float.IsNaN(health) || float.IsInfinity(health)) return false;
+                rotation = rotation.normalized;
+                health = Mathf.Clamp(health, 0, 100);
+                return true;
+            }
+
+            public void Write(FastBufferWriter writer, ulong id)
+            {
+                writer.WriteValueSafe(id);
+                writer.WriteValueSafe(position);
+                writer.WriteValueSafe(rotation);
+                writer.WriteValueSafe(health);
+            }
+        }
+
+        private readonly Dictionary<ulong, PoseSample> pendingPoses = new();
+
+        private static bool TryReadPose(FastBufferReader reader, out ulong id, out PoseSample pose)
+        {
+            id = 0;
+            pose = default;
+            if (reader.Length - reader.Position != PoseBytes) return false;
+            reader.ReadValueSafe(out id);
+            reader.ReadValueSafe(out pose.position);
+            reader.ReadValueSafe(out pose.rotation);
+            reader.ReadValueSafe(out pose.health);
+            return pose.Validate();
+        }
+
+        private void Receive(ulong sender, FastBufferReader reader)
+        {
+            if (net.IsServer ? !net.ConnectedClients.ContainsKey(sender) :
+                sender != NetworkManager.ServerClientId) return;
+            if (!AcceptPose(reader, net.IsServer, sender, net.LocalClientId, out var id, out var pose)) return;
+            var position = pose.position;
+            var rotation = pose.rotation;
             if(!peers.TryGetValue(id,out var avatar))
             {
                 avatar=GameObject.CreatePrimitive(PrimitiveType.Capsule);
@@ -1876,13 +1975,23 @@ namespace IslandSurvival.Player
                 avatar.transform.SetPositionAndRotation(position+Vector3.up,rotation);
             }
             peerPositions[id]=position+Vector3.up;peerRotations[id]=rotation;
-            peerHealth[id]=health;
-            if(net.IsServer)Broadcast(id,position,rotation,health);
+            peerHealth[id] = pose.health;
         }
-        private void Broadcast(ulong id,Vector3 position,Quaternion rotation,float health)
+
+        private bool AcceptPose(FastBufferReader reader, bool host, ulong sender, ulong localId,
+            out ulong id, out PoseSample pose)
         {
-            using var writer=new FastBufferWriter(64,Allocator.Temp);
-            writer.WriteValueSafe(id);writer.WriteValueSafe(position);writer.WriteValueSafe(rotation);writer.WriteValueSafe(health);
+            if (!TryReadPose(reader, out id, out pose)) return false;
+            if (host) id = sender;
+            if (id == localId) return false;
+            if (host) pendingPoses[id] = pose;
+            return true;
+        }
+
+        private void Broadcast(ulong id, PoseSample pose)
+        {
+            using var writer = new FastBufferWriter(PoseBytes, Allocator.Temp);
+            pose.Write(writer, id);
             foreach(var client in net.ConnectedClientsIds)
                 if(client!=id&&client!=net.LocalClientId)
                     net.CustomMessagingManager.SendNamedMessage("sandbox.pose",client,writer,NetworkDelivery.UnreliableSequenced);
@@ -1899,7 +2008,7 @@ namespace IslandSurvival.Player
             SmoothPeers();
             TickReconnect();
             if(!registered||!net||!net.IsConnectedClient||Time.unscaledTime<next)return;
-            next=Time.unscaledTime+.1f;
+            next=Time.unscaledTime+PoseInterval;
             TickWorld();
             TickResources();
             TickDrops();
@@ -1911,11 +2020,21 @@ namespace IslandSurvival.Player
                 var inventory = GetComponent<PlayerInventory>();
                 if (inventory) SendPickup(inventory);
             }
-            if(net.IsServer)Broadcast(net.LocalClientId,transform.position,transform.rotation,LocalHealth);
-            else
+            var local = new PoseSample
             {
-                using var writer=new FastBufferWriter(64,Allocator.Temp);
-                writer.WriteValueSafe(net.LocalClientId);writer.WriteValueSafe(transform.position);writer.WriteValueSafe(transform.rotation);writer.WriteValueSafe(LocalHealth);
+                position = transform.position, rotation = transform.rotation, health = LocalHealth
+            };
+            if (net.IsServer)
+            {
+                // Forward only the latest valid sample per sender since the previous tick.
+                foreach (var pair in pendingPoses) Broadcast(pair.Key, pair.Value);
+                pendingPoses.Clear();
+                if (local.Validate()) Broadcast(net.LocalClientId, local);
+            }
+            else if (local.Validate())
+            {
+                using var writer = new FastBufferWriter(PoseBytes, Allocator.Temp);
+                local.Write(writer, net.LocalClientId);
                 net.CustomMessagingManager.SendNamedMessage("sandbox.pose",NetworkManager.ServerClientId,writer,NetworkDelivery.UnreliableSequenced);
             }
         }
