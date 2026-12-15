@@ -24,6 +24,7 @@ public static class PickupTransactionChecks
             combatVitalsRoot.AddComponent<SurvivalVitals>();
             inventory.CheckCombatVitalsSave();
             inventory.CheckSurvivalTickSave();
+            combatVitalsRoot.GetComponent<SurvivalVitals>().CheckWound(inventory);
         }
         finally { Object.DestroyImmediate(combatVitalsRoot); }
         MobileControls.CheckMobileInputValidation();

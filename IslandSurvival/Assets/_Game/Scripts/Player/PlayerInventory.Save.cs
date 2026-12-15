@@ -1067,6 +1067,14 @@ namespace IslandSurvival.Player
 #endif
             return SaveNow();
         }
+        internal bool SaveVitalsTickImmediate()
+        {
+            if(!saveReady||profileConflict)return false;
+#if UNITY_EDITOR
+            if(vitalsTickSaveOverride!=null)return vitalsTickSaveOverride();
+#endif
+            return SaveNow();
+        }
         internal bool TryApplyCombatVitals(float health, float hunger, float thirst, float stamina)
         {
             var vitals = GetComponent<SurvivalVitals>();

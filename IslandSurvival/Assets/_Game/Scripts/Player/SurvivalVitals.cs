@@ -9,8 +9,13 @@ namespace IslandSurvival.Player
         public void Damage(float amount,bool wound=false)
         {
             if(GamePause.Paused||Health<=0||!GetComponent<PlayerInventory>().SaveReady||float.IsNaN(amount)||float.IsInfinity(amount)||amount<=0)return;
-            Health=Mathf.Max(0,Health-amount);
-            if(wound&&Health>0)Bleeding=Mathf.Min(3,Bleeding+.5f);
+            var inventory=GetComponent<PlayerInventory>();
+            float oldHealth=Health,oldBleeding=Bleeding;
+            float health=Mathf.Max(0,Health-amount);
+            float bleeding=wound&&health>0?Mathf.Min(3,Bleeding+.5f):Bleeding;
+            Health=health;Bleeding=bleeding;
+            if(inventory.SaveVitalsTickImmediate())return;
+            Health=oldHealth;Bleeding=oldBleeding;
         }
         public bool Bandage(){if(Health<=0||(Health>=100&&Bleeding<=0))return false;Bleeding=0;Nourish(0,0,25);return true;}
         private bool exhausted;
@@ -58,6 +63,28 @@ namespace IslandSurvival.Player
         }
 #if UNITY_EDITOR
         internal void CheckTick(float deltaTime)=>TickSurvival(deltaTime);
+        internal void CheckWound(PlayerInventory inventory)
+        {
+            if(!inventory)throw new System.InvalidOperationException("Нет профиля для проверки ранения");
+            float oldHealth=Health,oldBleeding=Bleeding;
+            bool ready=inventory.SaveReady;
+            try
+            {
+                inventory.saveReady=true;
+                Restore(70,50,40,100);RestoreBleeding(1);
+                inventory.vitalsTickSaveOverride=()=>false;
+                Damage(10,true);
+                if(Health!=70||Bleeding!=1)throw new System.InvalidOperationException("Отказ записи применил ранение");
+                inventory.vitalsTickSaveOverride=()=>true;
+                Damage(10,true);
+                if(Health!=60||Bleeding!=1.5f)throw new System.InvalidOperationException("Повтор ранения не сохранил здоровье и кровотечение");
+            }
+            finally
+            {
+                inventory.vitalsTickSaveOverride=null;Restore(oldHealth,50,40,100);RestoreBleeding(oldBleeding);
+                inventory.saveReady=ready;
+            }
+        }
 #endif
         private void Respawn()
         {
