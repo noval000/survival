@@ -28,6 +28,7 @@ public static class PickupTransactionChecks
         MobileControls.CheckMobileInputValidation();
         MobileControls.CheckSafeAreaLayout();
         GamePause.CheckGraphicsSettings();
+        PlayerInventory.CheckCraftSearch();
         IslandEnvironment.CheckAlphaMapMemoryBudget();
         IslandEnvironment.CheckEnvironmentLodSetup();
         BuildingMaterials.CheckTextureCacheKeys();

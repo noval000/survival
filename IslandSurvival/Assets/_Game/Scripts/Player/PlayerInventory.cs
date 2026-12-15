@@ -1497,10 +1497,52 @@ namespace IslandSurvival.Player
             new[] { ResourceKind.ClaimCore, ResourceKind.Lockpick, ResourceKind.Bandage, ResourceKind.SleepingBag }
         };
         private int craftCategory;
-        private ResourceKind[] CraftItems => CategoryItems[craftCategory];
+        private string craftSearch = "";
+        private string cachedCraftSearch;
+        private int cachedCraftCategory = -1;
+        private ResourceKind[] cachedCraftItems = AllCraftItems;
+        private ResourceKind[] CraftItems => GetCraftItems(craftCategory, craftSearch);
         private int CraftPages => Mathf.Max(1,(CraftItems.Length + 1) / 2);
         private Rect CraftCategoryRect(int i) => new Rect(Screen.width*(.08f+i*.14f),Screen.height*.11f,Screen.width*.135f,Screen.height*.075f);
         private void SelectCraftCategory(int i) { craftCategory=i; craftPage=0; }
+        private static ResourceKind[] FilterCraftItems(int category, string query)
+        {
+            var source = CategoryItems[Mathf.Clamp(category, 0, CategoryItems.Length - 1)];
+            string normalized = (query ?? "").Trim();
+            if (normalized.Length == 0) return source;
+            var matches = new List<ResourceKind>(source.Length);
+            foreach (var kind in source)
+                if (ItemCatalog.Get(kind).Name.IndexOf(normalized, System.StringComparison.CurrentCultureIgnoreCase) >= 0)
+                    matches.Add(kind);
+            return matches.ToArray();
+        }
+        private ResourceKind[] GetCraftItems(int category, string query)
+        {
+            string normalized = (query ?? "").Trim();
+            if (cachedCraftCategory != category || cachedCraftSearch != normalized)
+            {
+                cachedCraftCategory = category;
+                cachedCraftSearch = normalized;
+                cachedCraftItems = FilterCraftItems(category, normalized);
+                craftSelection = 0;
+                craftPage = 0;
+                craftQuantity = 1;
+            }
+            return cachedCraftItems;
+        }
+#if UNITY_EDITOR
+        internal static void CheckCraftSearch()
+        {
+            var all = FilterCraftItems(0, "");
+            var weapon = FilterCraftItems(1, "Топор");
+            var insensitive = FilterCraftItems(0, "бИНТ");
+            var absent = FilterCraftItems(0, "нет такого рецепта");
+            if (all.Length != AllCraftItems.Length || weapon.Length != 1 || weapon[0] != ResourceKind.StoneAxe ||
+                insensitive.Length != 1 || insensitive[0] != ResourceKind.Bandage || absent.Length != 0 ||
+                FilterCraftItems(99, "").Length != AllCraftItems.Length)
+                throw new System.InvalidOperationException("Проверка поиска рецептов крафта");
+        }
+#endif
         private void CraftVisible(int row)
         {
             int index = craftPage * 2 + row;

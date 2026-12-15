@@ -48,6 +48,7 @@ namespace IslandSurvival.Player
         private int craftSelection;
         private int craftQuantity=1;
         private Rect QuantityRect(int i)=>new Rect(Screen.width*(.68f+i*.066f),Screen.height*.51f,Screen.width*.063f,Screen.height*.075f);
+        private Rect CraftSearchRect=>new Rect(Screen.width*.06f,Screen.height*.195f,Screen.width*.52f,Screen.height*.045f);
         private int MaxCraft(CraftRecipe r){if(SandboxNetwork.RequestedMode!=0)return Mathf.Min(QueueLimit,FreeFor(r.Output));if(!IsLearned(r)||(r.Station==CraftStation.Forge&&!CanUseForge))return 0;int n=QueueLimit-jobs.Count;if(r.Wood>0)n=Mathf.Min(n,Count(ResourceKind.Wood)/r.Wood);if(r.Stone>0)n=Mathf.Min(n,Count(ResourceKind.Stone)/r.Stone);if(r.Metal>0)n=Mathf.Min(n,Count(ResourceKind.Metal)/r.Metal);return Mathf.Max(0,n);}
         private Rect RecipeTile(int i)=>new Rect(Screen.width*(.06f+(i%5)*.115f),Screen.height*(.25f+(i/5)*.23f),Screen.width*.108f,Screen.height*.21f);
         private Rect CraftAction=>new Rect(Screen.width*.68f,Screen.height*.60f,Screen.width*.26f,Screen.height*.09f);
@@ -95,18 +96,23 @@ namespace IslandSurvival.Player
                 Tint(tab,i==craftCategory?new Color(.65f,.45f,.25f):new Color(.16f,.21f,.23f));
                 GUI.Label(tab,CraftCategories[i],ItemText);
             }
-            for(int i=0;i<CraftItems.Length;i++)
+            GUI.SetNextControlName("CraftRecipeSearch");
+            craftSearch=GUI.TextField(CraftSearchRect,craftSearch??"");
+            var visibleRecipes=CraftItems;
+            if(visibleRecipes.Length==0)
+                GUI.Label(new Rect(Screen.width*.06f,Screen.height*.27f,Screen.width*.52f,Screen.height*.10f),"Рецепты не найдены",ItemText);
+            for(int i=0;i<visibleRecipes.Length;i++)
             {
-                var r=RecipeTile(i);var kind=CraftItems[i];
+                var r=RecipeTile(i);var kind=visibleRecipes[i];
                 Tint(r,i==craftSelection?new Color(.75f,.55f,.32f):new Color(.3f,.35f,.37f));
                 Tint(new Rect(r.x+2,r.y+2,r.width-4,r.height-4),new Color(.13f,.17f,.19f));
                 var art=Art(kind);
                 if(art)GUI.DrawTexture(new Rect(r.x+3,r.y+3,r.width-6,r.height*.65f),art,ScaleMode.ScaleToFit,true);
                 GUI.Label(new Rect(r.x,r.y+r.height*.64f,r.width,r.height*.36f),ItemCatalog.Get(kind).Name+(IsLearned(RecipeCatalog.Get(kind))?"":" · Закрыто"),ItemText);
             }
-            if(CraftItems.Length>0)
+            if(visibleRecipes.Length>0)
             {
-                var recipe=RecipeCatalog.Get(CraftItems[Mathf.Clamp(craftSelection,0,CraftItems.Length-1)]);
+                var recipe=RecipeCatalog.Get(visibleRecipes[Mathf.Clamp(craftSelection,0,visibleRecipes.Length-1)]);
                 var panel=new Rect(Screen.width*.66f,Screen.height*.24f,Screen.width*.30f,Screen.height*.48f);
                 Tint(panel,new Color(.13f,.17f,.19f));
                 GUI.Label(new Rect(panel.x,panel.y,panel.width,panel.height*.23f),ItemCatalog.Get(recipe.Output).Name,ItemText);
