@@ -1437,8 +1437,26 @@ namespace IslandSurvival.Player
             if(!LocalWorldReady||!ConsumableSelected)return;
             var v=GetComponent<SurvivalVitals>();if(!v)return;
             var k=Equipped.Value;
-            if(k==ResourceKind.RaidGrenade||k==ResourceKind.RaidCharge){if(!GetComponent<HouseBuilder>().TryRaidCharge(k==ResourceKind.RaidCharge))return;}
-            else if(k==ResourceKind.SleepingBag){if(!GetComponent<PlayerController>().PlaceSpawnBag())return;}
+            if(k==ResourceKind.RaidGrenade||k==ResourceKind.RaidCharge)
+            {
+                int previous=counts[selected];counts[selected]--;
+                if(!SaveConsumableInventory()){counts[selected]=previous;inventoryMessage="Не удалось сохранить расход предмета";return;}
+                var builder=GetComponent<HouseBuilder>();
+                if(builder&&builder.TryRaidCharge(k==ResourceKind.RaidCharge))return;
+                counts[selected]=previous;
+                if(!SaveConsumableInventory())inventoryMessage="Не удалось сохранить возврат предмета после неудачного действия";
+                return;
+            }
+            else if(k==ResourceKind.SleepingBag)
+            {
+                var controller=GetComponent<PlayerController>();
+                if(!controller||!controller.PlaceSpawnBag())return;
+                int previous=counts[selected];counts[selected]--;
+                if(SaveConsumableInventory())return;
+                counts[selected]=previous;controller.RemoveSpawnBag();
+                inventoryMessage="Не удалось сохранить размещение спального мешка";
+                return;
+            }
             else if(k==ResourceKind.Berries||k==ResourceKind.DrinkingWater||k==ResourceKind.Bandage)
             {
                 float hunger=v.Hunger,thirst=v.Thirst,health=v.Health,bleeding=v.Bleeding;
@@ -1449,19 +1467,20 @@ namespace IslandSurvival.Player
                 return;
             }
             else return;
-            int previous = counts[selected]; counts[selected]--;
-            if (!SaveNow()) { counts[selected] = previous; inventoryMessage = "Не удалось сохранить расход предмета"; }
+        }
+
+        private bool SaveConsumableInventory()
+        {
+#if UNITY_EDITOR
+            if(consumableSaveOverride!=null)return consumableSaveOverride();
+#endif
+            return SaveNow();
         }
 
         private void CommitConsumable(SurvivalVitals v,ResourceKind k,float hunger,float thirst,float health,float bleeding)
         {
                 counts[selected]--;
-                bool saved;
-#if UNITY_EDITOR
-                saved=consumableSaveOverride!=null?consumableSaveOverride():SaveNow();
-#else
-                saved=SaveNow();
-#endif
+                bool saved=SaveConsumableInventory();
                 if(saved)return;
                 counts[selected]++;
                 v.Restore(health,hunger,thirst,v.Stamina);
