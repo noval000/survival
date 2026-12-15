@@ -58,7 +58,8 @@ namespace IslandSurvival.Player
         public float AirTemperatureC=>airTemperature;
         public float RelativeHumidity=>relativeHumidity;
         public float ShelterExposure=>shelterExposure;
-        public float ThermalComfort=>CalculateThermalComfort(airTemperature,relativeHumidity,shelterExposure);
+        public float ThermalComfort=>CalculateEnvironmentalThermalComfort(
+            airTemperature,relativeHumidity,atmosphere?atmosphere.Overcast:0f,shelterExposure);
         private void UpdateShelterExposure()
         {
             if(Time.unscaledTime<nextShelterCheck)return;
@@ -139,6 +140,11 @@ namespace IslandSurvival.Player
             float cold=CalculateColdStress(celsius,exposedHumidity);
             return Mathf.Clamp01(1f-Mathf.Max(heat,cold));
         }
+        internal static float CalculateEnvironmentalThermalComfort(float celsius,float humidity,float overcast,float shelter)
+        {
+            float shelteredHumidity=CalculateShelterHumidity(humidity,overcast,shelter);
+            return CalculateThermalComfort(celsius,shelteredHumidity,1f);
+        }
 #if UNITY_EDITOR
         internal void CheckMeleeStaminaSave(PlayerInventory inventory)
         {
@@ -207,7 +213,12 @@ namespace IslandSurvival.Player
             float cold=CalculateThermalComfort(-5f,50f,1f);
             float humidCold=CalculateThermalComfort(9f,100f,1f);
             float shelteredCold=CalculateThermalComfort(9f,100f,0f);
+            float rainyOpen=CalculateEnvironmentalThermalComfort(9f,96f,1f,1f);
+            float rainySheltered=CalculateEnvironmentalThermalComfort(9f,96f,1f,.3f);
+            float clearSheltered=CalculateEnvironmentalThermalComfort(9f,96f,0f,.3f);
             if(comfortable!=1f||hot!=0f||cold!=0f||humidCold>=shelteredCold||
+                rainySheltered<=rainyOpen||clearSheltered!=CalculateEnvironmentalThermalComfort(9f,96f,0f,1f)||
+                CalculateEnvironmentalThermalComfort(18f,96f,float.NaN,.3f)!=CalculateThermalComfort(18f,50f,1f)||
                 CalculateThermalComfort(float.NaN,50f,1f)!=0f||CalculateThermalComfort(18f,50f,float.PositiveInfinity)!=0f)
                 throw new System.InvalidOperationException("Некорректный расчёт теплового комфорта");
         }
