@@ -909,13 +909,16 @@ namespace IslandSurvival.Player
                 {
                     var kind=data.queue[i];
                     bool legacy=data.legacyLockpick==null || (i<data.legacyLockpick.Length && data.legacyLockpick[i]);
+                    if (legacy && kind != ResourceKind.Lockpick)
+                        throw new InvalidDataException("Invalid legacy craft recipe flag");
                     var recipe = kind==ResourceKind.Lockpick && legacy ? new CraftRecipe(kind,20,20,seconds:1800f) : RecipeCatalog.Get(kind);
                     if (recipe == null) throw new InvalidDataException("Unknown recipe");
                     restoredJobs.Add(recipe);
                 }
             }
             if (!Finite(data.remaining) || data.remaining < 0 ||
-                (restoredJobs.Count > 0 && data.remaining > restoredJobs[0].Seconds))
+                (restoredJobs.Count > 0 && data.remaining > restoredJobs[0].Seconds) ||
+                (restoredJobs.Count == 0 && data.remaining != 0))
                 throw new InvalidDataException("Invalid craft timer");
             for (int i = 0; i < Capacity; i++)
             {
@@ -993,9 +996,16 @@ namespace IslandSurvival.Player
             var extraLegacyCraftFlags = Valid(); extraLegacyCraftFlags.queue = new[] { ResourceKind.StoneAxe };
             extraLegacyCraftFlags.legacyLockpick = new[] { false, true };
             Reject(extraLegacyCraftFlags, "legacy craft flags beyond queue");
+            var misplacedLegacyCraftFlag = Valid(); misplacedLegacyCraftFlag.queue = new[] { ResourceKind.StoneAxe };
+            misplacedLegacyCraftFlag.legacyLockpick = new[] { true };
+            Reject(misplacedLegacyCraftFlag, "legacy lockpick flag on another recipe");
+            var emptyQueueTimer = Valid(); emptyQueueTimer.remaining = 1;
+            Reject(emptyQueueTimer, "craft timer without queued recipe");
             var oldLegacyLockpickQueue = Valid(); oldLegacyLockpickQueue.queue = new[] { ResourceKind.Lockpick };
             oldLegacyLockpickQueue.legacyLockpick = null; oldLegacyLockpickQueue.remaining = 900;
             _ = new PlayerInventory().ValidateInventory(oldLegacyLockpickQueue);
+            var emptyQueue = Valid(); emptyQueue.remaining = 0;
+            _ = new PlayerInventory().ValidateInventory(emptyQueue);
 
             // Existing v1 saves retain the same slot shape; optional world fields remain optional.
             var oldV1 = Valid();
