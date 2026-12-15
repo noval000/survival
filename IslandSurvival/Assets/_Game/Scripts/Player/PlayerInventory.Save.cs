@@ -591,7 +591,9 @@ namespace IslandSurvival.Player
                     if (record.kind == ResourceKind.WoodenStorage)
                     {
                         var storage = record.storage;
-                        ValidateStoredSlots(storage, 12, null, "ящик");
+                        if (storage == null || storage.counts == null || !IsValidBoxCapacity(storage.counts.Length))
+                            throw new InvalidDataException("Некорректная вместимость ящика");
+                        ValidateStoredSlots(storage, storage.counts.Length, null, "ящик");
                         boxes.Add(root, storage);
                         restoredLocks.Add(root, record.lockData);
                     }
@@ -708,10 +710,16 @@ namespace IslandSurvival.Player
             }
         }
 
+        private static bool IsValidBoxCapacity(int size) => size == 12 || size == 30 || size == 48;
+
         internal static void CheckStoredSlotValidation()
         {
             var box = new StorageData(12);
             ValidateStoredSlots(box, 12, null, "ящик");
+            ValidateStoredSlots(new StorageData(30), 30, null, "ящик 30 слотов");
+            ValidateStoredSlots(new StorageData(48), 48, null, "ящик 48 слотов");
+            if (!IsValidBoxCapacity(12) || !IsValidBoxCapacity(30) || !IsValidBoxCapacity(48) || IsValidBoxCapacity(13))
+                throw new InvalidOperationException("Некорректная проверка уровней вместимости ящика");
             box.kinds[0] = ResourceKind.Stone; box.counts[0] = 4;
             ValidateStoredSlots(box, 12, null, "ящик");
             box.kinds[1] = ResourceKind.StonePickaxe; box.counts[1] = 1; box.durability[1] = 10;
@@ -735,6 +743,7 @@ namespace IslandSurvival.Player
             for (int i = 0; i < 4; i++)
                 if (legacyFurnace.kinds[i] != FurnaceKinds[i]) throw new InvalidOperationException("Не нормализован пустой слот печи");
             Reject(new StorageData(11), 12, null, "размер массива");
+            Reject(new StorageData(30), 12, null, "несовпадающий размер массива");
         }
 
         private void InitializeLocalSave()

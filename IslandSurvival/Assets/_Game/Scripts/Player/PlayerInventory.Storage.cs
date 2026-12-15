@@ -19,6 +19,7 @@ namespace IslandSurvival.Player
         }
         private readonly Dictionary<GameObject, StorageData> storages = new Dictionary<GameObject, StorageData>();
         private GameObject activeStorage;
+        private int activeStoragePage;
         private GameObject nameDraftStorage;
         private string containerNameDraft = "";
         private Rect ContainerNameRect => new Rect(PanelRect.xMax + 8 + Cell, PanelRect.y - Cell * .48f, Cell, Cell * .45f);
@@ -45,6 +46,9 @@ namespace IslandSurvival.Player
         }
         private Rect StorageOpenRect => ScreenRect(new Rect(Screen.width * .68f, Screen.height * .35f, Cell * 2.6f, Cell * .6f));
         private Rect QuickStorageTransferRect => new Rect(PanelRect.xMax + 8, PanelRect.y - Cell * .48f, Cell * .95f, Cell * .45f);
+        private Rect StorageUpgradeRect => new Rect(PanelRect.xMax + 8 + Cell * 2.7f, PanelRect.y - Cell * .48f, Cell * 1.15f, Cell * .45f);
+        private Rect StoragePageBackRect => new Rect(PanelRect.xMax + 8, PanelRect.y + Cell * 4.1f, Cell * .55f, Cell * .45f);
+        private Rect StoragePageNextRect => new Rect(PanelRect.xMax + 8 + Cell * .62f, PanelRect.y + Cell * 4.1f, Cell * .55f, Cell * .45f);
         private bool TryContainer(GameObject root, out StorageData storage)
         {
             if (storages.TryGetValue(root,out storage) || claimContainers.TryGetValue(root,out storage)) return true;
@@ -56,7 +60,8 @@ namespace IslandSurvival.Player
             bool claim = activeStorage && claimContainers.ContainsKey(activeStorage);
             int columns = claim ? 4 : 3;
             float size = Mathf.Min(Cell, (Screen.width - PanelRect.xMax - 12) / columns);
-            return new Rect(PanelRect.xMax + 8 + (i % columns) * size, PanelRect.y + (i / columns) * size, size - 3, size - 3);
+            int local = i - activeStoragePage * 12;
+            return new Rect(PanelRect.xMax + 8 + (local % columns) * size, PanelRect.y + (local / columns) * size, size - 3, size - 3);
         }
         private void OpenStorage(GameObject root)
         {
@@ -65,6 +70,7 @@ namespace IslandSurvival.Player
             if (!CanOpenLock(root)) { inventoryMessage = "Заперто"; return; }
             if (!expanded) Toggle();
             activeStorage = root;
+            activeStoragePage = 0;
             nameDraftStorage = root;
             containerNameDraft = NormalizeContainerName(root.name, DefaultContainerName(claimContainers.ContainsKey(root) ? ResourceKind.ClaimCore : furnaceStates.ContainsKey(root) ? ResourceKind.Furnace : ResourceKind.WoodenStorage));
         }
@@ -79,6 +85,15 @@ namespace IslandSurvival.Player
                 SaveActiveContainerName();
                 return true;
             }
+            if (storages.ContainsKey(activeStorage) && StorageUpgradeRect.Contains(point))
+            {
+                if (SandboxNetwork.RequestedMode == 2) { inventoryMessage = "Вместимость ящика меняет хост"; return true; }
+                UpgradeStorage(storage, SaveNow);
+                return true;
+            }
+            int pages = Mathf.Max(1, (storage.counts.Length + 11) / 12);
+            if (pages > 1 && StoragePageBackRect.Contains(point)) { activeStoragePage = Mathf.Max(0, activeStoragePage - 1); return true; }
+            if (pages > 1 && StoragePageNextRect.Contains(point)) { activeStoragePage = Mathf.Min(pages - 1, activeStoragePage + 1); return true; }
             if (QuickStorageTransferRect.Contains(point))
             {
                 QuickTransferToStorage(storage, furnace, SaveNow);
@@ -90,7 +105,7 @@ namespace IslandSurvival.Player
                 else ToggleFurnace(state, SaveNow);
                 return true;
             }
-            for (int i = 0; i < storage.counts.Length; i++)
+            for (int i = activeStoragePage * 12; i < Mathf.Min(storage.counts.Length, activeStoragePage * 12 + 12); i++)
             {
                 if (!StorageSlotRect(i).Contains(point)) continue;
                 if (SandboxNetwork.RequestedMode == 2)
@@ -138,6 +153,47 @@ namespace IslandSurvival.Player
                 return true;
             }
             return false;
+        }
+
+        private bool UpgradeStorage(StorageData storage, Func<bool> persist)
+        {
+            if (SandboxNetwork.RequestedMode == 2 || !LocalWorldReady || storage == null) return false;
+            int oldSize = storage.counts.Length;
+            int newSize = oldSize == 12 ? 30 : oldSize == 30 ? 48 : 0;
+            if (newSize == 0) { inventoryMessage = "Ящик уже улучшен"; return false; }
+            int woodCost = oldSize == 12 ? 30 : 60;
+            int stoneCost = oldSize == 12 ? 15 : 30;
+            if (Count(ResourceKind.Wood) < woodCost || Count(ResourceKind.Stone) < stoneCost)
+            {
+                inventoryMessage = $"Нужно {woodCost} дерева и {stoneCost} камня";
+                return false;
+            }
+            var oldKinds = storage.kinds; var oldCounts = storage.counts; var oldWear = storage.durability;
+            var oldInventoryKinds = (ResourceKind[])kinds.Clone();
+            var oldInventoryCounts = (int[])counts.Clone();
+            var oldInventoryWear = (int[])durability.Clone();
+            bool saved = false;
+            try
+            {
+                Remove(ResourceKind.Wood, woodCost);
+                Remove(ResourceKind.Stone, stoneCost);
+                storage.kinds = new ResourceKind[newSize]; storage.counts = new int[newSize]; storage.durability = new int[newSize];
+                Array.Copy(oldKinds, storage.kinds, oldSize); Array.Copy(oldCounts, storage.counts, oldSize); Array.Copy(oldWear, storage.durability, oldSize);
+                bool networkSnapshotFits = SandboxNetwork.RequestedMode != 1 || NetworkStations() != null;
+                saved = networkSnapshotFits && persist != null && persist();
+                if (!saved) inventoryMessage = networkSnapshotFits ? "Не удалось сохранить улучшение ящика" : "Мир превышает сетевой лимит станций";
+                else { activeStoragePage = 0; inventoryMessage = $"Вместимость ящика увеличена до {newSize} слотов"; }
+                return saved;
+            }
+            catch { inventoryMessage = "Не удалось сохранить улучшение ящика"; return false; }
+            finally
+            {
+                if (!saved)
+                {
+                    storage.kinds = oldKinds; storage.counts = oldCounts; storage.durability = oldWear;
+                    oldInventoryKinds.CopyTo(kinds, 0); oldInventoryCounts.CopyTo(counts, 0); oldInventoryWear.CopyTo(durability, 0);
+                }
+            }
         }
 
         private bool SaveActiveContainerName()
@@ -1655,6 +1711,22 @@ namespace IslandSurvival.Player
                         NormalizeContainerName("  " + new string('я', 30) + "  ", "").Length > 24 ||
                         NormalizeContainerName("\n\r", "") != "")
                         throw new InvalidOperationException("Ошибка сохранения и проверки имени контейнера");
+                    var boxData = storages[namedBox];
+                    Array.Clear(counts, 0, Capacity);
+                    kinds[0] = ResourceKind.Wood; counts[0] = 30;
+                    kinds[1] = ResourceKind.Stone; counts[1] = 15;
+                    if (UpgradeStorage(boxData, () => false) || boxData.counts.Length != 12 || counts[0] != 30 || counts[1] != 15)
+                        throw new InvalidOperationException("Отказ улучшения ящика не откатил массивы и материалы");
+                    if (!UpgradeStorage(boxData, () => true) || boxData.counts.Length != 30 || boxData.counts[0] != 0 || Count(ResourceKind.Wood) != 0 || Count(ResourceKind.Stone) != 0)
+                        throw new InvalidOperationException("Не удалось атомарно улучшить ящик до 30 слотов");
+                    kinds[0] = ResourceKind.Wood; counts[0] = 60;
+                    kinds[1] = ResourceKind.Stone; counts[1] = 30;
+                    if (!UpgradeStorage(boxData, () => true) || boxData.counts.Length != 48)
+                        throw new InvalidOperationException("Не удалось улучшить ящик до 48 слотов");
+                    var expandedRecord = Array.Find(CaptureStations(), item => item.kind == ResourceKind.WoodenStorage);
+                    var expandedRoundTrip = JsonUtility.FromJson<StationWorld>(JsonUtility.ToJson(new StationWorld { stations = new[] { expandedRecord } }));
+                    if (expandedRoundTrip?.stations == null || expandedRoundTrip.stations.Length != 1 || expandedRoundTrip.stations[0].storage.counts.Length != 48)
+                        throw new InvalidOperationException("Не сохранена вместимость ящика в снимке станций");
                 }
                 finally { storages.Remove(namedBox); UnityEngine.Object.DestroyImmediate(namedBox); }
                 Array.Clear(counts, 0, Capacity);
@@ -1798,8 +1870,13 @@ namespace IslandSurvival.Player
                 nameDraftStorage = activeStorage;
                 containerNameDraft = NormalizeContainerName(activeStorage.name, DefaultContainerName(claimContainers.ContainsKey(activeStorage) ? ResourceKind.ClaimCore : furnaceStates.ContainsKey(activeStorage) ? ResourceKind.Furnace : ResourceKind.WoodenStorage));
             }
-            GUI.Label(new Rect(PanelRect.xMax + 8, PanelRect.y - Cell * .5f, Cell * 2.6f, Cell * .45f), activeStorage.name + (claimContainers.ContainsKey(activeStorage) ? " • 20 слотов" : furnaceStates.ContainsKey(activeStorage) ? " • печь" : " • 12 слотов"));
+            GUI.Label(new Rect(PanelRect.xMax + 8, PanelRect.y - Cell * .5f, Cell * 2.6f, Cell * .45f), activeStorage.name + (claimContainers.ContainsKey(activeStorage) ? " • 20 слотов" : furnaceStates.ContainsKey(activeStorage) ? " • печь" : $" • {storage.counts.Length} слотов"));
             GUI.Box(QuickStorageTransferRect, "Перенести");
+            if (storages.ContainsKey(activeStorage))
+            {
+                string upgrade = SandboxNetwork.RequestedMode == 2 ? "Меняет хост" : storage.counts.Length == 12 ? "Увеличить до 30" : storage.counts.Length == 30 ? "Увеличить до 48" : "Максимум слотов";
+                GUI.Box(StorageUpgradeRect, upgrade);
+            }
             if (editableName)
             {
                 containerNameDraft = GUI.TextField(ContainerNameRect, containerNameDraft ?? "");
@@ -1811,7 +1888,13 @@ namespace IslandSurvival.Player
                 for (int i=0;i<4;i++) DrawItemTile(StorageSlotRect(i),FurnaceKinds[i],storage.counts[i],0,true);
                 return;
             }
-            for (int i = 0; i < storage.counts.Length; i++)
+            int pages = Mathf.Max(1, (storage.counts.Length + 11) / 12);
+            if (pages > 1)
+            {
+                GUI.Box(StoragePageBackRect, "‹"); GUI.Box(StoragePageNextRect, "›");
+                GUI.Label(new Rect(StoragePageNextRect.xMax + 4, StoragePageNextRect.y, Cell, Cell * .45f), $"{activeStoragePage + 1}/{pages}");
+            }
+            for (int i = activeStoragePage * 12; i < Mathf.Min(storage.counts.Length, activeStoragePage * 12 + 12); i++)
                 DrawItemTile(StorageSlotRect(i),storage.kinds[i],storage.counts[i],storage.durability[i],storage.counts[i]>0);
         }
         private static GameObject CreateStorageVisual()
