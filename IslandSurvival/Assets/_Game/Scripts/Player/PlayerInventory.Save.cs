@@ -151,6 +151,37 @@ namespace IslandSurvival.Player
         }
 
 #if UNITY_EDITOR
+        internal void CheckStationSave()
+        {
+            var table = new GameObject("Проверка сохранения станций");
+            researchStations.Add(table);
+            try
+            {
+                string before = NetworkStations();
+                var delta = new StationDelta();
+                delta.removals.Add(StationKey(CaptureStations()[0]));
+                string json = JsonUtility.ToJson(delta);
+                int attempts = 0;
+                bool Persist(StationRecord[] candidate)
+                {
+                    attempts++;
+                    if (candidate.Length != 0 || !table.activeSelf || NetworkStations() != before)
+                        throw new InvalidOperationException("Сцена изменена до записи станций");
+                    return attempts == 2;
+                }
+                if (ApplyStationChanges(json, Persist) || attempts != 1 || !table.activeSelf ||
+                    researchStations[0] != table || NetworkStations() != before)
+                    throw new InvalidOperationException("Отказ записи изменил станцию");
+                if (!ApplyStationChanges(json, Persist) || attempts != 2 || CaptureStations().Length != 0 ||
+                    ApplyStationChanges(json, Persist) || attempts != 2)
+                    throw new InvalidOperationException("Ошибка повтора удаления станции");
+            }
+            finally
+            {
+                if (researchStations.Remove(table) && table) DestroyImmediate(table);
+            }
+        }
+
         internal void CheckStationMerge()
         {
             StationRecord Table(int x) => new StationRecord
@@ -201,14 +232,14 @@ namespace IslandSurvival.Player
         }
 #endif
 
-        public bool ApplyStationChanges(string json)
+        public bool ApplyStationChanges(string json) =>
+            SandboxNetwork.RequestedMode == 1 && ApplyStationChanges(json, candidate => SaveNow(null, candidate));
+
+        private bool ApplyStationChanges(string json, Func<StationRecord[], bool> persist)
         {
             if (!HostProfileReady) return false;
             var records = MergeStationChanges(CaptureStations(), json);
-            if (records == null) return false;
-            RestoreStations(records);
-            SaveNow();
-            return true;
+            return records != null && RestoreStations(records, persist);
         }
 
         public bool ApplyNetworkStations(string json)
@@ -224,16 +255,25 @@ namespace IslandSurvival.Player
             catch (ArgumentException) { return false; }
             catch (InvalidDataException) { return false; }
         }
-        private StationRecord[] CaptureStations()
+        private StationRecord[] CaptureStations() =>
+            CaptureStations(researchStations, forgeStations, furnaceStates, claimCores,
+                claimHealth, claimAccess, claimStocks, claimContainers, storages, GetLock);
+
+        private static StationRecord[] CaptureStations(
+            List<GameObject> researchStations, List<GameObject> forgeStations,
+            Dictionary<GameObject, FurnaceState> furnaceStates, List<GameObject> claimCores,
+            Dictionary<GameObject, int> claimHealth, Dictionary<GameObject, ClaimAccess> claimAccess,
+            Dictionary<GameObject, ClaimStock> claimStocks, Dictionary<GameObject, StorageData> claimContainers,
+            Dictionary<GameObject, StorageData> storages, Func<GameObject, LockData> readLock)
         {
             var records = new List<StationRecord>();
             CaptureStationList(researchStations, ResourceKind.ResearchTable, records);
             CaptureStationList(forgeStations, ResourceKind.WeaponForge, records);
             foreach (var pair in furnaceStates) if (pair.Key) records.Add(new StationRecord { kind=ResourceKind.Furnace, position=pair.Key.transform.position, yaw=pair.Key.transform.eulerAngles.y, furnace=pair.Value });
             foreach (var core in claimCores)
-                if (core) records.Add(new StationRecord { kind = ResourceKind.ClaimCore, position = core.transform.position, yaw = core.transform.eulerAngles.y, claimHp = claimHealth[core], access = claimAccess[core], claimStock = claimStocks[core], storage = claimContainers[core], lockData = GetLock(core) });
+                if (core) records.Add(new StationRecord { kind = ResourceKind.ClaimCore, position = core.transform.position, yaw = core.transform.eulerAngles.y, claimHp = claimHealth[core], access = claimAccess[core], claimStock = claimStocks[core], storage = claimContainers[core], lockData = readLock(core) });
             foreach (var pair in storages)
-                if (pair.Key) records.Add(new StationRecord { kind = ResourceKind.WoodenStorage, position = pair.Key.transform.position, yaw = pair.Key.transform.eulerAngles.y, storage = pair.Value, lockData = GetLock(pair.Key) });
+                if (pair.Key) records.Add(new StationRecord { kind = ResourceKind.WoodenStorage, position = pair.Key.transform.position, yaw = pair.Key.transform.eulerAngles.y, storage = pair.Value, lockData = readLock(pair.Key) });
             return records.ToArray();
         }
 
@@ -245,9 +285,16 @@ namespace IslandSurvival.Player
                 });
         }
 
-        private void RestoreStations(StationRecord[] records)
+        private static void RemoveStationRoot(GameObject root)
         {
-            if (records == null) return;
+            root.SetActive(false);
+            if (Application.isPlaying) Destroy(root);
+            else DestroyImmediate(root);
+        }
+
+        private bool RestoreStations(StationRecord[] records, Func<StationRecord[], bool> persist = null)
+        {
+            if (records == null) return false;
             var created = new List<GameObject>();
             var tables = new List<GameObject>();
             var forges = new List<GameObject>();
@@ -354,19 +401,31 @@ namespace IslandSurvival.Player
                     }
                     else (record.kind == ResourceKind.ResearchTable ? tables : forges).Add(root);
                 }
+                if (persist != null)
+                {
+                    // Persist exactly what the next snapshot will capture, including migrated storage.
+                    LockData ReadLock(GameObject root) =>
+                        restoredLocks.TryGetValue(root, out var data) && ValidLock(data) ? data : null;
+                    var candidate = CaptureStations(tables, forges, restoredFurnaceStates, cores,
+                        restoredHealth, restoredAccess, restoredStocks, restoredContainers, boxes, ReadLock);
+                    if (StationIndex(candidate) == null ||
+                        !SandboxNetwork.FitsWorldMessage(JsonUtility.ToJson(new StationWorld { stations = candidate })) ||
+                        !persist(candidate))
+                        return false;
+                }
+                created.Clear();
             }
-            catch
+            finally
             {
-                foreach (var root in created) { root.SetActive(false); Destroy(root); }
-                throw;
+                foreach (var root in created) RemoveStationRoot(root);
             }
-            foreach (var root in researchStations) if (root) { root.SetActive(false); Destroy(root); }
-            foreach (var root in forgeStations) if (root) { root.SetActive(false); Destroy(root); }
-            foreach (var root in storages.Keys) if (root) { ForgetLock(root); root.SetActive(false); Destroy(root); }
+            foreach (var root in researchStations) if (root) { RemoveStationRoot(root); }
+            foreach (var root in forgeStations) if (root) { RemoveStationRoot(root); }
+            foreach (var root in storages.Keys) if (root) { ForgetLock(root); RemoveStationRoot(root); }
             storages.Clear();
             foreach (var pair in boxes) storages.Add(pair.Key, pair.Value);
             activeStorage = null;
-            foreach (var root in claimCores) if (root) { ForgetLock(root); root.SetActive(false); Destroy(root); }
+            foreach (var root in claimCores) if (root) { ForgetLock(root); RemoveStationRoot(root); }
             claimCores.Clear();
             claimCores.AddRange(cores);
             claimContainers.Clear();
@@ -382,9 +441,10 @@ namespace IslandSurvival.Player
             forgeStations.Clear();
             researchStations.AddRange(tables);
             forgeStations.AddRange(forges);
-            foreach (var root in furnaces) if (root) { root.SetActive(false); Destroy(root); }
+            foreach (var root in furnaces) if (root) { RemoveStationRoot(root); }
             furnaces.Clear(); furnaces.AddRange(restoredFurnaces);
             furnaceStates.Clear(); foreach (var pair in restoredFurnaceStates) furnaceStates.Add(pair.Key,pair.Value);
+            return true;
         }
 
         private void InitializeLocalSave()
@@ -837,7 +897,7 @@ namespace IslandSurvival.Player
 
         private bool SaveNow() => SaveNow(null);
 
-        private bool SaveNow(HostPickup transfer)
+        private bool SaveNow(HostPickup transfer, StationRecord[] stagedStations = null)
         {
             if (!saveReady || !FlushHostPickup()) return false;
             try
@@ -849,7 +909,7 @@ namespace IslandSurvival.Player
                 {
                     pickups = pickups, kinds = kinds, counts = counts, durability = durability,
                     learned = new List<ResourceKind>(learnedRecipes).ToArray(),
-                    stations = SandboxNetwork.RequestedMode==2 ? null : CaptureStations(), smelting = smelting, smeltRemaining = smeltRemaining,
+                    stations = SandboxNetwork.RequestedMode==2 ? null : (stagedStations ?? CaptureStations()), smelting = smelting, smeltRemaining = smeltRemaining,
                     selected = selected, queue = queue.ToArray(), legacyLockpick=legacyLockpick.ToArray(), remaining = craftRemaining,
                     hasPosition = true, position = transform.position,
                     yaw = transform.eulerAngles.y, scene = gameObject.scene.name

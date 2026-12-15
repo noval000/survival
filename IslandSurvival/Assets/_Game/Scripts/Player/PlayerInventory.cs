@@ -84,9 +84,12 @@ namespace IslandSurvival.Player
         private readonly Dictionary<GameObject, LockData> locks = new Dictionary<GameObject, LockData>();
         public LockData GetLock(GameObject root) => root && locks.TryGetValue(root, out var data) ? data : null;
         public void ForgetLock(GameObject root) => locks.Remove(root);
+        private static bool ValidLock(LockData data) =>
+            data != null && !string.IsNullOrWhiteSpace(data.owner) && data.tier >= 1 && data.tier <= 3;
+
         public void RestoreLock(GameObject root, LockData data)
         {
-            if (data != null && !string.IsNullOrWhiteSpace(data.owner) && data.tier >= 1 && data.tier <= 3) locks[root] = data;
+            if (ValidLock(data)) locks[root] = data;
         }
         public bool CanOpenLock(GameObject root)
         {

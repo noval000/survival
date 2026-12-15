@@ -2091,6 +2091,7 @@ namespace IslandSurvival.Player
                 if (inventory.StationChanges(accepted, large) != null)
                     throw new System.InvalidOperationException("Принят слишком большой снимок станций");
                 inventory.CheckStationMerge();
+                inventory.CheckStationSave();
                 string duplicate = "{\"stations\":[" + records[0] + "," + records[0] + "]}";
                 client.SendStationChanges(duplicate);
                 client.SendStationChanges(large);
