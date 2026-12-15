@@ -417,9 +417,11 @@ namespace IslandSurvival.Player
             }
             return false;
         }
-        public void DetonateRaid(Vector3 center,bool heavy)
+        public bool DetonateRaid(Vector3 center,bool heavy,bool damagePlayer = true)
         {
-            if(!buildingsReady)return;
+            if(!buildingsReady)return false;
+            string before = NetworkBuildings();
+            if (!IsValidBuildingSnapshot(before)) return false;
             float radius=heavy?3f:2f;
             int damage=heavy?650:180;
             bool destroyed=false;
@@ -433,10 +435,19 @@ namespace IslandSurvival.Player
                 if(p.Health==0){RemovePiece(p);destroyed=true;}
             }
             if(destroyed)CollapseUnsupported();
-            SaveBuildings();
-            var vitals=GetComponent<SurvivalVitals>();
-            float playerDistance=Vector3.Distance(center,transform.position+Vector3.up);
-            if(vitals&&playerDistance<radius)vitals.Damage((heavy?100:65)*(1-playerDistance/radius),true);
+            if (!TrySaveBuildings())
+            {
+                if (!ApplyNetworkBuildings(before, false))
+                    Debug.LogError("Не удалось восстановить постройки после отказа сохранения взрыва");
+                return false;
+            }
+            if (damagePlayer)
+            {
+                var vitals=GetComponent<SurvivalVitals>();
+                float playerDistance=Vector3.Distance(center,transform.position+Vector3.up);
+                if(vitals&&playerDistance<radius)vitals.Damage((heavy?100:65)*(1-playerDistance/radius),true);
+            }
+            return true;
         }
         public bool TryDamageTarget(ResourceKind? tool) => false;
         public bool SnapStationToWall(ref Vector3 position,ref Quaternion rotation,Bounds localBounds)

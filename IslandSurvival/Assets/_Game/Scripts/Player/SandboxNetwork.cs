@@ -439,6 +439,7 @@ namespace IslandSurvival.Player
             {
                 if(!peers.TryGetValue(sender,out var avatar)||!avatar||(avatar.transform.position-position).sqrMagnitude>3600f)return;
                 if (!SpendToken(raidBudgets, sender, Time.unscaledTimeAsDouble, RaidBurst, RaidsPerSecond)) return;
+                if (!builder || !builder.DetonateRaid(position, heavy, false)) return;
                 DamageRaidPeers(sender,position,heavy);
                 RaidEffects.Play(position,heavy);BroadcastRaid(sender,position,heavy);
             }

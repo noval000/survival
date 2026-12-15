@@ -37,9 +37,11 @@ namespace IslandSurvival.Player
                     // accepted explosion. A guest waits for that authoritative event.
                     if(network.IsAdmittedHost)
                     {
-                        builder.DetonateRaid(transform.position,heavy);
-                        network.SendRaidEffect(transform.position,heavy);
-                        RaidEffects.Play(transform.position,heavy);
+                        if (builder.DetonateRaid(transform.position,heavy))
+                        {
+                            network.SendRaidEffect(transform.position,heavy);
+                            RaidEffects.Play(transform.position,heavy);
+                        }
                     }
                     else if(network.InitialSyncReady)
                     {
@@ -48,8 +50,8 @@ namespace IslandSurvival.Player
                 }
                 else
                 {
-                    builder.DetonateRaid(transform.position,heavy);
-                    RaidEffects.Play(transform.position,heavy);
+                    if (builder.DetonateRaid(transform.position,heavy))
+                        RaidEffects.Play(transform.position,heavy);
                 }
             }
             Destroy(gameObject);
