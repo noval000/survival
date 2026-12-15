@@ -544,27 +544,137 @@ namespace IslandSurvival.Player
                     { Add(ResourceKind.Metal,5); Add(ResourceKind.Charcoal,2); smelting=false; SaveNow(); }
                 }
             }
+            TickFurnaces(Time.deltaTime, Time.unscaledTime);
+        }
+
+        private readonly List<(GameObject root, FurnaceState before, FurnaceState after)> furnaceChanges = new();
+        private float retryFurnacesAt;
+
+        private void TickFurnaces(float elapsed, float now, System.Func<bool> persist = null)
+        {
+            // Countdown is continuous. Only a paid start or a completed batch needs a commit.
             foreach (var pair in furnaceStates)
             {
                 if (!pair.Key) continue;
                 var state = pair.Value;
-                var data = state.storage;
                 if (state.running)
                 {
-                    state.remaining = Mathf.Max(0,state.remaining-Time.deltaTime);
-                    if (state.remaining>0 || data.counts[2]>Limit(ResourceKind.Metal)-5 || data.counts[3]>Limit(ResourceKind.Charcoal)-2) continue;
-                    data.kinds[2]=ResourceKind.Metal; data.counts[2]+=5;
-                    data.kinds[3]=ResourceKind.Charcoal; data.counts[3]+=2;
-                    state.running=false;
-                    SaveNow();
+                    state.remaining = Mathf.Max(0, state.remaining - elapsed);
+                    if (state.remaining > 0) continue;
                 }
-                if (!state.enabled || data.counts[0]<10 || data.counts[1]<5 ||
-                    data.counts[2]>Limit(ResourceKind.Metal)-5 || data.counts[3]>Limit(ResourceKind.Charcoal)-2) continue;
-                data.counts[0]-=10; data.counts[1]-=5;
-                state.running=true; state.remaining=30f;
-                SaveNow();
+                if (now < retryFurnacesAt) continue;
+                var slots = state.storage;
+                bool fueled = state.enabled && slots.counts[0] >= 10 && slots.counts[1] >= 5;
+                if (!state.running && !fueled) continue;
+                int metalRoom = Limit(ResourceKind.Metal) - slots.counts[2];
+                int coalRoom = Limit(ResourceKind.Charcoal) - slots.counts[3];
+                if (metalRoom < 5 || coalRoom < 2) continue;
+                bool finish = state.running;
+                bool start = fueled &&
+                    (!finish || (metalRoom >= 10 && coalRoom >= 4));
+                if (!finish && !start) continue;
+
+                var next = new FurnaceState { enabled = state.enabled, running = start, remaining = start ? 30f : 0f };
+                var data = next.storage;
+                slots.kinds.CopyTo(data.kinds, 0);
+                slots.counts.CopyTo(data.counts, 0);
+                slots.durability.CopyTo(data.durability, 0);
+                if (finish)
+                {
+                    data.kinds[2] = ResourceKind.Metal;
+                    data.counts[2] += 5;
+                    data.kinds[3] = ResourceKind.Charcoal;
+                    data.counts[3] += 2;
+                }
+                if (start)
+                {
+                    data.counts[0] -= 10;
+                    data.counts[1] -= 5;
+                }
+                furnaceChanges.Add((pair.Key, state, next));
+            }
+            if (furnaceChanges.Count == 0) return;
+
+            bool saved = false;
+            try
+            {
+                foreach (var change in furnaceChanges) furnaceStates[change.root] = change.after;
+                saved = persist == null ? SaveNow() : persist();
+            }
+            finally
+            {
+                if (!saved)
+                {
+                    foreach (var change in furnaceChanges) furnaceStates[change.root] = change.before;
+                    retryFurnacesAt = now + 1f;
+                }
+                furnaceChanges.Clear();
             }
         }
+
+#if UNITY_EDITOR
+        internal void CheckFurnaceSave()
+        {
+            var first = new GameObject("Проверка загрузки");
+            var second = new GameObject("Проверка выпуска");
+            second.transform.position = Vector3.right;
+            float previousRetry = retryFurnacesAt;
+            try
+            {
+                retryFurnacesAt = 0;
+                var idle = new FurnaceState();
+                idle.storage.kinds[0] = ResourceKind.IronOre;
+                idle.storage.kinds[1] = ResourceKind.Wood;
+                idle.storage.counts[0] = 20;
+                idle.storage.counts[1] = 10;
+                var paid = new FurnaceState { running = true, enabled = false };
+                furnaceStates.Add(first, idle);
+                furnaceStates.Add(second, paid);
+                string before = NetworkStations();
+                int writes = 0;
+                bool Persist()
+                {
+                    writes++;
+                    var load = furnaceStates[first];
+                    var output = furnaceStates[second];
+                    if (!load.running || load.remaining != 30 || load.storage.counts[0] != 10 ||
+                        load.storage.counts[1] != 5 || output.running || output.storage.counts[2] != 5 ||
+                        output.storage.counts[3] != 2 || NetworkStations() == before)
+                        throw new System.InvalidOperationException("Неверный снимок плавки");
+                    return writes == 2;
+                }
+                TickFurnaces(0, 0, Persist);
+                TickFurnaces(.5f, .5f, Persist);
+                if (writes != 1 || NetworkStations() != before || furnaceStates[first] != idle ||
+                    furnaceStates[second] != paid)
+                    throw new System.InvalidOperationException("Не выполнен откат плавки");
+                TickFurnaces(.5f, 1, Persist);
+                TickFurnaces(1, 2, Persist);
+                if (writes != 2 || furnaceStates[first].remaining != 29 || furnaceStates[second].running ||
+                    furnaceStates[second].storage.counts[2] != 5)
+                    throw new System.InvalidOperationException("Ошибка повтора плавки");
+
+                TickFurnaces(29, 31, () => false);
+                var waiting = furnaceStates[first];
+                if (!waiting.running || waiting.remaining != 0 || waiting.storage.counts[2] != 0 ||
+                    waiting.storage.counts[0] != 10)
+                    throw new System.InvalidOperationException("Потеря оплаченной плавки");
+                TickFurnaces(1, 32, () => true);
+                var restarted = furnaceStates[first];
+                if (!restarted.running || restarted.remaining != 30 || restarted.storage.counts[0] != 0 ||
+                    restarted.storage.counts[1] != 0 || restarted.storage.counts[2] != 5 || restarted.storage.counts[3] != 2)
+                    throw new System.InvalidOperationException("Ошибка непрерывной плавки");
+            }
+            finally
+            {
+                retryFurnacesAt = previousRetry;
+                furnaceStates.Remove(first);
+                furnaceStates.Remove(second);
+                DestroyImmediate(first);
+                DestroyImmediate(second);
+            }
+        }
+#endif
         private readonly List<GameObject> researchStations = new List<GameObject>();
         private readonly List<GameObject> forgeStations = new List<GameObject>();
         private bool NearStation(List<GameObject> stations)
