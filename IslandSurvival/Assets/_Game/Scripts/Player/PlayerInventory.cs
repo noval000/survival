@@ -467,6 +467,7 @@ namespace IslandSurvival.Player
         private readonly bool[] soloMapVisible = new bool[100];
         private readonly List<int> soloMapPendingReveal = new List<int>(12);
         private float soloMapNextReveal;
+        private const int SoloMapRevealRadius = 2;
         private bool[] soloMapProfileSnapshot;
         private bool soloMapInitialized;
         private readonly Vector3[] soloMapHomes = new Vector3[32];
@@ -521,11 +522,11 @@ namespace IslandSurvival.Player
             int center = SoloMapCell(transform.position);
             if (center < 0) return;
             int cx = center % 10, cy = center / 10;
-            for (int y = Mathf.Max(0, cy - 2); y <= Mathf.Min(9, cy + 2); y++)
-            for (int x = Mathf.Max(0, cx - 2); x <= Mathf.Min(9, cx + 2); x++)
+            for (int y = Mathf.Max(0, cy - SoloMapRevealRadius); y <= Mathf.Min(9, cy + SoloMapRevealRadius); y++)
+            for (int x = Mathf.Max(0, cx - SoloMapRevealRadius); x <= Mathf.Min(9, cx + SoloMapRevealRadius); x++)
             {
                 int dx = x - cx, dy = y - cy;
-                if (dx * dx + dy * dy > 2.25f) continue;
+                if (!IsWithinSoloMapRevealRadius(dx, dy)) continue;
                 int index = y * 10 + x;
                 if (!soloMapVisible[index]) soloMapPendingReveal.Add(index);
             }
@@ -614,6 +615,9 @@ namespace IslandSurvival.Player
                     throw new System.InvalidOperationException("Клетки карты не сохранились при успешной записи");
                 if (!ExploreMapCells(new List<int> { 11, 12 }) || !exploredMap[11] || !exploredMap[12])
                     throw new System.InvalidOperationException("Повтор исследования изменил сохранённые клетки");
+                if (!IsWithinSoloMapRevealRadius(2, 0) || !IsWithinSoloMapRevealRadius(1, 1) ||
+                    IsWithinSoloMapRevealRadius(2, 1) || IsWithinSoloMapRevealRadius(0, 3))
+                    throw new System.InvalidOperationException("Радиус открытия карты не совпадает с евклидовой зоной обзора");
                 var previousTerrain = soloMapTerrain;
                 var previousVisible = (bool[])soloMapVisible.Clone();
                 var terrainRoot = new GameObject("Проверка координат карты");
@@ -651,6 +655,8 @@ namespace IslandSurvival.Player
             }
         }
 #endif
+        private static bool IsWithinSoloMapRevealRadius(int dx, int dy) =>
+            dx * dx + dy * dy <= SoloMapRevealRadius * SoloMapRevealRadius;
         internal bool TryGetDeathPosition(out Vector3 position)
         {
             position = deathPosition;
