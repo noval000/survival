@@ -62,6 +62,7 @@ namespace IslandSurvival.Player
             public bool[] legacyLockpick;
             public ResourceKind[] learned;
             public StationRecord[] stations;
+            public string stationScene;
             public bool smelting;
             public float smeltRemaining;
             public float remaining;
@@ -619,10 +620,36 @@ namespace IslandSurvival.Player
             return restoredJobs;
         }
 
+        // LAN roles share a profile. Client scene objects belong to the remote host.
+        private StationRecord[] retainedHostStations;
+        private string retainedHostScene;
+
+        private static string StationScene(SaveData data) =>
+            string.IsNullOrEmpty(data.stationScene) ? data.scene : data.stationScene;
+
+        private void LoadProfileStations(SaveData data, bool client)
+        {
+            if (client)
+            {
+                retainedHostStations = data.stations;
+                retainedHostScene = StationScene(data);
+                return;
+            }
+            if (data.stations != null && StationScene(data) == gameObject.scene.name &&
+                !RestoreStations(data.stations))
+                throw new InvalidDataException("Не удалось восстановить станции острова");
+        }
+
+        private void WriteProfileStations(SaveData data, bool client, StationRecord[] staged)
+        {
+            data.stationScene = client ? retainedHostScene : data.scene;
+            data.stations = client ? retainedHostStations : (staged ?? CaptureStations());
+        }
+
         private void Restore(SaveData data)
         {
             var restoredJobs = ValidateInventory(data);
-            if (SandboxNetwork.RequestedMode!=2 && data.scene == gameObject.scene.name) RestoreStations(data.stations);
+            LoadProfileStations(data, SandboxNetwork.RequestedMode == 2);
             pickups = data.pickups ?? new List<PickupTransaction>();
             smelting = data.smelting;
             smeltRemaining = float.IsNaN(data.smeltRemaining) || float.IsInfinity(data.smeltRemaining) ? 30f : Mathf.Clamp(data.smeltRemaining,0,30f);
@@ -1012,11 +1039,12 @@ namespace IslandSurvival.Player
                 {
                     pickups = pickups, kinds = kinds, counts = counts, durability = durability,
                     learned = new List<ResourceKind>(learnedRecipes).ToArray(),
-                    stations = SandboxNetwork.RequestedMode==2 ? null : (stagedStations ?? CaptureStations()), smelting = smelting, smeltRemaining = smeltRemaining,
+                    smelting = smelting, smeltRemaining = smeltRemaining,
                     selected = selected, queue = queue.ToArray(), legacyLockpick=legacyLockpick.ToArray(), remaining = craftRemaining,
                     hasPosition = true, position = transform.position,
                     yaw = transform.eulerAngles.y, scene = gameObject.scene.name
                 };
+                WriteProfileStations(data, SandboxNetwork.RequestedMode == 2, stagedStations);
                 var controller=GetComponent<PlayerController>();
                 if(controller){data.hasBag=controller.HasBag;data.bagPosition=controller.BagPosition;data.bagReadyAt=controller.BagReadyAt;}
                 var vitals=GetComponent<SurvivalVitals>();

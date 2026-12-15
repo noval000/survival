@@ -824,6 +824,48 @@ namespace IslandSurvival.Player
             ForgetLock(root);
         }
 
+        private SaveData CheckLockRoleRecovery(GameObject root, bool claim, string key)
+        {
+            var previousStations = retainedHostStations;
+            var previousScene = retainedHostScene;
+            var live = GetLock(root);
+            try
+            {
+                // Simulate a lost reply and a v1 host profile opened twice as a guest.
+                var data = new SaveData { scene = "HostIsland", stations = CaptureStations(),
+                    pickups = pickups, kinds = kinds, counts = counts, durability = durability };
+                string json = JsonUtility.ToJson(data);
+                live.tier = 3;
+                for (int i = 0; i < 2; i++)
+                {
+                    data = JsonUtility.FromJson<SaveData>(json);
+                    ValidateInventory(data);
+                    LoadProfileStations(data, true);
+                    if (GetLock(root) != live || live.tier != 3)
+                        throw new InvalidOperationException("Станции хоста изменили мир гостя");
+                    data = new SaveData { scene = "GuestIsland", pickups = data.pickups,
+                        kinds = data.kinds, counts = data.counts, durability = data.durability };
+                    WriteProfileStations(data, true, Array.Empty<StationRecord>());
+                    json = JsonUtility.ToJson(data);
+                }
+                data = JsonUtility.FromJson<SaveData>(json);
+                ValidateInventory(data);
+                var kind = claim ? ResourceKind.ClaimCore : ResourceKind.WoodenStorage;
+                var record = Array.Find(data.stations, item => item.kind == kind &&
+                    item.position == root.transform.position);
+                if (StationScene(data) != "HostIsland" || data.scene != "GuestIsland" ||
+                    record?.lockData?.tier != 2 || record.lockData.owner != key || record.lockData.locked)
+                    throw new InvalidOperationException("Потерян замок хоста после смены роли");
+                return data;
+            }
+            finally
+            {
+                live.tier = 2;
+                retainedHostStations = previousStations;
+                retainedHostScene = previousScene;
+            }
+        }
+
         private void CheckRemoteUpgrade(GameObject root, bool claim = false)
         {
             string endpoint = claim ? "claim-lock-client:upgrade" : "box-lock-client:upgrade";
@@ -857,11 +899,7 @@ namespace IslandSurvival.Player
             if (Send(claim ? "guest" : "other")?.Count != 45 || Send(key, false) != null || GetLock(root).tier != 1 ||
                 Send(key)?.Count != 0 || GetLock(root).tier != 2 || GetLock(root).locked)
                 throw new InvalidOperationException("Ошибка перехода на второй уровень");
-            var data = JsonUtility.FromJson<SaveData>(JsonUtility.ToJson(new SaveData
-            {
-                pickups = pickups, kinds = kinds, counts = counts, durability = durability
-            }));
-            ValidateInventory(data);
+            var data = CheckLockRoleRecovery(root, claim, key);
             pickups = data.pickups;
             pending = PickupToSend(endpoint);
             if (Send(key)?.Count != 0 || GetLock(root).tier != 2 || !Accept(0) ||
