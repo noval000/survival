@@ -922,7 +922,21 @@ namespace IslandSurvival.Player
             if(!IsWorldChangeSender(sender))return;
             if (!TryReadWorldMessage(reader, out string json)) return;
             if (!resources) return;
-            try { if (resources.ApplyNetworkResources(json, true)) PublishResources(); }
+            try
+            {
+                if (!resources.ApplyNetworkResources(json, true)) return;
+                // Sending the accepted authoritative snapshot back to the owner acts as
+                // an application receipt. Transport dispatch alone is not a commit.
+                var accepted = resources.NetworkResources();
+                if (accepted != null)
+                {
+                    resourceBaseline = accepted;
+                    SendWorld("sandbox.resources", sender, accepted);
+                    foreach (var id in net.ConnectedClientsIds)
+                        if (id != net.LocalClientId && id != sender)
+                            SendWorld("sandbox.resources", id, accepted);
+                }
+            }
             catch(System.Exception e){Debug.LogWarning("LAN resources: "+e.Message);}
         }
         private void PublishResources()
@@ -946,8 +960,7 @@ namespace IslandSurvival.Player
         private void SendResourceChanges(string current)
         {
             if (resourceBaseline == null || current == resourceBaseline) return;
-            if (SendWorld("sandbox.resourceChanges", NetworkManager.ServerClientId, current))
-                resourceBaseline = current;
+            SendWorld("sandbox.resourceChanges", NetworkManager.ServerClientId, current);
         }
         private float nextWorld;
         private HouseBuilder builder;
@@ -2518,8 +2531,11 @@ namespace IslandSurvival.Player
             var client = root.AddComponent<SandboxNetwork>();
             try
             {
-                const string initial = "{\"scene\":\"LAN\",\"nodes\":[]}";
-                const string changed = "{\"scene\":\"LAN\",\"nodes\":[{\"id\":\"a\",\"remaining\":1}]}";
+                const string initial = "{\"scene\":\"unconfirmed\",\"nodes\":[]}";
+                var resourceStore = root.GetComponent<ResourcePersistence>();
+                string changed = resourceStore ? resourceStore.NetworkResources() : null;
+                if (changed == null || changed == initial)
+                    throw new System.InvalidOperationException("Не подготовлен снимок ресурсов для проверки квитанции");
                 var original = new PieceState { position = Vector3.left };
                 client.worldReady = true;
                 client.resourceBaseline = initial;
@@ -2553,7 +2569,7 @@ namespace IslandSurvival.Player
                     else throw new System.InvalidOperationException("Неожиданное сообщение мира");
                 };
                 string large = new string('я', MaxWorldBytes / 2);
-                client.SendResourceChanges(changed.Replace("\"a\"", "\"" + large + "\""));
+                client.SendResourceChanges(changed.Substring(0, changed.Length - 1) + ",\"padding\":\"" + large + "\"}");
                 var nearby = new PieceState { position = original.position + Vector3.right * .001f };
                 string ambiguous = JsonUtility.ToJson(new WorldState { pieces = { original, nearby } });
                 client.SendBuildingChanges(ambiguous);
@@ -2575,8 +2591,14 @@ namespace IslandSurvival.Player
                     client.SendResourceChanges(changed);
                     client.SendBuildingChanges(reduced);
                 }
-                if (resourcesSent != 1 || buildingsSent != 1 || client.resourceBaseline != changed || client.baseline != reduced)
-                    throw new System.InvalidOperationException("Ошибка повтора изменений мира");
+                if (resourcesSent != 2 || buildingsSent != 1 || client.resourceBaseline != initial || client.baseline != reduced)
+                    throw new System.InvalidOperationException("Изменение ресурса подтверждено одной отправкой транспорта");
+                client.AcceptResourceSnapshot(changed);
+                if (client.resourceBaseline != changed)
+                    throw new System.InvalidOperationException("Не принято подтверждение изменения ресурса от хоста");
+                client.SendResourceChanges(changed);
+                if (resourcesSent != 2)
+                    throw new System.InvalidOperationException("Подтверждённое изменение ресурса отправлено повторно");
                 client.CheckBuildingChangeLimit(deleting: true);
                 client.CheckBuildingChangeLimit(deleting: false);
                 client.CheckBuildingOrder();
