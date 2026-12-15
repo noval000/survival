@@ -2396,14 +2396,33 @@ namespace IslandSurvival.Player
             }
             else if(k==ResourceKind.Berries||k==ResourceKind.DrinkingWater||k==ResourceKind.Bandage)
             {
-                float hunger=v.Hunger,thirst=v.Thirst,health=v.Health,bleeding=v.Bleeding;
-                if(k==ResourceKind.Berries){if(v.Hunger>=100)return;v.Nourish(15,3,0);}
-                else if(k==ResourceKind.DrinkingWater){if(v.Thirst>=100)return;v.Nourish(0,30,0);}
-                else if(!v.Bandage())return;
-                CommitConsumable(v,k,hunger,thirst,health,bleeding);
+                if(!TryApplyConsumable(v,k))return;
                 return;
             }
             else return;
+        }
+
+        private bool TryApplyConsumable(SurvivalVitals v,ResourceKind kind)
+        {
+            if(!v||selected<0||selected>=Capacity||counts[selected]<=0||kinds[selected]!=kind)return false;
+            float hunger=v.Hunger,thirst=v.Thirst,health=v.Health,bleeding=v.Bleeding;
+            if(kind==ResourceKind.Berries)
+            {
+                if(hunger>=100)return false;
+                v.Nourish(15,3,0);
+            }
+            else if(kind==ResourceKind.DrinkingWater)
+            {
+                if(thirst>=100)return false;
+                v.Nourish(0,30,0);
+            }
+            else if(kind==ResourceKind.Bandage)
+            {
+                if(!v.Bandage())return false;
+            }
+            else return false;
+            CommitConsumable(v,kind,hunger,thirst,health,bleeding);
+            return true;
         }
 
         private bool SaveConsumableInventory()
@@ -2439,6 +2458,32 @@ namespace IslandSurvival.Player
                 if(counts[0]!=2||v.Hunger!=50||v.Thirst!=40)throw new System.InvalidOperationException("Откат еды после отказа записи не выполнен");
                 consumableSaveOverride=()=>true;CommitConsumable(v,ResourceKind.Berries,50,40,70,1);
                 if(counts[0]!=1||v.Hunger!=65||v.Thirst!=43)throw new System.InvalidOperationException("Успешная запись еды не применена");
+
+                kinds[0]=ResourceKind.DrinkingWater;counts[0]=2;v.Restore(70,50,40,100);
+                consumableSaveOverride=()=>false;
+                if(!TryApplyConsumable(v,ResourceKind.DrinkingWater)||counts[0]!=2||v.Thirst!=40)
+                    throw new System.InvalidOperationException("Отказ записи воды не откатил предмет и жажду");
+                consumableSaveOverride=()=>true;
+                if(!TryApplyConsumable(v,ResourceKind.DrinkingWater)||counts[0]!=1||v.Thirst!=70||v.Hunger!=50)
+                    throw new System.InvalidOperationException("Успешное употребление воды изменило неверные показатели");
+
+                kinds[0]=ResourceKind.Bandage;counts[0]=2;v.Restore(60,40,30,100);v.RestoreBleeding(1.5f);
+                consumableSaveOverride=()=>false;
+                if(!TryApplyConsumable(v,ResourceKind.Bandage)||counts[0]!=2||v.Health!=60||v.Bleeding!=1.5f)
+                    throw new System.InvalidOperationException("Отказ записи бинта не откатил лечение");
+                consumableSaveOverride=()=>true;
+                if(!TryApplyConsumable(v,ResourceKind.Bandage)||counts[0]!=1||v.Health!=85||v.Bleeding!=0)
+                    throw new System.InvalidOperationException("Успешное лечение бинтом применено неверно");
+
+                kinds[0]=ResourceKind.Berries;counts[0]=2;v.Restore(70,100,100,100);
+                if(TryApplyConsumable(v,ResourceKind.Berries)||counts[0]!=2)
+                    throw new System.InvalidOperationException("Ягода потрачена при полном насыщении");
+                kinds[0]=ResourceKind.DrinkingWater;
+                if(TryApplyConsumable(v,ResourceKind.DrinkingWater)||counts[0]!=2)
+                    throw new System.InvalidOperationException("Вода потрачена при полной жажде");
+                kinds[0]=ResourceKind.Bandage;v.Restore(100,100,100,100);v.RestoreBleeding(0);
+                if(TryApplyConsumable(v,ResourceKind.Bandage)||counts[0]!=2)
+                    throw new System.InvalidOperationException("Бинт потрачен без необходимости лечения");
             }
             finally
             {
