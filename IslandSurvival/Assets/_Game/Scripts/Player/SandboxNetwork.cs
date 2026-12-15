@@ -254,6 +254,12 @@ namespace IslandSurvival.Player
         private readonly Dictionary<ulong, MessageBudget> raidBudgets = new();
         private const int RaidBurst = 2;
         private const double RaidsPerSecond = 0.5;
+        private const float MaxRaidPosition = 100000f;
+        private static bool ValidRaidRequest(Vector3 position) =>
+            Finite(position) && Mathf.Abs(position.x) <= MaxRaidPosition &&
+            Mathf.Abs(position.y) <= MaxRaidPosition && Mathf.Abs(position.z) <= MaxRaidPosition;
+
+        internal static bool IsValidRaidRequestForCheck(Vector3 position) => ValidRaidRequest(position);
         private readonly Dictionary<ulong,float> nextMelee=new();
         private static float MeleeDamage(int kind)
         {
@@ -428,7 +434,7 @@ namespace IslandSurvival.Player
             if(net.IsServer ? !IsWorldChangeSender(sender) : !IsWorldSnapshotSender(sender))return;
             if(reader.Length-reader.Position!=sizeof(float)*3+sizeof(bool))return;
             reader.ReadValueSafe(out Vector3 position);reader.ReadValueSafe(out bool heavy);
-            if(!Finite(position))return;
+            if(!ValidRaidRequest(position))return;
             if(net.IsServer)
             {
                 if(!peers.TryGetValue(sender,out var avatar)||!avatar||(avatar.transform.position-position).sqrMagnitude>3600f)return;
@@ -1658,6 +1664,15 @@ namespace IslandSurvival.Player
             if (!Accept(1, 0) || !Accept(1, .01) || Accept(1, .02) || !Accept(2, .02) ||
                 !Accept(2, .03) || Accept(2, .04) || !Accept(1, 2.01) || budgets.Count != 2)
                 throw new System.InvalidOperationException("Нарушен индивидуальный лимит рейдовых запросов LAN");
+        }
+
+        internal static void CheckRaidRequestValidation()
+        {
+            if (!ValidRaidRequest(Vector3.zero) || !ValidRaidRequest(new Vector3(100000f, -100000f, 0)) ||
+                ValidRaidRequest(new Vector3(100001f, 0, 0)) ||
+                ValidRaidRequest(new Vector3(0, float.NaN, 0)) ||
+                ValidRaidRequest(new Vector3(0, 0, float.PositiveInfinity)))
+                throw new System.InvalidOperationException("Нарушена проверка координат сетевого взрыва");
         }
 
         internal static void CheckSessionStartup(GameObject root, bool dropsReady)

@@ -16,6 +16,7 @@ public static class PickupTransactionChecks
         CheckPlayerComponentSetup();
         SandboxNetwork.CheckClockSync();
         SandboxNetwork.CheckMeleeValidation();
+        SandboxNetwork.CheckRaidRequestValidation();
         SandboxNetwork.CheckCombatReceiptValidation();
         var combatVitalsRoot = new GameObject("Проверка сохранения боевой квитанции");
         try

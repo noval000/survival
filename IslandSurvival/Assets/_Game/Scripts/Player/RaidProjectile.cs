@@ -30,11 +30,28 @@ namespace IslandSurvival.Player
             if(Time.time<deadline)return;
             if(builder)
             {
-                builder.DetonateRaid(transform.position,heavy);
                 var network=builder.GetComponent<SandboxNetwork>();
-                if(network)network.SendRaidEffect(transform.position,heavy);
+                if(network && SandboxNetwork.RequestedMode != 0)
+                {
+                    // In a LAN session only the host applies damage and broadcasts the
+                    // accepted explosion. A guest waits for that authoritative event.
+                    if(network.IsAdmittedHost)
+                    {
+                        builder.DetonateRaid(transform.position,heavy);
+                        network.SendRaidEffect(transform.position,heavy);
+                        RaidEffects.Play(transform.position,heavy);
+                    }
+                    else if(network.InitialSyncReady)
+                    {
+                        network.SendRaidEffect(transform.position,heavy);
+                    }
+                }
+                else
+                {
+                    builder.DetonateRaid(transform.position,heavy);
+                    RaidEffects.Play(transform.position,heavy);
+                }
             }
-            RaidEffects.Play(transform.position,heavy);
             Destroy(gameObject);
         }
         private void OnDestroy(){if(material)Destroy(material);}
