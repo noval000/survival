@@ -20,6 +20,7 @@ namespace IslandSurvival.Player
         {
             pendingPoses.Clear();
             poseBudgets.Clear();
+            departedPeers.Clear();
             worldReady=false;baseline=null;resourceBaseline=null;dropBaseline=null;stationBaseline=null;
             nextInitialSync=0;pickupDeadline = 0;
             foreach(var key in new List<ulong>(peers.Keys))RemovePeer(key);
@@ -130,11 +131,22 @@ namespace IslandSurvival.Player
             foreach(var client in net.ConnectedClientsIds)
                 if(client!=id&&client!=net.LocalClientId)net.CustomMessagingManager.SendNamedMessage("sandbox.leave",client,writer,NetworkDelivery.ReliableSequenced);
         }
-        private void ReceiveLeave(ulong sender,FastBufferReader reader)
+        // Reliable leave and unreliable poses have no shared delivery order.
+        // Keep departed IDs until the client starts a new session.
+        private readonly HashSet<ulong> departedPeers = new();
+
+        private void ReceiveLeave(ulong sender, FastBufferReader reader)
         {
-            if(net.IsServer||sender!=NetworkManager.ServerClientId)return;
+            if (net.IsServer || !net.IsConnectedClient || sender != NetworkManager.ServerClientId) return;
+            AcceptLeave(reader, net.LocalClientId);
+        }
+
+        private void AcceptLeave(FastBufferReader reader, ulong localId)
+        {
             if (reader.Length - reader.Position != sizeof(ulong)) return;
-            reader.ReadValueSafe(out ulong id);RemovePeer(id);
+            reader.ReadValueSafe(out ulong id);
+            if (id == localId || id == NetworkManager.ServerClientId) return;
+            if (departedPeers.Add(id)) RemovePeer(id);
         }
         private float nextRaid;
         private readonly Dictionary<ulong,float> nextMelee=new();
@@ -841,13 +853,13 @@ namespace IslandSurvival.Player
                 Check(point, Quaternion.identity, invalid, false);
             }
 
-            bool Submit(ulong sender, float health, bool host = true, double now = 0)
+            bool Submit(ulong sender, float health, bool host = true, double now = 0, ulong subject = 73)
             {
                 using var writer = new FastBufferWriter(PoseBytes, Allocator.Temp);
                 var sample = new PoseSample { position = point, rotation = Quaternion.identity, health = health };
-                sample.Write(writer, 73);
+                sample.Write(writer, subject);
                 using var reader = new FastBufferReader(writer, Allocator.Temp);
-                return AcceptPose(reader, host, sender, 0, now, out _, out _);
+                return AcceptPose(reader, host, sender, host ? 0UL : 9UL, now, out _, out _);
             }
 
             if (!Submit(1, 50) || !Submit(2, 60) || !Submit(1, 40) || Submit(1, float.NaN) ||
@@ -874,6 +886,37 @@ namespace IslandSurvival.Player
             ResetClientSync();
             if (pendingPoses.Count != 0 || poseBudgets.Count != 0)
                 throw new System.InvalidOperationException("Не сброшена очередь поз LAN");
+
+            void Leave(ulong id, int length = sizeof(ulong))
+            {
+                using var writer = new FastBufferWriter(sizeof(ulong) + 1, Allocator.Temp);
+                if (length < sizeof(ulong)) writer.WriteValueSafe((int)id);
+                else writer.WriteValueSafe(id);
+                if (length > sizeof(ulong)) writer.WriteValueSafe((byte)0);
+                using var reader = new FastBufferReader(writer, Allocator.Temp);
+                AcceptLeave(reader, 9);
+            }
+
+            Leave(73, sizeof(int));
+            Leave(73, sizeof(ulong) + 1);
+            Leave(9);
+            Leave(NetworkManager.ServerClientId);
+            if (departedPeers.Count != 0 || !Submit(0, 30, false))
+                throw new System.InvalidOperationException("Ошибочное удаление игрока LAN");
+            peerPositions[73] = point;
+            peerRotations[73] = Quaternion.identity;
+            peerHealth[73] = 30;
+            Leave(73);
+            Leave(73);
+            Leave(74); // Leave may precede the very first pose.
+            if (departedPeers.Count != 2 || peerPositions.ContainsKey(73) ||
+                peerRotations.ContainsKey(73) || peerHealth.ContainsKey(73) ||
+                Submit(0, 30, false) || Submit(0, 30, false, subject: 74) ||
+                !Submit(0, 30, false, subject: 75) || !Submit(0, 30, false, subject: 0))
+                throw new System.InvalidOperationException("Нарушена обработка поз после выхода из LAN");
+            ResetClientSync();
+            if (departedPeers.Count != 0 || !Submit(0, 30, false))
+                throw new System.InvalidOperationException("Сохранён запрет поз из предыдущей сессии LAN");
         }
 
         internal static void CheckSessionStartup(GameObject root, bool dropsReady)
@@ -1978,7 +2021,7 @@ namespace IslandSurvival.Player
         private void Receive(ulong sender, FastBufferReader reader)
         {
             if (net.IsServer ? !net.ConnectedClients.ContainsKey(sender) :
-                sender != NetworkManager.ServerClientId) return;
+                !net.IsConnectedClient || sender != NetworkManager.ServerClientId) return;
             if (!AcceptPose(reader, net.IsServer, sender, net.LocalClientId, Time.unscaledTimeAsDouble, out var id, out var pose)) return;
             var position = pose.position;
             var rotation = pose.rotation;
@@ -2029,7 +2072,7 @@ namespace IslandSurvival.Player
             if (host && (sender == localId || !SpendPoseToken(sender, now))) return false;
             if (!TryReadPose(reader, out id, out pose)) return false;
             if (host) id = sender;
-            if (id == localId) return false;
+            if (id == localId || (!host && departedPeers.Contains(id))) return false;
             if (host) pendingPoses[id] = pose;
             return true;
         }
