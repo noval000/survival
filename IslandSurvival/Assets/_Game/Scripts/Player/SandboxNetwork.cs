@@ -58,6 +58,7 @@ namespace IslandSurvival.Player
             lockJournals.Clear();
             boxDeadline = 0;
             pickupBudgets.Clear();
+            stationCommandBudgets.Clear();
             initialSyncDeadlines.Clear();
             departedPeers.Clear();
             worldReady=false;baseline=null;resourceBaseline=null;dropBaseline=null;stationBaseline=null;
@@ -215,6 +216,7 @@ namespace IslandSurvival.Player
             doorDestroyKeys.Remove(id);
             doorDestroyBudgets.Remove(id);
             pickupBudgets.Remove(id);
+            stationCommandBudgets.Remove(id);
             initialSyncDeadlines.Remove(id);
             peers.Remove(id);peerPositions.Remove(id);peerRotations.Remove(id);peerHealth.Remove(id);nextMelee.Remove(id);nextCombatReceipt.Remove(id);
         }
@@ -522,6 +524,10 @@ namespace IslandSurvival.Player
         private readonly Dictionary<ulong, ulong> fuelOwners = new();
         private readonly Dictionary<ulong, ulong> claimOwners = new();
         private readonly Dictionary<ulong, ulong> claimPutOwners = new();
+        // Container and station commands share one host-side budget per connected client.
+        private const int StationCommandBurst = 16;
+        private const double StationCommandsPerSecond = 4;
+        private readonly Dictionary<ulong, MessageBudget> stationCommandBudgets = new();
         private string DepositEndpoint => "box-put-client:" + pickupEndpoint;
         private float boxDeadline;
         private string BoxEndpoint => "box-client:" + pickupEndpoint;
@@ -593,7 +599,7 @@ namespace IslandSurvival.Player
             bool claim = command == StationCommand.ClaimLock;
             var journals = placement ? placementJournals : claim ? claimLockJournals : lockJournals;
             if (!IsWorldChangeSender(sender) || !stationInventory || !verifiedOwners.TryGetValue(sender, out var identity) ||
-                !SpendToken(pickupBudgets, sender, Time.unscaledTimeAsDouble, PickupBurst, PickupMessagesPerSecond) ||
+                !SpendToken(stationCommandBudgets, sender, Time.unscaledTimeAsDouble, StationCommandBurst, StationCommandsPerSecond) ||
                 !TryReadPickup(reader, PickupMessage.Request, out var packet) ||
                 (journals.TryGetValue(sender, out var bound) && bound != packet.owner)) return;
             Vector3? position = peerPositions.TryGetValue(sender, out var peer) ? peer : null;
@@ -682,7 +688,7 @@ namespace IslandSurvival.Player
             var owners = route == ContainerRoute.Claim ? (deposit ? claimPutOwners : claimOwners) :
                 route == ContainerRoute.Furnace ? (deposit ? fuelOwners : furnaceOwners) : (deposit ? depositOwners : boxOwners);
             if (!IsWorldChangeSender(sender) || !stationInventory ||
-                !SpendToken(pickupBudgets, sender, Time.unscaledTimeAsDouble, PickupBurst, PickupMessagesPerSecond) ||
+                !SpendToken(stationCommandBudgets, sender, Time.unscaledTimeAsDouble, StationCommandBurst, StationCommandsPerSecond) ||
                 !TryReadPickup(reader, deposit ? PickupMessage.Grant : PickupMessage.Request, out var packet) ||
                 (owners.TryGetValue(sender, out var bound) && bound != packet.owner)) return;
             Vector3? position = peerPositions.TryGetValue(sender, out var peer) ? peer : null;
@@ -1680,6 +1686,27 @@ namespace IslandSurvival.Player
             if (!Accept(1, 0) || !Accept(1, .01) || Accept(1, .02) || !Accept(2, .02) ||
                 !Accept(2, .03) || Accept(2, .04) || !Accept(1, 2.01) || budgets.Count != 2)
                 throw new System.InvalidOperationException("Нарушен индивидуальный лимит рейдовых запросов LAN");
+        }
+
+        private void CheckStationCommandBudget()
+        {
+            var budgets = new Dictionary<ulong, MessageBudget>();
+            bool Accept(ulong sender, double now) =>
+                SpendToken(budgets, sender, now, StationCommandBurst, StationCommandsPerSecond);
+            for (int i = 0; i < StationCommandBurst; i++)
+                if (!Accept(1, 0)) throw new System.InvalidOperationException("Преждевременное исчерпание команд LAN");
+            if (Accept(1, .249) || !Accept(2, .249) || !Accept(1, .25) || !Accept(1, .5) ||
+                budgets.Count != 2)
+                throw new System.InvalidOperationException("Нарушен индивидуальный лимит операций контейнеров и станций LAN");
+            var network = new SandboxNetwork();
+            network.stationCommandBudgets[1] = budgets[1];
+            network.stationCommandBudgets[2] = budgets[2];
+            network.RemovePeer(1);
+            if (network.stationCommandBudgets.ContainsKey(1) || !network.stationCommandBudgets.ContainsKey(2))
+                throw new System.InvalidOperationException("Не очищен лимит команд отключившегося клиента");
+            network.ResetClientSync();
+            if (network.stationCommandBudgets.Count != 0)
+                throw new System.InvalidOperationException("Не сброшен лимит команд при переподключении");
         }
 
         internal static void CheckRaidRequestValidation()
@@ -2767,6 +2794,7 @@ namespace IslandSurvival.Player
                     network.CheckInitialSyncRequests();
                     network.CheckPoseMessages();
                     network.CheckRaidMessageBudget();
+                    network.CheckStationCommandBudget();
                 }
                 RequestedMode = 1;
                 int calls = 0;
