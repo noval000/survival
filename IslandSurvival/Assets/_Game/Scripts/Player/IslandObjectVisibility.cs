@@ -133,8 +133,10 @@ namespace IslandSurvival.Player
         {
             int previousCount = groups.Count;
             int last = groups.Count - 1;
-            if (groups[index].root && groups[index].root.activeInHierarchy)
-                RestoreAuthoredState(groups[index]);
+            // Renderer.enabled and LODGroup.enabled persist while their GameObject
+            // is inactive. Restore before dropping our snapshot so reactivation
+            // cannot preserve a distance-hidden state.
+            RestoreAuthoredState(groups[index]);
             groups[index] = groups[last];
             groups.RemoveAt(last);
             visibility[index] = visibility[last];
@@ -239,7 +241,7 @@ namespace IslandSurvival.Player
                 root.SetActive(false);
                 registry.CleanupInactiveGroupsForCheck();
                 if (registry.RegisteredCountForCheck != 0 || root.GetComponent<Renderer>().enabled)
-                    throw new System.InvalidOperationException("Неактивный корень должен освобождать ссылки реестра видимости");
+                    throw new System.InvalidOperationException("Очистка должна восстановить исходно отключённый Renderer до освобождения ссылок");
                 root.SetActive(true);
                 registry.Register(root);
                 if (root.GetComponent<Renderer>().enabled)
@@ -255,7 +257,7 @@ namespace IslandSurvival.Player
                 root.SetActive(false);
                 registry.CleanupInactiveGroupsForCheck();
                 if (!root.GetComponent<Renderer>().enabled)
-                    throw new System.InvalidOperationException("Очистка должна восстанавливать исходную видимость Renderer");
+                    throw new System.InvalidOperationException("Очистка должна восстановить скрытый Renderer даже на неактивном корне");
                 root.SetActive(true);
 
                 var authoredLodRoot = new GameObject("Проверка authored LOD");
@@ -274,6 +276,8 @@ namespace IslandSurvival.Player
                 if (authoredLod.enabled)
                     throw new System.InvalidOperationException("Удаление не должно менять LODGroup неактивного корня");
                 registry.CleanupInactiveGroupsForCheck();
+                if (authoredLod.enabled)
+                    throw new System.InvalidOperationException("Очистка должна восстановить исходно отключённый LODGroup до освобождения ссылок");
                 authoredLodRoot.SetActive(true);
                 registry.Register(authoredLodRoot);
                 if (authoredLod.enabled)
