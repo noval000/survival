@@ -9,7 +9,7 @@ namespace IslandSurvival.Editor
     public static class WorldSetupEditor
     {
         private const string Root = "Assets/_Game/Generated";
-        private const int Seed = 42017;
+        internal const int DefaultSeed = 42017;
         private const int Resolution = 513;
         private const float Size = 2000f;
         private const float Height = 180f;
@@ -18,12 +18,32 @@ namespace IslandSurvival.Editor
         [MenuItem("Island Survival/Generate World")]
         public static void Generate()
         {
+            var window = UnityEditor.EditorWindow.GetWindow<WorldSeedWindow>(true, "Генерация острова");
+            window.minSize = new Vector2(320, 110);
+            window.Show();
+        }
+
+        internal static void Generate(int seed)
+        {
             if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
             if (!AssetDatabase.IsValidFolder(Root))
                 AssetDatabase.CreateFolder("Assets/_Game", "Generated");
+            string output = Root + "/Seed_" + seed;
+            if (AssetDatabase.IsValidFolder(output))
+            {
+                if (!EditorUtility.DisplayDialog("Пересоздать остров",
+                    "Папка Seed_" + seed + " содержит предыдущий результат генератора и будет пересоздана целиком.",
+                    "Пересоздать", "Отмена")) return;
+                if (!AssetDatabase.DeleteAsset(output))
+                {
+                    Debug.LogError("Не удалось удалить папку результата: " + output);
+                    return;
+                }
+            }
+            AssetDatabase.CreateFolder(Root, "Seed_" + seed);
             var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
             var data = new TerrainData { heightmapResolution = Resolution, size = new Vector3(Size, Height, Size) };
-            var random = new System.Random(Seed);
+            var random = new System.Random(seed);
             float ox = random.Next(100, 10000), oz = random.Next(100, 10000);
             var heights = new float[Resolution, Resolution];
             for (int z = 0; z < Resolution; z++)
@@ -38,19 +58,19 @@ namespace IslandSurvival.Editor
                 heights[z, x] = Mathf.Clamp01(.025f + mask * (.16f + noise * .7f));
             }
             data.SetHeights(0, 0, heights);
-            AssetDatabase.CreateAsset(data, AssetDatabase.GenerateUniqueAssetPath(Root + "/Terrain.asset"));
+            AssetDatabase.CreateAsset(data, output + "/Terrain.asset");
             var layer = new TerrainLayer { tileSize = new Vector2(15, 15) };
             var texture = new Texture2D(2, 2);
             texture.SetPixels(new[] { new Color(.24f,.36f,.16f), new Color(.26f,.38f,.18f), new Color(.26f,.38f,.18f), new Color(.24f,.36f,.16f) });
             texture.Apply();
-            AssetDatabase.CreateAsset(texture, AssetDatabase.GenerateUniqueAssetPath(Root + "/Grass.asset"));
+            AssetDatabase.CreateAsset(texture, output + "/Grass.asset");
             layer.diffuseTexture = texture;
-            AssetDatabase.CreateAsset(layer, AssetDatabase.GenerateUniqueAssetPath(Root + "/GrassLayer.terrainlayer"));
+            AssetDatabase.CreateAsset(layer, output + "/GrassLayer.terrainlayer");
             data.terrainLayers = new[] { layer };
             var terrain = Terrain.CreateTerrainGameObject(data).GetComponent<Terrain>();
             terrain.name = "Island";
             terrain.heightmapPixelError = 8;
-            IslandEnvironment.Generate(terrain, Sea, Seed, Root);
+            IslandEnvironment.Generate(terrain, Sea, seed, output);
             var ocean = GameObject.CreatePrimitive(PrimitiveType.Plane);
             ocean.name = "Ocean";
             ocean.transform.position = new Vector3(Size / 2, Sea, Size / 2);
@@ -59,7 +79,7 @@ namespace IslandSurvival.Editor
             var shader = Shader.Find("Universal Render Pipeline/Lit");
             var water = new Material(shader) { color = new Color(.035f,.25f,.37f) };
             water.SetFloat("_Smoothness", .85f);
-            AssetDatabase.CreateAsset(water, AssetDatabase.GenerateUniqueAssetPath(Root + "/Ocean.mat"));
+            AssetDatabase.CreateAsset(water, output + "/Ocean.mat");
             ocean.GetComponent<Renderer>().sharedMaterial = water;
             var sun = new GameObject("Sun").AddComponent<Light>();
             sun.type = LightType.Directional;
@@ -95,10 +115,30 @@ namespace IslandSurvival.Editor
             camera.clearFlags = CameraClearFlags.SolidColor;
             camera.backgroundColor = new Color(.55f,.72f,.85f);
             AssetDatabase.SaveAssets();
-            string path = AssetDatabase.GenerateUniqueAssetPath(Root + "/Island.unity");
+            string path = output + "/Island.unity";
             EditorSceneManager.SaveScene(scene, path);
             Selection.activeGameObject = terrain.gameObject;
             Debug.Log("Island generated: " + path);
+        }
+    }
+
+    internal sealed class WorldSeedWindow : EditorWindow
+    {
+        private int seed = WorldSetupEditor.DefaultSeed;
+
+        private void OnGUI()
+        {
+            EditorGUILayout.LabelField("Одинаковый seed создаёт результат в той же папке.");
+            seed = EditorGUILayout.IntField("Seed", seed);
+            using (new EditorGUI.DisabledScope(seed < 0))
+            {
+                if (GUILayout.Button("Создать остров"))
+                {
+                    Close();
+                    WorldSetupEditor.Generate(seed);
+                }
+            }
+            if (seed < 0) EditorGUILayout.HelpBox("Seed должен быть неотрицательным.", MessageType.Warning);
         }
     }
 }
