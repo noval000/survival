@@ -33,6 +33,7 @@ namespace IslandSurvival.Player
             return null;
         }
         private Rect StorageOpenRect => ScreenRect(new Rect(Screen.width * .68f, Screen.height * .35f, Cell * 2.6f, Cell * .6f));
+        private Rect QuickStorageTransferRect => new Rect(PanelRect.xMax + 8, PanelRect.y - Cell * .48f, Cell * 2.6f, Cell * .45f);
         private bool TryContainer(GameObject root, out StorageData storage)
         {
             if (storages.TryGetValue(root,out storage) || claimContainers.TryGetValue(root,out storage)) return true;
@@ -60,6 +61,11 @@ namespace IslandSurvival.Player
             if (claimContainers.ContainsKey(activeStorage) && !CanAccessClaim(activeStorage)) return false;
             if (!CanOpenLock(activeStorage)) return false;
             bool furnace = furnaceStates.TryGetValue(activeStorage, out var state);
+            if (QuickStorageTransferRect.Contains(point))
+            {
+                QuickTransferToStorage(storage, furnace, SaveNow);
+                return true;
+            }
             if (furnace && FurnaceToggleRect.Contains(point))
             {
                 if (SandboxNetwork.RequestedMode == 2) inventoryMessage = "Режим печи меняет хост";
@@ -647,6 +653,129 @@ namespace IslandSurvival.Player
                     oldWear.CopyTo(durability, 0);
                 }
             }
+        }
+
+        private bool QuickTransferToStorage(StorageData storage, bool furnace, Func<bool> persist)
+        {
+            if (SandboxNetwork.RequestedMode == 2)
+                return QuickTransferToStorageNetwork(storage, furnace);
+            if (!CanEditLocalStorage() || moveFrom < 0 || moveFrom >= Capacity || counts[moveFrom] <= 0)
+            {
+                inventoryMessage = "Выберите предмет в инвентаре";
+                return false;
+            }
+
+            int source = moveFrom;
+            ResourceKind kind = kinds[source];
+            if (furnace && (IsTool(kind) || Array.IndexOf(FurnaceKinds, kind) < 0))
+            {
+                inventoryMessage = "Этот предмет нельзя загрузить в печь";
+                return false;
+            }
+
+            int remaining = counts[source];
+            var oldKinds = (ResourceKind[])kinds.Clone();
+            var oldCounts = (int[])counts.Clone();
+            var oldWear = (int[])durability.Clone();
+            var oldStorageKinds = (ResourceKind[])storage.kinds.Clone();
+            var oldStorageCounts = (int[])storage.counts.Clone();
+            var oldStorageWear = (int[])storage.durability.Clone();
+            bool saved = false;
+            try
+            {
+                // Merge into compatible stacks before using empty slots. Furnace slots are fixed.
+                for (int pass = 0; pass < 2 && remaining > 0; pass++)
+                {
+                    for (int i = 0; i < storage.counts.Length && remaining > 0; i++)
+                    {
+                        if (furnace && (i >= 2 || FurnaceKinds[i] != kind)) continue;
+                        bool empty = storage.counts[i] == 0;
+                        if (pass == 0 ? empty || storage.kinds[i] != kind : !empty) continue;
+                        int moved = Mathf.Min(remaining, Limit(kind) - storage.counts[i]);
+                        if (moved <= 0) continue;
+                        storage.kinds[i] = kind;
+                        storage.durability[i] = IsTool(kind) ? durability[source] : 0;
+                        storage.counts[i] += moved;
+                        remaining -= moved;
+                    }
+                }
+
+                int movedTotal = counts[source] - remaining;
+                if (movedTotal <= 0)
+                {
+                    inventoryMessage = "В хранилище нет места";
+                    return false;
+                }
+                counts[source] = remaining;
+                if (remaining == 0) durability[source] = 0;
+                saved = persist();
+                if (saved && remaining == 0) moveFrom = -1;
+                inventoryMessage = saved
+                    ? (remaining > 0 ? "Часть предметов осталась в инвентаре" : "Предметы перенесены")
+                    : "Не удалось сохранить перенос предметов";
+                return saved;
+            }
+            finally
+            {
+                if (!saved)
+                {
+                    oldKinds.CopyTo(kinds, 0);
+                    oldCounts.CopyTo(counts, 0);
+                    oldWear.CopyTo(durability, 0);
+                    oldStorageKinds.CopyTo(storage.kinds, 0);
+                    oldStorageCounts.CopyTo(storage.counts, 0);
+                    oldStorageWear.CopyTo(storage.durability, 0);
+                }
+            }
+        }
+
+        private bool QuickTransferToStorageNetwork(StorageData storage, bool furnace)
+        {
+            if (moveFrom < 0 || moveFrom >= Capacity || counts[moveFrom] <= 0)
+            {
+                inventoryMessage = "Выберите предмет в инвентаре";
+                return false;
+            }
+            bool claim = claimContainers.ContainsKey(activeStorage);
+            var network = GetComponent<SandboxNetwork>();
+            if (!network || !HostSupportsDeposits ||
+                (claim && !HostSupportsClaimTransfer) ||
+                (furnace && (!HostSupportsFurnaceTransfer || network.VerifiedBoxOwner == null)))
+            {
+                inventoryMessage = "Хост не поддерживает быстрый перенос";
+                return false;
+            }
+
+            ResourceKind kind = kinds[moveFrom];
+            if (furnace && (IsTool(kind) || Array.IndexOf(FurnaceKinds, kind) < 0))
+            {
+                inventoryMessage = "Этот предмет нельзя загрузить в печь";
+                return false;
+            }
+            int target = -1;
+            for (int pass = 0; pass < 2 && target < 0; pass++)
+            {
+                for (int i = 0; i < storage.counts.Length; i++)
+                {
+                    if (furnace && (i >= 2 || FurnaceKinds[i] != kind)) continue;
+                    bool empty = storage.counts[i] == 0;
+                    if (pass == 0 ? empty || storage.kinds[i] != kind : !empty) continue;
+                    if (storage.counts[i] < Limit(kind)) { target = i; break; }
+                }
+            }
+            if (target < 0)
+            {
+                inventoryMessage = "В хранилище нет места";
+                return false;
+            }
+            int room = Limit(kind) - storage.counts[target];
+            string id = furnace ? FurnaceId(activeStorage, target) : BoxId(activeStorage, target, claim);
+            var route = claim ? ContainerRoute.Claim : furnace ? ContainerRoute.Furnace : ContainerRoute.Box;
+            bool requested = network.RequestDeposit(id, moveFrom, room, route);
+            inventoryMessage = requested
+                ? "Один слот зарезервирован до ответа хоста"
+                : "Не удалось создать резерв переноса";
+            return requested;
         }
 
 #if UNITY_EDITOR
@@ -1531,6 +1660,42 @@ namespace IslandSurvival.Player
                 if (writes != 2 || counts[0] != limit || counts[1] != 2 || box.counts[0] != 0)
                     throw new InvalidOperationException("Ошибка повтора выдачи из ящика");
 
+                Array.Clear(counts, 0, Capacity);
+                var quickBox = new StorageData();
+                quickBox.kinds[0] = ResourceKind.Wood;
+                quickBox.counts[0] = limit - 2;
+                kinds[0] = ResourceKind.Wood;
+                counts[0] = 7;
+                moveFrom = 0;
+                int beforeQuickWrites = writes;
+                if (QuickTransferToStorage(quickBox, false, () => { writes++; return false; }) ||
+                    counts[0] != 7 || quickBox.counts[0] != limit - 2 || quickBox.counts[1] != 0 ||
+                    !QuickTransferToStorage(quickBox, false, () => { writes++; return true; }) ||
+                    writes != beforeQuickWrites + 2 || quickBox.counts[0] != limit ||
+                    quickBox.counts[1] != 5 || counts[0] != 0 || moveFrom != -1)
+                    throw new InvalidOperationException("Ошибка быстрого переноса, отката или частичного объединения");
+
+                Array.Clear(counts, 0, Capacity);
+                var quickFurnace = new StorageData(4);
+                kinds[0] = ResourceKind.Stone;
+                counts[0] = 3;
+                moveFrom = 0;
+                int beforeInvalidFurnace = writes;
+                if (QuickTransferToStorage(quickFurnace, true, () => { writes++; return true; }) ||
+                    writes != beforeInvalidFurnace || counts[0] != 3 || quickFurnace.counts[0] != 0)
+                    throw new InvalidOperationException("Быстрый перенос допустил неподдерживаемый предмет в печь");
+                kinds[0] = ResourceKind.Wood;
+                quickFurnace.counts[1] = Limit(ResourceKind.Wood) - 1;
+                moveFrom = 0;
+                if (!QuickTransferToStorage(quickFurnace, true, () => { writes++; return true; }) ||
+                    quickFurnace.counts[0] != 0 || quickFurnace.counts[1] != Limit(ResourceKind.Wood) ||
+                    counts[0] != 2)
+                    throw new InvalidOperationException("Быстрый перенос нарушил закреплённые слоты печи или остаток");
+
+                Array.Clear(counts, 0, Capacity);
+                kinds[1] = ResourceKind.Wood;
+                counts[1] = 2;
+                writes = 2;
                 var oven = new FurnaceState();
                 moveFrom = 1;
                 TransferStorage(oven.storage, 2, true, Persist);
@@ -1582,7 +1747,8 @@ namespace IslandSurvival.Player
         private void DrawStorage()
         {
             if (!activeStorage || !TryContainer(activeStorage, out var storage)) return;
-            GUI.Label(new Rect(PanelRect.xMax + 8, PanelRect.y - Cell * .5f, Cell * 3, Cell * .5f), furnaceStates.ContainsKey(activeStorage) ? "Печь" : claimContainers.ContainsKey(activeStorage) ? "Сердце: 20 слотов" : "Ящик: 12 слотов");
+            GUI.Label(new Rect(PanelRect.xMax + 8, PanelRect.y - Cell * .5f, Cell * 2.6f, Cell * .45f), furnaceStates.ContainsKey(activeStorage) ? "Печь" : claimContainers.ContainsKey(activeStorage) ? "Сердце: 20 слотов" : "Ящик: 12 слотов");
+            GUI.Box(QuickStorageTransferRect, "Перенести выбранное");
             if (furnaceStates.TryGetValue(activeStorage,out var state))
             {
                 GUI.Box(FurnaceToggleRect, (state.enabled ? "Остановить загрузку" : "Запустить") + (state.running ? $" | {state.remaining:F0} сек." : ""));

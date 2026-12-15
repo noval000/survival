@@ -76,6 +76,9 @@ public static class PickupTransactionChecks
         var sortRoot = new GameObject("Проверка сортировки инвентаря");
         try { sortRoot.AddComponent<PlayerInventory>().CheckInventorySort(); }
         finally { Object.DestroyImmediate(sortRoot); }
+        var storageRoot = new GameObject("Проверка быстрого переноса хранилища");
+        try { storageRoot.AddComponent<PlayerInventory>().CheckStorageSave(); }
+        finally { Object.DestroyImmediate(storageRoot); }
         var buildingRoot = new GameObject("Проверка расхода строительства");
         try { buildingRoot.AddComponent<PlayerInventory>().CheckBuildingInventorySave(); }
         finally { Object.DestroyImmediate(buildingRoot); }
