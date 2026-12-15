@@ -18,6 +18,9 @@ namespace IslandSurvival.Player
             public Vector3 Position;
             public int Rotation;
             public Transform Root;
+            // Cached because raid damage visits every placed piece; querying all
+            // child colliders there allocates a fresh array on each explosion.
+            public Collider[] Colliders;
             public int Tier = 1;
             public int Health = 250;
             public float DecayFraction;
@@ -54,6 +57,9 @@ namespace IslandSurvival.Player
         private Mesh cubeMesh;
         private void ApplyTier(Placed p)
         {
+            // Tier visuals contain renderers only; colliders remain on the
+            // original structural root, so a tier rebuild does not invalidate
+            // the cached physics geometry.
             foreach(var renderer in p.Root.GetComponentsInChildren<Renderer>(true))
             {
                 if(renderer.transform.parent != p.Root) continue;
@@ -365,8 +371,12 @@ namespace IslandSurvival.Player
             return distance;
         }
 
+        private static Collider[] GetPieceColliders(Transform root) =>
+            root ? root.GetComponentsInChildren<Collider>() : System.Array.Empty<Collider>();
+
         internal static float ClosestColliderDistanceForCheck(Collider[] colliders, Vector3 center) =>
             ClosestColliderDistance(colliders, center);
+        internal static Collider[] PieceCollidersForCheck(Transform root) => GetPieceColliders(root);
 
         internal string StageClaimDecay(Vector3 corePosition, bool woodMissing, bool stoneMissing, bool metalMissing, float seconds)
         {
@@ -429,7 +439,8 @@ namespace IslandSurvival.Player
             {
                 var p = placed[i];
                 if(!p.Root)continue;
-                float distance=ClosestColliderDistance(p.Root.GetComponentsInChildren<Collider>(), center);
+                if (p.Colliders == null) p.Colliders = GetPieceColliders(p.Root);
+                float distance=ClosestColliderDistance(p.Colliders, center);
                 if(distance>=radius)continue;
                 p.Health=Mathf.Max(0,p.Health-Mathf.CeilToInt(damage*(1-distance/radius)));
                 if(p.Health==0){RemovePiece(p);destroyed=true;}
@@ -700,7 +711,7 @@ namespace IslandSurvival.Player
             if (!valid || !preview.activeSelf || !inventory.SpendWood(Costs[selected])) return;
             var root=Model((Piece)selected,false);
             root.transform.SetPositionAndRotation(preview.transform.position,preview.transform.rotation);
-            var piece = new Placed { Kind=(Piece)selected, Position=root.transform.position, Rotation=Mathf.RoundToInt(root.transform.eulerAngles.y/90)%4, Root=root.transform, Tier=0, Health=50 };
+            var piece = new Placed { Kind=(Piece)selected, Position=root.transform.position, Rotation=Mathf.RoundToInt(root.transform.eulerAngles.y/90)%4, Root=root.transform, Colliders=GetPieceColliders(root.transform), Tier=0, Health=50 };
             placed.Add(piece);
             if (piece.Kind == Piece.Door && SandboxNetwork.RequestedMode == 1)
                 GetComponent<SandboxNetwork>()?.RecordHostDoorPlacement(piece.Position, piece.Rotation);
@@ -921,7 +932,7 @@ namespace IslandSurvival.Player
             var piece = new Placed
             {
                 Kind = (Piece)record.kind, Position = record.position, Rotation = record.rotation,
-                Root = root.transform, Tier = tier,
+                Root = root.transform, Colliders = GetPieceColliders(root.transform), Tier = tier,
                 DecayFraction = float.IsFinite(record.decayFraction) ? Mathf.Clamp(record.decayFraction, 0, .999999f) : 0,
                 Health = legacy ? 250 : Mathf.Clamp(record.health, 1, MaxHealth[tier])
             };

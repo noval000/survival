@@ -164,6 +164,9 @@ public static class PickupTransactionChecks
         try
         {
             var colliders = root.GetComponentsInChildren<Collider>();
+            var cachedColliders = HouseBuilder.PieceCollidersForCheck(root.transform);
+            Check(cachedColliders.Length == colliders.Length && cachedColliders[0] == first && cachedColliders[1] == disabled,
+                "Кэш коллайдеров постройки должен содержать и активные, и выключенные дочерние коллайдеры");
             float distance = HouseBuilder.ClosestColliderDistanceForCheck(colliders, new Vector3(2f, 0f, 0f));
             Check(Mathf.Abs(distance - 1.5f) < .001f,
                 "Взрывная дистанция должна учитывать ближайшую точку включенного коллайдера");
