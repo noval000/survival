@@ -18,6 +18,9 @@ public static class PickupTransactionChecks
         MobileControls.CheckMobileInputValidation();
         PlayerInventory.CheckProfileWorldValidation();
         PlayerInventory.CheckStoredSlotValidation();
+        var transactionRoot = new GameObject("Проверка крафта и износа");
+        try { transactionRoot.AddComponent<PlayerInventory>().CheckCraftAndWearSave(); }
+        finally { Object.DestroyImmediate(transactionRoot); }
         PlayerInventory.CheckPickupRecovery();
         PlayerInventory.CheckLocalHostRecovery();
         DropPersistence.CheckLocalHostCounts();

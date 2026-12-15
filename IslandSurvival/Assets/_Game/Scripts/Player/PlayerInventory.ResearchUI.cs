@@ -62,9 +62,9 @@ namespace IslandSurvival.Player
                 var recipe=RecipeCatalog.Get(CraftItems[Mathf.Clamp(craftSelection,0,CraftItems.Length-1)]);
                 if(!IsLearned(recipe)){inventoryMessage="Изучите рецепт за исследовательским столом";return;}
                 if(MaxCraft(recipe)<craftQuantity){inventoryMessage="Не хватает ресурсов, места в очереди или кузницы";return;}
-                int added=0;for(int i=0;i<craftQuantity;i++)if(Craft(recipe.Output))added++;inventoryMessage=(SandboxNetwork.RequestedMode!=0?"Создано: ":"Добавлено в очередь: ")+added;SaveNow();
+                int added=0;for(int i=0;i<craftQuantity;i++)if(Craft(recipe.Output))added++;inventoryMessage=(SandboxNetwork.RequestedMode!=0?"Создано: ":"Добавлено в очередь: ")+added;
             }
-            if(QueueCancel.Contains(p)&&jobs.Count>0)CancelCraft();
+            if(QueueCancel.Contains(p)&&jobs.Count>0)inventoryMessage=CancelCraft()?"Задание отменено":"Не удалось отменить задание";
         }
         private void DrawCraftGrid()
         {

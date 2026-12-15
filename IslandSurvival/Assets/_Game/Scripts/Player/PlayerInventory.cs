@@ -20,7 +20,76 @@ namespace IslandSurvival.Player
         private int selected;
 #if UNITY_EDITOR
         internal System.Func<bool> consumableSaveOverride;
+        internal System.Func<bool> craftSaveOverride;
+        internal void CheckCraftAndWearSave()
+        {
+            var oldKinds = (ResourceKind[])kinds.Clone();
+            var oldCounts = (int[])counts.Clone();
+            var oldWear = (int[])durability.Clone();
+            var oldJobs = jobs.ToArray();
+            var oldLearned = new List<ResourceKind>(learnedRecipes);
+            int oldSelected = selected;
+            float oldRemaining = craftRemaining;
+            bool oldBlocked = outputBlocked;
+            bool oldReady = saveReady;
+            try
+            {
+                System.Array.Clear(kinds, 0, kinds.Length); System.Array.Clear(counts, 0, counts.Length);
+                System.Array.Clear(durability, 0, durability.Length); jobs.Clear(); selected = 0;
+                saveReady = true;
+                learnedRecipes.Clear(); learnedRecipes.Add(ResourceKind.StoneAxe);
+                kinds[0] = ResourceKind.Wood; counts[0] = 20;
+                var axe = RecipeCatalog.Get(ResourceKind.StoneAxe);
+                craftSaveOverride = () => false;
+                if (Craft(ResourceKind.StoneAxe) || counts[0] != 20 || jobs.Count != 0)
+                    throw new System.InvalidOperationException("Отказ записи постановки крафта не откатил материалы");
+                int writes = 0; craftSaveOverride = () => { writes++; return true; };
+                if (!Craft(ResourceKind.StoneAxe) || writes != 1 || jobs.Count != 1 || counts[0] != 20 - axe.Wood)
+                    throw new System.InvalidOperationException("Постановка крафта не сохраняет списание");
+                craftSaveOverride = () => false;
+                float remaining = craftRemaining;
+                TickCraftWithElapsed(axe.Seconds);
+                if (jobs.Count != 1 || counts[0] != 20 - axe.Wood || craftRemaining != remaining)
+                    throw new System.InvalidOperationException("Отказ выдачи результата потерял очередь или материалы");
+                craftSaveOverride = () => true;
+                TickCraftWithElapsed(axe.Seconds);
+                if (jobs.Count != 0 || !System.Array.Exists(counts, n => n > 0))
+                    throw new System.InvalidOperationException("Повтор крафта не выдал результат");
+
+                jobs.Enqueue(axe); craftRemaining = axe.Seconds;
+                int woodBeforeCancel = counts[0]; craftSaveOverride = () => false;
+                if (CancelCraft() || jobs.Count != 1 || counts[0] != woodBeforeCancel)
+                    throw new System.InvalidOperationException("Отказ отмены изменил очередь или материалы");
+                craftSaveOverride = () => true;
+                if (!CancelCraft() || jobs.Count != 0 || counts[0] != woodBeforeCancel + axe.Wood)
+                    throw new System.InvalidOperationException("Повтор отмены не вернул материалы");
+
+                counts[1] = 1; kinds[1] = ResourceKind.StoneAxe; durability[1] = 1; selected = 1;
+                craftSaveOverride = () => false;
+                WearTool();
+                if (counts[1] != 0 || durability[1] != 0)
+                    throw new System.InvalidOperationException("Отказ записи вернул изношенный инструмент");
+                craftSaveOverride = () => true; counts[1] = 1; kinds[1] = ResourceKind.StoneAxe; durability[1] = 2; WearTool();
+                if (counts[1] != 0 || durability[1] != 0)
+                    throw new System.InvalidOperationException("Износ не сломал и не сохранил инструмент");
+            }
+            finally
+            {
+                craftSaveOverride = null;
+                oldKinds.CopyTo(kinds, 0); oldCounts.CopyTo(counts, 0); oldWear.CopyTo(durability, 0);
+                jobs.Clear(); foreach (var job in oldJobs) jobs.Enqueue(job);
+                learnedRecipes.Clear(); foreach (var kind in oldLearned) learnedRecipes.Add(kind);
+                selected = oldSelected; craftRemaining = oldRemaining; outputBlocked = oldBlocked; saveReady = oldReady;
+            }
+        }
 #endif
+        private bool PersistInventory()
+        {
+#if UNITY_EDITOR
+            if (craftSaveOverride != null) return craftSaveOverride();
+#endif
+            return SaveNow();
+        }
         private int moveFrom = -1;
         private string inventoryMessage = "";
         private static readonly string[] EquipmentNames = { "Голова", "Лицо", "Тело", "Руки", "Ноги", "Ступни", "Рюкзак", "Аксессуар" };
@@ -29,7 +98,17 @@ namespace IslandSurvival.Player
         private bool outputBlocked;
         private const int QueueLimit = 5;
         public static bool IsTool(ResourceKind kind) => ItemCatalog.Get(kind).Durability > 0;
-        public void WearTool() { if (Equipped is ResourceKind kind && IsTool(kind) && --durability[selected] <= 0) { counts[selected] = 0; durability[selected] = 0; } }
+        public void WearTool()
+        {
+            if (!(Equipped is ResourceKind kind) || !IsTool(kind)) return;
+            if (--durability[selected] <= 0) { counts[selected] = 0; durability[selected] = 0; }
+            if (!PersistInventory())
+            {
+                // World actions have already succeeded at the call sites. Keep wear in memory
+                // to prevent a free repeated action; TickSave and exit save will retry persistence.
+                inventoryMessage = "Износ не сохранён; повтор будет выполнен автоматически";
+            }
+        }
         private bool expanded;
         [SerializeField] private GameObject researchTableModel, weaponForgeModel;
         private bool StationSelected => Equipped == ResourceKind.ResearchTable || Equipped == ResourceKind.WeaponForge || Equipped == ResourceKind.WoodenStorage || Equipped == ResourceKind.ClaimCore || Equipped == ResourceKind.Furnace;
@@ -883,7 +962,7 @@ namespace IslandSurvival.Player
             if (!IsLearned(recipe)) { inventoryMessage="Изучите рецепт за исследовательским столом"; return; }
             if (recipe.Station == CraftStation.Forge && !CanUseForge) { inventoryMessage = "Подойдите к кузнице"; return; }
             inventoryMessage = Craft(recipe.Output) ? "Добавлено в очередь" :
-                jobs.Count >= QueueLimit ? "Очередь заполнена" : "Недостаточно ресурсов";
+                jobs.Count >= QueueLimit ? "Очередь заполнена" : "Недостаточно ресурсов или не удалось сохранить";
         }
         private string CraftLabel(int row)
         {
@@ -949,21 +1028,44 @@ namespace IslandSurvival.Player
             if (recipe == null || !IsLearned(recipe) || (recipe.Station == CraftStation.Forge && !CanUseForge)) return false;
             int wood = recipe.Wood, stone = recipe.Stone;
             if (jobs.Count >= QueueLimit || Count(ResourceKind.Wood) < wood || Count(ResourceKind.Stone) < stone || Count(ResourceKind.Metal) < recipe.Metal) return false;
+            var oldKinds = (ResourceKind[])kinds.Clone();
+            var oldCounts = (int[])counts.Clone();
+            var oldWear = (int[])durability.Clone();
+            float oldRemaining = craftRemaining;
+            bool oldBlocked = outputBlocked;
             Remove(ResourceKind.Wood, wood); Remove(ResourceKind.Stone, stone); Remove(ResourceKind.Metal, recipe.Metal);
             if (jobs.Count == 0) { craftRemaining = recipe.Seconds; outputBlocked = false; }
-            jobs.Enqueue(recipe); return true;
+            jobs.Enqueue(recipe);
+            if (PersistInventory()) return true;
+            jobs.Dequeue(); oldKinds.CopyTo(kinds, 0); oldCounts.CopyTo(counts, 0); oldWear.CopyTo(durability, 0);
+            craftRemaining = oldRemaining; outputBlocked = oldBlocked;
+            return false;
         }
         private void TickCraft()
+            => TickCraftWithElapsed(Time.deltaTime);
+
+        private void TickCraftWithElapsed(float elapsed)
         {
             if (jobs.Count == 0) return;
-            craftRemaining = Mathf.Max(0, craftRemaining - Time.deltaTime);
+            float oldRemaining = craftRemaining;
+            bool oldBlocked = outputBlocked;
+            craftRemaining = Mathf.Max(0, craftRemaining - Mathf.Max(0, elapsed));
             if (craftRemaining > 0) return;
             var recipe = jobs.Peek();
             outputBlocked = FreeFor(recipe.Output) < 1;
-            if (outputBlocked) return;
+            if (outputBlocked) { if (!PersistInventory()) outputBlocked = oldBlocked; return; }
+            var oldKinds = (ResourceKind[])kinds.Clone();
+            var oldCounts = (int[])counts.Clone();
+            var oldWear = (int[])durability.Clone();
+            var oldJobs = jobs.ToArray();
+            int oldSelected = selected;
             Add(recipe.Output, 1);
             jobs.Dequeue();
             craftRemaining = jobs.Count > 0 ? jobs.Peek().Seconds : 0;
+            if (PersistInventory()) return;
+            oldKinds.CopyTo(kinds, 0); oldCounts.CopyTo(counts, 0); oldWear.CopyTo(durability, 0);
+            jobs.Clear(); foreach (var job in oldJobs) jobs.Enqueue(job);
+            selected = oldSelected; craftRemaining = oldRemaining; outputBlocked = oldBlocked;
         }
         public bool CancelCraft()
         {
@@ -980,10 +1082,21 @@ namespace IslandSurvival.Player
             int needed = Mathf.CeilToInt(Mathf.Max(0, recipe.Wood - woodSpace) / (float)Limit(ResourceKind.Wood))
                        + Mathf.CeilToInt(Mathf.Max(0, recipe.Stone - stoneSpace) / (float)Limit(ResourceKind.Stone)) + Mathf.CeilToInt(Mathf.Max(0, recipe.Metal-metalSpace)/(float)Limit(ResourceKind.Metal));
             if (needed > slots) return false;
+            var oldKinds = (ResourceKind[])kinds.Clone();
+            var oldCounts = (int[])counts.Clone();
+            var oldWear = (int[])durability.Clone();
+            var oldJobs = jobs.ToArray();
+            float oldRemaining = craftRemaining;
+            bool oldBlocked = outputBlocked;
+            int oldSelected = selected;
             Add(ResourceKind.Wood, recipe.Wood); Add(ResourceKind.Stone, recipe.Stone); Add(ResourceKind.Metal, recipe.Metal);
             jobs.Dequeue(); outputBlocked = false;
             craftRemaining = jobs.Count > 0 ? jobs.Peek().Seconds : 0;
-            return true;
+            if (PersistInventory()) return true;
+            oldKinds.CopyTo(kinds, 0); oldCounts.CopyTo(counts, 0); oldWear.CopyTo(durability, 0);
+            jobs.Clear(); foreach (var job in oldJobs) jobs.Enqueue(job);
+            selected = oldSelected; craftRemaining = oldRemaining; outputBlocked = oldBlocked;
+            return false;
         }
         private void SelectSlot(int i)
         {
