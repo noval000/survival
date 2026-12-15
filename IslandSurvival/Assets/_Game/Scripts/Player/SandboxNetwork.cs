@@ -1326,6 +1326,53 @@ namespace IslandSurvival.Player
         private Texture2D mapTexture;
         private Terrain terrain;
         private readonly Vector3[] mapHomes = new Vector3[32];
+        private const int MapCells = 10;
+        private const float MapRevealRadius = 1.5f;
+        private readonly bool[] mapVisible = new bool[MapCells * MapCells];
+        private readonly List<int> pendingMapReveal = new List<int>(12);
+        private PlayerInventory mapProfile;
+        private float nextMapReveal;
+        private int MapCell(Vector3 position)
+        {
+            if (!terrain) return -1;
+            var local = position - terrain.transform.position;
+            var size = terrain.terrainData.size;
+            if (size.x <= 0f || size.z <= 0f || local.x < 0f || local.z < 0f || local.x >= size.x || local.z >= size.z) return -1;
+            int x = Mathf.Clamp(Mathf.FloorToInt(local.x / size.x * MapCells), 0, MapCells - 1);
+            int y = Mathf.Clamp(Mathf.FloorToInt((1f - local.z / size.z) * MapCells), 0, MapCells - 1);
+            return y * MapCells + x;
+        }
+        private void RevealMap()
+        {
+            if (Time.unscaledTime < nextMapReveal) return;
+            nextMapReveal = Time.unscaledTime + 2f;
+            if (!terrain) terrain = Terrain.activeTerrain;
+            if (!terrain) return;
+            var inventory = GetComponent<PlayerInventory>();
+            if (!inventory || !inventory.ProfileReadyForMap) return;
+            if (inventory != mapProfile)
+            {
+                mapProfile = inventory;
+                var saved = inventory.CopyExploredMap();
+                for (int i = 0; i < mapVisible.Length; i++) mapVisible[i] = saved != null && saved[i];
+            }
+            int center = MapCell(transform.position);
+            if (center < 0) return;
+            int cx = center % MapCells, cy = center / MapCells;
+            for (int y = Mathf.Max(0, cy - 2); y <= Mathf.Min(MapCells - 1, cy + 2); y++)
+            for (int x = Mathf.Max(0, cx - 2); x <= Mathf.Min(MapCells - 1, cx + 2); x++)
+            {
+                float dx = x - cx, dy = y - cy;
+                if (dx * dx + dy * dy > MapRevealRadius * MapRevealRadius) continue;
+                int index = y * MapCells + x;
+                if (mapVisible[index]) continue;
+                pendingMapReveal.Add(index);
+            }
+            if (pendingMapReveal.Count == 0) return;
+            if (inventory.ExploreMapCells(pendingMapReveal))
+                foreach (int index in pendingMapReveal) mapVisible[index] = true;
+            pendingMapReveal.Clear();
+        }
         private string Square(Vector3 p)
         {
             if(!terrain)return "—";
@@ -1351,11 +1398,16 @@ namespace IslandSurvival.Player
         }
         private void DrawMap()
         {
+            RevealMap();
             if(!mapTexture)BuildMap();if(!mapTexture)return;
             var safe=MobileControls.ToGuiSafeArea(Screen.safeArea.width>0f?Screen.safeArea:new Rect(0f,0f,Screen.width,Screen.height),Screen.height);
             float size=Mathf.Min(Mathf.Min(safe.height*.76f,safe.width*.65f),Mathf.Min(safe.width-60,safe.height-60));size=Mathf.Max(0,size);
             var rect=new Rect(safe.center.x-size/2,safe.center.y-size/2,size,size);
             GUI.Box(MobileControls.FitRectToArea(new Rect(rect.x-30,rect.y-30,size+60,size+60),safe),"");GUI.DrawTexture(rect,mapTexture);
+            for (int y = 0; y < MapCells; y++) for (int x = 0; x < MapCells; x++)
+                if (!mapVisible[y * MapCells + x])
+                    GUI.DrawTexture(new Rect(rect.x + x * size / MapCells, rect.y + y * size / MapCells,
+                        size / MapCells + 1f, size / MapCells + 1f), Texture2D.blackTexture);
             var old=GUI.color;GUI.color=new Color(1,1,1,.35f);
             for(int i=0;i<=10;i++){float k=i*size/10;GUI.DrawTexture(new Rect(rect.x+k,rect.y,1,size),Texture2D.whiteTexture);GUI.DrawTexture(new Rect(rect.x,rect.y+k,size,1),Texture2D.whiteTexture);}
             GUI.color=old;
@@ -3029,6 +3081,7 @@ namespace IslandSurvival.Player
         }
         private void Update()
         {
+            RevealMap();
             if (registered && net && net.IsServer && !CanProcessHostMessages)
             {
                 hostLoadFailure = HostLoadFailure;

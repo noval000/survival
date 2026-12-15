@@ -443,6 +443,26 @@ namespace IslandSurvival.Player
         private readonly Dictionary<GameObject, ClaimAccess> claimAccess = new Dictionary<GameObject, ClaimAccess>();
         private bool hasDeathPosition;
         private Vector3 deathPosition;
+        private bool[] exploredMap;
+        internal bool ProfileReadyForMap => saveReady;
+        internal bool[] CopyExploredMap() => exploredMap == null ? null : (bool[])exploredMap.Clone();
+        internal void SetExploredMap(bool[] value) => exploredMap = value == null ? new bool[100] : (bool[])value.Clone();
+        internal bool ExploreMapCells(List<int> cells)
+        {
+            if (cells == null || cells.Count == 0) return true;
+            if (exploredMap == null) exploredMap = new bool[100];
+            var changed = new List<int>(cells.Count);
+            foreach (int index in cells)
+            {
+                if (index < 0 || index >= 100) return false;
+                if (exploredMap[index]) continue;
+                exploredMap[index] = true;
+                changed.Add(index);
+            }
+            if (changed.Count == 0 || SaveNow()) return true;
+            foreach (int index in changed) exploredMap[index] = false;
+            return false;
+        }
         internal bool TryGetDeathPosition(out Vector3 position)
         {
             position = deathPosition;

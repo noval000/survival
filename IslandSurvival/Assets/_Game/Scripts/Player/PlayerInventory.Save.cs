@@ -227,6 +227,7 @@ namespace IslandSurvival.Player
             public bool hasVitals;
             public bool hasDeathPosition;
             public Vector3 deathPosition;
+            public bool[] exploredMap;
             public float bleeding;
             public bool hasBag;
             public Vector3 bagPosition;
@@ -814,6 +815,8 @@ namespace IslandSurvival.Player
             if (data.hasDeathPosition && (!Finite(data.deathPosition.x) ||
                 !Finite(data.deathPosition.y) || !Finite(data.deathPosition.z)))
                 throw new InvalidDataException("Повреждена точка смерти");
+            if (data.exploredMap != null && data.exploredMap.Length != 100)
+                throw new InvalidDataException("Повреждена карта исследования");
             if (data.hasVitals && (!Finite(data.health) || data.health < 1 || data.health > 100 ||
                 !Finite(data.hunger) || data.hunger < 0 || data.hunger > 100 ||
                 !Finite(data.thirst) || data.thirst < 0 || data.thirst > 100 ||
@@ -935,12 +938,14 @@ namespace IslandSurvival.Player
                 hasPosition = true, scene = "SampleScene", position = new Vector3(1, 2, 3), yaw = 90,
                 hasBag = true, bagPosition = new Vector3(-1, 0, 4), bagReadyAt = 123,
                 hasDeathPosition = true, deathPosition = new Vector3(8, 1, -3),
+                exploredMap = new bool[100],
                 hasVitals = true, health = 70, hunger = 40, thirst = 35, stamina = 80, bleeding = 1.5f
             };
             var valid = Valid();
             _ = new PlayerInventory().ValidateInventory(valid);
             // Legacy v1 profiles without optional world state stay readable.
             valid.hasPosition = valid.hasBag = valid.hasDeathPosition = valid.hasVitals = false;
+            valid.exploredMap = null;
             _ = new PlayerInventory().ValidateInventory(valid);
             void Reject(SaveData data, string label)
             {
@@ -953,6 +958,7 @@ namespace IslandSurvival.Player
             var badBag = Valid(); badBag.bagReadyAt = -1; Reject(badBag, "bagReadyAt");
             var badBagPosition = Valid(); badBagPosition.bagPosition.y = float.NegativeInfinity; Reject(badBagPosition, "bagPosition");
             var badDeathPosition = Valid(); badDeathPosition.deathPosition.z = float.NaN; Reject(badDeathPosition, "deathPosition");
+            var badMap = Valid(); badMap.exploredMap = new bool[99]; Reject(badMap, "exploredMap");
             var badVitals = Valid(); badVitals.hunger = float.NaN; Reject(badVitals, "hunger");
             var highVitals = Valid(); highVitals.health = 101; Reject(highVitals, "health range");
             var badBleeding = Valid(); badBleeding.bleeding = 3.1f; Reject(badBleeding, "bleeding range");
@@ -1035,6 +1041,7 @@ namespace IslandSurvival.Player
             LoadProfileStations(data, SandboxNetwork.RequestedMode == 2);
             hasDeathPosition = data.hasDeathPosition;
             deathPosition = data.hasDeathPosition ? data.deathPosition : Vector3.zero;
+            SetExploredMap(data.exploredMap);
             pickups = data.pickups ?? new List<PickupTransaction>();
             smelting = data.smelting;
             smeltRemaining = float.IsNaN(data.smeltRemaining) || float.IsInfinity(data.smeltRemaining) ? 30f : Mathf.Clamp(data.smeltRemaining,0,30f);
@@ -1573,6 +1580,7 @@ namespace IslandSurvival.Player
                     data.hasDeathPosition = true;
                     data.deathPosition = deathPosition;
                 }
+                if (exploredMap != null) data.exploredMap = (bool[])exploredMap.Clone();
                 var controller=GetComponent<PlayerController>();
                 if(controller){data.hasBag=controller.HasBag;data.bagPosition=controller.BagPosition;data.bagReadyAt=controller.BagReadyAt;}
                 var vitals=GetComponent<SurvivalVitals>();
