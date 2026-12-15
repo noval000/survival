@@ -409,10 +409,11 @@ namespace IslandSurvival.Player
         }
         private void TickUpkeep()
         {
-            if (SandboxNetwork.RequestedMode!=0 || !saveReady || Time.unscaledTime < nextUpkeep) return;
+            // Free LAN buildings never consume core supplies or decay.
+            if (SandboxNetwork.RequestedMode != 0 || !saveReady || Time.unscaledTime < nextUpkeep) return;
             nextUpkeep = Time.unscaledTime + 1f;
             var builder = GetComponent<HouseBuilder>();
-            if (!builder) return;
+            if (!builder || !builder.Ready) return;
             foreach (var pair in new List<KeyValuePair<GameObject, StorageData>>(claimContainers))
             {
                 if (!pair.Key || !claimContainers.ContainsKey(pair.Key) || !builder.TryCalculateUpkeep(pair.Key.transform.position, out _, out var wood, out var stone, out var metal)) continue;
@@ -700,13 +701,14 @@ namespace IslandSurvival.Player
             var root = FindStorage();
             if (root && furnaceStates.ContainsKey(root)) OpenStorage(root);
         }
-        private void TickSmelt()
+        private void TickSmelt(float elapsed, float now, System.Func<bool> persist = null)
         {
-            if (!saveReady) return;
+            // Guests receive furnace snapshots. A host must have a live, admitted world.
+            if (SandboxNetwork.RequestedMode == 2 || !LocalWorldReady) return;
             // Finish any batch paid for by a previous version.
             if (smelting)
             {
-                smeltRemaining = Mathf.Max(0, smeltRemaining-Time.deltaTime);
+                smeltRemaining = Mathf.Max(0, smeltRemaining - elapsed);
                 if (smeltRemaining <= 0)
                 {
                     int empty = 0;
@@ -718,7 +720,7 @@ namespace IslandSurvival.Player
                     { Add(ResourceKind.Metal,5); Add(ResourceKind.Charcoal,2); smelting=false; SaveNow(); }
                 }
             }
-            TickFurnaces(Time.deltaTime, Time.unscaledTime);
+            TickFurnaces(elapsed, now, persist);
         }
 
         private readonly List<(GameObject root, FurnaceState before, FurnaceState after)> furnaceChanges = new();
@@ -1164,7 +1166,7 @@ namespace IslandSurvival.Player
             if(GamePause.Paused)return;
             RefreshStationGhost();
             TickCraft();
-            if (SandboxNetwork.RequestedMode != 2) TickSmelt();
+            TickSmelt(Time.deltaTime, Time.unscaledTime);
             TickPicking();
             TickUpkeep();
             TickSave();

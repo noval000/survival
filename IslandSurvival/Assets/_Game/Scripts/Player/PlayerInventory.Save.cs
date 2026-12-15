@@ -51,6 +51,7 @@ namespace IslandSurvival.Player
                     SpendConcreteMaterials(1, 1))
                     throw new InvalidOperationException("Строительство без допуска острова");
                 gatherer.CheckBlockedImpact(this, resources, node);
+                CheckStationTimers(false);
             }
 
             int previous = SandboxNetwork.RequestedMode;
@@ -90,6 +91,11 @@ namespace IslandSurvival.Player
                         {
                             // The files are ready, but the LAN transport has not started yet.
                             CheckBlockedActions(nodes);
+                            SandboxNetwork.RequestedMode = 2;
+                            CheckStationTimers(false);
+                            SandboxNetwork.RequestedMode = 0;
+                            CheckStationTimers(true);
+                            SandboxNetwork.RequestedMode = 1;
                             houses.SaveBuildings();
                             if (!File.Exists(buildings)) throw new InvalidOperationException("Нет файла построек");
                             profileConflict = true;
@@ -110,6 +116,50 @@ namespace IslandSurvival.Player
                 }
             }
             finally { SandboxNetwork.RequestedMode = previous; }
+        }
+
+        private void CheckStationTimers(bool advance)
+        {
+            var idle = new FurnaceState();
+            idle.storage.kinds[0] = ResourceKind.IronOre;
+            idle.storage.kinds[1] = ResourceKind.Wood;
+            idle.storage.counts[0] = 10;
+            idle.storage.counts[1] = 5;
+            var paid = new FurnaceState { running = true, remaining = 1 };
+            var output = new GameObject("Проверка допуска печи");
+            var previous = (smelting, smeltRemaining, nextUpkeep, retryFurnacesAt);
+            try
+            {
+                furnaceStates.Add(gameObject, idle);
+                furnaceStates.Add(output, paid);
+                smelting = true;
+                smeltRemaining = 2;
+                nextUpkeep = -1;
+                retryFurnacesAt = 0;
+                int writes = 0;
+                TickSmelt(1, 1, () => { writes++; return true; });
+                if (advance)
+                {
+                    if (writes != 1 || smeltRemaining != 1 || !furnaceStates[gameObject].running ||
+                        furnaceStates[gameObject].storage.counts[0] != 0 ||
+                        furnaceStates[output].storage.counts[2] != 5)
+                        throw new InvalidOperationException("Плавка не запущена в одиночной игре");
+                    return;
+                }
+
+                TickUpkeep();
+                if (nextUpkeep != -1 || writes != 0 || smeltRemaining != 2 || paid.remaining != 1 ||
+                    furnaceStates[gameObject] != idle || furnaceStates[output] != paid ||
+                    idle.storage.counts[0] != 10 || idle.storage.counts[1] != 5 || paid.storage.counts[2] != 0)
+                    throw new InvalidOperationException("Изменение печи или запуск содержания без допуска");
+            }
+            finally
+            {
+                (smelting, smeltRemaining, nextUpkeep, retryFurnacesAt) = previous;
+                furnaceStates.Remove(gameObject);
+                furnaceStates.Remove(output);
+                DestroyImmediate(output);
+            }
         }
 
         internal void CheckHostAdmission(GameObject host)

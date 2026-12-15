@@ -275,6 +275,7 @@ namespace IslandSurvival.Player
         }
         public void TickClaimDecay(Vector3 corePosition, bool woodMissing, bool stoneMissing, bool metalMissing, float seconds)
         {
+            if (SandboxNetwork.RequestedMode != 0 || !CanEdit) return;
             bool destroyed = false;
             foreach (var p in ClaimMembers(corePosition))
             {
