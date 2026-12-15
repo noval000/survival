@@ -85,12 +85,13 @@ namespace IslandSurvival.Player
             public ClaimStock claimStock;
         }
 
-        [Serializable] private sealed class StationWorld {public StationRecord[] stations; public bool claimToggle1; public bool claimLock1; public bool claimPlace1; public bool claimTransfer1; public bool furnaceTransfer1; public bool boxPut1; public bool boxIdentity1; public bool boxLock1; public bool boxToggle1; public bool boxUpgrade1;}
+        [Serializable] private sealed class StationWorld {public StationRecord[] stations; public bool claimUpgrade1; public bool claimToggle1; public bool claimLock1; public bool claimPlace1; public bool claimTransfer1; public bool furnaceTransfer1; public bool boxPut1; public bool boxIdentity1; public bool boxLock1; public bool boxToggle1; public bool boxUpgrade1;}
         internal string BoxIdentityPath => SavePath + ".box-key";
         internal bool HostSupportsClaimTransfer { get; private set; }
         internal bool HostSupportsFurnaceTransfer { get; private set; }
         internal bool HostSupportsBoxUpgrade { get; private set; }
         internal bool HostSupportsBoxToggle { get; private set; }
+        internal bool HostSupportsClaimUpgrade { get; private set; }
         internal bool HostSupportsClaimToggle { get; private set; }
         internal bool HostSupportsClaimLock { get; private set; }
         internal bool HostSupportsClaimPlacement { get; private set; }
@@ -115,7 +116,7 @@ namespace IslandSurvival.Player
             if (!saveReady) return null;
             var records = CaptureStations();
             if (StationIndex(records) == null) return null;
-            var json = JsonUtility.ToJson(new StationWorld { claimToggle1 = true, claimLock1 = true, claimPlace1 = true, claimTransfer1 = true, furnaceTransfer1 = true, boxPut1 = true, boxIdentity1 = true, boxLock1 = true, boxToggle1 = true, boxUpgrade1 = true, stations = records });
+            var json = JsonUtility.ToJson(new StationWorld { claimUpgrade1 = true, claimToggle1 = true, claimLock1 = true, claimPlace1 = true, claimTransfer1 = true, furnaceTransfer1 = true, boxPut1 = true, boxIdentity1 = true, boxLock1 = true, boxToggle1 = true, boxUpgrade1 = true, stations = records });
             return SandboxNetwork.FitsWorldMessage(json) ? json : null;
         }
         private const int MaxStationChanges = 100;
@@ -168,7 +169,7 @@ namespace IslandSurvival.Player
             }
             if (state.Count > MaxStations) return null;
             var result = new List<StationRecord>(state.Values).ToArray();
-            var snapshot = JsonUtility.ToJson(new StationWorld { claimToggle1 = true, claimLock1 = true, claimPlace1 = true, claimTransfer1 = true, furnaceTransfer1 = true, boxPut1 = true, boxIdentity1 = true, boxLock1 = true, boxToggle1 = true, boxUpgrade1 = true, stations = result });
+            var snapshot = JsonUtility.ToJson(new StationWorld { claimUpgrade1 = true, claimToggle1 = true, claimLock1 = true, claimPlace1 = true, claimTransfer1 = true, furnaceTransfer1 = true, boxPut1 = true, boxIdentity1 = true, boxLock1 = true, boxToggle1 = true, boxUpgrade1 = true, stations = result });
             // RestoreStations normalizes nested objects. Keep live storage and timers isolated.
             return SandboxNetwork.FitsWorldMessage(snapshot)
                 ? JsonUtility.FromJson<StationWorld>(snapshot).stations : null;
@@ -290,6 +291,7 @@ namespace IslandSurvival.Player
                 HostSupportsClaimTransfer = state.claimTransfer1 && HostSupportsIdentity && HostSupportsDeposits;
                 HostSupportsClaimLock = HostSupportsClaimTransfer && state.claimLock1;
                 HostSupportsClaimToggle = HostSupportsClaimLock && state.claimToggle1;
+                HostSupportsClaimUpgrade = HostSupportsClaimToggle && state.claimUpgrade1;
                 HostSupportsClaimPlacement = HostSupportsClaimTransfer && state.claimPlace1;
                 HostSupportsFurnaceTransfer = state.furnaceTransfer1 && HostSupportsIdentity && HostSupportsDeposits;
                 HostSupportsBoxUpgrade = HostSupportsBoxToggle && state.boxUpgrade1;
@@ -452,7 +454,7 @@ namespace IslandSurvival.Player
                     var candidate = CaptureStations(tables, forges, restoredFurnaceStates, cores,
                         restoredHealth, restoredAccess, restoredStocks, restoredContainers, boxes, ReadLock);
                     if (StationIndex(candidate) == null ||
-                        !SandboxNetwork.FitsWorldMessage(JsonUtility.ToJson(new StationWorld { claimToggle1 = true, claimLock1 = true, claimPlace1 = true, claimTransfer1 = true, furnaceTransfer1 = true, boxPut1 = true, boxIdentity1 = true, boxLock1 = true, boxToggle1 = true, boxUpgrade1 = true, stations = candidate })) ||
+                        !SandboxNetwork.FitsWorldMessage(JsonUtility.ToJson(new StationWorld { claimUpgrade1 = true, claimToggle1 = true, claimLock1 = true, claimPlace1 = true, claimTransfer1 = true, furnaceTransfer1 = true, boxPut1 = true, boxIdentity1 = true, boxLock1 = true, boxToggle1 = true, boxUpgrade1 = true, stations = candidate })) ||
                         !persist(candidate))
                         return false;
                 }
@@ -554,8 +556,7 @@ namespace IslandSurvival.Player
                         throw new InvalidDataException("Повреждена квитанция установки сердца");
                     bool coreHost = entry.Endpoint.StartsWith("claim-lock-host:", StringComparison.Ordinal);
                     bool coreLock = coreHost || entry.Endpoint.StartsWith("claim-lock-client:", StringComparison.Ordinal);
-                    if (coreLock && (IsUpgradeCommand(entry.Capacity) ||
-                        (coreHost && !entry.Endpoint.EndsWith("/" + entry.Owner.ToString("x16"), StringComparison.Ordinal))))
+                    if (coreHost && !entry.Endpoint.EndsWith("/" + entry.Owner.ToString("x16"), StringComparison.Ordinal))
                         throw new InvalidDataException("Повреждена квитанция замка сердца");
                     bool lockHost = coreHost || entry.Endpoint.StartsWith("box-lock-host:", StringComparison.Ordinal);
                     bool lockOperation = coreLock || lockHost || entry.Endpoint.StartsWith("box-lock-client:", StringComparison.Ordinal);

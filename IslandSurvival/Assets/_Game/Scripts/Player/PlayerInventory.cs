@@ -157,7 +157,7 @@ namespace IslandSurvival.Player
         private bool ChangeBoxLock(GameObject root, BoxLockAction action, System.Func<bool> persist)
         {
             if (!root || (!storages.ContainsKey(root) &&
-                (action != BoxLockAction.Install || !OwnsClaim(root, databasePlayer))) || SandboxNetwork.RequestedMode == 2 ||
+                ((action != BoxLockAction.Install && action != BoxLockAction.Upgrade) || !OwnsClaim(root, databasePlayer))) || SandboxNetwork.RequestedMode == 2 ||
                 !HostProfileReady || string.IsNullOrWhiteSpace(databasePlayer)) return false;
             var previous = GetLock(root);
             bool mine = previous != null && previous.owner == databasePlayer;
@@ -326,7 +326,12 @@ namespace IslandSurvival.Player
         {
             var data = GetLock(root);
             if (data == null || pickingTarget || UpgradeCost(data.tier) == 0) return false;
-            if (SandboxNetwork.RequestedMode == 2 && claimContainers.ContainsKey(root)) return false;
+            if (claimContainers.ContainsKey(root))
+            {
+                var identity = ClaimPlayer;
+                return OwnsClaim(root, identity) && data.owner == identity &&
+                    (SandboxNetwork.RequestedMode != 2 || HostSupportsClaimUpgrade);
+            }
             return SandboxNetwork.RequestedMode == 2 && storages.ContainsKey(root)
                 ? HostSupportsBoxUpgrade : data.owner == databasePlayer;
         }
@@ -338,16 +343,17 @@ namespace IslandSurvival.Player
             var data=GetLock(root);
             if (!CanOfferUpgrade(root)) return;
             int cost = UpgradeCost(data.tier);
-            if (SandboxNetwork.RequestedMode == 2 && storages.ContainsKey(root))
+            bool claim = claimContainers.ContainsKey(root);
+            if (SandboxNetwork.RequestedMode == 2 && (claim || storages.ContainsKey(root)))
             {
                 var network = GetComponent<SandboxNetwork>();
                 pickingMessage = Count(ResourceKind.Metal) < cost ? $"Нужно {cost} металла" :
-                    network && network.RequestBoxLock(root, upgrade: true) ? "Металл зарезервирован" :
+                    network && network.RequestBoxLock(root, upgrade: true, claim: claim) ? "Металл зарезервирован" :
                     "Не удалось создать резерв";
                 return;
             }
             if (!CanBuildAt(root.transform.position)) return;
-            if (storages.ContainsKey(root)) { SaveBoxLock(root, BoxLockAction.Upgrade); return; }
+            if (claim || storages.ContainsKey(root)) { SaveBoxLock(root, BoxLockAction.Upgrade); return; }
             if (Count(ResourceKind.Metal)<cost) return;
             Remove(ResourceKind.Metal,cost);
             data.tier++;

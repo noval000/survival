@@ -446,7 +446,7 @@ namespace IslandSurvival.Player
         internal bool RequestBoxLock(GameObject root, bool upgrade = false, bool claim = false)
         {
             if (RequestedMode != 2 || !InitialSyncReady || !stationInventory || VerifiedBoxOwner == null) return false;
-            if (claim ? upgrade || !stationInventory.BeginClaimLock(ClaimLockEndpoint, root, VerifiedBoxOwner)
+            if (claim ? !stationInventory.BeginClaimLock(ClaimLockEndpoint, root, VerifiedBoxOwner, upgrade)
                 : !stationInventory.HostSupportsBoxLock || !stationInventory.BeginBoxLock(LockEndpoint, root, VerifiedBoxOwner, upgrade))
                 return false;
             SendBox();
@@ -522,8 +522,10 @@ namespace IslandSurvival.Player
                 SendBoxRequest(FurnaceEndpoint(true), true, ContainerRoute.Furnace);
             }
             if (VerifiedBoxOwner == null) return;
-            if (stationInventory.HostSupportsClaimLock && (stationInventory.HostSupportsClaimToggle ||
-                stationInventory.PickupToSend(ClaimLockEndpoint)?.Capacity == PlayerInventory.BoxLockCost))
+            var claimRequest = stationInventory.PickupToSend(ClaimLockEndpoint);
+            if (stationInventory.HostSupportsClaimLock && claimRequest != null &&
+                (PlayerInventory.IsUpgradeCommand(claimRequest.Capacity) ? stationInventory.HostSupportsClaimUpgrade :
+                    claimRequest.Capacity == PlayerInventory.BoxLockCost || stationInventory.HostSupportsClaimToggle))
                 SendStationCommand(ClaimLockEndpoint, "sandbox.claimLock1");
             if (stationInventory.HostSupportsClaimPlacement)
                 SendStationCommand(PlacementEndpoint, "sandbox.claimPlace1");
@@ -2299,8 +2301,11 @@ namespace IslandSurvival.Player
                 client.AcceptStationSnapshot("{\"stations\":[],\"boxIdentity1\":true,\"boxPut1\":true,\"claimTransfer1\":true,\"claimLock1\":true}");
                 if (!inventory.HostSupportsClaimLock || inventory.HostSupportsClaimToggle)
                     throw new System.InvalidOperationException("Старому хосту доступно переключение замка сердца");
+                client.AcceptStationSnapshot("{\"stations\":[],\"boxIdentity1\":true,\"boxPut1\":true,\"claimTransfer1\":true,\"claimLock1\":true,\"claimToggle1\":true}");
+                if (!inventory.HostSupportsClaimToggle || inventory.HostSupportsClaimUpgrade)
+                    throw new System.InvalidOperationException("Старому хосту доступно улучшение замка сердца");
                 client.AcceptStationSnapshot(accepted);
-                if (!inventory.HostSupportsClaimToggle || !inventory.HostSupportsClaimLock || !inventory.HostSupportsClaimPlacement || !inventory.HostSupportsClaimTransfer || !inventory.HostSupportsFurnaceTransfer || !inventory.HostSupportsDeposits || !inventory.HostSupportsIdentity || !inventory.HostSupportsBoxLock || !inventory.HostSupportsBoxToggle || !inventory.HostSupportsBoxUpgrade)
+                if (!inventory.HostSupportsClaimUpgrade || !inventory.HostSupportsClaimToggle || !inventory.HostSupportsClaimLock || !inventory.HostSupportsClaimPlacement || !inventory.HostSupportsClaimTransfer || !inventory.HostSupportsFurnaceTransfer || !inventory.HostSupportsDeposits || !inventory.HostSupportsIdentity || !inventory.HostSupportsBoxLock || !inventory.HostSupportsBoxToggle || !inventory.HostSupportsBoxUpgrade)
                     throw new System.InvalidOperationException("Не распознана поддержка внесения");
                 client.AcceptStationSnapshot("{}");
                 if (client.stationBaseline != accepted || client.MissingInitialState() != 0)
