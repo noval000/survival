@@ -8,7 +8,7 @@ from typing import Annotated, Literal
 
 import psycopg
 from psycopg.types.json import Jsonb
-from fastapi import FastAPI, Header, HTTPException, Depends
+from fastapi import FastAPI, Header, HTTPException, Depends, Response
 from pydantic import BaseModel, Field
 
 def connect():
@@ -136,6 +136,16 @@ def authenticated(authorization: Annotated[str, Header()] = ""):
     if row is None:
         raise HTTPException(401, "Invalid session")
     return str(row[0])
+
+@app.delete("/v2/session", status_code=204)
+def logout(authorization: Annotated[str, Header()] = "",
+           _owner: str = Depends(authenticated)):
+    """Revoke the bearer session used for this request."""
+    token = authorization[7:]
+    digest = hashlib.sha256(token.encode()).hexdigest()
+    with connect() as db:
+        db.execute("DELETE FROM sessions WHERE token_hash=%s", (digest,))
+    return Response(status_code=204)
 
 @app.get("/v2/saves/{world}/{kind}")
 def load_owned(world: str, kind: Kind, owner: str = Depends(authenticated)):
