@@ -870,7 +870,7 @@ namespace IslandSurvival.Player
 #if UNITY_EDITOR
         private Transform testFoundationParent;
 
-        internal void CheckDoorSave(PlayerInventory profile, string path, System.Action<GameObject, bool> install)
+        internal void CheckDoorSave(PlayerInventory profile, string path, System.Action<GameObject, bool> check)
         {
             inventory = profile;
             hostBuildingPath = path;
@@ -879,9 +879,9 @@ namespace IslandSurvival.Player
             try
             {
                 door.AddComponent<WoodDoor>();
-                install(door, false);
+                check(door, false);
                 placed.Add(new Placed { Kind = Piece.Door, Root = door.transform });
-                install(door, true);
+                check(door, true);
                 string json = System.IO.File.ReadAllText(path);
                 if (!ReadBuildingSnapshot(json, out var saved) || saved.pieces.Count != 1 ||
                     saved.pieces[0].kind != (int)Piece.Door || saved.pieces[0].lockData?.tier != 1 ||

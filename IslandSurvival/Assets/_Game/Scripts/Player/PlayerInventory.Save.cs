@@ -1285,20 +1285,46 @@ namespace IslandSurvival.Player
                 var profile = root.AddComponent<PlayerInventory>();
                 profile.testProfilePath = Path.Combine(directory, "player-v1.json");
                 profile.saveReady = true;
-                profile.Add(ResourceKind.Metal, BoxLockCost);
+                profile.Add(ResourceKind.Metal, BoxLockCost + UpgradeCost(1) + UpgradeCost(2));
                 var houses = root.AddComponent<HouseBuilder>();
                 houses.CheckDoorSave(profile, Path.Combine(directory, "buildings-test.json"), (door, placed) =>
                 {
                     if (profile.SaveLocalLock(door, BoxLockAction.Install) != placed ||
-                        profile.Count(ResourceKind.Metal) != (placed ? 0 : BoxLockCost) ||
+                        profile.Count(ResourceKind.Metal) != (placed ? 120 : 150) ||
                         (profile.GetLock(door) != null) != placed || profile.hostSequence != (placed ? 1 : 0) ||
                         File.Exists(profile.SavePath) != placed || File.Exists(profile.SavePath + ".pickup"))
-                        throw new InvalidOperationException("Ошибка списания металла при установке замка двери");
+                        throw new InvalidOperationException("Ошибка отката установки замка двери");
+                    if (!placed) return;
+
+                    var original = profile.GetLock(door);
+                    if (profile.ChangeLocalLock(door, BoxLockAction.Toggle, () => false) ||
+                        profile.GetLock(door) != original || !original.locked || profile.hostSequence != 1 ||
+                        profile.Count(ResourceKind.Metal) != 120)
+                        throw new InvalidOperationException("Не отменено переключение замка двери при отказе записи");
+                    if (!profile.SaveLocalLock(door, BoxLockAction.Toggle) || profile.GetLock(door).locked ||
+                        profile.hostSequence != 2 || profile.Count(ResourceKind.Metal) != 120)
+                        throw new InvalidOperationException("Не сохранено переключение замка двери");
+                    if (profile.ChangeLocalLock(door, BoxLockAction.Upgrade, () => false) ||
+                        profile.GetLock(door).tier != 1 || profile.Count(ResourceKind.Metal) != 120 ||
+                        profile.hostSequence != 2)
+                        throw new InvalidOperationException("Не отменено улучшение замка двери при отказе записи");
+                    if (!profile.SaveLocalLock(door, BoxLockAction.Upgrade) || profile.GetLock(door).tier != 2 ||
+                        profile.hostSequence != 3 || profile.Count(ResourceKind.Metal) != 75 ||
+                        !profile.SaveLocalLock(door, BoxLockAction.Upgrade) || profile.GetLock(door).tier != 3 ||
+                        profile.hostSequence != 4 || profile.Count(ResourceKind.Metal) != 0 ||
+                        profile.SaveLocalLock(door, BoxLockAction.Upgrade) || profile.GetLock(door).tier != 3 ||
+                        profile.hostSequence != 4)
+                        throw new InvalidOperationException("Ошибка уровней или стоимости улучшения замка двери");
                 });
                 string json = File.ReadAllText(profile.SavePath);
                 var saved = JsonUtility.FromJson<SaveData>(json);
-                if (Array.Exists(saved.counts, count => count != 0) || File.ReadAllText(profile.SavePath + ".bak") != json)
-                    throw new InvalidOperationException("Расход металла не сохранён в обеих копиях профиля");
+                string world = File.ReadAllText(Path.Combine(directory, "buildings-test.json"));
+                if (Array.Exists(saved.counts, count => count != 0) || File.ReadAllText(profile.SavePath + ".bak") != json ||
+                    !HouseBuilder.IsValidBuildingSnapshot(world) ||
+                    !world.Contains("\"tier\":3") || !world.Contains("\"locked\":false") ||
+                    File.ReadAllText(Path.Combine(directory, "buildings-test.json.bak")) != world ||
+                    profile.hostSequence != 4)
+                    throw new InvalidOperationException("Расход и состояние улучшенного замка не сохранены согласованно");
             }
             finally
             {
