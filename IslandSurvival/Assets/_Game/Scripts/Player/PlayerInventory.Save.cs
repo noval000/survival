@@ -88,48 +88,136 @@ namespace IslandSurvival.Player
         [Serializable] private sealed class StationWorld {public StationRecord[] stations;}
         [Serializable] private sealed class StationDelta {public List<StationRecord> upserts=new();public List<string> removals=new();}
         private static string StationKey(StationRecord r)=>FormattableString.Invariant($"{(int)r.kind}:{r.position.x:F2}:{r.position.y:F2}:{r.position.z:F2}");
-        private static Dictionary<string,StationRecord> StationIndex(string json)
+        private const int MaxStations = 500;
+
+        private static Dictionary<string, StationRecord> StationIndex(StationRecord[] records)
         {
-            var result=new Dictionary<string,StationRecord>();
-            var world=JsonUtility.FromJson<StationWorld>(json);
-            if(world?.stations!=null)foreach(var r in world.stations)if(r!=null)result[StationKey(r)]=r;
-            return result;
+            if (records == null || records.Length > MaxStations) return null;
+            var index = new Dictionary<string, StationRecord>(records.Length);
+            foreach (var record in records)
+                if (record == null || !index.TryAdd(StationKey(record), record)) return null;
+            return index;
         }
-        public string NetworkStations()=>saveReady?JsonUtility.ToJson(new StationWorld{stations=CaptureStations()}):null;
+
+        public string NetworkStations()
+        {
+            if (!saveReady) return null;
+            var records = CaptureStations();
+            if (StationIndex(records) == null) return null;
+            var json = JsonUtility.ToJson(new StationWorld { stations = records });
+            return SandboxNetwork.FitsWorldMessage(json) ? json : null;
+        }
         private const int MaxStationChanges = 100;
         public string StationChanges(string before,string after)
         {
-            var old=StationIndex(before);var current=StationIndex(after);var delta=new StationDelta();
+            if (!SandboxNetwork.FitsWorldMessage(before) || !SandboxNetwork.FitsWorldMessage(after)) return null;
+            var old = StationIndex(JsonUtility.FromJson<StationWorld>(before)?.stations);
+            var current = StationIndex(JsonUtility.FromJson<StationWorld>(after)?.stations);
+            if (old == null || current == null) return null;
+            var delta = new StationDelta();
             foreach(var p in current)if(!old.TryGetValue(p.Key,out var r)||JsonUtility.ToJson(r)!=JsonUtility.ToJson(p.Value))delta.upserts.Add(p.Value);
             foreach(var p in old)if(!current.ContainsKey(p.Key))delta.removals.Add(p.Key);
             int count = delta.upserts.Count + delta.removals.Count;
             return count == 0 || count > MaxStationChanges ? null : JsonUtility.ToJson(delta);
         }
-        public void ApplyStationChanges(string json)
+        // Only mutate the temporary index. A key may occur once across both lists.
+        private static StationRecord[] MergeStationChanges(StationRecord[] records, string json)
         {
-            if(!saveReady)return;
-            var delta=JsonUtility.FromJson<StationDelta>(json);
-            if(delta?.upserts==null||delta.removals==null||delta.upserts.Count+delta.removals.Count>MaxStationChanges)return;
-            var state=StationIndex(NetworkStations());
-            foreach(var key in delta.removals)if(key!=null)state.Remove(key);
-            foreach(var r in delta.upserts)if(r!=null)state[StationKey(r)]=r;
-            if(state.Count>500)return;
-            RestoreStations(new List<StationRecord>(state.Values).ToArray());
-            SaveNow();
+            if (!SandboxNetwork.FitsWorldMessage(json)) return null;
+            var delta = new StationDelta { upserts = null, removals = null };
+            JsonUtility.FromJsonOverwrite(json, delta);
+            if (delta.upserts == null || delta.removals == null) return null;
+            int count = delta.upserts.Count + delta.removals.Count;
+            if (count == 0 || count > MaxStationChanges) return null;
+
+            var state = StationIndex(records);
+            if (state == null) return null;
+            var changed = new HashSet<string>();
+            foreach (var key in delta.removals)
+                if (string.IsNullOrEmpty(key) || !changed.Add(key) || !state.Remove(key)) return null;
+            foreach (var record in delta.upserts)
+            {
+                if (record == null) return null;
+                string key = StationKey(record);
+                if (!changed.Add(key)) return null;
+                state[key] = record;
+            }
+            if (state.Count > MaxStations) return null;
+            var result = new List<StationRecord>(state.Values).ToArray();
+            var snapshot = JsonUtility.ToJson(new StationWorld { stations = result });
+            // RestoreStations normalizes nested objects. Keep live storage and timers isolated.
+            return SandboxNetwork.FitsWorldMessage(snapshot)
+                ? JsonUtility.FromJson<StationWorld>(snapshot).stations : null;
         }
+
+#if UNITY_EDITOR
+        internal void CheckStationMerge()
+        {
+            StationRecord Table(int x) => new StationRecord
+            {
+                kind = ResourceKind.ResearchTable, position = new Vector3(x, 0, 0)
+            };
+            var original = new[] { Table(1), Table(2) };
+            var delta = new StationDelta();
+            void Reject()
+            {
+                if (MergeStationChanges(original, JsonUtility.ToJson(delta)) != null)
+                    throw new InvalidOperationException("Принята неверная дельта станций");
+            }
+
+            Reject();
+            string key = StationKey(original[0]);
+            delta.removals.Add(key);
+            delta.removals.Add(key);
+            Reject();
+            delta.removals[1] = StationKey(Table(3));
+            Reject();
+            delta.removals.RemoveAt(1);
+            delta.upserts.Add(Table(1));
+            Reject();
+            delta.upserts.Clear();
+            for (int i = 2; i <= 100; i++) delta.upserts.Add(Table(i));
+            delta.upserts[0].yaw = 45;
+            delta.upserts.Add(Table(101));
+            Reject();
+            delta.upserts.RemoveAt(99);
+            delta.upserts[98] = Table(2);
+            Reject();
+            delta.upserts[98] = Table(100);
+            string valid = JsonUtility.ToJson(delta);
+            var merged = StationIndex(MergeStationChanges(original, valid));
+            if (merged == null || merged.Count != 99 || merged.ContainsKey(key) ||
+                merged[StationKey(original[1])].yaw != 45 || original[1].yaw != 0 ||
+                !merged.ContainsKey(StationKey(Table(100))) ||
+                MergeStationChanges(new[] { Table(1), Table(1) }, valid) != null)
+                throw new InvalidOperationException("Ошибка повтора смешанной дельты станций");
+
+            var full = new StationRecord[MaxStations];
+            for (int i = 0; i < full.Length; i++) full[i] = Table(i);
+            delta = new StationDelta();
+            delta.upserts.Add(Table(MaxStations));
+            if (MergeStationChanges(full, JsonUtility.ToJson(delta)) != null)
+                throw new InvalidOperationException("Превышен предел станций");
+        }
+#endif
+
+        public bool ApplyStationChanges(string json)
+        {
+            if (!HostProfileReady) return false;
+            var records = MergeStationChanges(CaptureStations(), json);
+            if (records == null) return false;
+            RestoreStations(records);
+            SaveNow();
+            return true;
+        }
+
         public bool ApplyNetworkStations(string json)
         {
             if (!saveReady || !SandboxNetwork.FitsWorldMessage(json)) return false;
             try
             {
                 var state = JsonUtility.FromJson<StationWorld>(json);
-                if (state?.stations == null || state.stations.Length > 500) return false;
-
-                // StationChanges indexes by this key and would silently merge duplicates.
-                var keys = new HashSet<string>();
-                foreach (var record in state.stations)
-                    if (record == null || !keys.Add(StationKey(record))) return false;
-
+                if (StationIndex(state?.stations) == null) return false;
                 RestoreStations(state.stations);
                 return true;
             }

@@ -315,8 +315,9 @@ namespace IslandSurvival.Player
         private float nextStations;
         private void PublishStations()
         {
-            stationBaseline=stationInventory.NetworkStations();
-            if(stationBaseline==null)return;
+            var snapshot = stationInventory.NetworkStations();
+            if (snapshot == null) return;
+            stationBaseline = snapshot;
             foreach(var id in net.ConnectedClientsIds)
                 if(id!=net.LocalClientId)SendWorld("sandbox.stations",id,stationBaseline);
         }
@@ -342,7 +343,7 @@ namespace IslandSurvival.Player
         {
             if(!IsWorldChangeSender(sender)||!stationInventory||!stationInventory.SaveReady)return;
             if (!TryReadWorldMessage(reader, out string json)) return;
-            try{stationInventory.ApplyStationChanges(json);PublishStations();}
+            try { if (stationInventory.ApplyStationChanges(json)) PublishStations(); }
             catch(System.Exception e){Debug.LogWarning("LAN stations: "+e.Message);}
         }
         private void TickStations()
@@ -2087,9 +2088,11 @@ namespace IslandSurvival.Player
                 };
                 string large = "{\"stations\":[" + records[0].Substring(0, records[0].Length - 1) + ",\"access\":{\"owner\":\"" +
                     new string('я', MaxWorldBytes / 2) + "\"}}]}";
-                string oversized = inventory.StationChanges(accepted, large);
-                if (string.IsNullOrEmpty(oversized) || FitsWorldMessage(oversized))
-                    throw new System.InvalidOperationException("Не создана большая дельта станций");
+                if (inventory.StationChanges(accepted, large) != null)
+                    throw new System.InvalidOperationException("Принят слишком большой снимок станций");
+                inventory.CheckStationMerge();
+                string duplicate = "{\"stations\":[" + records[0] + "," + records[0] + "]}";
+                client.SendStationChanges(duplicate);
                 client.SendStationChanges(large);
                 string Batch(int count) => "{\"stations\":[" + string.Join(",", records, 0, count) + "]}";
                 if (inventory.StationChanges(accepted, Batch(100)) == null ||
