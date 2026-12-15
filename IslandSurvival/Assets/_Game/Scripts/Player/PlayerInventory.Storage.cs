@@ -275,6 +275,14 @@ namespace IslandSurvival.Player
         private static bool ValidLockCommand(int value)
             => IsUpgradeCommand(value) || value == BoxLockCost || value == UnlockCommand || value == LockCommand;
 
+        private bool OwnsClaim(GameObject root, string identity) =>
+            root && !string.IsNullOrEmpty(identity) && claimAccess.TryGetValue(root, out var access) &&
+            access.owner == identity;
+
+        internal bool BeginClaimLock(string endpoint, GameObject root, string identity) =>
+            HostSupportsClaimLock && OwnsClaim(root, identity) && GetLock(root) == null &&
+            ReserveBoxLock(endpoint, root, SaveNow, claim: true);
+
         internal bool BeginBoxLock(string endpoint, GameObject root, string identity, bool upgrade)
         {
             if (!root || !storages.ContainsKey(root)) return false;
@@ -293,9 +301,9 @@ namespace IslandSurvival.Player
                     current.locked ? UnlockCommand : LockCommand, 0, save);
         }
 
-        private bool ReserveBoxLock(string endpoint, GameObject root, Func<bool> save, int cost = BoxLockCost)
+        private bool ReserveBoxLock(string endpoint, GameObject root, Func<bool> save, int cost = BoxLockCost, bool claim = false)
         {
-            if (!HostProfileReady || !root || !storages.ContainsKey(root) || cost <= 0 ||
+            if (!HostProfileReady || !root || !(claim ? claimContainers : storages).ContainsKey(root) || cost <= 0 ||
                 cost != (GetLock(root) is LockData current ? UpgradeCost(current.tier) : BoxLockCost) ||
                 Count(ResourceKind.Metal) < cost) return false;
             var before = (int[])counts.Clone();
@@ -303,7 +311,7 @@ namespace IslandSurvival.Player
             try
             {
                 Remove(ResourceKind.Metal, cost);
-                return saved = StoreRequest(endpoint, BoxId(root, -1), ResourceKind.Metal, cost, 0, save);
+                return saved = StoreRequest(endpoint, BoxId(root, -1, claim), ResourceKind.Metal, cost, 0, save);
             }
             finally
             {
@@ -312,16 +320,17 @@ namespace IslandSurvival.Player
         }
 
         internal PickupTransaction GrantBoxLock(ulong owner, ulong sequence, string id, ResourceKind kind,
-            int amount, Vector3? position, string identity)
-            => ResolveBoxLock(owner, sequence, id, kind, amount, position, identity, SaveNow);
+            int amount, Vector3? position, string identity, bool claim)
+            => ResolveBoxLock(owner, sequence, id, kind, amount, position, identity, SaveNow, claim);
 
         private PickupTransaction ResolveBoxLock(ulong owner, ulong sequence, string id, ResourceKind kind,
-            int amount, Vector3? position, string identity, Func<bool> save)
+            int amount, Vector3? position, string identity, Func<bool> save, bool claim = false)
         {
             if (!HostProfileReady || SandboxNetwork.RequestedMode == 2 || string.IsNullOrEmpty(identity) ||
+                (claim && (SandboxNetwork.RequestedMode != 1 || amount != BoxLockCost)) ||
                 owner == 0 || kind != ResourceKind.Metal || !ValidLockCommand(amount)) return null;
             // Bind retries to the verified key as well as the client's journal.
-            string endpoint = "box-lock-host:" + identity + "/" + owner.ToString("x16");
+            string endpoint = (claim ? "claim-lock-host:" : "box-lock-host:") + identity + "/" + owner.ToString("x16");
             var previous = FindPickup(endpoint);
             if (previous != null && previous.Matches(sequence, id, kind, amount))
                 return previous.Settled ? previous : null;
@@ -332,10 +341,10 @@ namespace IslandSurvival.Player
             bool upgrade = IsUpgradeCommand(amount);
             GameObject target = null;
             LockData original = null;
-            foreach (var root in storages.Keys)
+            foreach (var root in (claim ? claimContainers : storages).Keys)
             {
                 if (!root || !((root.transform.position - position.Value).sqrMagnitude <= 16f) ||
-                    BoxId(root, -1) != id) continue;
+                    BoxId(root, -1, claim) != id || (claim && !OwnsClaim(root, identity))) continue;
                 original = GetLock(root);
                 if (amount == BoxLockCost
                     ? original == null && CanBuildAt(root.transform.position, identity)
@@ -708,28 +717,38 @@ namespace IslandSurvival.Player
             }
         }
 
-        private void CheckRemoteInstallation(GameObject root)
+        private void CheckRemoteInstallation(GameObject root, bool claim = false)
         {
-            const string endpoint = "box-lock-client:test";
-            const string identity = "lan-box-v1:first";
+            string endpoint = claim ? "claim-lock-client:test" : "box-lock-client:test";
+            string identity = claim ? claimAccess[root].owner : "lan-box-v1:first";
             const ResourceKind metal = ResourceKind.Metal;
             Array.Clear(counts, 0, Capacity);
             Array.Clear(durability, 0, Capacity);
             kinds[0] = kinds[1] = metal;
             counts[0] = counts[1] = 15;
-            bool Reserve(bool save) => ReserveBoxLock(endpoint, root, () => save);
+            bool Reserve(bool save) => ReserveBoxLock(endpoint, root, () => save, claim: claim);
             if (Reserve(false) || counts[0] != 15 || counts[1] != 15 || FindPickup(endpoint) != null ||
                 !Reserve(true) || Count(metal) != 0)
                 throw new InvalidOperationException("Ошибка резерва металла");
             var pending = PickupToSend(endpoint);
             int writes = 0;
             PickupTransaction Install(string key, Vector3? position) =>
-                ResolveBoxLock(pending.Owner, 1, pending.Id, metal, 30, position, key, () => ++writes > 1);
+                ResolveBoxLock(pending.Owner, 1, pending.Id, metal, 30, position, key, () => ++writes > 1, claim);
+            if (claim)
+            {
+                claimAccess[root].authorized = new[] { "guest" };
+                if (pending.Id != BoxId(root, -1, true) ||
+                    ResolveBoxLock(pending.Owner, 1, pending.Id, metal, UnlockCommand, Vector3.zero,
+                        identity, () => true, true) != null ||
+                    ResolveBoxLock(pending.Owner, 1, pending.Id, metal, 30, Vector3.zero,
+                        "guest", () => true, true)?.Count != 30 || GetLock(root) != null)
+                    throw new InvalidOperationException("Гость получил право на замок сердца");
+            }
             if (Install(null, Vector3.zero) != null || writes != 0 || Install(identity, Vector3.zero) != null ||
                 GetLock(root) != null || Install(identity, Vector3.zero)?.Count != 0 ||
                 GetLock(root)?.owner != identity || !GetLock(root).locked ||
                 Install("lan-box-v1:second", Vector3.zero)?.Count != 30 || GetLock(root).owner != identity)
-                throw new InvalidOperationException("Ошибка назначения владельца ящика");
+                throw new InvalidOperationException("Ошибка назначения владельца замка");
             var data = JsonUtility.FromJson<SaveData>(JsonUtility.ToJson(new SaveData
             {
                 pickups = pickups, kinds = kinds, counts = counts, durability = durability
@@ -745,7 +764,7 @@ namespace IslandSurvival.Player
             counts[0] = 30;
             if (!Reserve(true)) throw new InvalidOperationException("Нет второго резерва металла");
             pending = PickupToSend(endpoint);
-            var denied = ResolveBoxLock(pending.Owner, 2, pending.Id, metal, 30, Vector3.one * 10, identity, () => true);
+            var denied = ResolveBoxLock(pending.Owner, 2, pending.Id, metal, 30, Vector3.one * 10, identity, () => true, claim);
             bool Refund(bool save) => ApplyPickup(pending, 2, pending.Id, metal, 30, 0, () => save, true);
             if (denied?.Count != 30 || Refund(false) || Count(metal) != 0 || !Refund(true) ||
                 Refund(true) || Count(metal) != 30 || GetLock(root) != null)
@@ -895,6 +914,7 @@ namespace IslandSurvival.Player
                         claimCores.Count != 1 || Refund(false) || counts[0] != 0 || !Refund(true) ||
                         Refund(true) || Count(kind) != 1)
                         throw new InvalidOperationException("Ошибка возврата второго сердца");
+                    CheckRemoteInstallation(claimCores[0], claim: true);
                 });
             }
             finally

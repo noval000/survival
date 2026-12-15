@@ -118,6 +118,9 @@ namespace IslandSurvival.Player
                 var door = hit.collider.GetComponentInParent<WoodDoor>();
                 if (door) return door.gameObject;
                 var root = hit.collider.gameObject;
+                if (claimContainers.ContainsKey(root) && GetLock(root) == null)
+                    return OwnsClaim(root, ClaimPlayer) && (SandboxNetwork.RequestedMode != 2 || HostSupportsClaimLock)
+                        ? root : null;
                 if (SandboxNetwork.RequestedMode == 2 && claimContainers.ContainsKey(root)) return null;
                 if (SandboxNetwork.RequestedMode == 2 && storages.ContainsKey(root) && GetLock(root) != null)
                 {
@@ -148,7 +151,8 @@ namespace IslandSurvival.Player
 
         private bool ChangeBoxLock(GameObject root, BoxLockAction action, System.Func<bool> persist)
         {
-            if (!root || !storages.ContainsKey(root) || SandboxNetwork.RequestedMode == 2 ||
+            if (!root || (!storages.ContainsKey(root) &&
+                (action != BoxLockAction.Install || !OwnsClaim(root, databasePlayer))) || SandboxNetwork.RequestedMode == 2 ||
                 !HostProfileReady || string.IsNullOrWhiteSpace(databasePlayer)) return false;
             var previous = GetLock(root);
             bool mine = previous != null && previous.owner == databasePlayer;
@@ -279,16 +283,17 @@ namespace IslandSurvival.Player
             var builder = GetComponent<HouseBuilder>();
             if (!builder || builder.Active) return;
             var data = GetLock(root);
-            if (storages.ContainsKey(root))
+            bool claim = claimContainers.ContainsKey(root);
+            if (storages.ContainsKey(root) || (claim && data == null))
             {
                 if (SandboxNetwork.RequestedMode == 2)
                 {
                     var network = GetComponent<SandboxNetwork>();
-                    pickingMessage = !HostSupportsBoxLock ? "Хост не поддерживает установку" :
+                    pickingMessage = !(claim ? HostSupportsClaimLock : HostSupportsBoxLock) ? "Хост не поддерживает установку" :
                         !network || network.VerifiedBoxOwner == null ? "Ожидание проверки ключа" :
                         data != null ? (network.RequestBoxLock(root) ? "Запрос отправлен" : "Не удалось отправить запрос") :
                         Count(ResourceKind.Metal) < BoxLockCost ? "Нужно 30 металла" :
-                        network.RequestBoxLock(root) ? "Металл зарезервирован" : "Не удалось создать резерв";
+                        network.RequestBoxLock(root, claim: claim) ? "Металл зарезервирован" : "Не удалось создать резерв";
                     return;
                 }
                 if (data == null) SaveBoxLock(root, BoxLockAction.Install);
