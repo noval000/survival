@@ -714,6 +714,21 @@ namespace IslandSurvival.Player
                 data.kinds.Length != Capacity || data.counts.Length != Capacity ||
                 data.durability.Length != Capacity)
                 throw new InvalidDataException("Invalid inventory format");
+            // Validate optional world state before Restore mutates stations, player
+            // transforms, vitals, bags, or inventory. Older v1 saves may omit it.
+            if (data.hasPosition && (string.IsNullOrWhiteSpace(data.scene) ||
+                !Finite(data.position.x) || !Finite(data.position.y) || !Finite(data.position.z) ||
+                !Finite(data.yaw) || Math.Abs(data.yaw) > 360000f))
+                throw new InvalidDataException("Повреждена позиция игрока");
+            if (data.hasBag && (!Finite(data.bagPosition.x) || !Finite(data.bagPosition.y) ||
+                !Finite(data.bagPosition.z) || data.bagReadyAt < 0))
+                throw new InvalidDataException("Повреждено сохранение спального мешка");
+            if (data.hasVitals && (!Finite(data.health) || data.health < 1 || data.health > 100 ||
+                !Finite(data.hunger) || data.hunger < 0 || data.hunger > 100 ||
+                !Finite(data.thirst) || data.thirst < 0 || data.thirst > 100 ||
+                !Finite(data.stamina) || data.stamina < 0 || data.stamina > 100 ||
+                !Finite(data.bleeding) || data.bleeding < 0 || data.bleeding > 3))
+                throw new InvalidDataException("Повреждено сохранение показателей выживания");
             if (data.syncedHostSequence < 0 || data.hostSequence < data.syncedHostSequence ||
                 (data.hostSequence == 0 ? !string.IsNullOrEmpty(data.hostReceipt) :
                     !Guid.TryParseExact(data.hostReceipt, "N", out _)))
@@ -796,6 +811,39 @@ namespace IslandSurvival.Player
             }
             return restoredJobs;
         }
+
+        private static bool Finite(float value) => !float.IsNaN(value) && !float.IsInfinity(value);
+
+#if UNITY_EDITOR
+        internal static void CheckProfileWorldValidation()
+        {
+            SaveData Valid() => new SaveData
+            {
+                kinds = new ResourceKind[Capacity], counts = new int[Capacity], durability = new int[Capacity],
+                hasPosition = true, scene = "SampleScene", position = new Vector3(1, 2, 3), yaw = 90,
+                hasBag = true, bagPosition = new Vector3(-1, 0, 4), bagReadyAt = 123,
+                hasVitals = true, health = 70, hunger = 40, thirst = 35, stamina = 80, bleeding = 1.5f
+            };
+            var valid = Valid();
+            _ = new PlayerInventory().ValidateInventory(valid);
+            // Legacy v1 profiles without optional world state stay readable.
+            valid.hasPosition = valid.hasBag = valid.hasVitals = false;
+            _ = new PlayerInventory().ValidateInventory(valid);
+            void Reject(SaveData data, string label)
+            {
+                try { new PlayerInventory().ValidateInventory(data); }
+                catch (InvalidDataException) { return; }
+                throw new InvalidOperationException("Не отклонено повреждённое поле профиля: " + label);
+            }
+            var badPosition = Valid(); badPosition.position.x = float.NaN; Reject(badPosition, "position");
+            var badYaw = Valid(); badYaw.yaw = float.PositiveInfinity; Reject(badYaw, "yaw");
+            var badBag = Valid(); badBag.bagReadyAt = -1; Reject(badBag, "bagReadyAt");
+            var badBagPosition = Valid(); badBagPosition.bagPosition.y = float.NegativeInfinity; Reject(badBagPosition, "bagPosition");
+            var badVitals = Valid(); badVitals.hunger = float.NaN; Reject(badVitals, "hunger");
+            var highVitals = Valid(); highVitals.health = 101; Reject(highVitals, "health range");
+            var badBleeding = Valid(); badBleeding.bleeding = 3.1f; Reject(badBleeding, "bleeding range");
+        }
+#endif
 
         // LAN roles share a profile. Client scene objects belong to the remote host.
         private StationRecord[] retainedHostStations;

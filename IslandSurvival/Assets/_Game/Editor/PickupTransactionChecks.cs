@@ -13,6 +13,7 @@ public static class PickupTransactionChecks
     public static void Run()
     {
         CheckPlayerComponentSetup();
+        PlayerInventory.CheckProfileWorldValidation();
         PlayerInventory.CheckPickupRecovery();
         PlayerInventory.CheckLocalHostRecovery();
         DropPersistence.CheckLocalHostCounts();
