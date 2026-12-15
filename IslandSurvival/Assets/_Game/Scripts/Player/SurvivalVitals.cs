@@ -26,6 +26,7 @@ namespace IslandSurvival.Player
         private float airTemperature=14f, relativeHumidity=65f;
         private float shelterExposure=1f;
         private float nextShelterCheck;
+        private readonly RaycastHit[] shelterHits=new RaycastHit[16];
         private static float Valid(float v,float min=0)=>float.IsNaN(v)||float.IsInfinity(v)?100:Mathf.Clamp(v,min,100);
         public void Restore(float health,float hunger,float thirst,float stamina){Health=Valid(health,1);Hunger=Valid(hunger);Thirst=Valid(thirst);Stamina=Valid(stamina);exhausted=Stamina<25;}
         public void Nourish(float food,float water,float healing){Hunger=Valid(Hunger+food);Thirst=Valid(Thirst+water);if(Health>0)Health=Valid(Health+healing,0);}
@@ -48,8 +49,24 @@ namespace IslandSurvival.Player
             nextShelterCheck=Time.unscaledTime+1f;
             // A short upward probe detects an actual overhead obstruction while avoiding
             // a per-frame physics query on mobile devices.
-            bool sheltered=Physics.Raycast(transform.position+Vector3.up*.15f,Vector3.up,out _,2.6f,~0,QueryTriggerInteraction.Ignore);
+            bool sheltered=HasOverheadShelter();
             shelterExposure=sheltered?.3f:1f;
+        }
+        internal bool HasOverheadShelter()
+        {
+            int hitCount=Physics.RaycastNonAlloc(transform.position+Vector3.up*.15f,Vector3.up,shelterHits,2.6f,~0,QueryTriggerInteraction.Ignore);
+            for(int i=0;i<hitCount;i++)
+            {
+                Collider hit=shelterHits[i].collider;
+                if(!hit)continue;
+                Transform hitTransform=hit.transform;
+                if(hitTransform==transform||hitTransform.IsChildOf(transform))continue;
+                return true;
+            }
+            // A full buffer means the query may have omitted an obstruction. Prefer
+            // conservative shelter over applying exposure based on an incomplete set.
+            if(hitCount==shelterHits.Length)return true;
+            return false;
         }
         private void Update()
         {
@@ -150,6 +167,36 @@ namespace IslandSurvival.Player
                 CalculateShelterHumidity(96f,1f,0f)<50f||
                 CalculateShelterHumidity(float.NaN,1f,.3f)!=50f)
                 throw new System.InvalidOperationException("Некорректная защита укрытия от осадков");
+        }
+        internal static void CheckShelterRaycast()
+        {
+            var player=new GameObject("Проверка коллайдера игрока");
+            GameObject roof=null;
+            try
+            {
+                player.AddComponent<CapsuleCollider>();
+                var vitals=player.AddComponent<SurvivalVitals>();
+                var headCollider=new GameObject("Проверка дочернего коллайдера игрока");
+                headCollider.transform.SetParent(player.transform,false);
+                headCollider.transform.localPosition=Vector3.up*1.35f;
+                headCollider.AddComponent<SphereCollider>().radius=.35f;
+                Physics.SyncTransforms();
+                if(vitals.HasOverheadShelter())throw new System.InvalidOperationException("Коллайдер игрока распознан как укрытие");
+                roof=new GameObject("Проверка крыши");
+                roof.transform.position=Vector3.up*2.2f;
+                roof.AddComponent<BoxCollider>().size=new Vector3(3f,.2f,3f);
+                Physics.SyncTransforms();
+                if(!vitals.HasOverheadShelter())throw new System.InvalidOperationException("Физическое укрытие не распознано");
+                Object.DestroyImmediate(roof);roof=null;
+                Physics.SyncTransforms();
+                if(vitals.HasOverheadShelter())throw new System.InvalidOperationException("Удалённое укрытие осталось распознано");
+            }
+            finally
+            {
+                if(roof)Object.DestroyImmediate(roof);
+                if(player)Object.DestroyImmediate(player);
+                Physics.SyncTransforms();
+            }
         }
 #endif
         private void Respawn()
