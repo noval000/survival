@@ -373,6 +373,7 @@ namespace IslandSurvival.Player
                     !Accept(true) || Accept(true) || counts[0] != 3 || PickupToSend(request.Endpoint) != null)
                     throw new InvalidOperationException("Ошибка подтверждения выдачи ящика");
                 CheckBoxDeposit(storage, id);
+                CheckBoxLocks(root);
             }
             finally
             {
@@ -384,6 +385,55 @@ namespace IslandSurvival.Player
                 storages.Remove(root);
                 ForgetLock(root);
                 UnityEngine.Object.DestroyImmediate(root);
+            }
+        }
+
+        private void CheckBoxLocks(GameObject root)
+        {
+            int mode = SandboxNetwork.RequestedMode;
+            var builder = gameObject.AddComponent<HouseBuilder>();
+            try
+            {
+                SandboxNetwork.RequestedMode = 1;
+                Array.Clear(counts, 0, Capacity);
+                for (int i = 0; i < 10; i++)
+                {
+                    kinds[i] = ResourceKind.Metal;
+                    counts[i] = 15;
+                }
+                int writes = 0;
+                bool Run(BoxLockAction action, bool save = true) =>
+                    ChangeBoxLock(root, action, () => { writes++; return save; });
+                if (Run(BoxLockAction.Install, false) || GetLock(root) != null ||
+                    counts[9] != 15 || counts[8] != 15 || !Run(BoxLockAction.Install) ||
+                    Count(ResourceKind.Metal) != 120 || !CanOpenLock(root) || !GetLock(root).locked)
+                    throw new InvalidOperationException("Ошибка установки замка ящика");
+
+                SandboxNetwork.RequestedMode = 2;
+                if (CanOpenLock(root) || Run(BoxLockAction.Toggle) || Run(BoxLockAction.Upgrade) || writes != 2)
+                    throw new InvalidOperationException("Клиент получил права владельца ящика");
+                SandboxNetwork.RequestedMode = 1;
+                if (Run(BoxLockAction.Toggle, false) || !GetLock(root).locked ||
+                    !Run(BoxLockAction.Toggle) || GetLock(root).locked ||
+                    Run(BoxLockAction.Upgrade, false) || GetLock(root).tier != 1 ||
+                    Count(ResourceKind.Metal) != 120 || !Run(BoxLockAction.Upgrade) ||
+                    Count(ResourceKind.Metal) != 75 || !Run(BoxLockAction.Upgrade) ||
+                    Count(ResourceKind.Metal) != 0 || GetLock(root).tier != 3 || GetLock(root).locked)
+                    throw new InvalidOperationException("Ошибка изменения замка ящика");
+
+                RestoreLock(root, new LockData { owner = "other" });
+                kinds[0] = ResourceKind.Lockpick;
+                counts[0] = 1;
+                if (Run(BoxLockAction.Toggle) || Run(BoxLockAction.BeginPicking, false) ||
+                    counts[0] != 1 || !Run(BoxLockAction.BeginPicking) || counts[0] != 0 ||
+                    Run(BoxLockAction.FinishPicking, false) || !GetLock(root).locked ||
+                    !Run(BoxLockAction.FinishPicking) || GetLock(root).locked || writes != 11)
+                    throw new InvalidOperationException("Ошибка сохранения попытки взлома ящика");
+            }
+            finally
+            {
+                SandboxNetwork.RequestedMode = mode;
+                UnityEngine.Object.DestroyImmediate(builder);
             }
         }
 

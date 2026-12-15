@@ -94,7 +94,8 @@ namespace IslandSurvival.Player
         public bool CanOpenLock(GameObject root)
         {
             var data = GetLock(root);
-            return data == null || !data.locked || data.owner == databasePlayer;
+            return data == null || !data.locked || (data.owner == databasePlayer &&
+                (SandboxNetwork.RequestedMode != 2 || !storages.ContainsKey(root)));
         }
         private GameObject FindLockTarget()
         {
@@ -121,17 +122,86 @@ namespace IslandSurvival.Player
         private string pickingMessage = "";
         private Rect PickRect => new Rect(Screen.width*.35f, Screen.height*.40f, Screen.width*.30f, Screen.height*.10f);
         private float PickPhase => Mathf.Repeat((Time.unscaledTime - pickingStart)*.7f, 1f);
+        private enum BoxLockAction { Install, Toggle, Upgrade, BeginPicking, FinishPicking }
+
+        private bool SaveBoxLock(GameObject root, BoxLockAction action)
+        {
+            if (ChangeBoxLock(root, action, SaveNow)) { pickingMessage = ""; return true; }
+            pickingMessage = "Не удалось изменить замок";
+            return false;
+        }
+
+        private bool ChangeBoxLock(GameObject root, BoxLockAction action, System.Func<bool> persist)
+        {
+            if (!root || !storages.ContainsKey(root) || SandboxNetwork.RequestedMode == 2 ||
+                !HostProfileReady || string.IsNullOrWhiteSpace(databasePlayer)) return false;
+            var previous = GetLock(root);
+            bool mine = previous != null && previous.owner == databasePlayer;
+            var next = previous == null ? new LockData { owner = databasePlayer } :
+                new LockData { owner = previous.owner, tier = previous.tier, locked = previous.locked };
+            var resource = ResourceKind.Metal;
+            int cost = 0;
+            switch (action)
+            {
+                case BoxLockAction.Install:
+                    if (previous != null || !CanBuildAt(root.transform.position)) return false;
+                    cost = 30;
+                    break;
+                case BoxLockAction.Toggle:
+                    if (!mine) return false;
+                    next.locked = !next.locked;
+                    break;
+                case BoxLockAction.Upgrade:
+                    if (!mine || next.tier >= 3 || !CanBuildAt(root.transform.position)) return false;
+                    cost = next.tier == 1 ? 45 : 75;
+                    next.tier++;
+                    break;
+                case BoxLockAction.BeginPicking:
+                case BoxLockAction.FinishPicking:
+                    if (previous == null || mine || !previous.locked) return false;
+                    if (action == BoxLockAction.BeginPicking) { resource = ResourceKind.Lockpick; cost = 1; }
+                    else next.locked = false;
+                    break;
+                default: return false;
+            }
+            if (Count(resource) < cost) return false;
+            // Remove changes only counts. SaveNow captures both the station and these slots.
+            var before = cost > 0 ? (int[])counts.Clone() : null;
+            bool saved = false;
+            try
+            {
+                Remove(resource, cost);
+                locks[root] = next;
+                saved = persist();
+                return saved;
+            }
+            finally
+            {
+                if (!saved)
+                {
+                    before?.CopyTo(counts, 0);
+                    if (previous == null) ForgetLock(root);
+                    else locks[root] = previous;
+                }
+            }
+        }
+
         private void StartPicking(GameObject root)
         {
             if (Count(ResourceKind.Lockpick) < 1) { pickingMessage = "Нужна отмычка"; return; }
-            Remove(ResourceKind.Lockpick, 1);
+            bool box = storages.ContainsKey(root);
+            if (box)
+            {
+                if (!SaveBoxLock(root, BoxLockAction.BeginPicking)) return;
+            }
+            else Remove(ResourceKind.Lockpick, 1);
             pickingTarget = root;
             pickingOrigin = transform.position;
             pickingHits = pickingErrors = 0;
             pickingStart = Time.unscaledTime;
             pickingZone = UnityEngine.Random.Range(.15f,.75f);
             pickingMessage = "";
-            SaveNow();
+            if (!box) SaveNow();
         }
         private void StopPicking(string message)
         {
@@ -156,6 +226,11 @@ namespace IslandSurvival.Player
             if (pickingErrors >= 2) { StopPicking("Отмычка сломана"); return; }
             if (pickingHits >= data.tier*2+1)
             {
+                if (storages.ContainsKey(pickingTarget))
+                {
+                    if (SaveBoxLock(pickingTarget, BoxLockAction.FinishPicking)) StopPicking("Замок взломан");
+                    return;
+                }
                 data.locked = false;
                 StopPicking("Замок взломан");
                 GetComponent<HouseBuilder>().SaveBuildings();
@@ -189,6 +264,13 @@ namespace IslandSurvival.Player
             var builder = GetComponent<HouseBuilder>();
             if (!builder || builder.Active) return;
             var data = GetLock(root);
+            if (storages.ContainsKey(root))
+            {
+                if (data == null) SaveBoxLock(root, BoxLockAction.Install);
+                else if (data.owner == databasePlayer) SaveBoxLock(root, BoxLockAction.Toggle);
+                else if (data.locked) StartPicking(root);
+                return;
+            }
             if (data == null)
             {
                 if (!CanBuildAt(root.transform.position) || Count(ResourceKind.Metal) < 30) return;
@@ -210,6 +292,7 @@ namespace IslandSurvival.Player
             var root=FindLockTarget();
             var data=GetLock(root);
             if (data==null || data.owner!=databasePlayer || data.tier>=3 || !CanBuildAt(root.transform.position)) return;
+            if (storages.ContainsKey(root)) { SaveBoxLock(root, BoxLockAction.Upgrade); return; }
             int cost=data.tier==1?45:75;
             if (Count(ResourceKind.Metal)<cost) return;
             Remove(ResourceKind.Metal,cost);

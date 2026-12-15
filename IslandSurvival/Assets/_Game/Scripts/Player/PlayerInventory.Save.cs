@@ -144,7 +144,7 @@ namespace IslandSurvival.Player
                 if (!changed.Add(key)) return null;
                 // Only the host can mutate an existing box, including its lock.
                 if (record.kind == ResourceKind.WoodenStorage &&
-                    (state.ContainsKey(key) || record.storage?.counts == null ||
+                    (state.ContainsKey(key) || !string.IsNullOrEmpty(record.lockData?.owner) || record.storage?.counts == null ||
                      Array.Exists(record.storage.counts, amount => amount != 0))) return null;
                 state[key] = record;
             }
@@ -228,6 +228,15 @@ namespace IslandSurvival.Player
                 !merged.ContainsKey(StationKey(Table(100))) ||
                 MergeStationChanges(new[] { Table(1), Table(1) }, valid) != null)
                 throw new InvalidOperationException("Ошибка повтора смешанной дельты станций");
+
+            delta = new StationDelta();
+            var box = new StationRecord { kind = ResourceKind.WoodenStorage, storage = new StorageData(),
+                lockData = new LockData { owner = "local-player" } };
+            delta.upserts.Add(box);
+            Reject();
+            box.lockData = null;
+            if (MergeStationChanges(original, JsonUtility.ToJson(delta)) == null)
+                throw new InvalidOperationException("Отклонён пустой ящик без замка");
 
             var full = new StationRecord[MaxStations];
             for (int i = 0; i < full.Length; i++) full[i] = Table(i);
