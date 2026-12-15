@@ -829,6 +829,8 @@ namespace IslandSurvival.Player
                 throw new InvalidDataException("Повреждены метаданные синхронизации профиля");
             // Validate optional world state before Restore mutates stations, player
             // transforms, vitals, bags, or inventory. Older v1 saves may omit it.
+            if (data.hasBag && !data.hasPosition)
+                throw new InvalidDataException("Положение спального мешка не связано со сценой профиля");
             if (data.hasPosition && (string.IsNullOrWhiteSpace(data.scene) ||
                 !Finite(data.position.x) || !Finite(data.position.y) || !Finite(data.position.z) ||
                 !Finite(data.yaw) || Math.Abs(data.yaw) > 360000f))
@@ -1002,6 +1004,7 @@ namespace IslandSurvival.Player
             var badYaw = Valid(); badYaw.yaw = float.PositiveInfinity; Reject(badYaw, "yaw");
             var badBag = Valid(); badBag.bagReadyAt = -1; Reject(badBag, "bagReadyAt");
             var badBagPosition = Valid(); badBagPosition.bagPosition.y = float.NegativeInfinity; Reject(badBagPosition, "bagPosition");
+            var orphanedBag = Valid(); orphanedBag.hasPosition = false; Reject(orphanedBag, "bag without scene position");
             var badDeathPosition = Valid(); badDeathPosition.deathPosition.z = float.NaN; Reject(badDeathPosition, "deathPosition");
             var badMap = Valid(); badMap.exploredMap = new bool[99]; Reject(badMap, "exploredMap");
             var badVitals = Valid(); badVitals.hunger = float.NaN; Reject(badVitals, "hunger");
