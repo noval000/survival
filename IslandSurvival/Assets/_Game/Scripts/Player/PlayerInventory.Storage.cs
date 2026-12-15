@@ -60,32 +60,43 @@ namespace IslandSurvival.Player
             bool furnace = furnaceStates.TryGetValue(activeStorage, out var state);
             if (furnace && FurnaceToggleRect.Contains(point))
             {
-                ToggleFurnace(state, SaveNow);
+                if (SandboxNetwork.RequestedMode == 2) inventoryMessage = "Режим печи меняет хост";
+                else ToggleFurnace(state, SaveNow);
                 return true;
             }
             for (int i = 0; i < storage.counts.Length; i++)
             {
                 if (!StorageSlotRect(i).Contains(point)) continue;
-                if (SandboxNetwork.RequestedMode == 2 && storages.ContainsKey(activeStorage))
+                if (SandboxNetwork.RequestedMode == 2 && (furnace || storages.ContainsKey(activeStorage)))
                 {
                     var network = GetComponent<SandboxNetwork>();
+                    if (furnace && (!HostSupportsFurnaceTransfer || !network || network.VerifiedBoxOwner == null))
+                    {
+                        inventoryMessage = HostSupportsFurnaceTransfer ? "Ожидание подтверждения ключа" : "Хост не поддерживает переносы печи";
+                        return true;
+                    }
+                    string id = furnace ? FurnaceId(activeStorage, i) : BoxId(activeStorage, i);
                     if (moveFrom >= 0 && counts[moveFrom] > 0)
                     {
                         var kind = kinds[moveFrom];
                         int room = Limit(kind) - storage.counts[i];
-                        if (!HostSupportsDeposits)
+                        if (furnace && (i >= 2 || kind != FurnaceKinds[i]))
+                            inventoryMessage = "Выберите слот руды или топлива";
+                        else if (!HostSupportsDeposits)
                             inventoryMessage = "Хост не поддерживает внесение в ящик";
                         else if (room <= 0 || (storage.counts[i] > 0 && (storage.kinds[i] != kind || IsTool(kind))))
                             inventoryMessage = "Выберите свободный или совместимый слот";
                         else
-                            inventoryMessage = network && network.RequestDeposit(BoxId(activeStorage, i), moveFrom, room)
+                            inventoryMessage = network && network.RequestDeposit(id, moveFrom, room, furnace)
                                 ? "Предметы зарезервированы до ответа хоста" : "Не удалось создать резерв";
                     }
+                    else if (furnace && i < 2)
+                        inventoryMessage = "Забрать можно металл и уголь";
                     else if (storage.counts[i] > 0)
                     {
                         int amount = Mathf.Min(storage.counts[i], FreeFor(storage.kinds[i]), 1000);
                         inventoryMessage = amount == 0 ? "Нет свободного места" :
-                            network && network.RequestBox(BoxId(activeStorage, i), storage.kinds[i], amount)
+                            network && network.RequestBox(id, storage.kinds[i], amount, furnace)
                             ? "Ожидание ответа хоста" : "Запрос недоступен или уже отправлен";
                     }
                     return true;
@@ -100,6 +111,12 @@ namespace IslandSurvival.Player
         private static string BoxId(GameObject root, int slot)
         {
             var key = StationKey(new StationRecord { kind = ResourceKind.WoodenStorage, position = root.transform.position });
+            return Hash128.Compute(key + "/" + slot).ToString();
+        }
+
+        private static string FurnaceId(GameObject root, int slot)
+        {
+            var key = StationKey(new StationRecord { kind = ResourceKind.Furnace, position = root.transform.position });
             return Hash128.Compute(key + "/" + slot).ToString();
         }
 
@@ -305,22 +322,25 @@ namespace IslandSurvival.Player
                     IsUpgradeCommand(request.Capacity) ? "Замок улучшен" : "Замок установлен";
             }
             else if (deposit)
-                inventoryMessage = $"В ящик внесено {request.Capacity - count}, возвращено {count}";
-            else inventoryMessage = count == 0 ? "Ящик или предмет недоступен" : "Предметы получены";
+                inventoryMessage = $"Внесено {request.Capacity - count}, возвращено {count}";
+            else inventoryMessage = count == 0 ? "Контейнер или предмет недоступен" : "Предметы получены";
         }
 
         internal PickupTransaction GrantBox(ulong owner, ulong sequence, string id, ResourceKind kind,
-            int capacity, Vector3? position, int? depositWear = null, string verifiedOwner = null)
-            => ResolveBox(owner, sequence, id, kind, capacity, position, SaveNow, depositWear, verifiedOwner);
+            int capacity, Vector3? position, int? depositWear = null, string verifiedOwner = null, bool furnace = false)
+            => ResolveBox(owner, sequence, id, kind, capacity, position, SaveNow, depositWear, verifiedOwner, furnace);
 
         private PickupTransaction ResolveBox(ulong owner, ulong sequence, string id, ResourceKind kind,
-            int capacity, Vector3? position, Func<bool> save, int? depositWear = null, string verifiedOwner = null)
+            int capacity, Vector3? position, Func<bool> save, int? depositWear = null, string verifiedOwner = null, bool furnace = false)
         {
             if (!HostProfileReady || owner == 0) return null;
             bool deposit = depositWear.HasValue;
             int reservedWear = depositWear ?? 0;
             if (deposit && !ValidDeposit(kind, capacity, reservedWear)) return null;
-            string endpoint = deposit ? DepositHostEndpoint(owner) : BoxHostEndpoint(owner);
+            if (furnace && (Array.IndexOf(FurnaceKinds, kind) < 0 || string.IsNullOrEmpty(verifiedOwner) || SandboxNetwork.RequestedMode == 2 || reservedWear != 0)) return null;
+            string endpoint = furnace
+                ? (deposit ? "furnace-put-host:" : "furnace-host:") + verifiedOwner + "/" + owner.ToString("x16")
+                : deposit ? DepositHostEndpoint(owner) : BoxHostEndpoint(owner);
             var previous = FindPickup(endpoint);
             if (previous != null && previous.Matches(sequence, id, kind, capacity))
                 return previous.Settled && previous.ReservedWear == reservedWear ? previous : null;
@@ -331,26 +351,53 @@ namespace IslandSurvival.Player
 
             StorageData source = null;
             int slot = 0, count = 0, wear = 0;
-            foreach (var pair in storages)
+            if (!furnace)
             {
-                var root = pair.Key;
-                var access = GetLock(root);
-                if (!root || (access?.locked == true && (verifiedOwner == null || access.owner != verifiedOwner)) ||
-                    !((root.transform.position - position.Value).sqrMagnitude <= 16f)) continue;
-                var storage = pair.Value;
-                for (int i = 0; i < storage.counts.Length; i++)
+                foreach (var pair in storages)
                 {
-                    int stored = storage.counts[i];
-                    if (stored > 0 && storage.kinds[i] != kind) continue;
-                    if (deposit ? stored >= Limit(kind) || (stored > 0 && IsTool(kind)) : stored <= 0) continue;
-                    if (BoxId(root, i) != id) continue;
-                    source = storage;
-                    slot = i;
-                    count = Mathf.Min(capacity, deposit ? Limit(kind) - stored : stored);
-                    wear = deposit || !IsTool(kind) ? 0 : storage.durability[i];
-                    break;
+                    var root = pair.Key;
+                    var access = GetLock(root);
+                    if (!root || (access?.locked == true && (verifiedOwner == null || access.owner != verifiedOwner)) ||
+                        !((root.transform.position - position.Value).sqrMagnitude <= 16f)) continue;
+                    var storage = pair.Value;
+                    for (int i = 0; i < storage.counts.Length; i++)
+                    {
+                        int stored = storage.counts[i];
+                        if (stored > 0 && storage.kinds[i] != kind) continue;
+                        if (deposit ? stored >= Limit(kind) || (stored > 0 && IsTool(kind)) : stored <= 0) continue;
+                        if (BoxId(root, i) != id) continue;
+                        source = storage;
+                        slot = i;
+                        count = Mathf.Min(capacity, deposit ? Limit(kind) - stored : stored);
+                        wear = deposit || !IsTool(kind) ? 0 : storage.durability[i];
+                        break;
+                    }
+                    if (source != null) break;
                 }
-                if (source != null) break;
+            }
+            else
+            {
+                int target = Array.IndexOf(FurnaceKinds, kind);
+                if (target >= 0 && deposit == (target < 2))
+                {
+                    foreach (var pair in furnaceStates)
+                    {
+                        var root = pair.Key;
+                        if (!root || !((root.transform.position - position.Value).sqrMagnitude <= 16f) ||
+                            FurnaceId(root, target) != id || !CanBuildAt(root.transform.position, verifiedOwner)) continue;
+                        var access = GetLock(root);
+                        if (access?.locked == true && access.owner != verifiedOwner) continue;
+                        var storage = pair.Value.storage;
+                        int stored = storage.counts[target];
+                        if (stored > 0 && storage.kinds[target] != kind) continue;
+                        int available = deposit ? Limit(kind) - stored : stored;
+                        if (available <= 0) continue;
+                        source = storage;
+                        slot = target;
+                        count = Mathf.Min(capacity, available);
+                        break;
+                    }
+                }
             }
             // Both directions journal the amount due to the client, including a full refund on denial.
             int due = deposit ? capacity - count : count;
@@ -683,6 +730,85 @@ namespace IslandSurvival.Player
             ForgetLock(root);
         }
 
+        private void CheckFurnaceTransfer()
+        {
+            var root = new GameObject("Проверка переноса печи");
+            var oven = new FurnaceState();
+            var slots = oven.storage;
+            var journal = pickups;
+            const string identity = "lan-box-v1:oven";
+            int writes = 0;
+            PickupTransaction Move(ulong sequence, int slot, ResourceKind kind, Vector3? position,
+                bool put = false, string key = identity) =>
+                ResolveBox(99, sequence, FurnaceId(root, slot), kind, 3, position,
+                    () => ++writes > 1, put ? 0 : (int?)null, key, true);
+            try
+            {
+                pickups = new List<PickupTransaction>();
+                furnaceStates.Add(root, oven);
+                var record = new StationRecord { kind = ResourceKind.Furnace, furnace = oven };
+                var delta = new StationDelta();
+                delta.upserts.Add(record);
+                var empty = Array.Empty<StationRecord>();
+                if (MergeStationChanges(empty, JsonUtility.ToJson(delta)) == null ||
+                    MergeStationChanges(new[] { record }, JsonUtility.ToJson(delta)) != null)
+                    throw new InvalidOperationException("Ошибка размещения или замены печи");
+                oven.running = true;
+                if (MergeStationChanges(empty, JsonUtility.ToJson(delta)) != null)
+                    throw new InvalidOperationException("Принята печь с бесплатной партией");
+                oven.running = false;
+                FurnaceKinds.CopyTo(slots.kinds, 0);
+                slots.counts[2] = 5;
+                slots.counts[3] = 2;
+                if (MergeStationChanges(empty, JsonUtility.ToJson(delta)) != null)
+                    throw new InvalidOperationException("Принята заполненная печь");
+                delta.upserts.Clear();
+                delta.removals.Add(StationKey(record));
+                if (MergeStationChanges(new[] { record }, JsonUtility.ToJson(delta)) != null)
+                    throw new InvalidOperationException("Разрешено удаление печи");
+
+                const ResourceKind metal = ResourceKind.Metal;
+                var near = Vector3.zero;
+                if (Move(1, 2, metal, near, key: null) != null || writes != 0 ||
+                    Move(1, 2, metal, near) != null || slots.counts[2] != 5 || pickups.Count != 0 ||
+                    Move(1, 2, metal, near)?.Count != 3 || slots.counts[2] != 2)
+                    throw new InvalidOperationException("Ошибка отката выдачи металла");
+                var restored = JsonUtility.FromJson<SaveData>(JsonUtility.ToJson(new SaveData
+                {
+                    pickups = pickups, kinds = kinds, counts = counts, durability = durability
+                }));
+                ValidateInventory(restored);
+                pickups = restored.pickups;
+                if (Move(1, 2, metal, null)?.Count != 3 || writes != 2 || slots.counts[2] != 2 ||
+                    Move(1, 2, metal, null, key: "other") != null ||
+                    Move(2, 2, metal, Vector3.right * 5)?.Count != 0 ||
+                    Move(3, 3, metal, near)?.Count != 0 || slots.counts[2] != 2 ||
+                    Move(4, 3, ResourceKind.Charcoal, near)?.Count != 2 || slots.counts[3] != 0)
+                    throw new InvalidOperationException("Ошибка повтора или проверки выхода печи");
+                slots.counts[1] = Limit(ResourceKind.Wood) - 1;
+                if (Move(1, 1, ResourceKind.Wood, near, true)?.Count != 2 ||
+                    Move(1, 1, ResourceKind.Wood, null, true)?.Count != 2 ||
+                    Move(2, 2, metal, near, true)?.Count != 3 || slots.counts[2] != 2 ||
+                    Move(5, 1, ResourceKind.Wood, near)?.Count != 0 || slots.counts[1] != Limit(ResourceKind.Wood))
+                    throw new InvalidOperationException("Ошибка резерва топлива или защиты входа печи");
+
+                var client = new PickupTransaction(99, "furnace-client:" + identity + "/test");
+                pickups.Add(client);
+                string output = FurnaceId(root, 2);
+                int before = Count(metal);
+                bool Accept(bool save) => ApplyPickup(client, 1, output, metal, 3, 0, () => save, true);
+                if (!client.Begin(1, output, metal, 3) || Accept(false) || Count(metal) != before ||
+                    !Accept(true) || Accept(true) || Count(metal) != before + 3)
+                    throw new InvalidOperationException("Ошибка подтверждения выдачи печи клиентом");
+            }
+            finally
+            {
+                pickups = journal;
+                furnaceStates.Remove(root);
+                UnityEngine.Object.DestroyImmediate(root);
+            }
+        }
+
         private void CheckBoxLocks(GameObject root)
         {
             int mode = SandboxNetwork.RequestedMode;
@@ -690,6 +816,7 @@ namespace IslandSurvival.Player
             try
             {
                 SandboxNetwork.RequestedMode = 1;
+                CheckFurnaceTransfer();
                 CheckRemoteInstallation(root);
                 CheckRemoteLockState(root);
                 CheckRemoteUpgrade(root);

@@ -85,8 +85,9 @@ namespace IslandSurvival.Player
             public ClaimStock claimStock;
         }
 
-        [Serializable] private sealed class StationWorld {public StationRecord[] stations; public bool boxPut1; public bool boxIdentity1; public bool boxLock1; public bool boxToggle1; public bool boxUpgrade1;}
+        [Serializable] private sealed class StationWorld {public StationRecord[] stations; public bool furnaceTransfer1; public bool boxPut1; public bool boxIdentity1; public bool boxLock1; public bool boxToggle1; public bool boxUpgrade1;}
         internal string BoxIdentityPath => SavePath + ".box-key";
+        internal bool HostSupportsFurnaceTransfer { get; private set; }
         internal bool HostSupportsBoxUpgrade { get; private set; }
         internal bool HostSupportsBoxToggle { get; private set; }
         internal bool HostSupportsBoxLock { get; private set; }
@@ -110,7 +111,7 @@ namespace IslandSurvival.Player
             if (!saveReady) return null;
             var records = CaptureStations();
             if (StationIndex(records) == null) return null;
-            var json = JsonUtility.ToJson(new StationWorld { boxPut1 = true, boxIdentity1 = true, boxLock1 = true, boxToggle1 = true, boxUpgrade1 = true, stations = records });
+            var json = JsonUtility.ToJson(new StationWorld { furnaceTransfer1 = true, boxPut1 = true, boxIdentity1 = true, boxLock1 = true, boxToggle1 = true, boxUpgrade1 = true, stations = records });
             return SandboxNetwork.FitsWorldMessage(json) ? json : null;
         }
         private const int MaxStationChanges = 100;
@@ -141,7 +142,7 @@ namespace IslandSurvival.Player
             var changed = new HashSet<string>();
             foreach (var key in delta.removals)
                 if (string.IsNullOrEmpty(key) || !changed.Add(key) || !state.TryGetValue(key, out var removed) ||
-                    removed.kind == ResourceKind.WoodenStorage || !state.Remove(key)) return null;
+                    removed.kind == ResourceKind.WoodenStorage || removed.kind == ResourceKind.Furnace || !state.Remove(key)) return null;
             foreach (var record in delta.upserts)
             {
                 if (record == null) return null;
@@ -151,11 +152,18 @@ namespace IslandSurvival.Player
                 if (record.kind == ResourceKind.WoodenStorage &&
                     (state.ContainsKey(key) || !string.IsNullOrEmpty(record.lockData?.owner) || record.storage?.counts == null ||
                      Array.Exists(record.storage.counts, amount => amount != 0))) return null;
+                // Client placement must never import inventory or a prepaid batch.
+                if (record.kind == ResourceKind.Furnace)
+                {
+                    var oven = record.furnace;
+                    if (state.ContainsKey(key) || oven?.storage?.counts == null || oven.running ||
+                        oven.remaining != 0 || Array.Exists(oven.storage.counts, amount => amount != 0)) return null;
+                }
                 state[key] = record;
             }
             if (state.Count > MaxStations) return null;
             var result = new List<StationRecord>(state.Values).ToArray();
-            var snapshot = JsonUtility.ToJson(new StationWorld { boxPut1 = true, boxIdentity1 = true, boxLock1 = true, boxToggle1 = true, boxUpgrade1 = true, stations = result });
+            var snapshot = JsonUtility.ToJson(new StationWorld { furnaceTransfer1 = true, boxPut1 = true, boxIdentity1 = true, boxLock1 = true, boxToggle1 = true, boxUpgrade1 = true, stations = result });
             // RestoreStations normalizes nested objects. Keep live storage and timers isolated.
             return SandboxNetwork.FitsWorldMessage(snapshot)
                 ? JsonUtility.FromJson<StationWorld>(snapshot).stations : null;
@@ -274,6 +282,7 @@ namespace IslandSurvival.Player
                 HostSupportsIdentity = state.boxIdentity1;
                 HostSupportsBoxLock = state.boxIdentity1 && state.boxLock1;
                 HostSupportsBoxToggle = HostSupportsBoxLock && state.boxToggle1;
+                HostSupportsFurnaceTransfer = state.furnaceTransfer1 && HostSupportsIdentity && HostSupportsDeposits;
                 HostSupportsBoxUpgrade = HostSupportsBoxToggle && state.boxUpgrade1;
                 return true;
             }
@@ -434,7 +443,7 @@ namespace IslandSurvival.Player
                     var candidate = CaptureStations(tables, forges, restoredFurnaceStates, cores,
                         restoredHealth, restoredAccess, restoredStocks, restoredContainers, boxes, ReadLock);
                     if (StationIndex(candidate) == null ||
-                        !SandboxNetwork.FitsWorldMessage(JsonUtility.ToJson(new StationWorld { boxPut1 = true, boxIdentity1 = true, boxLock1 = true, boxToggle1 = true, boxUpgrade1 = true, stations = candidate })) ||
+                        !SandboxNetwork.FitsWorldMessage(JsonUtility.ToJson(new StationWorld { furnaceTransfer1 = true, boxPut1 = true, boxIdentity1 = true, boxLock1 = true, boxToggle1 = true, boxUpgrade1 = true, stations = candidate })) ||
                         !persist(candidate))
                         return false;
                 }
@@ -536,11 +545,19 @@ namespace IslandSurvival.Player
                         throw new InvalidDataException("Повреждена квитанция операции с замком");
                     bool boxHost = entry.Endpoint.StartsWith("box-host:", StringComparison.Ordinal);
                     bool depositHost = entry.Endpoint.StartsWith("box-put-host:", StringComparison.Ordinal);
-                    bool deposit = depositHost || entry.Endpoint.StartsWith("box-put-client:", StringComparison.Ordinal);
+                    bool ovenHost = entry.Endpoint.StartsWith("furnace-host:", StringComparison.Ordinal);
+                    bool fuelHost = entry.Endpoint.StartsWith("furnace-put-host:", StringComparison.Ordinal);
+                    bool oven = ovenHost || entry.Endpoint.StartsWith("furnace-client:", StringComparison.Ordinal);
+                    bool fuel = fuelHost || entry.Endpoint.StartsWith("furnace-put-client:", StringComparison.Ordinal);
+                    if (((ovenHost || fuelHost) && (!entry.Settled ||
+                        !entry.Endpoint.EndsWith("/" + entry.Owner.ToString("x16"), StringComparison.Ordinal))) ||
+                        ((oven || fuel) && entry.Durability != 0))
+                        throw new InvalidDataException("Повреждена квитанция печи");
+                    bool deposit = fuel || depositHost || entry.Endpoint.StartsWith("box-put-client:", StringComparison.Ordinal);
                     if (deposit ? !ValidDeposit(entry.Kind, entry.Capacity, entry.ReservedWear) ||
                         (entry.Count > 0 && entry.Durability != entry.ReservedWear) : entry.ReservedWear != 0)
                         throw new InvalidDataException("Повреждён резерв ящика");
-                    if (lockOperation || deposit || boxHost || entry.Endpoint.StartsWith("box-client:", StringComparison.Ordinal))
+                    if (oven || lockOperation || deposit || boxHost || entry.Endpoint.StartsWith("box-client:", StringComparison.Ordinal))
                     {
                         if ((depositHost && (entry.Endpoint != DepositHostEndpoint(entry.Owner) || !entry.Settled)) ||
                             (boxHost && (entry.Endpoint != BoxHostEndpoint(entry.Owner) || !entry.Settled)) ||
