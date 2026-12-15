@@ -51,9 +51,25 @@ namespace IslandSurvival.Player
         private int MaxCraft(CraftRecipe r){if(SandboxNetwork.RequestedMode!=0)return Mathf.Min(QueueLimit,FreeFor(r.Output));if(!IsLearned(r)||(r.Station==CraftStation.Forge&&!CanUseForge))return 0;int n=QueueLimit-jobs.Count;if(r.Wood>0)n=Mathf.Min(n,Count(ResourceKind.Wood)/r.Wood);if(r.Stone>0)n=Mathf.Min(n,Count(ResourceKind.Stone)/r.Stone);if(r.Metal>0)n=Mathf.Min(n,Count(ResourceKind.Metal)/r.Metal);return Mathf.Max(0,n);}
         private Rect RecipeTile(int i)=>new Rect(Screen.width*(.06f+(i%5)*.115f),Screen.height*(.25f+(i/5)*.23f),Screen.width*.108f,Screen.height*.21f);
         private Rect CraftAction=>new Rect(Screen.width*.68f,Screen.height*.60f,Screen.width*.26f,Screen.height*.09f);
-        private Rect QueueCancel=>new Rect(Screen.width*.78f,Screen.height*.82f,Screen.width*.16f,Screen.height*.08f);
+        private Rect QueueCancel=>new Rect(Screen.width*.78f,Screen.height*.91f,Screen.width*.16f,Screen.height*.07f);
+        private Rect QueueJobRect(int index)=>new Rect(Screen.width*(.06f+index*.13f),Screen.height*.81f,Screen.width*.115f,Screen.height*.08f);
         private void CraftGridTouch(Vector2 p)
         {
+            int visibleJobs = Mathf.Min(QueueLimit, jobs.Count);
+            if (selectedCraftRecipe != null)
+            {
+                selectedCraftJob = -1;
+                int current = 0;
+                foreach (var queued in jobs)
+                {
+                    if (ReferenceEquals(queued, selectedCraftRecipe)) { selectedCraftJob = current; break; }
+                    current++;
+                }
+                if (selectedCraftJob < 0) selectedCraftRecipe = null;
+            }
+            if (selectedCraftRecipe == null && selectedCraftJob >= jobs.Count) selectedCraftJob = -1;
+            for (int i = 0; i < visibleJobs; i++)
+                if (QueueJobRect(i).Contains(p)) { selectedCraftJob = i; selectedCraftRecipe = jobs.ToArray()[i]; return; }
             for(int i=0;i<CraftCategories.Length;i++)if(CraftCategoryRect(i).Contains(p)){SelectCraftCategory(i);craftSelection=0;craftQuantity=1;return;}
             for(int i=0;i<CraftItems.Length;i++)if(RecipeTile(i).Contains(p)){craftSelection=i;craftQuantity=1;return;}
             if(CraftItems.Length>0){var r=RecipeCatalog.Get(CraftItems[Mathf.Clamp(craftSelection,0,CraftItems.Length-1)]);for(int i=0;i<4;i++)if(QuantityRect(i).Contains(p)){craftQuantity=i==0?Mathf.Max(1,craftQuantity-1):i==2?Mathf.Min(QueueLimit,craftQuantity+1):i==3?Mathf.Max(1,MaxCraft(r)):craftQuantity;return;}}
@@ -64,7 +80,12 @@ namespace IslandSurvival.Player
                 if(MaxCraft(recipe)<craftQuantity){inventoryMessage="Не хватает ресурсов, места в очереди или кузницы";return;}
                 int added=0;for(int i=0;i<craftQuantity;i++)if(Craft(recipe.Output))added++;inventoryMessage=(SandboxNetwork.RequestedMode!=0?"Создано: ":"Добавлено в очередь: ")+added;
             }
-            if(QueueCancel.Contains(p)&&jobs.Count>0)inventoryMessage=CancelCraft()?"Задание отменено":"Не удалось отменить задание";
+            if(QueueCancel.Contains(p)&&jobs.Count>0)
+            {
+                bool canceled = selectedCraftJob >= 0 && CancelCraftAt(selectedCraftJob);
+                inventoryMessage = canceled ? "Задание отменено" : "Не удалось отменить задание";
+                if (canceled) selectedCraftRecipe = null;
+            }
         }
         private void DrawCraftGrid()
         {
@@ -113,19 +134,26 @@ namespace IslandSurvival.Player
             int i=0;
             foreach(var job in jobs)
             {
-                var rect=new Rect(x+i*(size+4),y,size,size);
-                Tint(rect,i==0?new Color(.72f,.52f,.30f):new Color(.30f,.35f,.37f));
-                Tint(new Rect(rect.x+2,rect.y+2,size-4,size-4),new Color(.10f,.14f,.16f,.96f));
+                var rect=full?QueueJobRect(i):new Rect(x+i*(size+4),y,size,size);
+                float tileSize=full?Mathf.Min(rect.width,rect.height):size;
+                bool selectedJob=full&&i==selectedCraftJob;
+                Tint(rect,selectedJob?new Color(.82f,.62f,.34f):i==0?new Color(.72f,.52f,.30f):new Color(.30f,.35f,.37f));
+                Tint(new Rect(rect.x+2,rect.y+2,rect.width-4,rect.height-4),new Color(.10f,.14f,.16f,.96f));
                 var art=Art(job.Output);
-                if(art)GUI.DrawTexture(new Rect(rect.x+3,rect.y+3,size-6,size*.62f),art,ScaleMode.ScaleToFit,true);
-                else GUI.Label(new Rect(rect.x,rect.y,size,size*.62f),ItemCatalog.Get(job.Output).Name,ItemText);
+                if(art)GUI.DrawTexture(new Rect(rect.x+3,rect.y+3,rect.width-6,tileSize*.62f),art,ScaleMode.ScaleToFit,true);
+                else GUI.Label(new Rect(rect.x,rect.y,rect.width,tileSize*.62f),ItemCatalog.Get(job.Output).Name,ItemText);
                 float progress=i==0?Mathf.Clamp01(1-craftRemaining/Mathf.Max(.01f,job.Seconds)):0;
-                Tint(new Rect(rect.x+3,rect.yMax-6,size-6,3),new Color(.30f,.35f,.37f));
-                Tint(new Rect(rect.x+3,rect.yMax-6,(size-6)*progress,3),new Color(.48f,.72f,.38f));
-                GUI.Label(new Rect(rect.x,rect.y+size*.62f,size,size*.28f),i==0?(outputBlocked?"Нет места":Mathf.CeilToInt(craftRemaining)+"с"):"Ожид.",ItemText);
+                Tint(new Rect(rect.x+3,rect.yMax-6,rect.width-6,3),new Color(.30f,.35f,.37f));
+                Tint(new Rect(rect.x+3,rect.yMax-6,(rect.width-6)*progress,3),new Color(.48f,.72f,.38f));
+                GUI.Label(new Rect(rect.x,rect.y+tileSize*.62f,rect.width,tileSize*.28f),i==0?(outputBlocked?"Нет места":Mathf.CeilToInt(craftRemaining)+"с"):"Ожид.",ItemText);
                 i++;
             }
-            if(full)DrawMenuTab(QueueCancel,"Отменить",false);
+            if(full)
+            {
+                DrawMenuTab(QueueCancel,"Отменить",false);
+                if(selectedCraftJob>=0&&selectedCraftJob<jobs.Count)
+                    GUI.Label(new Rect(Screen.width*.06f,Screen.height*.91f,Screen.width*.68f,Screen.height*.07f),"Выбрано: "+ItemCatalog.Get(jobs.ToArray()[selectedCraftJob].Output).Name,ItemText);
+            }
         }
     }
 }

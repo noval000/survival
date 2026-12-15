@@ -275,6 +275,19 @@ namespace IslandSurvival.Player
                 if (!CancelCraft() || jobs.Count != 0 || counts[0] != woodBeforeCancel + axe.Wood)
                     throw new System.InvalidOperationException("Повтор отмены не вернул материалы");
 
+                jobs.Enqueue(axe); jobs.Enqueue(axe); craftRemaining = axe.Seconds * .5f;
+                float activeRemaining = craftRemaining;
+                int queuedWood = counts[0];
+                craftSaveOverride = () => false;
+                if (CancelCraftAt(2) || jobs.Count != 3 || counts[0] != queuedWood || craftRemaining != activeRemaining)
+                    throw new System.InvalidOperationException("Отказ отмены выбранного задания изменил очередь");
+                craftSaveOverride = () => true;
+                if (!CancelCraftAt(2) || jobs.Count != 2 || counts[0] != queuedWood + axe.Wood || craftRemaining != activeRemaining)
+                    throw new System.InvalidOperationException("Отмена последнего задания повлияла на активный крафт");
+                jobs.Enqueue(axe); queuedWood = counts[0];
+                if (!CancelCraftAt(1) || jobs.Count != 2 || counts[0] != queuedWood + axe.Wood || craftRemaining != activeRemaining)
+                    throw new System.InvalidOperationException("Отмена среднего задания нарушила порядок очереди");
+
                 counts[1] = 1; kinds[1] = ResourceKind.StoneAxe; durability[1] = 1; selected = 1;
                 craftSaveOverride = () => false;
                 WearTool();
@@ -320,6 +333,8 @@ namespace IslandSurvival.Player
         private readonly Queue<CraftRecipe> jobs = new Queue<CraftRecipe>();
         private float craftRemaining;
         private bool outputBlocked;
+        private int selectedCraftJob;
+        private CraftRecipe selectedCraftRecipe;
         private const int QueueLimit = 5;
         public static bool IsTool(ResourceKind kind) => ItemCatalog.Get(kind).Durability > 0;
         public void WearTool()
@@ -1565,10 +1580,13 @@ namespace IslandSurvival.Player
             jobs.Clear(); foreach (var job in oldJobs) jobs.Enqueue(job);
             selected = oldSelected; craftRemaining = oldRemaining; outputBlocked = oldBlocked;
         }
-        public bool CancelCraft()
+        public bool CancelCraft() => CancelCraftAt(0);
+
+        private bool CancelCraftAt(int index)
         {
-            if (jobs.Count == 0) return false;
-            var recipe = jobs.Peek();
+            if (index < 0 || index >= jobs.Count) return false;
+            var oldJobs = jobs.ToArray();
+            var recipe = oldJobs[index];
             int slots = 0, woodSpace = 0, stoneSpace = 0, metalSpace = 0;
             for (int i = 0; i < Capacity; i++)
             {
@@ -1583,13 +1601,14 @@ namespace IslandSurvival.Player
             var oldKinds = (ResourceKind[])kinds.Clone();
             var oldCounts = (int[])counts.Clone();
             var oldWear = (int[])durability.Clone();
-            var oldJobs = jobs.ToArray();
             float oldRemaining = craftRemaining;
             bool oldBlocked = outputBlocked;
             int oldSelected = selected;
             Add(ResourceKind.Wood, recipe.Wood); Add(ResourceKind.Stone, recipe.Stone); Add(ResourceKind.Metal, recipe.Metal);
-            jobs.Dequeue(); outputBlocked = false;
-            craftRemaining = jobs.Count > 0 ? jobs.Peek().Seconds : 0;
+            jobs.Clear();
+            for (int i = 0; i < oldJobs.Length; i++) if (i != index) jobs.Enqueue(oldJobs[i]);
+            outputBlocked = false;
+            if (index == 0) craftRemaining = jobs.Count > 0 ? jobs.Peek().Seconds : 0;
             if (PersistInventory()) return true;
             oldKinds.CopyTo(kinds, 0); oldCounts.CopyTo(counts, 0); oldWear.CopyTo(durability, 0);
             jobs.Clear(); foreach (var job in oldJobs) jobs.Enqueue(job);
