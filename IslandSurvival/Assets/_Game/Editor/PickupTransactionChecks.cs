@@ -31,6 +31,9 @@ public static class PickupTransactionChecks
         MobileControls.CheckMobileInputValidation();
         MobileControls.CheckSafeAreaLayout();
         GamePause.CheckGraphicsSettings();
+        var resourceCommitRoot = new GameObject("Проверка фиксации добычи гостя");
+        try { resourceCommitRoot.AddComponent<ResourcePersistence>().CheckGuestResourceChanges(); }
+        finally { Object.DestroyImmediate(resourceCommitRoot); }
         CheckRaidDistanceCalculation();
         WorldSetupEditor.CheckGenerationDeterminism();
         var researchUiRoot = new GameObject("Проверка safe area исследований и крафта");

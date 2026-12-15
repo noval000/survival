@@ -359,12 +359,55 @@ namespace IslandSurvival.Player
         internal bool ApplyNetworkResourceChanges(string json)
         {
             if (SandboxNetwork.RequestedMode != 1 || !Startup.CanWrite || !ready) return false;
+            return ApplyNetworkResourceChanges(json, SaveLocal);
+        }
+
+        private bool ApplyNetworkResourceChanges(string json, Func<string> persist)
+        {
             var previous = Capture();
             if (!ApplyNetworkResources(json, true)) return false;
-            if (SaveLocal() != null) return true;
+            if (persist() != null) return true;
             if (previous != null) ApplyNetworkResources(previous, false);
             return false;
         }
+
+#if UNITY_EDITOR
+        internal void CheckGuestResourceChanges()
+        {
+            var nodeObject = new GameObject("Проверка фиксации добычи гостя");
+            var node = nodeObject.AddComponent<ResourceNode>();
+            bool priorReady = ready;
+            try
+            {
+                node.Configure(ResourceKind.Wood, 3);
+                nodes.Add("guest-check", node);
+                initial.Add("guest-check", 5);
+                ready = true;
+                string changed = JsonUtility.ToJson(new State
+                {
+                    scene = gameObject.scene.name,
+                    nodes = new List<Entry> { new Entry { id = "guest-check", remaining = 2 } }
+                });
+                int writes = 0;
+                if (ApplyNetworkResourceChanges(changed, () => { writes++; return null; }) ||
+                    writes != 1 || node.Remaining != 3 || node.RespawnAt != 0)
+                    throw new InvalidOperationException("Отказ записи гостевой добычи не восстановил ресурс");
+                if (!ApplyNetworkResourceChanges(changed, () => { writes++; return changed; }) ||
+                    writes != 2 || node.Remaining != 2 || node.RespawnAt != 0)
+                    throw new InvalidOperationException("Успешная запись гостевой добычи не сохранила истощение");
+                if (ApplyNetworkResourceChanges("{", () => { writes++; return changed; }) ||
+                    writes != 2 || node.Remaining != 2)
+                    throw new InvalidOperationException("Некорректная гостевая дельта изменила ресурс");
+            }
+            finally
+            {
+                ready = priorReady;
+                nodes.Remove("guest-check");
+                initial.Remove("guest-check");
+                DestroyImmediate(nodeObject);
+            }
+        }
+#endif
 
         private string Capture()
         {
