@@ -1100,11 +1100,79 @@ namespace IslandSurvival.Player
                     int coalSpace = FreeFor(ResourceKind.Charcoal)-empty*Limit(ResourceKind.Charcoal);
                     if (FreeFor(ResourceKind.Metal)>=5 && FreeFor(ResourceKind.Charcoal)>=2 &&
                         (metalSpace<5?1:0)+(coalSpace<2?1:0)<=empty)
-                    { Add(ResourceKind.Metal,5); Add(ResourceKind.Charcoal,2); smelting=false; SaveNow(); }
+                        CompleteLegacySmelt();
                 }
             }
             TickFurnaces(elapsed, now, persist);
         }
+
+        private bool CompleteLegacySmelt()
+        {
+            var oldKinds = (ResourceKind[])kinds.Clone();
+            var oldCounts = (int[])counts.Clone();
+            var oldWear = (int[])durability.Clone();
+            bool oldSmelting = smelting;
+            float oldRemaining = smeltRemaining;
+            Add(ResourceKind.Metal, 5);
+            Add(ResourceKind.Charcoal, 2);
+            smelting = false;
+            smeltRemaining = 0;
+            bool saved;
+#if UNITY_EDITOR
+            saved = consumableSaveOverride != null ? consumableSaveOverride() : SaveNow();
+#else
+            saved = SaveNow();
+#endif
+            if (saved) return true;
+            oldKinds.CopyTo(kinds, 0);
+            oldCounts.CopyTo(counts, 0);
+            oldWear.CopyTo(durability, 0);
+            smelting = oldSmelting;
+            smeltRemaining = oldRemaining;
+            inventoryMessage = "Не удалось сохранить результат плавки";
+            return false;
+        }
+
+#if UNITY_EDITOR
+        internal void CheckLegacySmeltSave()
+        {
+            var oldKinds = (ResourceKind[])kinds.Clone();
+            var oldCounts = (int[])counts.Clone();
+            var oldWear = (int[])durability.Clone();
+            bool oldSmelting = smelting;
+            float oldRemaining = smeltRemaining;
+            int oldSelected = selected;
+            try
+            {
+                System.Array.Clear(kinds, 0, kinds.Length);
+                System.Array.Clear(counts, 0, counts.Length);
+                System.Array.Clear(durability, 0, durability.Length);
+                kinds[0] = ResourceKind.Wood;
+                counts[0] = 3;
+                selected = 0;
+                smelting = true;
+                smeltRemaining = 0;
+                consumableSaveOverride = () => false;
+                if (CompleteLegacySmelt() || Count(ResourceKind.Wood) != 3 || Count(ResourceKind.Metal) != 0 ||
+                    Count(ResourceKind.Charcoal) != 0 || !smelting || smeltRemaining != 0)
+                    throw new System.InvalidOperationException("Отказ записи потерял оплаченный результат плавки");
+                consumableSaveOverride = () => true;
+                if (!CompleteLegacySmelt() || Count(ResourceKind.Wood) != 3 || Count(ResourceKind.Metal) != 5 ||
+                    Count(ResourceKind.Charcoal) != 2 || smelting || smeltRemaining != 0)
+                    throw new System.InvalidOperationException("Повтор плавки не зафиксировал один результат");
+            }
+            finally
+            {
+                consumableSaveOverride = null;
+                oldKinds.CopyTo(kinds, 0);
+                oldCounts.CopyTo(counts, 0);
+                oldWear.CopyTo(durability, 0);
+                smelting = oldSmelting;
+                smeltRemaining = oldRemaining;
+                selected = oldSelected;
+            }
+        }
+#endif
 
         private readonly List<(GameObject root, FurnaceState before, FurnaceState after)> furnaceChanges = new();
         private float retryFurnacesAt;
