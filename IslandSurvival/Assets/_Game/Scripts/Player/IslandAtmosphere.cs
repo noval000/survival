@@ -22,6 +22,8 @@ namespace IslandSurvival.Player
         private bool networkClockTargetReady;
         private const float ClockCatchupRate=1.5f;
         public float WorldHours=>worldHours;
+        public float AirTemperatureC { get; private set; } = 14f;
+        public float RelativeHumidity { get; private set; } = 65f;
         public void SetNetworkClock(float hours)
         {
             if(!IsValidNetworkClock(hours))return;
@@ -69,6 +71,8 @@ namespace IslandSurvival.Player
             float elevation=Mathf.Sin((clock-6)*Mathf.PI/12);
             float day=Mathf.SmoothStep(0,1,Mathf.InverseLerp(-.12f,.25f,elevation));
             weather=Mathf.SmoothStep(0,1,Mathf.InverseLerp(.45f,.8f,Mathf.PerlinNoise(worldHours*.24f,7.2f)));
+            AirTemperatureC=CalculateAirTemperature(clock,weather);
+            RelativeHumidity=CalculateHumidity(weather);
             if(oceanMaterial)oceanMaterial.SetFloat("_LightLevel",day*(1-weather*.4f));
             sky.SetFloat("_Daylight",day);sky.SetFloat("_Overcast",weather);
             if(sun){sun.transform.rotation=Quaternion.Euler((clock-6)*15,135,0);sun.intensity=oldIntensity*day*(1-weather*.55f);sun.color=Color.Lerp(new Color(1,.55f,.32f),Color.white,Mathf.Clamp01(elevation*3));}
@@ -76,6 +80,17 @@ namespace IslandSurvival.Player
             RenderSettings.fog=true;RenderSettings.fogMode=FogMode.ExponentialSquared;
             RenderSettings.fogColor=Color.Lerp(new Color(.025f,.04f,.08f),new Color(.65f,.72f,.76f),day);
             RenderSettings.fogDensity=Mathf.Lerp(.001f,.012f,weather);
+        }
+        internal static float CalculateAirTemperature(float hour,float overcast)
+        {
+            if(float.IsNaN(hour)||float.IsInfinity(hour)||float.IsNaN(overcast)||float.IsInfinity(overcast))return 14f;
+            float daylight=Mathf.Clamp01(Mathf.Sin((Mathf.Repeat(hour,24f)-6f)*Mathf.PI/12f));
+            return Mathf.Clamp(14f+daylight*20f-Mathf.Clamp01(overcast)*8f,-5f,36f);
+        }
+        internal static float CalculateHumidity(float overcast)
+        {
+            if(float.IsNaN(overcast)||float.IsInfinity(overcast))return 65f;
+            return Mathf.Lerp(48f,96f,Mathf.Clamp01(overcast));
         }
         private void OnDestroy()
         {

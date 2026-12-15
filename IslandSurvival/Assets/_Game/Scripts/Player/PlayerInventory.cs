@@ -2199,6 +2199,11 @@ namespace IslandSurvival.Player
         }
         internal void CheckSurvivalTickSave()
         {
+            SurvivalVitals.CheckClimateExposure();
+            if(IslandAtmosphere.CalculateAirTemperature(12f,0f)<=IslandAtmosphere.CalculateAirTemperature(0f,0f)||
+                IslandAtmosphere.CalculateHumidity(1f)<=IslandAtmosphere.CalculateHumidity(0f)||
+                IslandAtmosphere.CalculateAirTemperature(float.NaN,0f)!=14f)
+                throw new System.InvalidOperationException("Некорректный расчёт климата острова");
             var vitals=GetComponent<SurvivalVitals>();
             if(!vitals)throw new System.InvalidOperationException("Нет виталов для проверки тика выживания");
             var old=(vitals.Health,vitals.Hunger,vitals.Thirst,vitals.Stamina,vitals.Bleeding);

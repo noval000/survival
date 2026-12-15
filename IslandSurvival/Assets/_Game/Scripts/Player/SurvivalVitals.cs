@@ -22,6 +22,8 @@ namespace IslandSurvival.Player
         private float deathNoticeUntil;
         private float deathRetryAt;
         private float nextSurvivalSave;
+        private IslandAtmosphere atmosphere;
+        private float airTemperature=14f, relativeHumidity=65f;
         private static float Valid(float v,float min=0)=>float.IsNaN(v)||float.IsInfinity(v)?100:Mathf.Clamp(v,min,100);
         public void Restore(float health,float hunger,float thirst,float stamina){Health=Valid(health,1);Hunger=Valid(hunger);Thirst=Valid(thirst);Stamina=Valid(stamina);exhausted=Stamina<25;}
         public void Nourish(float food,float water,float healing){Hunger=Valid(Hunger+food);Thirst=Valid(Thirst+water);if(Health>0)Health=Valid(Health+healing,0);}
@@ -34,6 +36,9 @@ namespace IslandSurvival.Player
             if(Stamina<=0)exhausted=true;
             if(Stamina>=25)exhausted=false;
         }
+        private void Start(){atmosphere=GetComponent<IslandAtmosphere>();}
+        public float AirTemperatureC=>airTemperature;
+        public float RelativeHumidity=>relativeHumidity;
         private void Update()
         {
             if(SandboxNetwork.RequestedMode==2 && (!GetComponent<SandboxNetwork>() || !GetComponent<SandboxNetwork>().InitialSyncReady))return;
@@ -47,9 +52,14 @@ namespace IslandSurvival.Player
             if(float.IsNaN(deltaTime)||float.IsInfinity(deltaTime)||deltaTime<=0)return;
             float oldHealth=Health,oldHunger=Hunger,oldThirst=Thirst;
             float hunger=Mathf.Max(0,Hunger-deltaTime*.035f);
-            float thirst=Mathf.Max(0,Thirst-deltaTime*.055f);
+            airTemperature=atmosphere?atmosphere.AirTemperatureC:14f;
+            relativeHumidity=atmosphere?atmosphere.RelativeHumidity:65f;
+            float heatStress=CalculateHeatStress(airTemperature,relativeHumidity);
+            float coldStress=CalculateColdStress(airTemperature,relativeHumidity);
+            float thirst=Mathf.Max(0,Thirst-deltaTime*(.055f+heatStress*.012f));
             float health=Health;
             if(hunger<=0||thirst<=0)health=Mathf.Max(0,health-deltaTime*.5f);
+            health=Mathf.Max(0,health-deltaTime*(heatStress+coldStress)*.15f);
             if(Bleeding>0)health=Mathf.Max(0,health-Bleeding*deltaTime);
             Hunger=hunger;Thirst=thirst;Health=health;
             // Persist changed vitals at a bounded cadence; rollback the staged tick
@@ -61,8 +71,24 @@ namespace IslandSurvival.Player
             Health=oldHealth;Hunger=oldHunger;Thirst=oldThirst;
             nextSurvivalSave=Time.unscaledTime+1f;
         }
+        internal static float CalculateHeatStress(float celsius,float humidity=50f)
+        {
+            if(float.IsNaN(celsius)||float.IsInfinity(celsius)||float.IsNaN(humidity)||float.IsInfinity(humidity))return 0f;
+            float humidHeat=Mathf.Clamp((humidity-50f)/100f,0f,.35f)*8f;
+            return Mathf.Clamp01((celsius+humidHeat-26f)/12f);
+        }
+        internal static float CalculateColdStress(float celsius,float humidity=50f)
+        {
+            if(float.IsNaN(celsius)||float.IsInfinity(celsius)||float.IsNaN(humidity)||float.IsInfinity(humidity))return 0f;
+            float dampCold=Mathf.Clamp01((humidity-50f)/50f)*3f;
+            return Mathf.Clamp01((8f+dampCold-celsius)/13f);
+        }
 #if UNITY_EDITOR
-        internal void CheckTick(float deltaTime)=>TickSurvival(deltaTime);
+        internal void CheckTick(float deltaTime)
+        {
+            var old=atmosphere;atmosphere=null;
+            try{TickSurvival(deltaTime);}finally{atmosphere=old;}
+        }
         internal void CheckWound(PlayerInventory inventory)
         {
             if(!inventory)throw new System.InvalidOperationException("Нет профиля для проверки ранения");
@@ -84,6 +110,15 @@ namespace IslandSurvival.Player
                 inventory.vitalsTickSaveOverride=null;Restore(oldHealth,50,40,100);RestoreBleeding(oldBleeding);
                 inventory.saveReady=ready;
             }
+        }
+        internal static void CheckClimateExposure()
+        {
+            if(CalculateHeatStress(26)!=0||CalculateHeatStress(38)!=1||CalculateHeatStress(20)!=0||
+                CalculateHeatStress(24,100)<=CalculateHeatStress(24,50)||
+                CalculateColdStress(8)!=0||CalculateColdStress(-5)!=1||CalculateColdStress(15)!=0||
+                CalculateColdStress(9,100)<=CalculateColdStress(9,50)||
+                CalculateHeatStress(float.NaN)!=0||CalculateColdStress(float.PositiveInfinity)!=0)
+                throw new System.InvalidOperationException("Некорректные границы температурного воздействия");
         }
 #endif
         private void Respawn()
@@ -114,7 +149,8 @@ namespace IslandSurvival.Player
             Bar(x,y+h+3,w,h,"Голод",Hunger,new Color(.72f,.48f,.23f));
             Bar(x,y+2*(h+3),w,h,"Жажда",Thirst,new Color(.25f,.53f,.72f));
             Bar(x,y+3*(h+3),w,h,"Выносливость",Stamina,new Color(.39f,.64f,.35f));
-            if(Bleeding>0)GUI.Box(MobileControls.FitRectToArea(new Rect(x,y+4*(h+3),w,h+8),safe),"Кровотечение");
+            GUI.Label(MobileControls.FitRectToArea(new Rect(x,y+4*(h+3),w,h),safe),$"Воздух {airTemperature:0} °C · влажность {relativeHumidity:0}%");
+            if(Bleeding>0)GUI.Box(MobileControls.FitRectToArea(new Rect(x,y+5*(h+3),w,h+8),safe),"Кровотечение");
         }
         private static void Bar(float x,float y,float w,float h,string label,float value,Color color)
         {
