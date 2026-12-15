@@ -55,7 +55,7 @@ namespace IslandSurvival.Player
             }
             if(SandboxNetwork.RequestedMode==0&&state==null&&File.Exists(PathName))
             {
-                try{state=JsonUtility.FromJson<State>(File.ReadAllText(PathName));}
+                try{state=ReadResources(File.ReadAllText(PathName), false);}
                 catch(Exception e){Debug.LogError("Ошибка сохранения ресурсов: "+e.Message);yield break;}
             }
             if (state != null && (state.scene != gameObject.scene.name || state.nodes == null))
@@ -194,6 +194,11 @@ namespace IslandSurvival.Player
 
         internal void CheckResourceLoad()
         {
+            var nodeObject = new GameObject("Проверка старого узла ресурса");
+            var node = nodeObject.AddComponent<ResourceNode>();
+            node.Configure(ResourceKind.Wood, 3);
+            nodes.Add("test", node);
+            initial.Add("test", 5);
             var entry = new Entry { id = "test", remaining = 1 };
             var state = new State { scene = gameObject.scene.name, nodes = new List<Entry> { entry, entry } };
             foreach (string json in new[] { "", "{}", JsonUtility.ToJson(state) })
@@ -209,8 +214,35 @@ namespace IslandSurvival.Player
                     throw new InvalidOperationException("Доступ к ресурсам после отказа загрузки");
                 SandboxNetwork.CheckAdmission(gameObject, "ресурсы");
             }
+
+            void RejectLocal(State invalid)
+            {
+                try
+                {
+                    ReadResources(JsonUtility.ToJson(invalid), false);
+                    throw new InvalidOperationException("Локальное сохранение ресурсов принято без проверки");
+                }
+                catch (InvalidDataException) { }
+                catch (ArgumentException) { }
+            }
+            RejectLocal(new State { scene = gameObject.scene.name, nodes = new List<Entry> { entry, entry } });
+            RejectLocal(new State { scene = gameObject.scene.name, nodes = new List<Entry> { new Entry { id = "test", remaining = -1 } } });
+            RejectLocal(new State { scene = gameObject.scene.name, nodes = new List<Entry> { new Entry { id = "test", remaining = 0, respawnAt = -1 } } });
+
+            // Legacy local saves may retain nodes from a previous generated island.
+            var legacy = ReadResources(JsonUtility.ToJson(new State
+            {
+                scene = gameObject.scene.name,
+                nodes = new List<Entry> { new Entry { id = "removed-node", remaining = 2 } }
+            }), false);
+            if (legacy.nodes.Count != 1 || legacy.nodes[0].id != "removed-node")
+                throw new InvalidOperationException("Не сохранена совместимость со старой записью узла");
+
             state.nodes.Clear();
             RestoreHostResources(JsonUtility.ToJson(state));
+            nodes.Remove("test");
+            initial.Remove("test");
+            DestroyImmediate(nodeObject);
         }
 #endif
         public string NetworkResources()=>ready?Capture():null;
