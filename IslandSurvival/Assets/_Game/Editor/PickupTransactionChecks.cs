@@ -37,6 +37,14 @@ public static class PickupTransactionChecks
             inventory.CheckConsumableCommit(consumableRoot.AddComponent<SurvivalVitals>());
         }
         finally { Object.DestroyImmediate(consumableRoot); }
+        var sleepingBagRoot = new GameObject("Проверка размещения спальника");
+        try
+        {
+            var inventory = sleepingBagRoot.AddComponent<PlayerInventory>();
+            var controller = sleepingBagRoot.AddComponent<PlayerController>();
+            inventory.CheckSleepingBagCommit(controller);
+        }
+        finally { Object.DestroyImmediate(sleepingBagRoot); }
         var deathRoot = new GameObject("Проверка потери инвентаря при смерти");
         try { deathRoot.AddComponent<PlayerInventory>().CheckDeathDropSave(); }
         finally { Object.DestroyImmediate(deathRoot); }

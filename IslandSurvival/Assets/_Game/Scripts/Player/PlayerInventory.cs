@@ -1842,11 +1842,8 @@ namespace IslandSurvival.Player
             else if(k==ResourceKind.SleepingBag)
             {
                 var controller=GetComponent<PlayerController>();
-                if(!controller||!controller.PlaceSpawnBag())return;
-                int previous=counts[selected];counts[selected]--;
-                if(SaveConsumableInventory())return;
-                counts[selected]=previous;controller.RemoveSpawnBag();
-                inventoryMessage="Не удалось сохранить размещение спального мешка";
+                if(!controller)return;
+                CommitSleepingBagPlacement(controller);
                 return;
             }
             else if(k==ResourceKind.Berries||k==ResourceKind.DrinkingWater||k==ResourceKind.Bandage)
@@ -1900,6 +1897,44 @@ namespace IslandSurvival.Player
                 consumableSaveOverride=null;oldKinds.CopyTo(kinds,0);oldCounts.CopyTo(counts,0);selected=oldSelected;
                 v.Restore(old.Health,old.Hunger,old.Thirst,old.Stamina);v.RestoreBleeding(old.Bleeding);
             }
+        }
+        internal void CheckSleepingBagCommit(PlayerController controller)
+        {
+            if(!controller)throw new System.InvalidOperationException("Нет контроллера для проверки спальника");
+            var oldKinds=(ResourceKind[])kinds.Clone();var oldCounts=(int[])counts.Clone();var oldWear=(int[])durability.Clone();
+            int oldSelected=selected;bool oldReady=saveReady;int oldMode=SandboxNetwork.RequestedMode;
+            var oldBag=(controller.HasBag,controller.BagPosition,controller.BagReadyAt);
+            try
+            {
+                SandboxNetwork.RequestedMode=0;saveReady=true;selected=0;
+                System.Array.Clear(kinds,0,Capacity);System.Array.Clear(counts,0,Capacity);System.Array.Clear(durability,0,Capacity);
+                kinds[0]=ResourceKind.SleepingBag;counts[0]=2;
+                controller.RemoveSpawnBag();
+                consumableSaveOverride=()=>false;CommitSleepingBagPlacement(controller);
+                if(counts[0]!=2||controller.HasBag)
+                    throw new System.InvalidOperationException("Отказ записи не восстановил предмет и удалённый спальник");
+                consumableSaveOverride=()=>true;CommitSleepingBagPlacement(controller);
+                if(counts[0]!=1||!controller.HasBag)
+                    throw new System.InvalidOperationException("Повтор размещения спальника не сохранил расход и новое место");
+            }
+            finally
+            {
+                consumableSaveOverride=null;oldKinds.CopyTo(kinds,0);oldCounts.CopyTo(counts,0);oldWear.CopyTo(durability,0);selected=oldSelected;saveReady=oldReady;SandboxNetwork.RequestedMode=oldMode;
+                if(oldBag.HasBag)controller.RestoreBag(oldBag.BagPosition,oldBag.BagReadyAt);else controller.RemoveSpawnBag();
+            }
+        }
+        private bool CommitSleepingBagPlacement(PlayerController controller)
+        {
+            if(!controller||controller.HasBag||counts[selected]<=0)return false;
+            var previousBag=(controller.HasBag,controller.BagPosition,controller.BagReadyAt);
+            if(!controller.PlaceSpawnBag())return false;
+            counts[selected]--;
+            if(SaveConsumableInventory())return true;
+            counts[selected]++;
+            if(previousBag.HasBag)controller.RestoreBag(previousBag.BagPosition,previousBag.BagReadyAt);
+            else controller.RemoveSpawnBag();
+            inventoryMessage="Не удалось сохранить размещение спального мешка";
+            return false;
         }
         internal void CheckDropInventoryCommit()
         {
