@@ -1,4 +1,5 @@
 using IslandSurvival.Player;
+using IslandSurvival.Editor;
 using UnityEditor;
 using UnityEngine;
 
@@ -27,6 +28,10 @@ public static class PickupTransactionChecks
         MobileControls.CheckMobileInputValidation();
         MobileControls.CheckSafeAreaLayout();
         GamePause.CheckGraphicsSettings();
+        WorldSetupEditor.CheckStationLodAssets();
+        var stationLodRoot = new GameObject("Проверка LOD станций");
+        try { stationLodRoot.AddComponent<PlayerInventory>().CheckStationLodVisuals(); }
+        finally { Object.DestroyImmediate(stationLodRoot); }
         IslandGrass.CheckGrassStreaming();
         IslandFoodVisuals.CheckInstanceBatches();
         PlayerInventory.CheckProfileWorldValidation();

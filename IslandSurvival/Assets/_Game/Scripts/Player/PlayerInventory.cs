@@ -350,6 +350,8 @@ namespace IslandSurvival.Player
         }
         private bool expanded;
         [SerializeField] private GameObject researchTableModel, weaponForgeModel;
+        [SerializeField] private GameObject[] researchTableLodModels, weaponForgeLodModels;
+        private static readonly float[] StationLodThresholds = { .12f, .035f, .008f };
         private bool StationSelected => Equipped == ResourceKind.ResearchTable || Equipped == ResourceKind.WeaponForge || Equipped == ResourceKind.WoodenStorage || Equipped == ResourceKind.ClaimCore || Equipped == ResourceKind.Furnace;
         private Rect ScreenRect(Rect rect) => MobileControls.FitRectToSafeArea(rect,
             Screen.safeArea.width > 0f && Screen.safeArea.height > 0f ? Screen.safeArea : new Rect(0f,0f,Screen.width,Screen.height), Screen.height);
@@ -375,6 +377,21 @@ namespace IslandSurvival.Player
             }
 #endif
             return model;
+        }
+        private GameObject[] StationModels(ResourceKind kind)
+        {
+            var models = kind == ResourceKind.ResearchTable ? researchTableLodModels : weaponForgeLodModels;
+#if UNITY_EDITOR
+            if (models == null || models.Length != StationLodThresholds.Length || System.Array.Exists(models, item => !item))
+            {
+                string prefix = kind == ResourceKind.ResearchTable ? "research_table" : "weapon_forge";
+                models = new GameObject[StationLodThresholds.Length];
+                for (int i = 0; i < models.Length; i++)
+                    models[i] = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>(
+                        $"Assets/_Game/Models/Stations/{prefix}_lod{i}.glb");
+            }
+#endif
+            return models;
         }
         [System.Serializable]
         private sealed class ClaimAccess
@@ -905,23 +922,67 @@ namespace IslandSurvival.Player
             if (kind == ResourceKind.Furnace) return CreateFurnaceVisual();
             if (kind == ResourceKind.ClaimCore) return CreateClaimVisual();
             if (kind == ResourceKind.WoodenStorage) return CreateStorageVisual();
-            var model = StationModel(kind);
-            if (!model) return null;
+            var models = StationModels(kind);
+            bool useLod = models != null && models.Length == StationLodThresholds.Length &&
+                !System.Array.Exists(models, item => !item);
+            if (!useLod)
+            {
+                var legacyModel = StationModel(kind);
+                if (!legacyModel) return null;
+                models = new[] { legacyModel };
+            }
             var root = new GameObject(ItemCatalog.Get(kind).Name);
-            var visual = Instantiate(model, root.transform);
-            foreach (var collider in visual.GetComponentsInChildren<Collider>(true)) collider.enabled = false;
-            var renderers = visual.GetComponentsInChildren<Renderer>();
-            if (renderers.Length == 0) { Destroy(root); return null; }
-            var bounds = renderers[0].bounds;
-            foreach (var renderer in renderers) bounds.Encapsulate(renderer.bounds);
+            var visual = new GameObject("Visual").transform;
+            visual.SetParent(root.transform, false);
+            var lods = new LOD[models.Length];
+            var allRenderers = new System.Collections.Generic.List<Renderer>();
+            for (int i = 0; i < models.Length; i++)
+            {
+                var model = Instantiate(models[i], visual, false);
+                model.name = $"LOD{i}";
+                foreach (var collider in model.GetComponentsInChildren<Collider>(true)) collider.enabled = false;
+                var renderers = model.GetComponentsInChildren<Renderer>(true);
+                if (renderers.Length == 0) { Destroy(root); return null; }
+                allRenderers.AddRange(renderers);
+                lods[i] = new LOD(useLod ? StationLodThresholds[i] : .01f, renderers);
+            }
+            var bounds = allRenderers[0].bounds;
+            foreach (var renderer in allRenderers) bounds.Encapsulate(renderer.bounds);
             float size = Mathf.Max(bounds.size.x, bounds.size.y, bounds.size.z);
             if (size < .001f) { Destroy(root); return null; }
-            visual.transform.localScale *= 1.3f / size;
-            bounds = renderers[0].bounds;
-            foreach (var renderer in renderers) bounds.Encapsulate(renderer.bounds);
-            visual.transform.position -= new Vector3(bounds.center.x, bounds.min.y, bounds.center.z);
+            float scale = 1.3f / size;
+            visual.localScale = Vector3.one * scale;
+            visual.localPosition = -new Vector3(bounds.center.x, bounds.min.y, bounds.center.z) * scale;
+            if (useLod)
+            {
+                var group = root.AddComponent<LODGroup>();
+                group.SetLODs(lods);
+                group.RecalculateBounds();
+            }
             return root;
         }
+#if UNITY_EDITOR
+        internal void CheckStationLodVisuals()
+        {
+            foreach (var kind in new[] { ResourceKind.ResearchTable, ResourceKind.WeaponForge })
+            {
+                var visual = CreateStationVisual(kind);
+                if (!visual) throw new System.InvalidOperationException("Не создан визуал станции с LOD: " + kind);
+                try
+                {
+                    var group = visual.GetComponent<LODGroup>();
+                    var lods = group ? group.GetLODs() : null;
+                    if (lods == null || lods.Length != StationLodThresholds.Length)
+                        throw new System.InvalidOperationException("Станция не использует все уровни LOD: " + kind);
+                    for (int i = 0; i < lods.Length; i++)
+                        if (lods[i].renderers == null || lods[i].renderers.Length == 0 ||
+                            Mathf.Abs(lods[i].screenRelativeTransitionHeight - StationLodThresholds[i]) > .0001f)
+                            throw new System.InvalidOperationException("Некорректный переход LOD станции: " + kind);
+                }
+                finally { DestroyImmediate(visual); }
+            }
+        }
+#endif
         private void ClearStationGhost()
         {
             if (stationGhost) { stationGhost.SetActive(false); Destroy(stationGhost); }

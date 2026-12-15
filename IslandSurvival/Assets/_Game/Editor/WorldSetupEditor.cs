@@ -25,6 +25,7 @@ namespace IslandSurvival.Editor
 
         internal static void Generate(int seed)
         {
+            CheckStationLodAssets();
             if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
             if (!AssetDatabase.IsValidFolder(Root))
                 AssetDatabase.CreateFolder("Assets/_Game", "Generated");
@@ -101,6 +102,15 @@ namespace IslandSurvival.Editor
             camera.transform.localPosition = new Vector3(0, 1.65f, 0);
             player.AddComponent<PlayerController>();
             player.AddComponent<MobileControls>();
+            var inventory = player.AddComponent<PlayerInventory>();
+            var serializedInventory = new SerializedObject(inventory);
+            SetLodModels(serializedInventory, "researchTableLodModels", "research_table");
+            SetLodModels(serializedInventory, "weaponForgeLodModels", "weapon_forge");
+            serializedInventory.FindProperty("researchTableModel").objectReferenceValue =
+                AssetDatabase.LoadAssetAtPath<GameObject>("Assets/_Game/Models/Stations/research_table_lod0.glb");
+            serializedInventory.FindProperty("weaponForgeModel").objectReferenceValue =
+                AssetDatabase.LoadAssetAtPath<GameObject>("Assets/_Game/Models/Stations/weapon_forge_lod0.glb");
+            serializedInventory.ApplyModifiedPropertiesWithoutUndo();
             var toolView = player.AddComponent<ToolView>();
             var serializedTools = new SerializedObject(toolView);
             serializedTools.FindProperty("axeModel").objectReferenceValue =
@@ -119,6 +129,32 @@ namespace IslandSurvival.Editor
             EditorSceneManager.SaveScene(scene, path);
             Selection.activeGameObject = terrain.gameObject;
             Debug.Log("Island generated: " + path);
+        }
+
+        private static void SetLodModels(SerializedObject target, string propertyName, string prefix)
+        {
+            var models = target.FindProperty(propertyName);
+            models.arraySize = 3;
+            for (int i = 0; i < models.arraySize; i++)
+            {
+                var model = AssetDatabase.LoadAssetAtPath<GameObject>(
+                    $"Assets/_Game/Models/Stations/{prefix}_lod{i}.glb");
+                if (!model || model.GetComponentInChildren<Renderer>(true) == null)
+                    throw new System.InvalidOperationException($"Не найдена модель станции {prefix}, LOD{i}");
+                models.GetArrayElementAtIndex(i).objectReferenceValue = model;
+            }
+        }
+
+        internal static void CheckStationLodAssets()
+        {
+            foreach (string prefix in new[] { "research_table", "weapon_forge" })
+                for (int i = 0; i < 3; i++)
+                {
+                    var model = AssetDatabase.LoadAssetAtPath<GameObject>(
+                        $"Assets/_Game/Models/Stations/{prefix}_lod{i}.glb");
+                    if (!model || model.GetComponentInChildren<Renderer>(true) == null)
+                        throw new System.InvalidOperationException($"Некорректная модель станции {prefix}, LOD{i}");
+                }
         }
     }
 
