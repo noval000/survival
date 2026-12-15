@@ -1,10 +1,42 @@
 using UnityEngine;
+using System.Collections.Generic;
 
 namespace IslandSurvival.Player
 {
     internal static class BuildingMaterials
     {
+        private struct TextureKey
+        {
+            public readonly int tier;
+            public readonly Color tint;
+            public TextureKey(int tier, Color tint) { this.tier = tier; this.tint = tint; }
+            public bool Equals(TextureKey other) => tier == other.tier && tint.Equals(other.tint);
+            public override bool Equals(object obj) => obj is TextureKey other && Equals(other);
+            public override int GetHashCode() => (tier * 397) ^ tint.GetHashCode();
+        }
+        private sealed class TextureSet { public Texture2D albedo; public Texture2D normal; }
+        // A bounded set of tier/tint combinations is shared across HouseBuilder instances
+        // and scene reloads instead of allocating two 256x256 textures per player.
+        private static readonly Dictionary<TextureKey, TextureSet> textureCache = new Dictionary<TextureKey, TextureSet>();
+
         public static void Apply(Material material,int tier)
+        {
+            if (!material) return;
+            var key = new TextureKey(tier, material.color);
+            if (!textureCache.TryGetValue(key, out var textures))
+            {
+                textures = CreateTextures(material.color, tier);
+                textureCache.Add(key, textures);
+            }
+            material.color=Color.white;
+            material.SetTexture("_BaseMap",textures.albedo);
+            material.SetTexture("_BumpMap",textures.normal);
+            material.EnableKeyword("_NORMALMAP");
+            material.SetFloat("_Metallic",tier==3?.65f:0);
+            material.SetFloat("_Smoothness",tier==3?.38f:.16f);
+        }
+
+        private static TextureSet CreateTextures(Color tint,int tier)
         {
             const int size=256;
             var albedo=new Texture2D(size,size,TextureFormat.RGBA32,true);
@@ -20,7 +52,6 @@ namespace IslandSurvival.Player
                 return Mathf.Lerp(Mathf.Lerp(Mathf.PerlinNoise(u*scale+13,v*scale+7),Mathf.PerlinNoise((u-1)*scale+13,v*scale+7),u),
                     Mathf.Lerp(Mathf.PerlinNoise(u*scale+13,(v-1)*scale+7),Mathf.PerlinNoise((u-1)*scale+13,(v-1)*scale+7),u),v);
             }
-            Color tint=material.color;
             for(int y=0;y<size;y++)for(int x=0;x<size;x++)
             {
                 float coarse=Noise(x,y,8),fine=Noise(x,y,64);
@@ -42,12 +73,20 @@ namespace IslandSurvival.Player
             }
             albedo.SetPixels(colors);albedo.Apply(true,true);
             normal.SetPixels(normals);normal.Apply(true,true);
-            material.color=Color.white;
-            material.SetTexture("_BaseMap",albedo);
-            material.SetTexture("_BumpMap",normal);
-            material.EnableKeyword("_NORMALMAP");
-            material.SetFloat("_Metallic",tier==3?.65f:0);
-            material.SetFloat("_Smoothness",tier==3?.38f:.16f);
+            return new TextureSet { albedo=albedo, normal=normal };
         }
+
+#if UNITY_EDITOR
+        internal static int CacheEntryCountForCheck => textureCache.Count;
+        internal static bool SameTextureKeyForCheck(int firstTier, Color firstTint, int secondTier, Color secondTint) =>
+            new TextureKey(firstTier, firstTint).Equals(new TextureKey(secondTier, secondTint));
+        internal static void CheckTextureCacheKeys()
+        {
+            var tint = new Color(.48f,.29f,.13f);
+            if (!SameTextureKeyForCheck(1,tint,1,tint) || SameTextureKeyForCheck(1,tint,2,tint) ||
+                SameTextureKeyForCheck(1,tint,1,new Color(.27f,.15f,.07f)))
+                throw new System.InvalidOperationException("Некорректный ключ кэша текстур построек");
+        }
+#endif
     }
 }
