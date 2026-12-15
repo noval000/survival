@@ -353,10 +353,9 @@ namespace IslandSurvival.Player
             if(sequence==0||sequence<=lastCombatReceipt)return;
             var vitals=GetComponent<SurvivalVitals>();
             if(!vitals||health>vitals.Health+.01f||!NumericMatches(vitals.Hunger,hunger)||!NumericMatches(vitals.Thirst,thirst)||!NumericMatches(vitals.Stamina,stamina))return;
-            vitals.Restore(health,hunger,thirst,stamina);
-            lastCombatReceipt=sequence;
             var inventory=GetComponent<PlayerInventory>();
-            if(inventory)inventory.SaveForExit();
+            if(!inventory||!inventory.TryApplyCombatVitals(health,hunger,thirst,stamina))return;
+            lastCombatReceipt=sequence;
         }
         private static bool NumericMatches(float a,float b)=>Mathf.Abs(a-b)<.01f;
         private static bool FiniteVital(float value)=>!float.IsNaN(value)&&!float.IsInfinity(value)&&value>=0&&value<=100;
@@ -2588,6 +2587,7 @@ namespace IslandSurvival.Player
 
         internal static void CheckStationSync(GameObject root, PlayerInventory inventory)
         {
+            CheckCombatReceiptValidation();
             var client = root.AddComponent<SandboxNetwork>();
             try
             {
@@ -2658,6 +2658,7 @@ namespace IslandSurvival.Player
                 inventory.CheckStationSave();
                 inventory.CheckClaimUpkeepSave();
                 inventory.CheckFurnaceSave();
+                inventory.CheckCombatVitalsSave();
                 inventory.CheckStorageSave();
                 inventory.CheckBoxTransfer();
                 string duplicate = "{\"stations\":[" + records[0] + "," + records[0] + "]}";

@@ -1684,7 +1684,32 @@ namespace IslandSurvival.Player
         }
 #if UNITY_EDITOR
         internal System.Func<bool> deathSaveOverride;
+        internal System.Func<bool> combatVitalsSaveOverride;
         internal System.Action<Vector3,ResourceKind,int,int> deathDropOverride;
+        internal void CheckCombatVitalsSave()
+        {
+            var vitals = GetComponent<SurvivalVitals>();
+            if (!vitals) throw new System.InvalidOperationException("Нет виталов для проверки квитанции");
+            float health = vitals.Health, hunger = vitals.Hunger, thirst = vitals.Thirst, stamina = vitals.Stamina;
+            float damagedHealth = Mathf.Max(0, health - 10);
+            bool ready = saveReady;
+            try
+            {
+                saveReady = true;
+                combatVitalsSaveOverride = () => false;
+                if (TryApplyCombatVitals(damagedHealth, hunger, thirst, stamina) || vitals.Health != health)
+                    throw new System.InvalidOperationException("Отказ записи применил боевую квитанцию");
+                combatVitalsSaveOverride = () => true;
+                if (!TryApplyCombatVitals(damagedHealth, hunger, thirst, stamina) || vitals.Health != damagedHealth)
+                    throw new System.InvalidOperationException("Успешная запись не применила боевую квитанцию");
+            }
+            finally
+            {
+                combatVitalsSaveOverride = null;
+                vitals.Restore(health, hunger, thirst, stamina);
+                saveReady = ready;
+            }
+        }
         internal void CheckDeathDropSave()
         {
             var oldKinds=(ResourceKind[])kinds.Clone();var oldCounts=(int[])counts.Clone();var oldWear=(int[])durability.Clone();

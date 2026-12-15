@@ -16,6 +16,14 @@ public static class PickupTransactionChecks
         SandboxNetwork.CheckClockSync();
         SandboxNetwork.CheckMeleeValidation();
         SandboxNetwork.CheckCombatReceiptValidation();
+        var combatVitalsRoot = new GameObject("Проверка сохранения боевой квитанции");
+        try
+        {
+            var inventory = combatVitalsRoot.AddComponent<PlayerInventory>();
+            combatVitalsRoot.AddComponent<SurvivalVitals>();
+            inventory.CheckCombatVitalsSave();
+        }
+        finally { Object.DestroyImmediate(combatVitalsRoot); }
         MobileControls.CheckMobileInputValidation();
         PlayerInventory.CheckProfileWorldValidation();
         PlayerInventory.CheckStoredSlotValidation();

@@ -1047,6 +1047,27 @@ namespace IslandSurvival.Player
         }
 
         public void SaveForExit()=>SaveNow();
+        internal bool TryApplyCombatVitals(float health, float hunger, float thirst, float stamina)
+        {
+            var vitals = GetComponent<SurvivalVitals>();
+            if (!vitals || !saveReady || !FiniteCombatVital(health) || !FiniteCombatVital(hunger) ||
+                !FiniteCombatVital(thirst) || !FiniteCombatVital(stamina) || health > vitals.Health + .01f ||
+                Mathf.Abs(hunger - vitals.Hunger) >= .01f || Mathf.Abs(thirst - vitals.Thirst) >= .01f ||
+                Mathf.Abs(stamina - vitals.Stamina) >= .01f) return false;
+
+            float oldHealth = vitals.Health, oldHunger = vitals.Hunger, oldThirst = vitals.Thirst, oldStamina = vitals.Stamina;
+            vitals.Restore(health, hunger, thirst, stamina);
+#if UNITY_EDITOR
+            bool saved = combatVitalsSaveOverride != null ? combatVitalsSaveOverride() : SaveNow();
+#else
+            bool saved = SaveNow();
+#endif
+            if (saved) return true;
+            vitals.Restore(oldHealth, oldHunger, oldThirst, oldStamina);
+            return false;
+        }
+        private static bool FiniteCombatVital(float value) =>
+            !float.IsNaN(value) && !float.IsInfinity(value) && value >= 0 && value <= 100;
         private List<PickupTransaction> pickups = new();
 
         internal PickupTransaction FindPickup(string endpoint)
