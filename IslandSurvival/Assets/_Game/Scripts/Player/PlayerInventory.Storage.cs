@@ -1498,6 +1498,26 @@ namespace IslandSurvival.Player
                     !SplitInventoryStack(3, 4, () => true) || counts[3] != 2 || counts[4] != 2 ||
                     kinds[3] != ResourceKind.Stone || kinds[4] != ResourceKind.Stone)
                     throw new InvalidOperationException("Ошибка отката и повтора разделения стопки");
+
+                // Verify partial merge rollback/retry and that swapping tools carries wear.
+                Array.Clear(counts, 0, Capacity);
+                kinds[5] = ResourceKind.Wood; counts[5] = Limit(ResourceKind.Wood) - 2;
+                kinds[6] = ResourceKind.Wood; counts[6] = 5;
+                if (MoveInventorySlots(6, 5, () => false) || counts[5] != Limit(ResourceKind.Wood) - 2 ||
+                    counts[6] != 5 || kinds[5] != ResourceKind.Wood || kinds[6] != ResourceKind.Wood ||
+                    !MoveInventorySlots(6, 5, () => true) || counts[5] != Limit(ResourceKind.Wood) ||
+                    counts[6] != 3 || kinds[6] != ResourceKind.Wood)
+                    throw new InvalidOperationException("Ошибка отката или остатка при объединении стопок");
+
+                Array.Clear(counts, 0, Capacity);
+                kinds[7] = ResourceKind.StoneAxe; counts[7] = 1; durability[7] = 17;
+                kinds[8] = ResourceKind.StonePickaxe; counts[8] = 1; durability[8] = 9;
+                if (MoveInventorySlots(7, 8, () => false) || kinds[7] != ResourceKind.StoneAxe ||
+                    durability[7] != 17 || kinds[8] != ResourceKind.StonePickaxe || durability[8] != 9 ||
+                    !MoveInventorySlots(7, 8, () => true) || kinds[7] != ResourceKind.StonePickaxe ||
+                    durability[7] != 9 || kinds[8] != ResourceKind.StoneAxe || durability[8] != 17)
+                    throw new InvalidOperationException("Ошибка переноса прочности инструментов при обмене");
+
                 var box = new StorageData();
                 box.kinds[0] = ResourceKind.Wood;
                 box.counts[0] = 3;
