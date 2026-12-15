@@ -30,6 +30,9 @@ public static class PickupTransactionChecks
         var buildingRoot = new GameObject("Проверка расхода строительства");
         try { buildingRoot.AddComponent<PlayerInventory>().CheckBuildingInventorySave(); }
         finally { Object.DestroyImmediate(buildingRoot); }
+        var claimRoot = new GameObject("Проверка сохранения сердца дома");
+        try { claimRoot.AddComponent<PlayerInventory>().CheckClaimDamageSave(); }
+        finally { Object.DestroyImmediate(claimRoot); }
         PlayerInventory.CheckPickupRecovery();
         PlayerInventory.CheckLocalHostRecovery();
         DropPersistence.CheckLocalHostCounts();

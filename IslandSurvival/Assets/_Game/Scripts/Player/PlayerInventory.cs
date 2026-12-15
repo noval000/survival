@@ -24,6 +24,76 @@ namespace IslandSurvival.Player
         internal System.Func<bool> craftSaveOverride;
         internal System.Func<bool> buildingSaveOverride;
         internal System.Func<bool> researchSaveOverride;
+        internal System.Func<StationRecord[], bool> claimSaveOverride;
+        private bool SaveClaimState(GameObject removed = null)
+        {
+            var snapshot = removed ? CaptureStationsWithout(removed) : CaptureStations();
+            if (claimSaveOverride != null) return claimSaveOverride(snapshot);
+            return removed ? SaveNow(null, snapshot) : SaveNow();
+        }
+        internal void CheckClaimDamageSave()
+        {
+            var oldCores = new List<GameObject>(claimCores);
+            var oldHealth = new Dictionary<GameObject, int>(claimHealth);
+            var oldAccess = new Dictionary<GameObject, ClaimAccess>(claimAccess);
+            var oldStocks = new Dictionary<GameObject, ClaimStock>(claimStocks);
+            var oldContainers = new Dictionary<GameObject, StorageData>(claimContainers);
+            var oldLocks = new Dictionary<GameObject, LockData>(locks);
+            bool ready = saveReady;
+            int mode = SandboxNetwork.RequestedMode;
+            var core = new GameObject("Проверка сердца дома");
+            var box = core.AddComponent<BoxCollider>();
+            box.center = Vector3.up * .15f; box.size = ClaimSize;
+            GameObject cameraObject = null;
+            try
+            {
+                SandboxNetwork.RequestedMode = 0;
+                saveReady = true;
+                cameraObject = new GameObject("Камера проверки");
+                cameraObject.transform.SetParent(transform, false);
+                cameraObject.transform.position = core.transform.position + Vector3.up * .15f + Vector3.back;
+                cameraObject.transform.rotation = Quaternion.identity;
+                cameraObject.AddComponent<Camera>();
+                RegisterClaim(core, "test-owner"); claimHealth[core] = 12;
+                var storage = claimContainers[core];
+                storage.kinds[0] = ResourceKind.Wood; storage.counts[0] = 3;
+                claimSaveOverride = snapshot => false;
+                if (TryDamageClaim(ResourceKind.StoneAxe) || claimHealth[core] != 12 || storage.counts[0] != 3 || !claimCores.Contains(core))
+                    throw new System.InvalidOperationException("Отказ записи разрушения сердца изменил мир или содержимое");
+                claimSaveOverride = snapshot => CheckStationRemovalSnapshot(snapshot, core);
+                if (!TryDamageClaim(ResourceKind.StoneAxe) || claimCores.Contains(core) || core.activeSelf || storage.counts[0] != 0)
+                    throw new System.InvalidOperationException("Повтор разрушения сердца не зафиксировал демонтаж");
+                if (CaptureStationsWithout(core).Length != 0)
+                    throw new System.InvalidOperationException("Снимок после демонтажа содержит сердце");
+
+                var damaged = new GameObject("Проверка износа сердца");
+                var damagedCollider = damaged.AddComponent<BoxCollider>();
+                damagedCollider.center = Vector3.up * .15f; damagedCollider.size = ClaimSize;
+                damaged.transform.position = Vector3.right * 2;
+                cameraObject.transform.position = damaged.transform.position + Vector3.up * .15f + Vector3.back;
+                RegisterClaim(damaged, "test-owner"); claimHealth[damaged] = 250;
+                claimSaveOverride = snapshot => false;
+                if (TryDamageClaim(ResourceKind.StoneAxe) || claimHealth[damaged] != 250)
+                    throw new System.InvalidOperationException("Отказ записи износа сердца изменил здоровье");
+                claimSaveOverride = snapshot => snapshot.Length == 1 && snapshot[0].claimHp == 238;
+                if (!TryDamageClaim(ResourceKind.StoneAxe) || claimHealth[damaged] != 238)
+                    throw new System.InvalidOperationException("Повтор износа сердца не сохранился");
+            }
+            finally
+            {
+                claimSaveOverride = null;
+                foreach (var root in claimCores) if (root && !oldCores.Contains(root)) DestroyImmediate(root);
+                if (core && !oldCores.Contains(core)) DestroyImmediate(core);
+                if (cameraObject) DestroyImmediate(cameraObject);
+                claimCores.Clear(); claimCores.AddRange(oldCores);
+                claimHealth.Clear(); foreach (var pair in oldHealth) claimHealth.Add(pair.Key, pair.Value);
+                claimAccess.Clear(); foreach (var pair in oldAccess) claimAccess.Add(pair.Key, pair.Value);
+                claimStocks.Clear(); foreach (var pair in oldStocks) claimStocks.Add(pair.Key, pair.Value);
+                claimContainers.Clear(); foreach (var pair in oldContainers) claimContainers.Add(pair.Key, pair.Value);
+                locks.Clear(); foreach (var pair in oldLocks) locks.Add(pair.Key, pair.Value);
+                saveReady = ready; SandboxNetwork.RequestedMode = mode;
+            }
+        }
         private bool PersistBuildingInventory()
         {
             if (buildingSaveOverride != null) return buildingSaveOverride();
@@ -551,6 +621,12 @@ namespace IslandSurvival.Player
         }
         public bool TryDamageClaim(ResourceKind? tool)
         {
+            if (SandboxNetwork.RequestedMode == 2) return false;
+            if (SandboxNetwork.RequestedMode == 1)
+            {
+                var network = GetComponent<SandboxNetwork>();
+                if (!network || !network.IsAdmittedHost) return false;
+            }
             var core = FindClaimTarget();
             if (!core || !tool.HasValue) return false;
             int damage;
@@ -561,9 +637,56 @@ namespace IslandSurvival.Player
                 case ResourceKind.WoodenSpear: damage = 4; break;
                 default: return false;
             }
-            claimHealth[core] = Mathf.Max(0, claimHealth[core] - damage);
-            if (claimHealth[core] == 0) RemoveClaim(core);
-            SaveNow();
+            int previousHealth = claimHealth[core];
+            var oldAccess = claimAccess[core];
+            var oldStock = claimStocks[core];
+            var oldLock = GetLock(core);
+            claimContainers.TryGetValue(core, out var contents);
+            var drops = new List<(Vector3 position, ResourceKind kind, int count, int durability)>();
+            if (previousHealth <= damage && contents != null)
+            {
+                for (int i = 0; i < contents.counts.Length; i++)
+                    if (contents.counts[i] > 0)
+                        drops.Add((core.transform.position + Vector3.up * .5f +
+                            new Vector3(Mathf.Cos(i * 2.399963f), 0, Mathf.Sin(i * 2.399963f)) * (.35f + .035f * i),
+                            contents.kinds[i], contents.counts[i], contents.durability[i]));
+            }
+            bool destroyed = previousHealth <= damage;
+            if (destroyed)
+            {
+                if (contents != null) System.Array.Clear(contents.counts, 0, contents.counts.Length);
+                claimCores.Remove(core); claimHealth.Remove(core); ForgetLock(core); claimAccess.Remove(core);
+                claimStocks.Remove(core); claimContainers.Remove(core);
+            }
+            else claimHealth[core] = previousHealth - damage;
+            bool saved = SaveClaimState(destroyed ? core : null);
+            if (!saved)
+            {
+                if (destroyed)
+                {
+                    claimCores.Add(core); claimHealth[core] = previousHealth;
+                    claimAccess[core] = oldAccess; claimStocks[core] = oldStock;
+                    if (contents != null) claimContainers[core] = contents;
+                    if (oldLock != null) locks[core] = oldLock;
+                    if (contents != null)
+                        for (int i = 0; i < drops.Count; i++)
+                        {
+                            var slot = System.Array.FindIndex(contents.counts, count => count == 0);
+                            if (slot < 0) break;
+                            contents.kinds[slot] = drops[i].kind; contents.counts[slot] = drops[i].count;
+                            contents.durability[slot] = drops[i].durability;
+                        }
+                }
+                else claimHealth[core] = previousHealth;
+            }
+            if (!saved) return false;
+            if (destroyed)
+            {
+                if (activeStorage == core) { activeStorage = null; if (expanded) Toggle(); }
+                core.SetActive(false);
+                if (Application.isPlaying) Destroy(core); else DestroyImmediate(core);
+                foreach (var drop in drops) SpawnInventoryDrop(drop.position, drop.kind, drop.count, drop.durability);
+            }
             return true;
         }
         private void RemoveClaim(GameObject core)

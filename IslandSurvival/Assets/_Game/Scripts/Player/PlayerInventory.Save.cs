@@ -480,6 +480,28 @@ namespace IslandSurvival.Player
             CaptureStations(researchStations, forgeStations, furnaceStates, claimCores,
                 claimHealth, claimAccess, claimStocks, claimContainers, storages, GetLock);
 
+        private StationRecord[] CaptureStationsWithout(GameObject removed) =>
+            CaptureStations(researchStations, forgeStations, furnaceStates,
+                claimCores.FindAll(core => core && core != removed),
+                Filter(claimHealth, removed), Filter(claimAccess, removed), Filter(claimStocks, removed),
+                Filter(claimContainers, removed), storages, root => root == removed ? null : GetLock(root));
+
+#if UNITY_EDITOR
+        internal static bool CheckStationRemovalSnapshot(StationRecord[] records, GameObject removed)
+        {
+            if (records == null || removed == null) return false;
+            string removedKey = StationKey(new StationRecord { kind = ResourceKind.ClaimCore, position = removed.transform.position });
+            return System.Array.FindIndex(records, record => record != null && StationKey(record) == removedKey) < 0;
+        }
+#endif
+
+        private static Dictionary<GameObject, T> Filter<T>(Dictionary<GameObject, T> source, GameObject removed)
+        {
+            var result = new Dictionary<GameObject, T>(source);
+            result.Remove(removed);
+            return result;
+        }
+
         private static StationRecord[] CaptureStations(
             List<GameObject> researchStations, List<GameObject> forgeStations,
             Dictionary<GameObject, FurnaceState> furnaceStates, List<GameObject> claimCores,

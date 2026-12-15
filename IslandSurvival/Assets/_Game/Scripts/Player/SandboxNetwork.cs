@@ -33,6 +33,7 @@ namespace IslandSurvival.Player
     public sealed partial class SandboxNetwork : MonoBehaviour
     {
         private NetworkManager net;
+        internal bool IsAdmittedHost => net && net.IsServer && InitialSyncReady && CanProcessHostMessages;
         public static int RequestedMode { get; set; }
         public static string RequestedAddress { get; set; } = "192.168.0.121";
         private string address;
