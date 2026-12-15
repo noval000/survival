@@ -46,8 +46,13 @@ namespace IslandSurvival.Player
                     yield return req.SendWebRequest();
                     if(req.result==UnityWebRequest.Result.Success)
                     {
-                        try{var s=JsonUtility.FromJson<Snapshot>(req.downloadHandler.text);
-                            if(s!=null&&s.revision>0&&s.payload!=null&&s.payload.scene==gameObject.scene.name&&s.payload.nodes!=null){state=s.payload;revision=s.revision;remote=true;}
+                        try
+                        {
+                            if(TryReadRemoteSnapshot(req.downloadHandler.text,out var payload,out var remoteRevision))
+                            {
+                                state=payload;revision=remoteRevision;remote=true;
+                            }
+                            else Debug.LogWarning("Некорректное удалённое сохранение ресурсов; будет использована локальная копия");
                         }catch(Exception e){Debug.LogWarning(e.Message);}
                     }
                     else if(req.responseCode==404)remote=true;
@@ -127,6 +132,28 @@ namespace IslandSurvival.Player
                     throw new InvalidDataException("Несовместимый узел ресурсов LAN");
             }
             return state;
+        }
+
+        private bool TryReadRemoteSnapshot(string json,out State state,out long remoteRevision)
+        {
+            state=null;
+            remoteRevision=0;
+            if(string.IsNullOrEmpty(json))return false;
+            Snapshot snapshot;
+            try{snapshot=JsonUtility.FromJson<Snapshot>(json);}
+            catch(ArgumentException){return false;}
+            if(snapshot==null||snapshot.revision<=0||snapshot.payload==null)return false;
+            try
+            {
+                // Use the local save validator here: older server payloads may contain
+                // nodes from a previous generated island, but malformed entries must
+                // never reach RestoreResources.
+                state=ReadResources(JsonUtility.ToJson(snapshot.payload),false);
+                remoteRevision=snapshot.revision;
+                return true;
+            }
+            catch(ArgumentException){state=null;return false;}
+            catch(InvalidDataException){state=null;return false;}
         }
 
 #if UNITY_EDITOR
@@ -228,6 +255,26 @@ namespace IslandSurvival.Player
             RejectLocal(new State { scene = gameObject.scene.name, nodes = new List<Entry> { entry, entry } });
             RejectLocal(new State { scene = gameObject.scene.name, nodes = new List<Entry> { new Entry { id = "test", remaining = -1 } } });
             RejectLocal(new State { scene = gameObject.scene.name, nodes = new List<Entry> { new Entry { id = "test", remaining = 0, respawnAt = -1 } } });
+
+            foreach(string json in new[]
+            {
+                "", "{}", "{\"revision\":0,\"payload\":{}}",
+                JsonUtility.ToJson(new Snapshot { revision=1, payload=new State { scene=gameObject.scene.name, nodes=new List<Entry> { entry, entry } } }),
+                JsonUtility.ToJson(new Snapshot { revision=1, payload=new State { scene=gameObject.scene.name, nodes=new List<Entry> { new Entry { id="test", remaining=-1 } } } }),
+                JsonUtility.ToJson(new Snapshot { revision=1, payload=new State { scene=gameObject.scene.name+"-other", nodes=new List<Entry>() } })
+            })
+            {
+                if(TryReadRemoteSnapshot(json,out _,out _))
+                    throw new InvalidOperationException("Принят повреждённый удалённый профиль ресурсов");
+            }
+            string validRemote=JsonUtility.ToJson(new Snapshot { revision=4, payload=new State
+            {
+                scene=gameObject.scene.name,
+                nodes=new List<Entry> { new Entry { id="removed-node", remaining=2 } }
+            }});
+            if(!TryReadRemoteSnapshot(validRemote,out var remoteState,out var remoteRevision)||
+                remoteRevision!=4||remoteState.nodes.Count!=1||remoteState.nodes[0].id!="removed-node")
+                throw new InvalidOperationException("Удалённый legacy-снимок ресурсов не принят");
 
             // Legacy local saves may retain nodes from a previous generated island.
             var legacy = ReadResources(JsonUtility.ToJson(new State
