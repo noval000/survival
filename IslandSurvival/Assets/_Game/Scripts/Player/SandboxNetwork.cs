@@ -172,6 +172,8 @@ namespace IslandSurvival.Player
         private readonly Dictionary<ulong,Vector3> peerPositions=new();
         private readonly Dictionary<ulong,Quaternion> peerRotations=new();
         private readonly Dictionary<ulong,float> peerHealth=new();
+        private readonly Dictionary<ulong,ulong> nextCombatReceipt=new();
+        private ulong lastCombatReceipt;
         private readonly Dictionary<ulong, ulong> doorDestroySequences = new();
         private readonly Dictionary<ulong, string> doorDestroyKeys = new();
         private readonly Dictionary<ulong, MessageBudget> doorDestroyBudgets = new();
@@ -213,7 +215,7 @@ namespace IslandSurvival.Player
             doorDestroyBudgets.Remove(id);
             pickupBudgets.Remove(id);
             initialSyncDeadlines.Remove(id);
-            peers.Remove(id);peerPositions.Remove(id);peerRotations.Remove(id);peerHealth.Remove(id);nextMelee.Remove(id);
+            peers.Remove(id);peerPositions.Remove(id);peerRotations.Remove(id);peerHealth.Remove(id);nextMelee.Remove(id);nextCombatReceipt.Remove(id);
         }
         private void PeerDisconnected(ulong id)
         {
@@ -326,9 +328,6 @@ namespace IslandSurvival.Player
             if(target==net.LocalClientId)ApplyRaidDamage(damage);
             else
             {
-                using var writer=new FastBufferWriter(16,Allocator.Temp);
-                writer.WriteValueSafe(damage);
-                net.CustomMessagingManager.SendNamedMessage("sandbox.raidDamage",target,writer,NetworkDelivery.ReliableSequenced);
                 SendVitalsState(target,damage);
             }
         }
@@ -337,23 +336,25 @@ namespace IslandSurvival.Player
             if(!net.IsServer || !net.ConnectedClients.ContainsKey(target))return;
             var vitals=GetComponent<SurvivalVitals>();
             if(!vitals)return;
-            using var writer=new FastBufferWriter(24,Allocator.Temp);
-            writer.WriteValueSafe(damage);writer.WriteValueSafe(vitals.Health);writer.WriteValueSafe(vitals.Hunger);
+            if(!nextCombatReceipt.TryGetValue(target,out ulong sequence))sequence=0;
+            if(sequence==ulong.MaxValue)return;
+            sequence++;nextCombatReceipt[target]=sequence;
+            using var writer=new FastBufferWriter(32,Allocator.Temp);
+            writer.WriteValueSafe(sequence);writer.WriteValueSafe(vitals.Health);writer.WriteValueSafe(vitals.Hunger);
             writer.WriteValueSafe(vitals.Thirst);writer.WriteValueSafe(vitals.Stamina);
             net.CustomMessagingManager.SendNamedMessage("sandbox.vitals1",target,writer,NetworkDelivery.ReliableSequenced);
         }
         private void ReceiveVitalsState(ulong sender,FastBufferReader reader)
         {
-            if(!IsWorldSnapshotSender(sender)||reader.Length-reader.Position!=sizeof(float)*5)return;
-            reader.ReadValueSafe(out float damage);reader.ReadValueSafe(out float health);reader.ReadValueSafe(out float hunger);
+            if(!IsWorldSnapshotSender(sender)||reader.Length-reader.Position!=sizeof(ulong)+sizeof(float)*4)return;
+            reader.ReadValueSafe(out ulong sequence);reader.ReadValueSafe(out float health);reader.ReadValueSafe(out float hunger);
             reader.ReadValueSafe(out float thirst);reader.ReadValueSafe(out float stamina);
-            if(float.IsNaN(damage)||float.IsInfinity(damage)||damage<=0||damage>100||!FiniteVital(health)||!FiniteVital(hunger)||!FiniteVital(thirst)||!FiniteVital(stamina))return;
+            if(!FiniteVital(health)||!FiniteVital(hunger)||!FiniteVital(thirst)||!FiniteVital(stamina))return;
+            if(sequence==0||sequence<=lastCombatReceipt)return;
             var vitals=GetComponent<SurvivalVitals>();
-            if(vitals)
-            {
-                if(Mathf.Abs(vitals.Health-health)>damage+.01f||!NumericMatches(vitals.Hunger,hunger)||!NumericMatches(vitals.Thirst,thirst)||!NumericMatches(vitals.Stamina,stamina))return;
-                vitals.Restore(health,hunger,thirst,stamina);
-            }
+            if(!vitals||health>vitals.Health+.01f||!NumericMatches(vitals.Hunger,hunger)||!NumericMatches(vitals.Thirst,thirst)||!NumericMatches(vitals.Stamina,stamina))return;
+            vitals.Restore(health,hunger,thirst,stamina);
+            lastCombatReceipt=sequence;
             var inventory=GetComponent<PlayerInventory>();
             if(inventory)inventory.SaveForExit();
         }
@@ -365,10 +366,23 @@ namespace IslandSurvival.Player
             var vitals=GetComponent<SurvivalVitals>();
             if(vitals)vitals.Damage(damage,true);
         }
+#if UNITY_EDITOR
+        internal static bool IsNewCombatReceipt(ulong received,ulong last)=>received!=0&&received>last;
+        internal static bool IsExpectedCombatHealth(float current,float authoritative)=>
+            FiniteVital(current)&&FiniteVital(authoritative)&&authoritative<=current+.01f;
+        internal static void CheckCombatReceiptValidation()
+        {
+            if(!IsNewCombatReceipt(1,0)||IsNewCombatReceipt(1,1)||IsNewCombatReceipt(0,0)||!IsNewCombatReceipt(3,1)||
+                !IsExpectedCombatHealth(100,85)||!IsExpectedCombatHealth(100,65)||!IsExpectedCombatHealth(10,0)||IsExpectedCombatHealth(85,90)||
+                IsExpectedCombatHealth(100,float.NaN))
+                throw new System.InvalidOperationException("Проверка квитанций боевого урона");
+        }
+#endif
         private void ReceiveRaidDamage(ulong sender,FastBufferReader reader)
         {
             if(!IsWorldSnapshotSender(sender)||reader.Length-reader.Position!=sizeof(float))return;
             reader.ReadValueSafe(out float damage);
+            if(net.IsServer)return;
             ApplyRaidDamage(damage);
             var vitals=GetComponent<SurvivalVitals>();
             if(vitals)vitals.GetComponent<PlayerInventory>()?.SaveForExit();
