@@ -20,6 +20,8 @@ namespace IslandSurvival.Player
         {
             pendingPoses.Clear();
             poseBudgets.Clear();
+            pickupOwners.Clear();
+            pickupBudgets.Clear();
             initialSyncDeadlines.Clear();
             departedPeers.Clear();
             worldReady=false;baseline=null;resourceBaseline=null;dropBaseline=null;stationBaseline=null;
@@ -137,12 +139,13 @@ namespace IslandSurvival.Player
             if(peers.TryGetValue(id,out var avatar)&&avatar)Destroy(avatar);
             pendingPoses.Remove(id);
             poseBudgets.Remove(id);
+            pickupOwners.Remove(id);
+            pickupBudgets.Remove(id);
             initialSyncDeadlines.Remove(id);
             peers.Remove(id);peerPositions.Remove(id);peerRotations.Remove(id);peerHealth.Remove(id);nextMelee.Remove(id);
         }
         private void PeerDisconnected(ulong id)
         {
-            pickupOwners.Remove(id);
             RemovePeer(id);
             if(!net)return;
             if(RequestedMode==2&&(id==net.LocalClientId||!net.IsConnectedClient))
@@ -389,15 +392,57 @@ namespace IslandSurvival.Player
             writer.WriteValueSafe(amount);
         }
 
-        private static string ReadPickup(FastBufferReader reader, out ulong sequence, out ResourceKind kind, out int amount)
+        private enum PickupMessage { Request, Grant, Settlement }
+        private struct PickupPacket
         {
-            reader.ReadValueSafe(out sequence);
+            public ulong owner, sequence;
+            public string id;
+            public ResourceKind kind;
+            public int amount, durability;
+        }
+
+        private static bool TryReadPickup(FastBufferReader reader, PickupMessage message, out PickupPacket packet)
+        {
+            packet = default;
+            int size = message == PickupMessage.Settlement ? 20 : message == PickupMessage.Request ? 40 : 44;
+            if (reader.Length - reader.Position != size) return false;
+            reader.ReadValueSafe(out packet.owner);
+            reader.ReadValueSafe(out packet.sequence);
+            if (packet.owner == 0 || packet.sequence == 0 || packet.sequence == ulong.MaxValue) return false;
+            if (message == PickupMessage.Settlement)
+            {
+                reader.ReadValueSafe(out packet.amount);
+                return packet.amount >= 0 && packet.amount <= 1000;
+            }
             reader.ReadValueSafe(out ulong high);
             reader.ReadValueSafe(out ulong low);
             reader.ReadValueSafe(out int value);
-            reader.ReadValueSafe(out amount);
-            kind = (ResourceKind)value;
-            return $"{high:x16}{low:x16}";
+            reader.ReadValueSafe(out packet.amount);
+            if (packet.amount < 0 || packet.amount > 1000 ||
+                !System.Enum.IsDefined(typeof(ResourceKind), value)) return false;
+            if (message == PickupMessage.Grant)
+            {
+                reader.ReadValueSafe(out packet.durability);
+                if (packet.amount == 0 && packet.durability != 0) return false;
+            }
+            else if (packet.amount == 0) return false;
+            packet.kind = (ResourceKind)value;
+            packet.id = $"{high:x16}{low:x16}";
+            return true;
+        }
+
+        // A successful pickup uses two messages. Dropped requests retry through the existing journal.
+        private const int PickupBurst = 8;
+        private const double PickupMessagesPerSecond = 8;
+        private readonly Dictionary<ulong, MessageBudget> pickupBudgets = new();
+
+        private bool TryAcceptPickup(ulong sender, FastBufferReader reader, PickupMessage message,
+            double now, out PickupPacket packet)
+        {
+            packet = default;
+            return SpendToken(pickupBudgets, sender, now, PickupBurst, PickupMessagesPerSecond) &&
+                TryReadPickup(reader, message, out packet) &&
+                (!pickupOwners.TryGetValue(sender, out var bound) || bound == packet.owner);
         }
 
         private void SendPickup(PlayerInventory inventory)
@@ -417,14 +462,15 @@ namespace IslandSurvival.Player
 
         private void ReceivePickup(ulong sender, FastBufferReader reader)
         {
-            if (!net.IsServer || sender == net.LocalClientId || !net.ConnectedClients.ContainsKey(sender) ||
-                reader.Length - reader.Position != 40 || !drops || !drops.Ready) return;
-            reader.ReadValueSafe(out ulong owner);
-            if (owner == 0 || (pickupOwners.TryGetValue(sender, out var bound) && bound != owner)) return;
-            pickupOwners[sender] = owner;
-            string id = ReadPickup(reader, out ulong sequence, out ResourceKind kind, out int capacity);
+            if (!IsWorldChangeSender(sender) || !drops || !drops.Ready ||
+                !TryAcceptPickup(sender, reader, PickupMessage.Request, Time.unscaledTimeAsDouble, out var packet)) return;
             Vector3? position = peerPositions.TryGetValue(sender, out var peer) ? peer : null;
-            var result = drops.CommitGrant(owner, sequence, id, kind, capacity, position);
+            var result = drops.CommitGrant(packet.owner, packet.sequence, packet.id, packet.kind, packet.amount, position);
+            // A failed save can leave the grant in memory and the stack already reduced.
+            var recorded = result ?? drops.GetResult(packet.owner);
+            if (recorded != null && !recorded.Settled &&
+                recorded.Matches(packet.sequence, packet.id, packet.kind, packet.amount))
+                pickupOwners[sender] = packet.owner;
             if (result == null) return;
             if (result.Count > 0) PublishDrops();
             using var writer = new FastBufferWriter(44, Allocator.Temp);
@@ -435,15 +481,12 @@ namespace IslandSurvival.Player
 
         private void ReceivePickupGrant(ulong sender, FastBufferReader reader)
         {
-            if (net.IsServer || sender != NetworkManager.ServerClientId || reader.Length - reader.Position != 44) return;
-            reader.ReadValueSafe(out ulong owner);
-            string id = ReadPickup(reader, out ulong sequence, out ResourceKind kind, out int count);
-            reader.ReadValueSafe(out int durability);
+            if (!IsWorldSnapshotSender(sender) || !TryReadPickup(reader, PickupMessage.Grant, out var packet)) return;
             var inventory = GetComponent<PlayerInventory>();
             if (!inventory || !inventory.SaveReady) return;
             var pickup = inventory.FindPickup(pickupEndpoint);
-            if (pickup == null || pickup.Owner != owner ||
-                !inventory.CommitPickup(pickup, sequence, id, kind, count, durability)) return;
+            if (pickup == null || pickup.Owner != packet.owner ||
+                !inventory.CommitPickup(pickup, packet.sequence, packet.id, packet.kind, packet.amount, packet.durability)) return;
             SendPickup(inventory);
         }
 
@@ -458,28 +501,21 @@ namespace IslandSurvival.Player
 
         private void ReceivePickupReturn(ulong sender, FastBufferReader reader)
         {
-            if (!net.IsServer || sender == net.LocalClientId || !net.ConnectedClients.ContainsKey(sender) ||
-                !drops || !drops.Ready || reader.Length - reader.Position != 20) return;
-            reader.ReadValueSafe(out ulong owner);
-            reader.ReadValueSafe(out ulong sequence);
-            reader.ReadValueSafe(out int amount);
-            if (owner == 0 || (pickupOwners.TryGetValue(sender, out var bound) && bound != owner)) return;
-            pickupOwners[sender] = owner;
-            var result = drops.CommitReturn(owner, sequence, amount);
+            if (!IsWorldChangeSender(sender) || !drops || !drops.Ready ||
+                !TryAcceptPickup(sender, reader, PickupMessage.Settlement, Time.unscaledTimeAsDouble, out var packet)) return;
+            var result = drops.CommitReturn(packet.owner, packet.sequence, packet.amount);
             if (result == null) return;
-            if (amount > 0) PublishDrops();
+            pickupOwners[sender] = packet.owner;
+            if (packet.amount > 0) PublishDrops();
             SendSettlement(sender, result, "sandbox.pickupAck3");
         }
 
         private void ReceivePickupAck(ulong sender, FastBufferReader reader)
         {
-            if (net.IsServer || sender != NetworkManager.ServerClientId || reader.Length - reader.Position != 20) return;
-            reader.ReadValueSafe(out ulong owner);
-            reader.ReadValueSafe(out ulong sequence);
-            reader.ReadValueSafe(out int amount);
+            if (!IsWorldSnapshotSender(sender) || !TryReadPickup(reader, PickupMessage.Settlement, out var packet)) return;
             var inventory = GetComponent<PlayerInventory>();
             if (!inventory || !inventory.SaveReady) return;
-            inventory.CommitPickupAck(pickupEndpoint, owner, sequence, amount);
+            inventory.CommitPickupAck(pickupEndpoint, packet.owner, packet.sequence, packet.amount);
         }
         private void PublishDrops()
         {
@@ -869,6 +905,76 @@ namespace IslandSurvival.Player
         }
 
 #if UNITY_EDITOR
+        private void CheckPickupMessages()
+        {
+            void Check(PickupMessage message, int amount, bool valid, ulong owner = 7, ulong sequence = 1,
+                int kind = 0, int durability = 0, int extra = 0)
+            {
+                using var writer = new FastBufferWriter(48, Allocator.Temp);
+                writer.WriteValueSafe((byte)1);
+                writer.WriteValueSafe(owner);
+                writer.WriteValueSafe(sequence);
+                if (message != PickupMessage.Settlement)
+                {
+                    writer.WriteValueSafe(1UL);
+                    writer.WriteValueSafe(2UL);
+                    writer.WriteValueSafe(kind);
+                }
+                writer.WriteValueSafe(amount);
+                if (message == PickupMessage.Grant) writer.WriteValueSafe(durability);
+                if (extra > 0) writer.WriteValueSafe((byte)0);
+                using var reader = new FastBufferReader(writer, Allocator.Temp);
+                reader.Seek(extra < 0 ? 2 : 1);
+                if (TryReadPickup(reader, message, out var packet) != valid ||
+                    (valid && (reader.Position != reader.Length || packet.owner != owner ||
+                    packet.sequence != sequence || packet.amount != amount || packet.durability != durability ||
+                    (message != PickupMessage.Settlement && ((int)packet.kind != kind ||
+                    packet.id != "00000000000000010000000000000002")))))
+                    throw new System.InvalidOperationException("Ошибка разбора сообщения подбора LAN");
+            }
+
+            foreach (PickupMessage message in System.Enum.GetValues(typeof(PickupMessage)))
+            {
+                Check(message, 1, false, extra: -1);
+                Check(message, 1, false, extra: 1);
+                Check(message, 1, false, owner: 0);
+                Check(message, 1, false, sequence: 0);
+                Check(message, 1, false, sequence: ulong.MaxValue);
+                Check(message, -1, false);
+                Check(message, 0, message != PickupMessage.Request);
+                Check(message, 1000, true);
+                Check(message, 1001, false);
+                if (message != PickupMessage.Settlement) Check(message, 1, false, kind: -1);
+            }
+            Check(PickupMessage.Grant, 0, false, durability: 1);
+            Check(PickupMessage.Grant, 1, true, kind: (int)ResourceKind.Stone, durability: 37);
+
+            var request = new PickupTransaction(7);
+            if (!request.Begin(1, "00000000000000010000000000000002", ResourceKind.Wood, 1))
+                throw new System.InvalidOperationException("Ошибка подготовки подбора LAN");
+            using var buffer = new FastBufferWriter(40, Allocator.Temp);
+            WritePickup(buffer, request, request.Capacity);
+            void Accept(ulong sender, double now, bool expected)
+            {
+                using var reader = new FastBufferReader(buffer, Allocator.Temp);
+                if (TryAcceptPickup(sender, reader, PickupMessage.Request, now, out _) != expected)
+                    throw new System.InvalidOperationException("Ошибка ограничения подбора LAN");
+            }
+            for (int i = 0; i < PickupBurst; i++) Accept(1, 0, true);
+            Accept(1, 0.124, false);
+            Accept(2, 0, true);
+            Accept(1, 0.125, true);
+            pickupOwners[1] = 8;
+            Accept(1, 3, false);
+            RemovePeer(1);
+            if (pickupBudgets.ContainsKey(1) || !pickupBudgets.ContainsKey(2))
+                throw new System.InvalidOperationException("Ошибка очистки лимита подбора LAN");
+            Accept(1, 3, true);
+            ResetClientSync();
+            if (pickupBudgets.Count != 0 || pickupOwners.Count != 0)
+                throw new System.InvalidOperationException("Ошибка сброса подбора LAN");
+        }
+
         private static void CheckWorldMessages()
         {
             void Check(string value, bool valid, uint? length = null, bool trailing = false)
@@ -2014,6 +2120,7 @@ namespace IslandSurvival.Player
             {
                 if (checkNetworkMessages)
                 {
+                    network.CheckPickupMessages();
                     CheckWorldMessages();
                     network.CheckInitialSyncRequests();
                     network.CheckPoseMessages();
@@ -2179,26 +2286,26 @@ namespace IslandSurvival.Player
         // Allow short bursts from transport jitter above the normal 10 Hz send rate.
         private const int PoseBurst = 5;
         private const double PosesPerSecond = 20;
-        private struct PoseBudget
+        private struct MessageBudget
         {
             public double updatedAt;
             public double available;
         }
-        private readonly Dictionary<ulong, PoseBudget> poseBudgets = new();
+        private readonly Dictionary<ulong, MessageBudget> poseBudgets = new();
 
-        private bool SpendPoseToken(ulong sender, double now)
+        private static bool SpendToken(Dictionary<ulong, MessageBudget> budgets, ulong sender, double now, int burst, double rate)
         {
-            if (!poseBudgets.TryGetValue(sender, out var budget))
-                budget = new PoseBudget { updatedAt = now, available = PoseBurst };
+            if (!budgets.TryGetValue(sender, out var budget))
+                budget = new MessageBudget { updatedAt = now, available = burst };
             if (now > budget.updatedAt)
             {
-                budget.available = System.Math.Min(PoseBurst,
-                    budget.available + (now - budget.updatedAt) * PosesPerSecond);
+                budget.available = System.Math.Min(burst,
+                    budget.available + (now - budget.updatedAt) * rate);
                 budget.updatedAt = now;
             }
             if (budget.available < 1) return false;
             budget.available--;
-            poseBudgets[sender] = budget;
+            budgets[sender] = budget;
             return true;
         }
 
@@ -2208,7 +2315,7 @@ namespace IslandSurvival.Player
             // Charge malformed packets too. Clients receive all peers through one server.
             id = default;
             pose = default;
-            if (host && (sender == localId || !SpendPoseToken(sender, now))) return false;
+            if (host && (sender == localId || !SpendToken(poseBudgets, sender, now, PoseBurst, PosesPerSecond))) return false;
             if (!TryReadPose(reader, out id, out pose)) return false;
             if (host) id = sender;
             if (id == localId || (!host && departedPeers.Contains(id))) return false;
