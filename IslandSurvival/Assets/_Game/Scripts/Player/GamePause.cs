@@ -50,6 +50,13 @@ namespace IslandSurvival.Player
             float next=GUILayout.HorizontalSlider(sensitivity,.04f,.35f);if(next!=sensitivity)PlayerPrefs.SetFloat("game.sensitivity",next);
             if(Application.isMobilePlatform)
             {
+                GUILayout.Label("Размер сенсорных кнопок");
+                float controlScale=MobileControls.GetLayoutScale(PlayerPrefs.GetFloat("game.mobileControlScale",1f));
+                float nextScale=Mathf.Clamp(GUILayout.HorizontalSlider(controlScale,.75f,1.4f),.75f,1.4f);
+                if(Mathf.Abs(nextScale-controlScale)>.01f)PlayerPrefs.SetFloat("game.mobileControlScale",nextScale);
+                bool rightHanded=PlayerPrefs.GetInt("game.mobileRightHanded",0)!=0;
+                if(GUILayout.Button(rightHanded?"Раскладка: правша":"Раскладка: левша",GUILayout.Height(h)))
+                    PlayerPrefs.SetInt("game.mobileRightHanded",rightHanded?0:1);
                 bool gyro=PlayerPrefs.GetInt("game.gyro",0)!=0;
                 if(GUILayout.Button(gyro?"Гироскопический обзор: включён":"Гироскопический обзор: выключен",GUILayout.Height(h)))
                     PlayerPrefs.SetInt("game.gyro",gyro?0:1);

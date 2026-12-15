@@ -11,7 +11,9 @@ namespace IslandSurvival.Player
         private PlayerController player;
         private ResourceGatherer gatherer;
         private PlayerInventory inventory;
-        private Rect GatherRect => SafeRect(.86f, .39f);
+        private bool rightHanded => PlayerPrefs.GetInt("game.mobileRightHanded", 0) != 0;
+        private float layoutScale => GetLayoutScale(PlayerPrefs.GetFloat("game.mobileControlScale", 1f));
+        private Rect GatherRect => SafeRect(rightHanded ? .14f : .86f, .39f);
         private int moveId = -1, lookId = -1, sprintId = -1, attackId = -1;
         private Vector2 origin, movement;
         private bool active;
@@ -21,7 +23,7 @@ namespace IslandSurvival.Player
             {
                 var area = SafeArea;
                 return Mathf.Min(Mathf.Min(area.width, area.height) * .115f,
-                    Mathf.Min(area.width * .14f, area.height * .18f));
+                    Mathf.Min(area.width * .14f, area.height * .18f)) * layoutScale;
             }
         }
         private Rect SafeArea => Screen.safeArea.width > 0f && Screen.safeArea.height > 0f
@@ -52,9 +54,15 @@ namespace IslandSurvival.Player
                     new Rect(0f, 0f, 0f, 0f), 100f).width != 0f)
                 throw new System.InvalidOperationException("Проверка адаптации интерфейса к safe area");
         }
-        private Vector2 Home => SafePoint(.15f, .22f);
-        private Rect JumpRect => SafeRect(.86f, .22f);
-        private Rect SprintRect => SafeRect(.74f, .12f);
+        private Vector2 Home => SafePoint(rightHanded ? .85f : .15f, .22f);
+        private Rect JumpRect => SafeRect(rightHanded ? .14f : .86f, .22f);
+        private Rect SprintRect => SafeRect(rightHanded ? .26f : .74f, .12f);
+
+        internal static float GetLayoutScale(float scale) =>
+            float.IsNaN(scale) || float.IsInfinity(scale) ? 1f : Mathf.Clamp(scale, .75f, 1.4f);
+
+        internal static bool IsMovementTouch(Vector2 point, float screenWidth, bool rightHandedLayout) =>
+            screenWidth > 0f && (rightHandedLayout ? point.x >= screenWidth * .55f : point.x < screenWidth * .45f);
 
         // Touch coordinates use a bottom-left origin, matching Screen.safeArea.
         // OnGUI converts the resulting rects back to its top-left origin in Draw.
@@ -156,6 +164,13 @@ namespace IslandSurvival.Player
                 insetButton == fullButton ||
                 SafeAreaPointRect(new Rect(0f, 0f, 0f, 0f), 1200f, 1920f, .86f, .22f, 120f).xMin < 0f)
                 throw new System.InvalidOperationException("Проверка дельты мобильного обзора");
+            if (GetLayoutScale(.1f) != .75f || GetLayoutScale(2f) != 1.4f ||
+                GetLayoutScale(float.NaN) != 1f ||
+                !IsMovementTouch(new Vector2(900f, 300f), 1200f, true) ||
+                IsMovementTouch(new Vector2(300f, 300f), 1200f, true) ||
+                !IsMovementTouch(new Vector2(300f, 300f), 1200f, false) ||
+                IsMovementTouch(new Vector2(900f, 300f), 1200f, false))
+                throw new System.InvalidOperationException("Проверка раскладки сенсорного управления");
         }
 
         private void Update()
@@ -182,9 +197,9 @@ namespace IslandSurvival.Player
                     if (GatherRect.Contains(p) && (!builder || !builder.Active)) { if (attackId < 0) attackId = id; }
                     else if (JumpRect.Contains(p)) player.Jump();
                     else if (SprintRect.Contains(p) && sprintId < 0) sprintId = id;
-                    else if (p.x < Screen.width * .45f && moveId < 0)
+                    else if (IsMovementTouch(p, Screen.width, rightHanded) && moveId < 0)
                     { moveId = id; origin = p; }
-                    else if (p.x >= Screen.width * .45f && lookId < 0) lookId = id;
+                    else if (!IsMovementTouch(p, Screen.width, rightHanded) && lookId < 0) lookId = id;
                 }
                 if (id == moveId)
                 {
