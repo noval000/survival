@@ -1488,6 +1488,16 @@ namespace IslandSurvival.Player
                 kinds[0] = ResourceKind.Wood;
                 counts[0] = limit - 1;
                 moveFrom = -1;
+                kinds[2] = ResourceKind.Stone; counts[2] = 4;
+                int[] beforeCounts = (int[])counts.Clone();
+                if (MoveInventorySlots(2, 3, () => false) || counts[2] != beforeCounts[2] || counts[3] != beforeCounts[3] ||
+                    kinds[2] != ResourceKind.Stone || !MoveInventorySlots(2, 3, () => true) ||
+                    counts[2] != 0 || counts[3] != 4 || kinds[3] != ResourceKind.Stone)
+                    throw new InvalidOperationException("Ошибка отката и повтора перемещения между слотами");
+                if (SplitInventoryStack(3, 4, () => false) || counts[3] != 4 || counts[4] != 0 ||
+                    !SplitInventoryStack(3, 4, () => true) || counts[3] != 2 || counts[4] != 2 ||
+                    kinds[3] != ResourceKind.Stone || kinds[4] != ResourceKind.Stone)
+                    throw new InvalidOperationException("Ошибка отката и повтора разделения стопки");
                 var box = new StorageData();
                 box.kinds[0] = ResourceKind.Wood;
                 box.counts[0] = 3;

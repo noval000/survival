@@ -991,30 +991,73 @@ namespace IslandSurvival.Player
             if (moveFrom < 0) { if (counts[i] > 0) moveFrom = i; if (i < HotbarSize) selected = i; return; }
             int from = moveFrom; moveFrom = -1;
             if (from == i) return;
-            if (counts[i] > 0 && kinds[i] == kinds[from] && !IsTool(kinds[from]))
+            if (!CanEditLocalStorage()) return;
+            if (!MoveInventorySlots(from, i, SaveNow)) inventoryMessage = "Не удалось сохранить перенос предметов";
+        }
+        private bool MoveInventorySlots(int from, int to, System.Func<bool> persist)
+        {
+            if (from < 0 || from >= Capacity || to < 0 || to >= Capacity || from == to || counts[from] <= 0) return false;
+            var oldKinds = (ResourceKind[])kinds.Clone();
+            var oldCounts = (int[])counts.Clone();
+            var oldWear = (int[])durability.Clone();
+            if (counts[to] > 0 && kinds[to] == kinds[from] && !IsTool(kinds[from]))
             {
-                int n = Mathf.Min(counts[from], Limit(kinds[i]) - counts[i]);
-                counts[i] += n; counts[from] -= n; return;
+                int n = Mathf.Min(counts[from], Limit(kinds[to]) - counts[to]);
+                if (n <= 0) return false;
+                counts[to] += n; counts[from] -= n;
             }
-            (kinds[i], kinds[from]) = (kinds[from], kinds[i]);
-            (counts[i], counts[from]) = (counts[from], counts[i]);
-            (durability[i], durability[from]) = (durability[from], durability[i]);
+            else
+            {
+                (kinds[to], kinds[from]) = (kinds[from], kinds[to]);
+                (counts[to], counts[from]) = (counts[from], counts[to]);
+                (durability[to], durability[from]) = (durability[from], durability[to]);
+            }
+            bool saved = false;
+            try { saved = persist(); return saved; }
+            finally
+            {
+                if (!saved) { oldKinds.CopyTo(kinds, 0); oldCounts.CopyTo(counts, 0); oldWear.CopyTo(durability, 0); }
+            }
         }
         public bool SplitSelected()
         {
             if (moveFrom < 0 || counts[moveFrom] < 2) return false;
+            if (!CanEditLocalStorage()) return false;
             for (int i = HotbarSize; i < Capacity; i++)
             {
                 if (counts[i] != 0) continue;
-                int amount = counts[moveFrom] / 2;
-                kinds[i] = kinds[moveFrom]; counts[i] = amount; durability[i] = 0;
-                counts[moveFrom] -= amount;
+                int source = moveFrom;
+                if (!SplitInventoryStack(source, i, SaveNow))
+                {
+                    inventoryMessage = "Не удалось сохранить разделение стопки";
+                    return false;
+                }
                 moveFrom = i;
                 inventoryMessage = "Стопка разделена";
                 return true;
             }
             inventoryMessage = "Нет свободного места";
             return false;
+        }
+        private bool SplitInventoryStack(int source, int destination, System.Func<bool> persist)
+        {
+            if (source < 0 || source >= Capacity || destination < 0 || destination >= Capacity ||
+                source == destination || counts[source] < 2 || counts[destination] != 0) return false;
+            int previousCount = counts[source];
+            ResourceKind previousKind = kinds[destination]; int previousWear = durability[destination];
+            int amount = previousCount / 2;
+            kinds[destination] = kinds[source]; counts[destination] = amount; durability[destination] = 0;
+            counts[source] -= amount;
+            bool saved = false;
+            try { saved = persist(); return saved; }
+            finally
+            {
+                if (!saved)
+                {
+                    kinds[destination] = previousKind; counts[destination] = 0; durability[destination] = previousWear;
+                    counts[source] = previousCount;
+                }
+            }
         }
         private bool CanSpawnInventoryDrop()
         {
