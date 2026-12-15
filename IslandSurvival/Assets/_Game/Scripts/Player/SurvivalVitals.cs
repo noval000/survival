@@ -28,7 +28,7 @@ namespace IslandSurvival.Player
         private float nextShelterCheck;
         private readonly RaycastHit[] shelterHits=new RaycastHit[16];
         private static float Valid(float v,float min=0)=>float.IsNaN(v)||float.IsInfinity(v)?100:Mathf.Clamp(v,min,100);
-        public void Restore(float health,float hunger,float thirst,float stamina){Health=Valid(health,1);Hunger=Valid(hunger);Thirst=Valid(thirst);Stamina=Valid(stamina);exhausted=Stamina<25;}
+        public void Restore(float health,float hunger,float thirst,float stamina){Health=Valid(health,0);Hunger=Valid(hunger);Thirst=Valid(thirst);Stamina=Valid(stamina);exhausted=Stamina<25;}
         public void Nourish(float food,float water,float healing){Hunger=Valid(Hunger+food);Thirst=Valid(Thirst+water);if(Health>0)Health=Valid(Health+healing,0);}
         public bool CanSprint=>!exhausted&&Stamina>0;
         internal const float MeleeStaminaCost=8f;

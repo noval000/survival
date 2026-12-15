@@ -841,7 +841,7 @@ namespace IslandSurvival.Player
                 throw new InvalidDataException("Повреждена точка смерти");
             if (data.exploredMap != null && data.exploredMap.Length != 100)
                 throw new InvalidDataException("Повреждена карта исследования");
-            if (data.hasVitals && (!Finite(data.health) || data.health < 1 || data.health > 100 ||
+            if (data.hasVitals && (!Finite(data.health) || data.health < 0 || data.health > 100 ||
                 !Finite(data.hunger) || data.hunger < 0 || data.hunger > 100 ||
                 !Finite(data.thirst) || data.thirst < 0 || data.thirst > 100 ||
                 !Finite(data.stamina) || data.stamina < 0 || data.stamina > 100 ||
@@ -1006,6 +1006,9 @@ namespace IslandSurvival.Player
             var badMap = Valid(); badMap.exploredMap = new bool[99]; Reject(badMap, "exploredMap");
             var badVitals = Valid(); badVitals.hunger = float.NaN; Reject(badVitals, "hunger");
             var highVitals = Valid(); highVitals.health = 101; Reject(highVitals, "health range");
+            var negativeHealth = Valid(); negativeHealth.health = -0.01f; Reject(negativeHealth, "negative health");
+            var deadProfile = Valid(); deadProfile.health = 0;
+            _ = new PlayerInventory().ValidateInventory(deadProfile);
             var badBleeding = Valid(); badBleeding.bleeding = 3.1f; Reject(badBleeding, "bleeding range");
             var badSelectedLow = Valid(); badSelectedLow.selected = -1; Reject(badSelectedLow, "selected below hotbar");
             var badSelectedHigh = Valid(); badSelectedHigh.selected = HotbarSize; Reject(badSelectedHigh, "selected above hotbar");
