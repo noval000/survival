@@ -18,7 +18,6 @@ namespace IslandSurvival.Player
         private readonly Dictionary<string,int> initial=new Dictionary<string,int>();
         private bool ready,busy,remote;
         private bool nodesInitialized;
-        private bool respawnChanged;
         private long revision;
         private float next;
         private string lastLocal,lastRemote;
@@ -435,6 +434,7 @@ namespace IslandSurvival.Player
             // Guests receive the resulting snapshot through SandboxNetwork instead.
             if(SandboxNetwork.RequestedMode==2)return;
             long now=DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            List<KeyValuePair<ResourceNode,long>> respawns=null;
             foreach(var pair in nodes)
             {
                 var node=pair.Value;
@@ -450,18 +450,39 @@ namespace IslandSurvival.Player
                 }
                 if(CanRespawn(node.RespawnAt,now,blocked))
                 {
-                    node.RestoreRemaining(initial[pair.Key]);
-                    respawnChanged=true;
+                    if(respawns==null)respawns=new List<KeyValuePair<ResourceNode,long>>();
+                    respawns.Add(new KeyValuePair<ResourceNode,long>(node,node.RespawnAt));
                 }
             }
-            string json=SaveLocal();
-            if(respawnChanged&&json!=null&&SandboxNetwork.RequestedMode==1)
+            string json=respawns!=null?CommitRespawns(respawns,SaveLocal):SaveLocal();
+            if(respawns!=null&&json!=null&&SandboxNetwork.RequestedMode==1)
             {
                 var network=GetComponent<SandboxNetwork>();
                 if(network)network.NotifyResourceStateChanged();
-                respawnChanged=false;
             }
             if(remote&&!busy&&json!=null&&json!=lastRemote)StartCoroutine(Push(json));
+        }
+        private string CommitRespawns(List<KeyValuePair<ResourceNode,long>> respawns,Func<string> persist)
+        {
+            if(respawns==null||respawns.Count==0)return persist();
+            for(int i=0;i<respawns.Count;i++)
+            {
+                var node=respawns[i].Key;
+                if(node)node.RestoreRemaining(initial[FindId(node)]);
+            }
+            string saved=persist();
+            if(saved!=null)return saved;
+            for(int i=0;i<respawns.Count;i++)
+            {
+                var pair=respawns[i];
+                if(pair.Key)pair.Key.RestoreRemaining(0,pair.Value);
+            }
+            return null;
+        }
+        private string FindId(ResourceNode node)
+        {
+            foreach(var pair in nodes)if(pair.Value==node)return pair.Key;
+            throw new InvalidOperationException("Неизвестный узел возрождения ресурса");
         }
 #if UNITY_EDITOR
         internal static void CheckResourceRespawn()
@@ -474,6 +495,26 @@ namespace IslandSurvival.Player
                 WithinRespawnRadius(Vector3.zero,new Vector3(30,0,0),30)||
                 !WithinRespawnRadius(Vector3.zero,new Vector3(float.NaN,0,0),30))
                 throw new InvalidOperationException("Некорректен срок или занятость площадки возрождения ресурса");
+        }
+        internal void CheckRespawnSave()
+        {
+            var root=new GameObject("Проверка сохранения возрождения ресурса");
+            var node=root.AddComponent<ResourceNode>();
+            node.Configure(ResourceKind.Wood,5);
+            node.RestoreRemaining(0,123);
+            nodes.Add("respawn-check",node);initial.Add("respawn-check",5);
+            try
+            {
+                var pending=new List<KeyValuePair<ResourceNode,long>> { new KeyValuePair<ResourceNode,long>(node,123) };
+                int writes=0;
+                if(CommitRespawns(pending,()=>{writes++;return null;})!=null||writes!=1||node.Remaining!=0||node.RespawnAt!=123||root.activeSelf)
+                    throw new InvalidOperationException("Отказ записи должен откатить возрождение ресурса и сохранить срок");
+                if(CommitRespawns(pending,()=>{writes++;return "saved";})!="saved"||writes!=2||node.Remaining!=5||node.RespawnAt!=0||!root.activeSelf)
+                    throw new InvalidOperationException("Повтор записи должен зафиксировать ровно одно возрождение");
+                if(CommitRespawns(pending,()=>{writes++;return "duplicate";})!="duplicate"||node.Remaining!=5||writes!=3)
+                    throw new InvalidOperationException("Повторное сохранение изменило уже возрождённый узел");
+            }
+            finally{nodes.Remove("respawn-check");initial.Remove("respawn-check");DestroyImmediate(root);}
         }
 #endif
         private IEnumerator Push(string json)

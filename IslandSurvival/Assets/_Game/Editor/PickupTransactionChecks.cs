@@ -37,7 +37,12 @@ public static class PickupTransactionChecks
         MobileControls.CheckSafeAreaLayout();
         GamePause.CheckGraphicsSettings();
         var resourceCommitRoot = new GameObject("Проверка фиксации добычи гостя");
-        try { resourceCommitRoot.AddComponent<ResourcePersistence>().CheckGuestResourceChanges(); }
+        try
+        {
+            var resources = resourceCommitRoot.AddComponent<ResourcePersistence>();
+            resources.CheckGuestResourceChanges();
+            resources.CheckRespawnSave();
+        }
         finally { Object.DestroyImmediate(resourceCommitRoot); }
         CheckRaidDistanceCalculation();
         WorldSetupEditor.CheckGenerationDeterminism();
