@@ -238,17 +238,34 @@ namespace IslandSurvival.Player
             var oldWear = (int[])durability.Clone();
             var oldJobs = jobs.ToArray();
             var oldLearned = new List<ResourceKind>(learnedRecipes);
+            var oldResearchStations = new List<GameObject>(researchStations);
+            var oldForgeStations = new List<GameObject>(forgeStations);
             int oldSelected = selected;
             float oldRemaining = craftRemaining;
             bool oldBlocked = outputBlocked;
             bool oldReady = saveReady;
             int previousMode = SandboxNetwork.RequestedMode;
+            var researchStation = new GameObject("Проверка исследовательского стола");
+            var forgeStation = new GameObject("Проверка кузницы");
+            var spear = RecipeCatalog.Get(ResourceKind.WoodenSpear);
             try
             {
                 System.Array.Clear(kinds, 0, kinds.Length); System.Array.Clear(counts, 0, counts.Length);
                 System.Array.Clear(durability, 0, durability.Length); jobs.Clear(); selected = 0;
                 saveReady = true;
-                learnedRecipes.Clear(); learnedRecipes.Add(ResourceKind.StoneAxe);
+                researchStations.Clear(); forgeStations.Clear();
+                researchStation.transform.position = transform.position + Vector3.right * 4f;
+                forgeStation.transform.position = transform.position + Vector3.right * 4f;
+                researchStations.Add(researchStation);
+                forgeStations.Add(forgeStation);
+                researchStation.transform.position = transform.position;
+                learnedRecipes.Add(ResourceKind.WoodenSpear);
+                kinds[0] = ResourceKind.Wood; counts[0] = spear.Wood;
+                kinds[1] = ResourceKind.Stone; counts[1] = spear.Stone;
+                forgeSaveChecks();
+                System.Array.Clear(kinds, 0, kinds.Length); System.Array.Clear(counts, 0, counts.Length);
+                System.Array.Clear(durability, 0, durability.Length); jobs.Clear(); learnedRecipes.Clear();
+                learnedRecipes.Add(ResourceKind.StoneAxe);
                 kinds[0] = ResourceKind.Wood; counts[0] = 20;
                 var axe = RecipeCatalog.Get(ResourceKind.StoneAxe);
                 craftSaveOverride = () => false;
@@ -314,8 +331,32 @@ namespace IslandSurvival.Player
                 oldKinds.CopyTo(kinds, 0); oldCounts.CopyTo(counts, 0); oldWear.CopyTo(durability, 0);
                 jobs.Clear(); foreach (var job in oldJobs) jobs.Enqueue(job);
                 learnedRecipes.Clear(); foreach (var kind in oldLearned) learnedRecipes.Add(kind);
+                researchStations.Clear(); researchStations.AddRange(oldResearchStations);
+                forgeStations.Clear(); forgeStations.AddRange(oldForgeStations);
+                DestroyImmediate(researchStation); DestroyImmediate(forgeStation);
                 selected = oldSelected; craftRemaining = oldRemaining; outputBlocked = oldBlocked; saveReady = oldReady;
                 SandboxNetwork.RequestedMode = previousMode;
+            }
+
+            void forgeSaveChecks()
+            {
+                // The forge and the research table are independent gates: being near the
+                // research table must not grant forge recipes, and a distant forge must
+                // not allow a queued weapon craft.
+                forgeStation.transform.position = transform.position + Vector3.right * 4f;
+                if (CanUseForge || Craft(ResourceKind.WoodenSpear) || counts[0] != spear.Wood ||
+                    counts[1] != spear.Stone || jobs.Count != 0)
+                    throw new System.InvalidOperationException("Крафт оружия разрешён вне радиуса кузницы");
+                forgeStation.transform.position = transform.position;
+                craftSaveOverride = () => false;
+                if (Craft(ResourceKind.WoodenSpear) || counts[0] != spear.Wood ||
+                    counts[1] != spear.Stone || jobs.Count != 0)
+                    throw new System.InvalidOperationException("Отказ записи кузницы изменил ресурсы или очередь");
+                craftSaveOverride = () => true;
+                if (!Craft(ResourceKind.WoodenSpear) || jobs.Count != 1 ||
+                    counts[0] != 0 || counts[1] != 0)
+                    throw new System.InvalidOperationException("Кузница не разрешила сохранённую постановку оружия");
+                jobs.Clear();
             }
         }
 #endif
@@ -1459,6 +1500,10 @@ namespace IslandSurvival.Player
                 kinds[1] = ResourceKind.Stone; counts[1] = 25;
                 researchOpen = true; saveReady = true;
                 var recipe = RecipeCatalog.Get(ResourceKind.StonePickaxe);
+                station.transform.position = transform.position + Vector3.right * 4f;
+                if (Research(recipe) || counts[0] != 50 || counts[1] != 25 || learnedRecipes.Contains(recipe.Output))
+                    throw new System.InvalidOperationException("Исследование разрешено вне радиуса стола");
+                station.transform.position = transform.position;
                 researchSaveOverride = () => false;
                 if (Research(recipe) || counts[0] != 50 || counts[1] != 25 || learnedRecipes.Contains(recipe.Output))
                     throw new System.InvalidOperationException("Отказ записи исследования не откатил материалы и рецепт");
