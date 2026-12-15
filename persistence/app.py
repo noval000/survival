@@ -98,6 +98,10 @@ class Credentials(BaseModel):
     username: str = Field(min_length=3, max_length=40, pattern=r"^[a-zA-Z0-9_-]+$")
     password: str = Field(min_length=10, max_length=128)
 
+class PasswordChange(BaseModel):
+    current_password: str = Field(min_length=10, max_length=128)
+    new_password: str = Field(min_length=10, max_length=128)
+
 def password_hash(password, salt):
     return hashlib.scrypt(password.encode(), salt=bytes.fromhex(salt), n=16384, r=8, p=1).hex()
 
@@ -136,6 +140,23 @@ def authenticated(authorization: Annotated[str, Header()] = ""):
     if row is None:
         raise HTTPException(401, "Invalid session")
     return str(row[0])
+
+@app.put("/v2/password", status_code=204)
+def change_password(body: PasswordChange, owner: str = Depends(authenticated)):
+    """Change the account password and revoke every existing session."""
+    with connect() as db:
+        row = db.execute("SELECT password_hash FROM accounts WHERE id=%s FOR UPDATE", (owner,)).fetchone()
+        if row is None:
+            raise HTTPException(401, "Invalid session")
+        salt, expected = row[0].split(":", 1)
+        supplied = password_hash(body.current_password, salt)
+        if not secrets.compare_digest(supplied, expected):
+            raise HTTPException(401, "Invalid credentials")
+        new_salt = secrets.token_hex(16)
+        new_digest = new_salt + ":" + password_hash(body.new_password, new_salt)
+        db.execute("UPDATE accounts SET password_hash=%s WHERE id=%s", (new_digest, owner))
+        db.execute("DELETE FROM sessions WHERE account_id=%s", (owner,))
+    return Response(status_code=204)
 
 @app.delete("/v2/session", status_code=204)
 def logout(authorization: Annotated[str, Header()] = "",
