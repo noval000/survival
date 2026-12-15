@@ -225,6 +225,8 @@ namespace IslandSurvival.Player
             public string profileAttempt, syncedPickups;
             public List<PickupTransaction> pickups;
             public bool hasVitals;
+            public bool hasDeathPosition;
+            public Vector3 deathPosition;
             public float bleeding;
             public bool hasBag;
             public Vector3 bagPosition;
@@ -801,6 +803,9 @@ namespace IslandSurvival.Player
             if (data.hasBag && (!Finite(data.bagPosition.x) || !Finite(data.bagPosition.y) ||
                 !Finite(data.bagPosition.z) || data.bagReadyAt < 0))
                 throw new InvalidDataException("Повреждено сохранение спального мешка");
+            if (data.hasDeathPosition && (!Finite(data.deathPosition.x) ||
+                !Finite(data.deathPosition.y) || !Finite(data.deathPosition.z)))
+                throw new InvalidDataException("Повреждена точка смерти");
             if (data.hasVitals && (!Finite(data.health) || data.health < 1 || data.health > 100 ||
                 !Finite(data.hunger) || data.hunger < 0 || data.hunger > 100 ||
                 !Finite(data.thirst) || data.thirst < 0 || data.thirst > 100 ||
@@ -909,12 +914,13 @@ namespace IslandSurvival.Player
                 kinds = new ResourceKind[Capacity], counts = new int[Capacity], durability = new int[Capacity],
                 hasPosition = true, scene = "SampleScene", position = new Vector3(1, 2, 3), yaw = 90,
                 hasBag = true, bagPosition = new Vector3(-1, 0, 4), bagReadyAt = 123,
+                hasDeathPosition = true, deathPosition = new Vector3(8, 1, -3),
                 hasVitals = true, health = 70, hunger = 40, thirst = 35, stamina = 80, bleeding = 1.5f
             };
             var valid = Valid();
             _ = new PlayerInventory().ValidateInventory(valid);
             // Legacy v1 profiles without optional world state stay readable.
-            valid.hasPosition = valid.hasBag = valid.hasVitals = false;
+            valid.hasPosition = valid.hasBag = valid.hasDeathPosition = valid.hasVitals = false;
             _ = new PlayerInventory().ValidateInventory(valid);
             void Reject(SaveData data, string label)
             {
@@ -926,6 +932,7 @@ namespace IslandSurvival.Player
             var badYaw = Valid(); badYaw.yaw = float.PositiveInfinity; Reject(badYaw, "yaw");
             var badBag = Valid(); badBag.bagReadyAt = -1; Reject(badBag, "bagReadyAt");
             var badBagPosition = Valid(); badBagPosition.bagPosition.y = float.NegativeInfinity; Reject(badBagPosition, "bagPosition");
+            var badDeathPosition = Valid(); badDeathPosition.deathPosition.z = float.NaN; Reject(badDeathPosition, "deathPosition");
             var badVitals = Valid(); badVitals.hunger = float.NaN; Reject(badVitals, "hunger");
             var highVitals = Valid(); highVitals.health = 101; Reject(highVitals, "health range");
             var badBleeding = Valid(); badBleeding.bleeding = 3.1f; Reject(badBleeding, "bleeding range");
@@ -1000,6 +1007,8 @@ namespace IslandSurvival.Player
         {
             var restoredJobs = ValidateInventory(data);
             LoadProfileStations(data, SandboxNetwork.RequestedMode == 2);
+            hasDeathPosition = data.hasDeathPosition;
+            deathPosition = data.hasDeathPosition ? data.deathPosition : Vector3.zero;
             pickups = data.pickups ?? new List<PickupTransaction>();
             smelting = data.smelting;
             smeltRemaining = float.IsNaN(data.smeltRemaining) || float.IsInfinity(data.smeltRemaining) ? 30f : Mathf.Clamp(data.smeltRemaining,0,30f);
@@ -1533,6 +1542,11 @@ namespace IslandSurvival.Player
                     yaw = transform.eulerAngles.y, scene = gameObject.scene.name
                 };
                 WriteProfileStations(data, SandboxNetwork.RequestedMode == 2, stagedStations);
+                if (hasDeathPosition)
+                {
+                    data.hasDeathPosition = true;
+                    data.deathPosition = deathPosition;
+                }
                 var controller=GetComponent<PlayerController>();
                 if(controller){data.hasBag=controller.HasBag;data.bagPosition=controller.BagPosition;data.bagReadyAt=controller.BagReadyAt;}
                 var vitals=GetComponent<SurvivalVitals>();

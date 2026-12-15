@@ -441,6 +441,24 @@ namespace IslandSurvival.Player
             public string[] authorized = new string[0];
         }
         private readonly Dictionary<GameObject, ClaimAccess> claimAccess = new Dictionary<GameObject, ClaimAccess>();
+        private bool hasDeathPosition;
+        private Vector3 deathPosition;
+        internal bool TryGetDeathPosition(out Vector3 position)
+        {
+            position = deathPosition;
+            return hasDeathPosition && Finite(position.x) && Finite(position.y) && Finite(position.z);
+        }
+        internal int CopyOwnedHomePositions(Vector3[] destination)
+        {
+            if (destination == null) return 0;
+            int count = 0;
+            string owner = ClaimPlayer;
+            if (string.IsNullOrEmpty(owner)) return 0;
+            foreach (var core in claimCores)
+                if (core && claimAccess.TryGetValue(core, out var access) && access.owner == owner && count < destination.Length)
+                    destination[count++] = core.transform.position;
+            return count;
+        }
         private string ClaimPlayer => SandboxNetwork.RequestedMode == 2
             ? GetComponent<SandboxNetwork>()?.VerifiedBoxOwner : databasePlayer;
         public bool CanAccessClaim(GameObject core) => CanAccessClaim(core, ClaimPlayer);
@@ -1936,6 +1954,10 @@ namespace IslandSurvival.Player
             var oldCounts = (int[])counts.Clone();
             var oldWear = (int[])durability.Clone();
             var oldJobs = jobs.ToArray();
+            bool oldHasDeathPosition = hasDeathPosition;
+            Vector3 oldDeathPosition = deathPosition;
+            hasDeathPosition = true;
+            deathPosition = transform.position;
             float oldRemaining = craftRemaining; bool oldBlocked = outputBlocked;
             var drops = new List<(Vector3 position, ResourceKind kind, int count, int wear)>();
             for(int i=0;i<Capacity;i++)
@@ -1950,6 +1972,8 @@ namespace IslandSurvival.Player
             Add(ResourceKind.StoneAxe,1);
             if (!SaveNow())
             {
+                hasDeathPosition = oldHasDeathPosition;
+                deathPosition = oldDeathPosition;
                 oldKinds.CopyTo(kinds,0); oldCounts.CopyTo(counts,0); oldWear.CopyTo(durability,0);
                 foreach (var job in oldJobs) jobs.Enqueue(job);
                 craftRemaining=oldRemaining; outputBlocked=oldBlocked;
@@ -2018,6 +2042,7 @@ namespace IslandSurvival.Player
         {
             var oldKinds=(ResourceKind[])kinds.Clone();var oldCounts=(int[])counts.Clone();var oldWear=(int[])durability.Clone();
             var oldJobs=jobs.ToArray();float oldRemaining=craftRemaining;bool oldBlocked=outputBlocked;
+            bool oldHasDeathPosition=hasDeathPosition;Vector3 oldDeathPosition=deathPosition;
             bool ready=saveReady;int mode=SandboxNetwork.RequestedMode;
             try
             {
@@ -2025,16 +2050,17 @@ namespace IslandSurvival.Player
                 for(int i=0;i<Capacity;i++){kinds[i]=default;counts[i]=0;durability[i]=0;}
                 kinds[0]=ResourceKind.Wood;counts[0]=7;durability[0]=0;
                 deathSaveOverride=()=>false;
-                if(DropOnDeath()||counts[0]!=7||kinds[0]!=ResourceKind.Wood||counts[HotbarSize-1]!=0)
+                if(DropOnDeath()||counts[0]!=7||kinds[0]!=ResourceKind.Wood||counts[HotbarSize-1]!=0||hasDeathPosition)
                     throw new System.InvalidOperationException("Отказ записи потери изменил инвентарь смерти");
                 deathSaveOverride=()=>true;
-                if(!DropOnDeath()||counts[0]!=0||Count(ResourceKind.StoneAxe)!=1)
+                if(!DropOnDeath()||counts[0]!=0||Count(ResourceKind.StoneAxe)!=1||!TryGetDeathPosition(out var savedDeath)||savedDeath!=transform.position)
                     throw new System.InvalidOperationException("Повтор потери не зафиксировал сброс и стартовый топор");
             }
             finally
             {
                 deathSaveOverride=null;deathDropOverride=null;Array.Copy(oldKinds,kinds,Capacity);Array.Copy(oldCounts,counts,Capacity);Array.Copy(oldWear,durability,Capacity);
                 jobs.Clear();foreach(var job in oldJobs)jobs.Enqueue(job);craftRemaining=oldRemaining;outputBlocked=oldBlocked;
+                hasDeathPosition=oldHasDeathPosition;deathPosition=oldDeathPosition;
                 saveReady=ready;SandboxNetwork.RequestedMode=mode;
             }
         }

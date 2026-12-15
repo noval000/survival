@@ -1319,6 +1319,7 @@ namespace IslandSurvival.Player
         private bool mapOpen;
         private Texture2D mapTexture;
         private Terrain terrain;
+        private readonly Vector3[] mapHomes = new Vector3[32];
         private string Square(Vector3 p)
         {
             if(!terrain)return "—";
@@ -1354,6 +1355,14 @@ namespace IslandSurvival.Player
             GUI.color=old;
             for(int i=0;i<10;i++){GUI.Label(new Rect(rect.x+(i+.4f)*size/10,rect.y-23,30,22),((char)('A'+i)).ToString());GUI.Label(new Rect(rect.x-25,rect.y+i*size/10,25,22),(i+1).ToString());}
             Marker(rect,transform.position,"Вы • "+Square(transform.position),Color.yellow);
+            if (stationInventory && stationInventory.TryGetDeathPosition(out var death))
+                Marker(rect, death, "Последняя смерть • "+Square(death), new Color(.9f,.2f,.18f));
+            if (stationInventory)
+            {
+                int count = stationInventory.CopyOwnedHomePositions(mapHomes);
+                for (int i = 0; i < count; i++)
+                    Marker(rect, mapHomes[i], "Мой дом • "+Square(mapHomes[i]), new Color(.3f,.85f,.9f));
+            }
             foreach(var p in peers)if(p.Value)Marker(rect,p.Value.transform.position,"Игрок "+p.Key+" • "+Square(p.Value.transform.position),Color.green);
         }
         private string hostLoadFailure;
