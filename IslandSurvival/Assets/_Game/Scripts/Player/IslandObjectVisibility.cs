@@ -28,6 +28,8 @@ namespace IslandSurvival.Player
         private int appliedQuality = -1;
         private float nextRefresh;
         private int rejectedRegistrations;
+        private int cleanupCursor;
+        private const int CleanupObjectsPerFrame = 128;
 
         public void Register(GameObject root)
         {
@@ -58,6 +60,7 @@ namespace IslandSurvival.Player
                 target = player.transform;
             }
             nextRefresh = Time.unscaledTime + RefreshInterval;
+            CleanupInactiveGroups();
             int quality = PlayerPrefs.GetInt("game.graphics", 1);
             if (quality != appliedQuality)
             {
@@ -87,6 +90,26 @@ namespace IslandSurvival.Player
                     if (group.lod) group.lod.enabled = visible;
                     else SetGroup(group.renderers, visible);
                     visibility[index] = visible;
+                }
+            }
+        }
+
+        // Generated resources remain in the scene when depleted, but roots that
+        // are explicitly disabled should not retain renderer arrays indefinitely.
+        private void CleanupInactiveGroups()
+        {
+            int inspected = Mathf.Min(CleanupObjectsPerFrame, groups.Count);
+            for (int i = 0; i < inspected && groups.Count > 0; i++)
+            {
+                if (cleanupCursor >= groups.Count) cleanupCursor = 0;
+                int index = cleanupCursor++;
+                var group = groups[index];
+                if (!group.root || !group.root.activeInHierarchy)
+                {
+                    RemoveAt(index);
+                    cleanupCursor = index;
+                    i--;
+                    inspected = Mathf.Min(CleanupObjectsPerFrame, groups.Count);
                 }
             }
         }
@@ -122,6 +145,9 @@ namespace IslandSurvival.Player
         internal static int RangeForQualityCheck(int quality) => RangeForQuality(quality);
         internal int RegisteredCountForCheck => groups.Count;
         internal int RejectedRegistrationsForCheck => rejectedRegistrations;
+        internal int CleanupCursorForCheck => cleanupCursor;
+        internal static int CleanupObjectsForCheck(int count) => Mathf.Min(CleanupObjectsPerFrame, Mathf.Max(0, count));
+        internal void CleanupInactiveGroupsForCheck() => CleanupInactiveGroups();
         internal static int RegistrationCapacityForCheck => MaxRegisteredGroups;
         internal static bool BoundsWithinRangeForCheck(Bounds bounds, Vector3 position, float range) =>
             IsBoundsWithinRange(bounds, position, range);
@@ -143,6 +169,9 @@ namespace IslandSurvival.Player
                 ObjectsUpdatedForCheck(128) != 128 || ObjectsUpdatedForCheck(129) != 128 ||
                 RangeForQuality(0) != 70 || RangeForQuality(1) != 110 || RangeForQuality(2) != 150)
                 throw new System.InvalidOperationException("Некорректны лимиты потоковой видимости окружения");
+            if (CleanupObjectsForCheck(0) != 0 || CleanupObjectsForCheck(128) != 128 ||
+                CleanupObjectsForCheck(129) != 128)
+                throw new System.InvalidOperationException("Очистка потоковой видимости должна иметь ограниченный бюджет");
             if (RestartCursorForQuality(1, 1, 128) != 128 ||
                 RestartCursorForQuality(2, 1, 128) != 0)
                 throw new System.InvalidOperationException("Смена качества должна перезапускать обход с начала");
@@ -168,6 +197,12 @@ namespace IslandSurvival.Player
                     throw new System.InvalidOperationException("Повторная регистрация объекта создала повтор реестра");
                 if (root.GetComponent<Collider>() == null || !root.GetComponent<Renderer>().enabled)
                     throw new System.InvalidOperationException("Регистрация видимости изменила игровые компоненты");
+                root.SetActive(false);
+                registry.CleanupInactiveGroupsForCheck();
+                if (registry.RegisteredCountForCheck != 0)
+                    throw new System.InvalidOperationException("Неактивный корень должен освобождать ссылки реестра видимости");
+                root.SetActive(true);
+                registry.Register(root);
                 if (RegistrationCapacityForCheck < 128 || ObjectsUpdatedForCheck(RegistrationCapacityForCheck) != 128)
                     throw new System.InvalidOperationException("Лимит реестра должен оставаться выше пакета обхода и ограничивать рост памяти");
                 for (int i = 1; i < RegistrationCapacityForCheck; i++)
