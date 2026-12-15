@@ -19,6 +19,7 @@ namespace IslandSurvival.Player
         private void ResetClientSync()
         {
             pendingPoses.Clear();
+            poseBudgets.Clear();
             worldReady=false;baseline=null;resourceBaseline=null;dropBaseline=null;stationBaseline=null;
             nextInitialSync=0;pickupDeadline = 0;
             foreach(var key in new List<ulong>(peers.Keys))RemovePeer(key);
@@ -109,6 +110,7 @@ namespace IslandSurvival.Player
         {
             if(peers.TryGetValue(id,out var avatar)&&avatar)Destroy(avatar);
             pendingPoses.Remove(id);
+            poseBudgets.Remove(id);
             peers.Remove(id);peerPositions.Remove(id);peerRotations.Remove(id);peerHealth.Remove(id);nextMelee.Remove(id);
         }
         private void PeerDisconnected(ulong id)
@@ -839,24 +841,38 @@ namespace IslandSurvival.Player
                 Check(point, Quaternion.identity, invalid, false);
             }
 
-            bool Submit(ulong sender, float health, bool host = true)
+            bool Submit(ulong sender, float health, bool host = true, double now = 0)
             {
                 using var writer = new FastBufferWriter(PoseBytes, Allocator.Temp);
                 var sample = new PoseSample { position = point, rotation = Quaternion.identity, health = health };
                 sample.Write(writer, 73);
                 using var reader = new FastBufferReader(writer, Allocator.Temp);
-                return AcceptPose(reader, host, sender, 0, out _, out _);
+                return AcceptPose(reader, host, sender, 0, now, out _, out _);
             }
 
             if (!Submit(1, 50) || !Submit(2, 60) || !Submit(1, 40) || Submit(1, float.NaN) ||
                 Submit(0, 20) || !Submit(0, 30, false) || pendingPoses.Count != 2 ||
                 pendingPoses[1].health != 40 || pendingPoses[2].health != 60)
                 throw new System.InvalidOperationException("Нарушена очередь поз LAN");
+            // Sender 1 has already spent three tokens, including the invalid sample.
+            for (int i = 3; i < PoseBurst; i++)
+                if (!Submit(1, 40)) throw new System.InvalidOperationException("Ранний отказ позы LAN");
+            if (Submit(1, 10) || Submit(1, 11, now: .04) || pendingPoses[1].health != 40 ||
+                !Submit(2, 55) || !Submit(1, 35, now: .06) || Submit(1, 25, now: .06) ||
+                pendingPoses[1].health != 35 || poseBudgets.Count != 2)
+                throw new System.InvalidOperationException("Нарушен лимит входящих поз LAN");
+            for (int i = 0; i < PoseBurst; i++)
+                if (!Submit(1, 30, now: 60) || !Submit(0, 30, false))
+                    throw new System.InvalidOperationException("Не восстановлен приём поз LAN");
+            if (Submit(1, 20, now: 60))
+                throw new System.InvalidOperationException("Накоплен лишний запас поз LAN");
             RemovePeer(1);
-            if (pendingPoses.Count != 1 || !pendingPoses.ContainsKey(2))
+            if (pendingPoses.Count != 1 || !pendingPoses.ContainsKey(2) || poseBudgets.ContainsKey(1))
                 throw new System.InvalidOperationException("Осталась поза отключённого игрока");
+            if (!Submit(1, 50, now: 60))
+                throw new System.InvalidOperationException("Заблокирована поза после переподключения");
             ResetClientSync();
-            if (pendingPoses.Count != 0)
+            if (pendingPoses.Count != 0 || poseBudgets.Count != 0)
                 throw new System.InvalidOperationException("Не сброшена очередь поз LAN");
         }
 
@@ -1963,7 +1979,7 @@ namespace IslandSurvival.Player
         {
             if (net.IsServer ? !net.ConnectedClients.ContainsKey(sender) :
                 sender != NetworkManager.ServerClientId) return;
-            if (!AcceptPose(reader, net.IsServer, sender, net.LocalClientId, out var id, out var pose)) return;
+            if (!AcceptPose(reader, net.IsServer, sender, net.LocalClientId, Time.unscaledTimeAsDouble, out var id, out var pose)) return;
             var position = pose.position;
             var rotation = pose.rotation;
             if(!peers.TryGetValue(id,out var avatar))
@@ -1978,9 +1994,39 @@ namespace IslandSurvival.Player
             peerHealth[id] = pose.health;
         }
 
-        private bool AcceptPose(FastBufferReader reader, bool host, ulong sender, ulong localId,
+        // Allow short bursts from transport jitter above the normal 10 Hz send rate.
+        private const int PoseBurst = 5;
+        private const double PosesPerSecond = 20;
+        private struct PoseBudget
+        {
+            public double updatedAt;
+            public double available;
+        }
+        private readonly Dictionary<ulong, PoseBudget> poseBudgets = new();
+
+        private bool SpendPoseToken(ulong sender, double now)
+        {
+            if (!poseBudgets.TryGetValue(sender, out var budget))
+                budget = new PoseBudget { updatedAt = now, available = PoseBurst };
+            if (now > budget.updatedAt)
+            {
+                budget.available = System.Math.Min(PoseBurst,
+                    budget.available + (now - budget.updatedAt) * PosesPerSecond);
+                budget.updatedAt = now;
+            }
+            if (budget.available < 1) return false;
+            budget.available--;
+            poseBudgets[sender] = budget;
+            return true;
+        }
+
+        private bool AcceptPose(FastBufferReader reader, bool host, ulong sender, ulong localId, double now,
             out ulong id, out PoseSample pose)
         {
+            // Charge malformed packets too. Clients receive all peers through one server.
+            id = default;
+            pose = default;
+            if (host && (sender == localId || !SpendPoseToken(sender, now))) return false;
             if (!TryReadPose(reader, out id, out pose)) return false;
             if (host) id = sender;
             if (id == localId) return false;
