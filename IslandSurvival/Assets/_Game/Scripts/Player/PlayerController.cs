@@ -18,6 +18,10 @@ namespace IslandSurvival.Player
         private UnityEngine.InputSystem.Gyroscope gyro;
         private Vector3 initialSpawn;
         private Quaternion initialRotation;
+        private bool respawnPrepared;
+        private bool respawnUsesBag;
+        private long previousBagReadyAt;
+        private Vector3 preparedRespawnPosition;
         public bool HasBag {get;private set;}
         public Vector3 BagPosition {get;private set;}
         public long BagReadyAt {get;private set;}
@@ -25,7 +29,32 @@ namespace IslandSurvival.Player
         public bool PlaceSpawnBag(){if(HasBag||!motor.isGrounded)return false;var p=transform.position+transform.forward*1.5f;if(!Physics.Raycast(p+Vector3.up*2,Vector3.down,out var hit,4f)||hit.normal.y<.85f)return false;RestoreBag(hit.point,0);return true;}
         public void RestoreBag(Vector3 p,long ready){if(float.IsNaN(p.sqrMagnitude)||float.IsInfinity(p.sqrMagnitude))return;HasBag=true;BagPosition=p;BagReadyAt=ready;if(bagVisual)Destroy(bagVisual);bagVisual=GameObject.CreatePrimitive(PrimitiveType.Cube);bagVisual.name="Спальный мешок";bagVisual.transform.position=p+Vector3.up*.08f;bagVisual.transform.localScale=new Vector3(.8f,.16f,1.8f);Destroy(bagVisual.GetComponent<Collider>());bagVisual.GetComponent<Renderer>().material.color=new Color(.27f,.34f,.19f);}
         public void RemoveSpawnBag(){HasBag=false;BagPosition=Vector3.zero;BagReadyAt=0;if(bagVisual)Destroy(bagVisual);bagVisual=null;}
-        public void RespawnAtStart(){motor.enabled=false;long now=System.DateTimeOffset.UtcNow.ToUnixTimeSeconds();bool useBag=HasBag&&now>=BagReadyAt;transform.SetPositionAndRotation(useBag?BagPosition+Vector3.up*.3f:initialSpawn,initialRotation);if(useBag)BagReadyAt=now+300;vertical=0;pitch=0;mobileMove=mobileLook=Vector2.zero;mobileJump=mobileSprint=false;motor.enabled=true;}
+        internal bool TryRespawn(System.Func<bool> commitDeath)
+        {
+            if(respawnPrepared||commitDeath==null)return false;
+            long now=System.DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            respawnUsesBag=HasBag&&now>=BagReadyAt;
+            previousBagReadyAt=BagReadyAt;
+            preparedRespawnPosition=respawnUsesBag?BagPosition+Vector3.up*.3f:initialSpawn;
+            if(respawnUsesBag)BagReadyAt=now+300;
+            respawnPrepared=true;
+            bool committed=false;
+            try{committed=commitDeath();}
+            catch{CancelRespawn();return false;}
+            if(!committed){CancelRespawn();return false;}
+            motor.enabled=false;
+            transform.SetPositionAndRotation(preparedRespawnPosition,initialRotation);
+            vertical=0;pitch=0;mobileMove=mobileLook=Vector2.zero;mobileJump=mobileSprint=false;
+            motor.enabled=true;
+            respawnPrepared=false;
+            return true;
+        }
+        private void CancelRespawn()
+        {
+            if(respawnPrepared&&respawnUsesBag)BagReadyAt=previousBagReadyAt;
+            respawnPrepared=false;
+            respawnUsesBag=false;
+        }
         private Vector2 mobileMove, mobileLook;
         private bool mobileSprint, mobileJump;
 
@@ -40,6 +69,24 @@ namespace IslandSurvival.Player
             if (!view && GetComponentInChildren<Camera>())
                 view = GetComponentInChildren<Camera>().transform;
         }
+
+#if UNITY_EDITOR
+        internal void CheckRespawnCooldownCommit()
+        {
+            if(!motor)motor=GetComponent<CharacterController>();
+            if(!motor)throw new System.InvalidOperationException("Нет CharacterController для проверки возрождения");
+            RestoreBag(new Vector3(12,0,9),0);
+            long initialReady=BagReadyAt;
+            Vector3 initialPosition=transform.position;
+            if(TryRespawn(()=>false)||BagReadyAt!=initialReady||transform.position!=initialPosition)
+                throw new System.InvalidOperationException("Отказ записи смерти изменил точку возрождения или перезарядку спальника");
+            bool persistedReady=false;
+            if(!TryRespawn(()=>{persistedReady=BagReadyAt>=System.DateTimeOffset.UtcNow.ToUnixTimeSeconds()+299;return true;})||
+                !persistedReady||BagReadyAt<System.DateTimeOffset.UtcNow.ToUnixTimeSeconds()+299||
+                Vector3.Distance(transform.position,new Vector3(12,.3f,9))>.001f)
+                throw new System.InvalidOperationException("Успешная запись смерти не сохранила перезарядку до возрождения у спальника");
+        }
+#endif
 
         private void Start()
         {
