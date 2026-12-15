@@ -2223,6 +2223,16 @@ namespace IslandSurvival.Player
             if (guest.health != 200 || !guest.open || guest.lockData == null ||
                 guest.lockData.owner != "host-player" || guest.lockData.tier != 2 || guest.lockData.locked)
                 throw new System.InvalidOperationException("Гостевая дельта изменила замок двери хоста");
+            var roundTrip = JsonUtility.FromJson<WorldState>(JsonUtility.ToJson(new WorldState
+            {
+                pieces = new List<PieceState> { guest }
+            }));
+            var restoredDoor = roundTrip?.pieces != null && roundTrip.pieces.Count == 1
+                ? roundTrip.pieces[0] : null;
+            if (restoredDoor == null || restoredDoor.kind != guest.kind || restoredDoor.health != guest.health ||
+                !restoredDoor.open || restoredDoor.lockData == null || restoredDoor.lockData.owner != "host-player" ||
+                restoredDoor.lockData.tier != 2 || restoredDoor.lockData.locked)
+                throw new System.InvalidOperationException("Изменённое состояние двери потеряно при JSON-повторе");
             host.lockData = null;
             guest.lockData = new PlayerInventory.LockData { owner = "stale-owner" };
             PreserveHostDoorState(host, guest);
