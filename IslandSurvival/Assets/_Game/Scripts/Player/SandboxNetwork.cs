@@ -26,6 +26,8 @@ namespace IslandSurvival.Player
             furnaceOwners.Clear();
             depositOwners.Clear();
             fuelOwners.Clear();
+            claimOwners.Clear();
+            claimPutOwners.Clear();
             lockJournals.Clear();
             boxDeadline = 0;
             pickupBudgets.Clear();
@@ -152,6 +154,8 @@ namespace IslandSurvival.Player
             furnaceOwners.Remove(id);
             depositOwners.Remove(id);
             fuelOwners.Remove(id);
+            claimOwners.Remove(id);
+            claimPutOwners.Remove(id);
             lockJournals.Remove(id);
             pickupBudgets.Remove(id);
             initialSyncDeadlines.Remove(id);
@@ -356,7 +360,8 @@ namespace IslandSurvival.Player
         {
             if(!IsWorldChangeSender(sender)||!stationInventory||!stationInventory.SaveReady)return;
             if (!TryReadWorldMessage(reader, out string json)) return;
-            try { if (stationInventory.ApplyStationChanges(json)) PublishStations(); }
+            verifiedOwners.TryGetValue(sender, out var identity);
+            try { if (stationInventory.ApplyStationChanges(json, identity)) PublishStations(); }
             catch(System.Exception e){Debug.LogWarning("LAN stations: "+e.Message);}
         }
         private void TickStations()
@@ -389,6 +394,8 @@ namespace IslandSurvival.Player
         private readonly Dictionary<ulong, ulong> furnaceOwners = new();
         private readonly Dictionary<ulong, ulong> depositOwners = new();
         private readonly Dictionary<ulong, ulong> fuelOwners = new();
+        private readonly Dictionary<ulong, ulong> claimOwners = new();
+        private readonly Dictionary<ulong, ulong> claimPutOwners = new();
         private string DepositEndpoint => "box-put-client:" + pickupEndpoint;
         private float boxDeadline;
         private string BoxEndpoint => "box-client:" + pickupEndpoint;
@@ -396,20 +403,32 @@ namespace IslandSurvival.Player
         private string FurnaceEndpoint(bool deposit) =>
             (deposit ? "furnace-put-client:" : "furnace-client:") + VerifiedBoxOwner + "/" + pickupEndpoint;
 
-        internal bool RequestBox(string id, ResourceKind kind, int amount, bool furnace = false)
+        private string TransferEndpoint(ContainerRoute route, bool deposit)
+        {
+            if (route == ContainerRoute.Claim)
+                return (deposit ? "claim-put-client:" : "claim-client:") + VerifiedBoxOwner + "/" + pickupEndpoint;
+            if (route == ContainerRoute.Furnace) return FurnaceEndpoint(deposit);
+            return deposit ? DepositEndpoint : BoxEndpoint;
+        }
+
+        private bool SupportsTransfer(ContainerRoute route) =>
+            route == ContainerRoute.Box || (VerifiedBoxOwner != null &&
+                (route == ContainerRoute.Claim ? stationInventory.HostSupportsClaimTransfer : stationInventory.HostSupportsFurnaceTransfer));
+
+        internal bool RequestBox(string id, ResourceKind kind, int amount, ContainerRoute route = ContainerRoute.Box)
         {
             if (RequestedMode != 2 || !InitialSyncReady || !stationInventory ||
-                (furnace && (VerifiedBoxOwner == null || !stationInventory.HostSupportsFurnaceTransfer)) ||
-                !stationInventory.BeginBox(furnace ? FurnaceEndpoint(false) : BoxEndpoint, id, kind, amount)) return false;
+                !SupportsTransfer(route) ||
+                !stationInventory.BeginBox(TransferEndpoint(route, false), id, kind, amount)) return false;
             SendBox();
             return true;
         }
 
-        internal bool RequestDeposit(string id, int from, int room, bool furnace = false)
+        internal bool RequestDeposit(string id, int from, int room, ContainerRoute route = ContainerRoute.Box)
         {
             if (RequestedMode != 2 || !InitialSyncReady || !stationInventory ||
-                !stationInventory.HostSupportsDeposits || (furnace && (VerifiedBoxOwner == null || !stationInventory.HostSupportsFurnaceTransfer)) ||
-                !stationInventory.BeginDeposit(furnace ? FurnaceEndpoint(true) : DepositEndpoint, id, from, room)) return false;
+                !stationInventory.HostSupportsDeposits || !SupportsTransfer(route) ||
+                !stationInventory.BeginDeposit(TransferEndpoint(route, true), id, from, room)) return false;
             SendBox();
             return true;
         }
@@ -455,10 +474,15 @@ namespace IslandSurvival.Player
             boxDeadline = Time.unscaledTime + 3f;
             SendBoxRequest(BoxEndpoint, false);
             if (stationInventory.HostSupportsDeposits) SendBoxRequest(DepositEndpoint, true);
-            if (VerifiedBoxOwner != null && stationInventory.HostSupportsFurnaceTransfer)
+            if (SupportsTransfer(ContainerRoute.Claim))
             {
-                SendBoxRequest(FurnaceEndpoint(false), false, true);
-                SendBoxRequest(FurnaceEndpoint(true), true, true);
+                SendBoxRequest(TransferEndpoint(ContainerRoute.Claim, false), false, ContainerRoute.Claim);
+                SendBoxRequest(TransferEndpoint(ContainerRoute.Claim, true), true, ContainerRoute.Claim);
+            }
+            if (SupportsTransfer(ContainerRoute.Furnace))
+            {
+                SendBoxRequest(FurnaceEndpoint(false), false, ContainerRoute.Furnace);
+                SendBoxRequest(FurnaceEndpoint(true), true, ContainerRoute.Furnace);
             }
             if (VerifiedBoxOwner == null || !stationInventory.HostSupportsBoxLock) return;
             var request = stationInventory.PickupToSend(LockEndpoint);
@@ -471,21 +495,24 @@ namespace IslandSurvival.Player
                 writer, NetworkDelivery.ReliableSequenced);
         }
 
-        private void SendBoxRequest(string endpoint, bool deposit, bool furnace = false)
+        private void SendBoxRequest(string endpoint, bool deposit, ContainerRoute route = ContainerRoute.Box)
         {
             var request = stationInventory.PickupToSend(endpoint);
             if (request == null || !request.Pending) return;
             using var writer = new FastBufferWriter(deposit ? 44 : 40, Allocator.Temp);
             WritePickup(writer, request, request.Capacity);
             if (deposit) writer.WriteValueSafe(request.ReservedWear);
-            net.CustomMessagingManager.SendNamedMessage(furnace ? (deposit ? "sandbox.furnacePut1" : "sandbox.furnaceTake1") :
+            net.CustomMessagingManager.SendNamedMessage(
+                route == ContainerRoute.Claim ? (deposit ? "sandbox.claimPut1" : "sandbox.claimTake1") :
+                route == ContainerRoute.Furnace ? (deposit ? "sandbox.furnacePut1" : "sandbox.furnaceTake1") :
                 deposit ? "sandbox.boxPut1" : "sandbox.boxTake1", NetworkManager.ServerClientId,
                 writer, NetworkDelivery.ReliableSequenced);
         }
 
-        private void ReceiveBoxRequest(ulong sender, FastBufferReader reader, bool deposit, bool furnace = false)
+        private void ReceiveBoxRequest(ulong sender, FastBufferReader reader, bool deposit, ContainerRoute route = ContainerRoute.Box)
         {
-            var owners = furnace ? (deposit ? fuelOwners : furnaceOwners) : (deposit ? depositOwners : boxOwners);
+            var owners = route == ContainerRoute.Claim ? (deposit ? claimPutOwners : claimOwners) :
+                route == ContainerRoute.Furnace ? (deposit ? fuelOwners : furnaceOwners) : (deposit ? depositOwners : boxOwners);
             if (!IsWorldChangeSender(sender) || !stationInventory ||
                 !SpendToken(pickupBudgets, sender, Time.unscaledTimeAsDouble, PickupBurst, PickupMessagesPerSecond) ||
                 !TryReadPickup(reader, deposit ? PickupMessage.Grant : PickupMessage.Request, out var packet) ||
@@ -493,22 +520,24 @@ namespace IslandSurvival.Player
             Vector3? position = peerPositions.TryGetValue(sender, out var peer) ? peer : null;
             verifiedOwners.TryGetValue(sender, out var identity);
             var result = stationInventory.GrantBox(packet.owner, packet.sequence, packet.id,
-                packet.kind, packet.amount, position, deposit ? packet.durability : (int?)null, identity, furnace);
+                packet.kind, packet.amount, position, deposit ? packet.durability : (int?)null, identity, route);
             if (result == null) return;
             owners[sender] = packet.owner;
             using var writer = new FastBufferWriter(44, Allocator.Temp);
             WritePickup(writer, result, result.Count);
             writer.WriteValueSafe(result.Durability);
-            net.CustomMessagingManager.SendNamedMessage(furnace ? (deposit ? "sandbox.furnaceRefund1" : "sandbox.furnaceGrant1") :
+            net.CustomMessagingManager.SendNamedMessage(
+                route == ContainerRoute.Claim ? (deposit ? "sandbox.claimRefund1" : "sandbox.claimGrant1") :
+                route == ContainerRoute.Furnace ? (deposit ? "sandbox.furnaceRefund1" : "sandbox.furnaceGrant1") :
                 deposit ? "sandbox.boxRefund1" : "sandbox.boxGrant1", sender, writer, NetworkDelivery.ReliableSequenced);
         }
 
-        private void ReceiveBoxGrant(ulong sender, FastBufferReader reader, bool deposit, bool furnace = false)
+        private void ReceiveBoxGrant(ulong sender, FastBufferReader reader, bool deposit, ContainerRoute route = ContainerRoute.Box)
         {
             if (!IsWorldSnapshotSender(sender) || !stationInventory ||
                 !TryReadPickup(reader, PickupMessage.Grant, out var packet)) return;
-            if (furnace && VerifiedBoxOwner == null) return;
-            stationInventory.ReceiveBox(furnace ? FurnaceEndpoint(deposit) : deposit ? DepositEndpoint : BoxEndpoint, packet.owner, packet.sequence, packet.id,
+            if (!SupportsTransfer(route)) return;
+            stationInventory.ReceiveBox(TransferEndpoint(route, deposit), packet.owner, packet.sequence, packet.id,
                 packet.kind, packet.amount, packet.durability, deposit);
         }
 
@@ -2212,7 +2241,7 @@ namespace IslandSurvival.Player
                 if (client.stationBaseline == null || client.stationBaseline != inventory.NetworkStations() ||
                     client.MissingInitialState() != 0)
                     throw new System.InvalidOperationException("Не принят повторный снимок станций");
-                if (inventory.HostSupportsFurnaceTransfer || inventory.HostSupportsDeposits || inventory.HostSupportsIdentity || inventory.HostSupportsBoxLock || inventory.HostSupportsBoxToggle)
+                if (inventory.HostSupportsClaimTransfer || inventory.HostSupportsFurnaceTransfer || inventory.HostSupportsDeposits || inventory.HostSupportsIdentity || inventory.HostSupportsBoxLock || inventory.HostSupportsBoxToggle)
                     throw new System.InvalidOperationException("Старый хост принял резерв");
                 string accepted = client.stationBaseline;
                 client.AcceptStationSnapshot("{\"stations\":[],\"boxIdentity1\":true,\"boxLock1\":true}");
@@ -2222,7 +2251,7 @@ namespace IslandSurvival.Player
                 if (!inventory.HostSupportsBoxToggle || inventory.HostSupportsBoxUpgrade)
                     throw new System.InvalidOperationException("Старому хосту доступно улучшение замка");
                 client.AcceptStationSnapshot(accepted);
-                if (!inventory.HostSupportsFurnaceTransfer || !inventory.HostSupportsDeposits || !inventory.HostSupportsIdentity || !inventory.HostSupportsBoxLock || !inventory.HostSupportsBoxToggle || !inventory.HostSupportsBoxUpgrade)
+                if (!inventory.HostSupportsClaimTransfer || !inventory.HostSupportsFurnaceTransfer || !inventory.HostSupportsDeposits || !inventory.HostSupportsIdentity || !inventory.HostSupportsBoxLock || !inventory.HostSupportsBoxToggle || !inventory.HostSupportsBoxUpgrade)
                     throw new System.InvalidOperationException("Не распознана поддержка внесения");
                 client.AcceptStationSnapshot("{}");
                 if (client.stationBaseline != accepted || client.MissingInitialState() != 0)
@@ -2377,15 +2406,19 @@ namespace IslandSurvival.Player
                 Register("sandbox.boxProof1", ReceiveProof);
                 Register("sandbox.boxVerified1", ReceiveVerified);
                 Register("sandbox.boxTake1", (sender, reader) => ReceiveBoxRequest(sender, reader, false));
-                Register("sandbox.furnaceTake1", (sender, reader) => ReceiveBoxRequest(sender, reader, false, true));
+                Register("sandbox.furnaceTake1", (sender, reader) => ReceiveBoxRequest(sender, reader, false, ContainerRoute.Furnace));
+                Register("sandbox.claimTake1", (sender, reader) => ReceiveBoxRequest(sender, reader, false, ContainerRoute.Claim));
                 Register("sandbox.boxGrant1", (sender, reader) => ReceiveBoxGrant(sender, reader, false));
-                Register("sandbox.furnaceGrant1", (sender, reader) => ReceiveBoxGrant(sender, reader, false, true));
+                Register("sandbox.furnaceGrant1", (sender, reader) => ReceiveBoxGrant(sender, reader, false, ContainerRoute.Furnace));
+                Register("sandbox.claimGrant1", (sender, reader) => ReceiveBoxGrant(sender, reader, false, ContainerRoute.Claim));
                 Register("sandbox.boxLock1", ReceiveLockRequest);
                 Register("sandbox.boxLockResult1", ReceiveLockResult);
                 Register("sandbox.boxPut1", (sender, reader) => ReceiveBoxRequest(sender, reader, true));
-                Register("sandbox.furnacePut1", (sender, reader) => ReceiveBoxRequest(sender, reader, true, true));
+                Register("sandbox.furnacePut1", (sender, reader) => ReceiveBoxRequest(sender, reader, true, ContainerRoute.Furnace));
+                Register("sandbox.claimPut1", (sender, reader) => ReceiveBoxRequest(sender, reader, true, ContainerRoute.Claim));
                 Register("sandbox.boxRefund1", (sender, reader) => ReceiveBoxGrant(sender, reader, true));
-                Register("sandbox.furnaceRefund1", (sender, reader) => ReceiveBoxGrant(sender, reader, true, true));
+                Register("sandbox.furnaceRefund1", (sender, reader) => ReceiveBoxGrant(sender, reader, true, ContainerRoute.Furnace));
+                Register("sandbox.claimRefund1", (sender, reader) => ReceiveBoxGrant(sender, reader, true, ContainerRoute.Claim));
                 Register("sandbox.pickup3",ReceivePickup);
                 Register("sandbox.pickupGrant3",ReceivePickupGrant);
                 Register("sandbox.pickupSettle3",ReceivePickupReturn);

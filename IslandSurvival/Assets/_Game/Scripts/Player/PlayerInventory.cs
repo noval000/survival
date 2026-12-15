@@ -60,14 +60,16 @@ namespace IslandSurvival.Player
             public string[] authorized = new string[0];
         }
         private readonly Dictionary<GameObject, ClaimAccess> claimAccess = new Dictionary<GameObject, ClaimAccess>();
-        public bool CanAccessClaim(GameObject core) => CanAccessClaim(core, databasePlayer);
+        private string ClaimPlayer => SandboxNetwork.RequestedMode == 2
+            ? GetComponent<SandboxNetwork>()?.VerifiedBoxOwner : databasePlayer;
+        public bool CanAccessClaim(GameObject core) => CanAccessClaim(core, ClaimPlayer);
         private bool CanAccessClaim(GameObject core, string player)
         {
-            if (!claimAccess.TryGetValue(core, out var access)) return false;
+            if (string.IsNullOrEmpty(player) || !claimAccess.TryGetValue(core, out var access)) return false;
             if (access.owner == player) return true;
             return access.authorized != null && System.Array.IndexOf(access.authorized, player) >= 0;
         }
-        public bool CanBuildAt(Vector3 point) => CanBuildAt(point, databasePlayer);
+        public bool CanBuildAt(Vector3 point) => CanBuildAt(point, ClaimPlayer);
         private bool CanBuildAt(Vector3 point, string player)
         {
             var builder = GetComponent<HouseBuilder>();
@@ -97,7 +99,7 @@ namespace IslandSurvival.Player
         {
             var data = GetLock(root);
             if (data == null || !data.locked) return true;
-            if (SandboxNetwork.RequestedMode == 2 && storages.ContainsKey(root))
+            if (SandboxNetwork.RequestedMode == 2 && (storages.ContainsKey(root) || claimContainers.ContainsKey(root)))
             {
                 var network = GetComponent<SandboxNetwork>();
                 return network && network.VerifiedBoxOwner != null && data.owner == network.VerifiedBoxOwner;
@@ -116,6 +118,7 @@ namespace IslandSurvival.Player
                 var door = hit.collider.GetComponentInParent<WoodDoor>();
                 if (door) return door.gameObject;
                 var root = hit.collider.gameObject;
+                if (SandboxNetwork.RequestedMode == 2 && claimContainers.ContainsKey(root)) return null;
                 if (SandboxNetwork.RequestedMode == 2 && storages.ContainsKey(root) && GetLock(root) != null)
                 {
                     var network = GetComponent<SandboxNetwork>();
@@ -578,7 +581,9 @@ namespace IslandSurvival.Player
             if (stationStatus == "" && !CanBuildAt(position)) stationStatus = "Нет права строительства";
             if (stationStatus == "" && kind == ResourceKind.ClaimCore)
             {
-                if (!builder || !builder.TryGetClaimFoundation(position, out var foundation))
+                if (SandboxNetwork.RequestedMode == 2 && (!HostSupportsClaimTransfer || ClaimPlayer == null))
+                    stationStatus = HostSupportsClaimTransfer ? "Ожидание проверки ключа" : "Хост не поддерживает сердце дома";
+                else if (!builder || !builder.TryGetClaimFoundation(position, out var foundation))
                     stationStatus = "Нужен фундамент";
                 else foreach (var core in claimCores)
                     if (core && builder.TryGetClaimFoundation(core.transform.position, out var existing) && builder.ConnectedFoundations(foundation, existing))
@@ -608,7 +613,7 @@ namespace IslandSurvival.Player
             var box = root.AddComponent<BoxCollider>();
             box.center = ghostLocalBounds.center;
             box.size = ghostLocalBounds.size;
-            if (Equipped.Value == ResourceKind.ClaimCore) { claimCores.Add(root); claimHealth.Add(root, 250); claimAccess.Add(root, new ClaimAccess { owner = databasePlayer }); claimStocks.Add(root, new ClaimStock()); claimContainers.Add(root, new StorageData(20)); }
+            if (Equipped.Value == ResourceKind.ClaimCore) { claimCores.Add(root); claimHealth.Add(root, 250); claimAccess.Add(root, new ClaimAccess { owner = ClaimPlayer }); claimStocks.Add(root, new ClaimStock()); claimContainers.Add(root, new StorageData(20)); }
             else if (Equipped.Value == ResourceKind.WoodenStorage) storages.Add(root, new StorageData());
             else if (Equipped.Value == ResourceKind.Furnace) { furnaces.Add(root); furnaceStates.Add(root, new FurnaceState()); }
             else (Equipped.Value == ResourceKind.ResearchTable ? researchStations : forgeStations).Add(root);

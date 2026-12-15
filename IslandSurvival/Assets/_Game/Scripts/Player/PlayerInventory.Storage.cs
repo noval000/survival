@@ -4,6 +4,8 @@ using UnityEngine;
 
 namespace IslandSurvival.Player
 {
+    internal enum ContainerRoute { Box, Furnace, Claim }
+
     public sealed partial class PlayerInventory
     {
         [Serializable]
@@ -67,7 +69,7 @@ namespace IslandSurvival.Player
             for (int i = 0; i < storage.counts.Length; i++)
             {
                 if (!StorageSlotRect(i).Contains(point)) continue;
-                if (SandboxNetwork.RequestedMode == 2 && (furnace || storages.ContainsKey(activeStorage)))
+                if (SandboxNetwork.RequestedMode == 2)
                 {
                     var network = GetComponent<SandboxNetwork>();
                     if (furnace && (!HostSupportsFurnaceTransfer || !network || network.VerifiedBoxOwner == null))
@@ -75,7 +77,14 @@ namespace IslandSurvival.Player
                         inventoryMessage = HostSupportsFurnaceTransfer ? "Ожидание подтверждения ключа" : "Хост не поддерживает переносы печи";
                         return true;
                     }
-                    string id = furnace ? FurnaceId(activeStorage, i) : BoxId(activeStorage, i);
+                    bool claim = claimContainers.ContainsKey(activeStorage);
+                    if (claim && !HostSupportsClaimTransfer)
+                    {
+                        inventoryMessage = "Хост не поддерживает переносы сердца дома";
+                        return true;
+                    }
+                    var route = claim ? ContainerRoute.Claim : furnace ? ContainerRoute.Furnace : ContainerRoute.Box;
+                    string id = furnace ? FurnaceId(activeStorage, i) : BoxId(activeStorage, i, claim);
                     if (moveFrom >= 0 && counts[moveFrom] > 0)
                     {
                         var kind = kinds[moveFrom];
@@ -87,7 +96,7 @@ namespace IslandSurvival.Player
                         else if (room <= 0 || (storage.counts[i] > 0 && (storage.kinds[i] != kind || IsTool(kind))))
                             inventoryMessage = "Выберите свободный или совместимый слот";
                         else
-                            inventoryMessage = network && network.RequestDeposit(id, moveFrom, room, furnace)
+                            inventoryMessage = network && network.RequestDeposit(id, moveFrom, room, route)
                                 ? "Предметы зарезервированы до ответа хоста" : "Не удалось создать резерв";
                     }
                     else if (furnace && i < 2)
@@ -96,7 +105,7 @@ namespace IslandSurvival.Player
                     {
                         int amount = Mathf.Min(storage.counts[i], FreeFor(storage.kinds[i]), 1000);
                         inventoryMessage = amount == 0 ? "Нет свободного места" :
-                            network && network.RequestBox(id, storage.kinds[i], amount, furnace)
+                            network && network.RequestBox(id, storage.kinds[i], amount, route)
                             ? "Ожидание ответа хоста" : "Запрос недоступен или уже отправлен";
                     }
                     return true;
@@ -108,9 +117,9 @@ namespace IslandSurvival.Player
         }
 
         // Use the same rounded coordinates as station deltas and the existing 128-bit pickup wire ID.
-        private static string BoxId(GameObject root, int slot)
+        private static string BoxId(GameObject root, int slot, bool claim = false)
         {
-            var key = StationKey(new StationRecord { kind = ResourceKind.WoodenStorage, position = root.transform.position });
+            var key = StationKey(new StationRecord { kind = claim ? ResourceKind.ClaimCore : ResourceKind.WoodenStorage, position = root.transform.position });
             return Hash128.Compute(key + "/" + slot).ToString();
         }
 
@@ -327,18 +336,23 @@ namespace IslandSurvival.Player
         }
 
         internal PickupTransaction GrantBox(ulong owner, ulong sequence, string id, ResourceKind kind,
-            int capacity, Vector3? position, int? depositWear = null, string verifiedOwner = null, bool furnace = false)
-            => ResolveBox(owner, sequence, id, kind, capacity, position, SaveNow, depositWear, verifiedOwner, furnace);
+            int capacity, Vector3? position, int? depositWear = null, string verifiedOwner = null, ContainerRoute route = ContainerRoute.Box)
+            => ResolveBox(owner, sequence, id, kind, capacity, position, SaveNow, depositWear, verifiedOwner, route);
 
         private PickupTransaction ResolveBox(ulong owner, ulong sequence, string id, ResourceKind kind,
-            int capacity, Vector3? position, Func<bool> save, int? depositWear = null, string verifiedOwner = null, bool furnace = false)
+            int capacity, Vector3? position, Func<bool> save, int? depositWear = null, string verifiedOwner = null, ContainerRoute route = ContainerRoute.Box)
         {
             if (!HostProfileReady || owner == 0) return null;
             bool deposit = depositWear.HasValue;
             int reservedWear = depositWear ?? 0;
             if (deposit && !ValidDeposit(kind, capacity, reservedWear)) return null;
+            bool furnace = route == ContainerRoute.Furnace;
+            bool claim = route == ContainerRoute.Claim;
+            if (claim && (string.IsNullOrEmpty(verifiedOwner) || SandboxNetwork.RequestedMode == 2)) return null;
             if (furnace && (Array.IndexOf(FurnaceKinds, kind) < 0 || string.IsNullOrEmpty(verifiedOwner) || SandboxNetwork.RequestedMode == 2 || reservedWear != 0)) return null;
-            string endpoint = furnace
+            string endpoint = claim
+                ? (deposit ? "claim-put-host:" : "claim-host:") + verifiedOwner + "/" + owner.ToString("x16")
+                : furnace
                 ? (deposit ? "furnace-put-host:" : "furnace-host:") + verifiedOwner + "/" + owner.ToString("x16")
                 : deposit ? DepositHostEndpoint(owner) : BoxHostEndpoint(owner);
             var previous = FindPickup(endpoint);
@@ -353,9 +367,10 @@ namespace IslandSurvival.Player
             int slot = 0, count = 0, wear = 0;
             if (!furnace)
             {
-                foreach (var pair in storages)
+                foreach (var pair in (claim ? claimContainers : storages))
                 {
                     var root = pair.Key;
+                    if (claim && !CanAccessClaim(root, verifiedOwner)) continue;
                     var access = GetLock(root);
                     if (!root || (access?.locked == true && (verifiedOwner == null || access.owner != verifiedOwner)) ||
                         !((root.transform.position - position.Value).sqrMagnitude <= 16f)) continue;
@@ -365,7 +380,7 @@ namespace IslandSurvival.Player
                         int stored = storage.counts[i];
                         if (stored > 0 && storage.kinds[i] != kind) continue;
                         if (deposit ? stored >= Limit(kind) || (stored > 0 && IsTool(kind)) : stored <= 0) continue;
-                        if (BoxId(root, i) != id) continue;
+                        if (BoxId(root, i, claim) != id) continue;
                         source = storage;
                         slot = i;
                         count = Mathf.Min(capacity, deposit ? Limit(kind) - stored : stored);
@@ -730,6 +745,77 @@ namespace IslandSurvival.Player
             ForgetLock(root);
         }
 
+        private void CheckClaimTransfer()
+        {
+            const string owner = "lan-box-v1:core", guest = "lan-box-v1:guest";
+            var root = new GameObject("Проверка сердца дома");
+            var journal = pickups;
+            var slots = new StorageData(20);
+            var access = new ClaimAccess { owner = owner, authorized = new[] { guest } };
+            const ResourceKind wood = ResourceKind.Wood;
+            int writes = 0;
+            PickupTransaction Move(ulong sequence, string key, Vector3? position, bool put = false) =>
+                ResolveBox(91, sequence, BoxId(root, 19, true), wood, 3, position,
+                    () => ++writes > 1, put ? 0 : (int?)null, key, ContainerRoute.Claim);
+            try
+            {
+                pickups = new List<PickupTransaction>();
+                claimContainers.Add(root, slots);
+                claimAccess.Add(root, access);
+                var record = new StationRecord { kind = ResourceKind.ClaimCore, access = access, storage = slots };
+                var delta = new StationDelta();
+                delta.upserts.Add(record);
+                var empty = Array.Empty<StationRecord>();
+                string json = JsonUtility.ToJson(delta);
+                var placed = MergeStationChanges(empty, json, owner);
+                if (placed == null || placed[0].access.owner != owner || placed[0].access.authorized?.Length > 0 ||
+                    MergeStationChanges(empty, json, guest) != null || MergeStationChanges(placed, json, owner) != null)
+                    throw new InvalidOperationException("Ошибка проверки владельца или замены сердца");
+                slots.kinds[19] = wood;
+                slots.counts[19] = 5;
+                if (MergeStationChanges(empty, JsonUtility.ToJson(delta), owner) != null)
+                    throw new InvalidOperationException("Принято заполненное сердце");
+                delta.upserts.Clear();
+                delta.removals.Add(StationKey(record));
+                if (MergeStationChanges(placed, JsonUtility.ToJson(delta), owner) != null)
+                    throw new InvalidOperationException("Разрешено удаление сердца");
+
+                var near = Vector3.zero;
+                if (Move(1, null, near) != null || writes != 0 ||
+                    Move(1, owner, near) != null || slots.counts[19] != 5 || pickups.Count != 0 ||
+                    Move(1, owner, near)?.Count != 3 || slots.counts[19] != 2)
+                    throw new InvalidOperationException("Ошибка отката выдачи из сердца");
+                var restored = JsonUtility.FromJson<SaveData>(JsonUtility.ToJson(new SaveData
+                {
+                    pickups = pickups, kinds = kinds, counts = counts, durability = durability
+                }));
+                ValidateInventory(restored);
+                pickups = restored.pickups;
+                if (Move(1, owner, null)?.Count != 3 || writes != 2 ||
+                    Move(1, "other", near)?.Count != 0 || Move(2, owner, Vector3.right * 5)?.Count != 0 ||
+                    slots.counts[19] != 2)
+                    throw new InvalidOperationException("Ошибка повтора или доступа к сердцу");
+                locks.Add(root, new LockData { owner = owner, locked = true });
+                if (Move(1, guest, near)?.Count != 0 || Move(1, guest, near, true)?.Count != 3 ||
+                    Move(3, owner, near)?.Count != 2 || slots.counts[19] != 0)
+                    throw new InvalidOperationException("Ошибка проверки замка сердца");
+                locks.Remove(root);
+                slots.counts[19] = Limit(wood) - 1;
+                slots.kinds[19] = wood;
+                if (Move(2, guest, near, true)?.Count != 2 || Move(2, guest, null, true)?.Count != 2 ||
+                    slots.counts[19] != Limit(wood) || Move(2, guest, near)?.Count != 3)
+                    throw new InvalidOperationException("Ошибка переноса по разрешению сердца");
+            }
+            finally
+            {
+                pickups = journal;
+                locks.Remove(root);
+                claimAccess.Remove(root);
+                claimContainers.Remove(root);
+                UnityEngine.Object.DestroyImmediate(root);
+            }
+        }
+
         private void CheckFurnaceTransfer()
         {
             var root = new GameObject("Проверка переноса печи");
@@ -741,7 +827,7 @@ namespace IslandSurvival.Player
             PickupTransaction Move(ulong sequence, int slot, ResourceKind kind, Vector3? position,
                 bool put = false, string key = identity) =>
                 ResolveBox(99, sequence, FurnaceId(root, slot), kind, 3, position,
-                    () => ++writes > 1, put ? 0 : (int?)null, key, true);
+                    () => ++writes > 1, put ? 0 : (int?)null, key, ContainerRoute.Furnace);
             try
             {
                 pickups = new List<PickupTransaction>();
@@ -816,6 +902,7 @@ namespace IslandSurvival.Player
             try
             {
                 SandboxNetwork.RequestedMode = 1;
+                CheckClaimTransfer();
                 CheckFurnaceTransfer();
                 CheckRemoteInstallation(root);
                 CheckRemoteLockState(root);
