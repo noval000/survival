@@ -43,6 +43,7 @@ namespace IslandSurvival.Player
         public float AirTemperatureC=>airTemperature;
         public float RelativeHumidity=>relativeHumidity;
         public float ShelterExposure=>shelterExposure;
+        public float ThermalComfort=>CalculateThermalComfort(airTemperature,relativeHumidity,shelterExposure);
         private void UpdateShelterExposure()
         {
             if(Time.unscaledTime<nextShelterCheck)return;
@@ -114,6 +115,15 @@ namespace IslandSurvival.Player
             float dampCold=Mathf.Clamp01((humidity-50f)/50f)*3f;
             return Mathf.Clamp01((8f+dampCold-celsius)/13f);
         }
+        internal static float CalculateThermalComfort(float celsius,float humidity,float shelter)
+        {
+            if(float.IsNaN(celsius)||float.IsInfinity(celsius)||float.IsNaN(humidity)||float.IsInfinity(humidity)||
+                float.IsNaN(shelter)||float.IsInfinity(shelter))return 0f;
+            float exposedHumidity=Mathf.Lerp(50f,Mathf.Clamp(humidity,0f,100f),Mathf.Clamp01(shelter));
+            float heat=CalculateHeatStress(celsius,exposedHumidity);
+            float cold=CalculateColdStress(celsius,exposedHumidity);
+            return Mathf.Clamp01(1f-Mathf.Max(heat,cold));
+        }
 #if UNITY_EDITOR
         internal void CheckTick(float deltaTime)
         {
@@ -150,6 +160,17 @@ namespace IslandSurvival.Player
                 CalculateColdStress(9,100)<=CalculateColdStress(9,50)||
                 CalculateHeatStress(float.NaN)!=0||CalculateColdStress(float.PositiveInfinity)!=0)
                 throw new System.InvalidOperationException("Некорректные границы температурного воздействия");
+        }
+        internal static void CheckThermalComfort()
+        {
+            float comfortable=CalculateThermalComfort(18f,50f,1f);
+            float hot=CalculateThermalComfort(38f,50f,1f);
+            float cold=CalculateThermalComfort(-5f,50f,1f);
+            float humidCold=CalculateThermalComfort(9f,100f,1f);
+            float shelteredCold=CalculateThermalComfort(9f,100f,0f);
+            if(comfortable!=1f||hot!=0f||cold!=0f||humidCold>=shelteredCold||
+                CalculateThermalComfort(float.NaN,50f,1f)!=0f||CalculateThermalComfort(18f,50f,float.PositiveInfinity)!=0f)
+                throw new System.InvalidOperationException("Некорректный расчёт теплового комфорта");
         }
         internal static float CalculateShelterHumidity(float humidity,float overcast,float shelter)
         {
@@ -228,8 +249,9 @@ namespace IslandSurvival.Player
             Bar(x,y+2*(h+3),w,h,"Жажда",Thirst,new Color(.25f,.53f,.72f));
             Bar(x,y+3*(h+3),w,h,"Выносливость",Stamina,new Color(.39f,.64f,.35f));
             GUI.Label(MobileControls.FitRectToArea(new Rect(x,y+4*(h+3),w,h),safe),$"Воздух {airTemperature:0} °C · влажность {relativeHumidity:0}%");
-            if(shelterExposure<1f)GUI.Label(MobileControls.FitRectToArea(new Rect(x,y+5*(h+3),w,h),safe),"Укрытие от осадков");
-            if(Bleeding>0)GUI.Box(MobileControls.FitRectToArea(new Rect(x,y+6*(h+3),w,h+8),safe),"Кровотечение");
+            GUI.Label(MobileControls.FitRectToArea(new Rect(x,y+5*(h+3),w,h),safe),$"Тепловой комфорт {Mathf.RoundToInt(ThermalComfort*100)}%");
+            if(shelterExposure<1f)GUI.Label(MobileControls.FitRectToArea(new Rect(x,y+6*(h+3),w,h),safe),"Укрытие от осадков");
+            if(Bleeding>0)GUI.Box(MobileControls.FitRectToArea(new Rect(x,y+7*(h+3),w,h+8),safe),"Кровотечение");
         }
         private static void Bar(float x,float y,float w,float h,string label,float value,Color color)
         {

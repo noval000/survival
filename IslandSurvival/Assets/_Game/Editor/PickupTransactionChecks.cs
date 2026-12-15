@@ -19,6 +19,7 @@ public static class PickupTransactionChecks
         SandboxNetwork.CheckRaidRequestValidation();
         SandboxNetwork.CheckCombatReceiptValidation();
         SurvivalVitals.CheckShelterExposure();
+        SurvivalVitals.CheckThermalComfort();
         SurvivalVitals.CheckShelterRaycast();
         var combatVitalsRoot = new GameObject("Проверка сохранения боевой квитанции");
         try
