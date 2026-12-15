@@ -18,6 +18,9 @@ namespace IslandSurvival.Player
         private readonly int[] counts = new int[Capacity];
         private readonly int[] durability = new int[Capacity];
         private int selected;
+#if UNITY_EDITOR
+        internal System.Func<bool> consumableSaveOverride;
+#endif
         private int moveFrom = -1;
         private string inventoryMessage = "";
         private static readonly string[] EquipmentNames = { "Голова", "Лицо", "Тело", "Руки", "Ноги", "Ступни", "Рюкзак", "Аксессуар" };
@@ -1092,16 +1095,62 @@ namespace IslandSurvival.Player
         private Rect ConsumeRect=>new Rect(Screen.width*.68f,Screen.height*.68f,Cell*2,Cell);
         private void ConsumeSelected()
         {
-            if(!saveReady||!ConsumableSelected)return;
+            if(!LocalWorldReady||!ConsumableSelected)return;
             var v=GetComponent<SurvivalVitals>();if(!v)return;
             var k=Equipped.Value;
             if(k==ResourceKind.RaidGrenade||k==ResourceKind.RaidCharge){if(!GetComponent<HouseBuilder>().TryRaidCharge(k==ResourceKind.RaidCharge))return;}
             else if(k==ResourceKind.SleepingBag){if(!GetComponent<PlayerController>().PlaceSpawnBag())return;}
-            else if(k==ResourceKind.Berries){if(v.Hunger>=100)return;v.Nourish(15,3,0);}
-            else if(k==ResourceKind.DrinkingWater){if(v.Thirst>=100)return;v.Nourish(0,30,0);}
-            else {if(!v.Bandage())return;}
+            else if(k==ResourceKind.Berries||k==ResourceKind.DrinkingWater||k==ResourceKind.Bandage)
+            {
+                float hunger=v.Hunger,thirst=v.Thirst,health=v.Health,bleeding=v.Bleeding;
+                if(k==ResourceKind.Berries){if(v.Hunger>=100)return;v.Nourish(15,3,0);}
+                else if(k==ResourceKind.DrinkingWater){if(v.Thirst>=100)return;v.Nourish(0,30,0);}
+                else if(!v.Bandage())return;
+                CommitConsumable(v,k,hunger,thirst,health,bleeding);
+                return;
+            }
+            else return;
             counts[selected]--;SaveNow();
         }
+
+        private void CommitConsumable(SurvivalVitals v,ResourceKind k,float hunger,float thirst,float health,float bleeding)
+        {
+                counts[selected]--;
+                bool saved;
+#if UNITY_EDITOR
+                saved=consumableSaveOverride!=null?consumableSaveOverride():SaveNow();
+#else
+                saved=SaveNow();
+#endif
+                if(saved)return;
+                counts[selected]++;
+                v.Restore(health,hunger,thirst,v.Stamina);
+                v.RestoreBleeding(bleeding);
+                inventoryMessage="Не удалось сохранить расход предмета";
+#if UNITY_EDITOR
+                if(consumableSaveOverride!=null)throw new System.InvalidOperationException("Отказ записи не откатил употребление");
+#endif
+        }
+#if UNITY_EDITOR
+        internal void CheckConsumableCommit(SurvivalVitals v)
+        {
+            var oldKinds=(ResourceKind[])kinds.Clone();var oldCounts=(int[])counts.Clone();int oldSelected=selected;
+            var old=(v.Health,v.Hunger,v.Thirst,v.Stamina,v.Bleeding);
+            try
+            {
+                selected=0;kinds[0]=ResourceKind.Berries;counts[0]=2;v.Restore(70,50,40,100);v.RestoreBleeding(1);
+                consumableSaveOverride=()=>false;CommitConsumable(v,ResourceKind.Berries,50,40,70,1);
+                if(counts[0]!=2||v.Hunger!=50||v.Thirst!=40)throw new System.InvalidOperationException("Откат еды после отказа записи не выполнен");
+                consumableSaveOverride=()=>true;CommitConsumable(v,ResourceKind.Berries,50,40,70,1);
+                if(counts[0]!=1||v.Hunger!=65||v.Thirst!=43)throw new System.InvalidOperationException("Успешная запись еды не применена");
+            }
+            finally
+            {
+                consumableSaveOverride=null;oldKinds.CopyTo(kinds,0);oldCounts.CopyTo(counts,0);selected=oldSelected;
+                v.Restore(old.Health,old.Hunger,old.Thirst,old.Stamina);v.RestoreBleeding(old.Bleeding);
+            }
+        }
+#endif
         public bool HandleTouch(Vector2 point)
         {
             if(SandboxNetwork.RequestedMode==2 && (!GetComponent<SandboxNetwork>() || !GetComponent<SandboxNetwork>().InitialSyncReady))return true;

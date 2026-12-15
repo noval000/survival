@@ -51,6 +51,8 @@ namespace IslandSurvival.Player
                     SpendConcreteMaterials(1, 1))
                     throw new InvalidOperationException("Строительство без допуска острова");
                 gatherer.CheckBlockedImpact(this, resources, node);
+                CheckConsumableCommit(GetComponent<SurvivalVitals>());
+                CheckBlockedConsumable();
                 CheckStationTimers(false);
             }
 
@@ -119,6 +121,24 @@ namespace IslandSurvival.Player
             finally { SandboxNetwork.RequestedMode = previous; }
         }
 
+        private void CheckBlockedConsumable()
+        {
+            var vitals=GetComponent<SurvivalVitals>();if(!vitals)vitals=gameObject.AddComponent<SurvivalVitals>();
+            var oldKinds=(ResourceKind[])kinds.Clone();var oldCounts=(int[])counts.Clone();int oldSelected=selected;
+            var old=(vitals.Health,vitals.Hunger,vitals.Thirst,vitals.Stamina,vitals.Bleeding);
+            try
+            {
+                selected=0;kinds[0]=ResourceKind.Berries;counts[0]=2;vitals.Restore(70,50,40,100);
+                ConsumeSelected();
+                if(counts[0]!=2||vitals.Hunger!=50||vitals.Thirst!=40)throw new InvalidOperationException("Еда использована без допуска мира");
+            }
+            finally
+            {
+                oldKinds.CopyTo(kinds,0);oldCounts.CopyTo(counts,0);selected=oldSelected;
+                vitals.Restore(old.Health,old.Hunger,old.Thirst,old.Stamina);vitals.RestoreBleeding(old.Bleeding);
+            }
+        }
+
         private void CheckStationTimers(bool advance)
         {
             CheckManualStorage(advance);
@@ -167,6 +187,7 @@ namespace IslandSurvival.Player
 
         internal void CheckHostAdmission(GameObject host)
         {
+            CheckConsumableCommit(GetComponent<SurvivalVitals>() ?? gameObject.AddComponent<SurvivalVitals>());
             SandboxNetwork.CheckAdmission(host, "профиль и станции", this);
             databaseBusy = true;
             SandboxNetwork.CheckAdmission(host, "профиль и станции", this, () =>
