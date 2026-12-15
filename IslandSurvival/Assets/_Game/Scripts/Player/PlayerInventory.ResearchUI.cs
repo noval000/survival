@@ -31,6 +31,26 @@ namespace IslandSurvival.Player
                     throw new System.InvalidOperationException("Элемент интерфейса вне safe area: " + name);
             }
             CheckRect(ResearchConfirm, "подтверждение исследования");
+            CheckRect(ToggleRect, "кнопка инвентаря");
+            CheckRect(CraftToggleRect, "кнопка крафта");
+            CheckRect(LockRect, "панель замка");
+            CheckRect(LockUpgradeRect, "улучшение замка");
+            CheckRect(PickupRect, "подбор предмета");
+            CheckRect(PanelRect, "панель инвентаря");
+            CheckRect(GrantRect, "панель выдачи песочницы");
+            CheckRect(SplitRect, "разделение стека");
+            CheckRect(DropRect, "выброс предмета");
+            CheckRect(SortRect, "сортировка инвентаря");
+            for (int i = 0; i < EquipmentNames.Length; i++) CheckRect(EquipmentRect(i), "экипировка " + i);
+            for (int i = 0; i < Capacity; i++) CheckRect(SlotRect(i, i >= HotbarSize), "слот инвентаря " + i);
+            CheckRect(QuickStorageTransferRect, "быстрый перенос хранилища");
+            CheckRect(StorageUpgradeRect, "улучшение хранилища");
+            CheckRect(StoragePageBackRect, "предыдущая страница хранилища");
+            CheckRect(StoragePageNextRect, "следующая страница хранилища");
+            CheckRect(ContainerNameRect, "имя хранилища");
+            CheckRect(ContainerNameSaveRect, "сохранение имени хранилища");
+            CheckRect(FurnaceToggleRect, "управление печью");
+            for (int i = 0; i < 12; i++) CheckRect(StorageSlotRect(i), "слот хранилища " + i);
             for (int i = 0; i < ResearchNodes.Length; i++) CheckRect(ResearchNode(i), "узел исследования " + i);
             CheckRect(ResearchEntry, "вход в исследования");
             CheckRect(CraftSearchRect, "поиск рецепта");
@@ -182,7 +202,7 @@ namespace IslandSurvival.Player
             {
                 DrawMenuTab(QueueCancel,"Отменить",false);
                 if(selectedCraftJob>=0&&selectedCraftJob<jobs.Count)
-                    GUI.Label(new Rect(Screen.width*.06f,Screen.height*.91f,Screen.width*.68f,Screen.height*.07f),"Выбрано: "+ItemCatalog.Get(jobs.ToArray()[selectedCraftJob].Output).Name,ItemText);
+                    GUI.Label(ScreenRect(new Rect(Screen.width*.06f,Screen.height*.91f,Screen.width*.68f,Screen.height*.07f)),"Выбрано: "+ItemCatalog.Get(jobs.ToArray()[selectedCraftJob].Output).Name,ItemText);
             }
         }
     }

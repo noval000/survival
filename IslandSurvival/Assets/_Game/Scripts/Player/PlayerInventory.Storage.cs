@@ -22,8 +22,8 @@ namespace IslandSurvival.Player
         private int activeStoragePage;
         private GameObject nameDraftStorage;
         private string containerNameDraft = "";
-        private Rect ContainerNameRect => new Rect(PanelRect.xMax + 8 + Cell, PanelRect.y - Cell * .48f, Cell, Cell * .45f);
-        private Rect ContainerNameSaveRect => new Rect(PanelRect.xMax + 8 + Cell * 2.05f, PanelRect.y - Cell * .48f, Cell * .55f, Cell * .45f);
+        private Rect ContainerNameRect => ScreenRect(new Rect(PanelRect.xMax + 8 + Cell, PanelRect.y - Cell * .48f, Cell, Cell * .45f));
+        private Rect ContainerNameSaveRect => ScreenRect(new Rect(PanelRect.xMax + 8 + Cell * 2.05f, PanelRect.y - Cell * .48f, Cell * .55f, Cell * .45f));
         private static string DefaultContainerName(ResourceKind kind) => kind == ResourceKind.ClaimCore ? "Сердце дома" : kind == ResourceKind.Furnace ? "Печь" : "Деревянный ящик";
         private static string NormalizeContainerName(string value, string fallback)
         {
@@ -45,10 +45,10 @@ namespace IslandSurvival.Player
             return null;
         }
         private Rect StorageOpenRect => ScreenRect(new Rect(Screen.width * .68f, Screen.height * .35f, Cell * 2.6f, Cell * .6f));
-        private Rect QuickStorageTransferRect => new Rect(PanelRect.xMax + 8, PanelRect.y - Cell * .48f, Cell * .95f, Cell * .45f);
-        private Rect StorageUpgradeRect => new Rect(PanelRect.xMax + 8 + Cell * 2.7f, PanelRect.y - Cell * .48f, Cell * 1.15f, Cell * .45f);
-        private Rect StoragePageBackRect => new Rect(PanelRect.xMax + 8, PanelRect.y + Cell * 4.1f, Cell * .55f, Cell * .45f);
-        private Rect StoragePageNextRect => new Rect(PanelRect.xMax + 8 + Cell * .62f, PanelRect.y + Cell * 4.1f, Cell * .55f, Cell * .45f);
+        private Rect QuickStorageTransferRect => ScreenRect(new Rect(PanelRect.xMax + 8, PanelRect.y - Cell * .48f, Cell * .95f, Cell * .45f));
+        private Rect StorageUpgradeRect => ScreenRect(new Rect(PanelRect.xMax + 8 + Cell * 2.7f, PanelRect.y - Cell * .48f, Cell * 1.15f, Cell * .45f));
+        private Rect StoragePageBackRect => ScreenRect(new Rect(PanelRect.xMax + 8, PanelRect.y + Cell * 4.1f, Cell * .55f, Cell * .45f));
+        private Rect StoragePageNextRect => ScreenRect(new Rect(PanelRect.xMax + 8 + Cell * .62f, PanelRect.y + Cell * 4.1f, Cell * .55f, Cell * .45f));
         private bool TryContainer(GameObject root, out StorageData storage)
         {
             if (storages.TryGetValue(root,out storage) || claimContainers.TryGetValue(root,out storage)) return true;
@@ -61,7 +61,7 @@ namespace IslandSurvival.Player
             int columns = claim ? 4 : 3;
             float size = Mathf.Min(Cell, (Screen.width - PanelRect.xMax - 12) / columns);
             int local = i - activeStoragePage * 12;
-            return new Rect(PanelRect.xMax + 8 + (local % columns) * size, PanelRect.y + (local / columns) * size, size - 3, size - 3);
+            return ScreenRect(new Rect(PanelRect.xMax + 8 + (local % columns) * size, PanelRect.y + (local / columns) * size, size - 3, size - 3));
         }
         private void OpenStorage(GameObject root)
         {
@@ -1860,7 +1860,7 @@ namespace IslandSurvival.Player
             }
         }
 #endif
-        private Rect FurnaceToggleRect => new Rect(PanelRect.xMax+8, PanelRect.y+Cell*2.2f, Cell*2.6f, Cell*.7f);
+        private Rect FurnaceToggleRect => ScreenRect(new Rect(PanelRect.xMax+8, PanelRect.y+Cell*2.2f, Cell*2.6f, Cell*.7f));
         private void DrawStorage()
         {
             if (!activeStorage || !TryContainer(activeStorage, out var storage)) return;
@@ -1870,7 +1870,7 @@ namespace IslandSurvival.Player
                 nameDraftStorage = activeStorage;
                 containerNameDraft = NormalizeContainerName(activeStorage.name, DefaultContainerName(claimContainers.ContainsKey(activeStorage) ? ResourceKind.ClaimCore : furnaceStates.ContainsKey(activeStorage) ? ResourceKind.Furnace : ResourceKind.WoodenStorage));
             }
-            GUI.Label(new Rect(PanelRect.xMax + 8, PanelRect.y - Cell * .5f, Cell * 2.6f, Cell * .45f), activeStorage.name + (claimContainers.ContainsKey(activeStorage) ? " • 20 слотов" : furnaceStates.ContainsKey(activeStorage) ? " • печь" : $" • {storage.counts.Length} слотов"));
+            GUI.Label(ScreenRect(new Rect(PanelRect.xMax + 8, PanelRect.y - Cell * .5f, Cell * 2.6f, Cell * .45f)), activeStorage.name + (claimContainers.ContainsKey(activeStorage) ? " • 20 слотов" : furnaceStates.ContainsKey(activeStorage) ? " • печь" : $" • {storage.counts.Length} слотов"));
             GUI.Box(QuickStorageTransferRect, "Перенести");
             if (storages.ContainsKey(activeStorage))
             {
@@ -1892,7 +1892,7 @@ namespace IslandSurvival.Player
             if (pages > 1)
             {
                 GUI.Box(StoragePageBackRect, "‹"); GUI.Box(StoragePageNextRect, "›");
-                GUI.Label(new Rect(StoragePageNextRect.xMax + 4, StoragePageNextRect.y, Cell, Cell * .45f), $"{activeStoragePage + 1}/{pages}");
+                GUI.Label(ScreenRect(new Rect(StoragePageNextRect.xMax + 4, StoragePageNextRect.y, Cell, Cell * .45f)), $"{activeStoragePage + 1}/{pages}");
             }
             for (int i = activeStoragePage * 12; i < Mathf.Min(storage.counts.Length, activeStoragePage * 12 + 12); i++)
                 DrawItemTile(StorageSlotRect(i),storage.kinds[i],storage.counts[i],storage.durability[i],storage.counts[i]>0);

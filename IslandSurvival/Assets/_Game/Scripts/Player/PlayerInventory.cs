@@ -680,7 +680,7 @@ namespace IslandSurvival.Player
             else if (data.owner == databasePlayer) SaveLocalLock(root, BoxLockAction.Toggle);
             else if (data.locked) StartPicking(root);
         }
-        private Rect LockUpgradeRect => new Rect(LockRect.x, LockRect.yMax+32, LockRect.width, LockRect.height);
+        private Rect LockUpgradeRect => ScreenRect(new Rect(LockRect.x, LockRect.yMax+32, LockRect.width, LockRect.height));
         // FindLockTarget already filters remote boxes by verified owner.
         private bool CanOfferUpgrade(GameObject root)
         {
@@ -2073,11 +2073,11 @@ namespace IslandSurvival.Player
                 return hit.collider.GetComponentInParent<DroppedItem>();
             return null;
         }
-        private Rect PickupRect => new Rect(Screen.width * .68f, Screen.height * .45f, Cell * 1.6f, Cell);
-        private Rect DropRect => new Rect(PanelRect.x + Cell * 2 + 4, SplitRect.y, Cell * 2, SplitRect.height);
-        private Rect SortRect => new Rect(PanelRect.x + Cell * 4 + 8, SplitRect.y, Cell * 2, SplitRect.height);
-        private Rect EquipmentRect(int i) => new Rect(PanelRect.xMin - Cell * 2 - 8 + (i % 2) * Cell, PanelRect.y + (i / 2) * Cell, Cell - 3, Cell - 3);
-        private Rect SplitRect => new Rect(PanelRect.x, PanelRect.yMax + 4, Cell * 2, Cell * .65f);
+        private Rect PickupRect => ScreenRect(new Rect(Screen.width * .68f, Screen.height * .45f, Cell * 1.6f, Cell));
+        private Rect DropRect => ScreenRect(new Rect(PanelRect.x + Cell * 2 + 4, SplitRect.y, Cell * 2, SplitRect.height));
+        private Rect SortRect => ScreenRect(new Rect(PanelRect.x + Cell * 4 + 8, SplitRect.y, Cell * 2, SplitRect.height));
+        private Rect EquipmentRect(int i) => ScreenRect(new Rect(PanelRect.xMin - Cell * 2 - 8 + (i % 2) * Cell, PanelRect.y + (i / 2) * Cell, Cell - 3, Cell - 3));
+        private Rect SplitRect => ScreenRect(new Rect(PanelRect.x, PanelRect.yMax + 4, Cell * 2, Cell * .65f));
         private Rect CraftRect(int i) => new Rect(Screen.width * .25f, Screen.height * .32f + i * Cell * 1.15f, Screen.width * .5f, Cell * 1.1f);
         public int FreeFor(ResourceKind kind)
         {
@@ -2319,11 +2319,12 @@ namespace IslandSurvival.Player
             int index = grid ? i - HotbarSize : i;
             float x = Screen.width / 2f - Cell * 3 + (index % 6) * Cell;
             float y = grid ? Screen.height / 2f - Cell * 2 + (index / 6) * Cell : Screen.height - Cell - 12;
-            return new Rect(x, y, Cell - 3, Cell - 3);
+            return ScreenRect(new Rect(x, y, Cell - 3, Cell - 3));
         }
         private bool grantOpen;
         private Vector2 grantScroll;
         private int grantQuantity=100;
+        private Rect GrantRect => ScreenRect(new Rect(Screen.width*.73f,Screen.height*.12f,Screen.width*.25f,Screen.height*.76f));
         private bool TryGrantSandboxItem(ResourceKind kind, int amount)
         {
             if (!saveReady || amount <= 0) return false;
@@ -2380,7 +2381,7 @@ namespace IslandSurvival.Player
         private void DrawSandboxGrant()
         {
             if((SandboxNetwork.RequestedMode==2 && (!GetComponent<SandboxNetwork>() || !GetComponent<SandboxNetwork>().InitialSyncReady))||SandboxNetwork.RequestedMode==0||!expanded||!saveReady){grantOpen=false;return;}
-            var rect=new Rect(Screen.width*.73f,Screen.height*.12f,Screen.width*.25f,Screen.height*.76f);
+            var rect=GrantRect;
             GUILayout.BeginArea(rect,GUI.skin.box);
             if(GUILayout.Button(grantOpen?"Закрыть выдачу":"Выдать предметы",GUILayout.Height(36)))grantOpen=!grantOpen;
             if(grantOpen)
@@ -2426,7 +2427,7 @@ namespace IslandSurvival.Player
             if (!expanded && StationSelected) { GUI.Box(StationRect, "Установить [P]\n" + stationStatus); Tint(MagnetRect,stationMagnet?new Color(.38f,.50f,.28f):new Color(.25f,.30f,.32f)); GUI.Label(MagnetRect,stationMagnet?"Магнит: вкл. [M]":"Магнит: выкл. [M]",ItemText); GUI.Box(StationRotateRect,"Повернуть [R]"); }
             if(!expanded&&ConsumableSelected)GUI.Box(ConsumeRect,Equipped==ResourceKind.SleepingBag?"Разместить [V]":"Использовать [V]");
             if (!expanded) { var item = FindDropped(); if (item) GUI.Box(PickupRect, $"{ItemCatalog.Get(item.Kind).Name} x{item.Count}\nПоднять [F]"); }
-            if (expanded) { GUI.Box(PanelRect, ""); for (int i = 0; i < EquipmentNames.Length; i++) GUI.Box(EquipmentRect(i), EquipmentNames[i] + "\nЗакрыто"); GUI.Box(SplitRect, "Разделить [H]"); GUI.Box(DropRect, "Выбросить [Del]"); GUI.Box(SortRect, "Сортировать"); GUI.Label(new Rect(PanelRect.x, PanelRect.y - Cell * .5f, Cell * 6, Cell * .5f), inventoryMessage); if (activeStorage) DrawStorage(); }
+            if (expanded) { GUI.Box(PanelRect, ""); for (int i = 0; i < EquipmentNames.Length; i++) GUI.Box(EquipmentRect(i), EquipmentNames[i] + "\nЗакрыто"); GUI.Box(SplitRect, "Разделить [H]"); GUI.Box(DropRect, "Выбросить [Del]"); GUI.Box(SortRect, "Сортировать"); GUI.Label(ScreenRect(new Rect(PanelRect.x, PanelRect.y - Cell * .5f, Cell * 6, Cell * .5f)), inventoryMessage); if (activeStorage) DrawStorage(); }
             for (int i = expanded ? HotbarSize : 0; i < (expanded ? Capacity : HotbarSize); i++)
                 DrawSlot(i, expanded);
             if (expanded)
