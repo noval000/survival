@@ -955,6 +955,12 @@ namespace IslandSurvival.Player
             foreach(var id in net.ConnectedClientsIds)
                 if(id!=net.LocalClientId)SendWorld("sandbox.resources",id,resourceBaseline);
         }
+        internal void NotifyResourceStateChanged()
+        {
+            if(!net||!net.IsServer||!resources||!resources.Ready||!CanProcessHostMessages)return;
+            var current=resources.NetworkResources();
+            if(current!=null&&current!=resourceBaseline)PublishResources();
+        }
         private void TickResources()
         {
             if(Time.unscaledTime<nextResources)return;
@@ -1689,6 +1695,7 @@ namespace IslandSurvival.Player
                 var nodes = root.AddComponent<ResourcePersistence>();
                 try
                 {
+                    ResourcePersistence.CheckResourceRespawn();
                     nodes.CheckResourceLoad();
                     CheckResourceSync(root, nodes);
                     CheckAdmission(root, "профиль и станции");

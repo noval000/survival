@@ -18,6 +18,7 @@ namespace IslandSurvival.Player
         private readonly Dictionary<string,int> initial=new Dictionary<string,int>();
         private bool ready,busy,remote;
         private bool nodesInitialized;
+        private bool respawnChanged;
         private long revision;
         private float next;
         private string lastLocal,lastRemote;
@@ -98,6 +99,10 @@ namespace IslandSurvival.Player
             foreach(var pair in found){nodes.Add(pair.Key,pair.Value);initial.Add(pair.Key,pair.Value.Remaining);}
             nodesInitialized=true;
             return true;
+        }
+        private static bool CanRespawn(long deadline,long now,bool occupied)
+        {
+            return deadline>0&&deadline<=now&&!occupied;
         }
 
         private void RestoreResources(State state)
@@ -340,11 +345,14 @@ namespace IslandSurvival.Player
         {
             if (!ready || Time.unscaledTime < next || !Startup.CanWrite) return;
             next=Time.unscaledTime+5;
+            // In LAN, only the host owns the resource clock and may restore depleted nodes.
+            // Guests receive the resulting snapshot through SandboxNetwork instead.
+            if(SandboxNetwork.RequestedMode==2)return;
             long now=DateTimeOffset.UtcNow.ToUnixTimeSeconds();
             foreach(var pair in nodes)
             {
                 var node=pair.Value;
-                if(!node||node.Remaining!=0||node.RespawnAt<=0||node.RespawnAt>now)continue;
+                if(!node||node.Remaining!=0||!CanRespawn(node.RespawnAt,now,false))continue;
                 var p=node.transform.position;
                 if((transform.position-p).sqrMagnitude<225f)continue;
                 var bounds=new Bounds(p+Vector3.up,Vector3.one*3);
@@ -354,11 +362,29 @@ namespace IslandSurvival.Player
                     if(hit is TerrainCollider||hit.GetComponentInParent<ResourceNode>())continue;
                     blocked=true;break;
                 }
-                if(!blocked)node.RestoreRemaining(initial[pair.Key]);
+                if(CanRespawn(node.RespawnAt,now,blocked))
+                {
+                    node.RestoreRemaining(initial[pair.Key]);
+                    respawnChanged=true;
+                }
             }
             string json=SaveLocal();
+            if(respawnChanged&&json!=null&&SandboxNetwork.RequestedMode==1)
+            {
+                var network=GetComponent<SandboxNetwork>();
+                if(network)network.NotifyResourceStateChanged();
+                respawnChanged=false;
+            }
             if(remote&&!busy&&json!=null&&json!=lastRemote)StartCoroutine(Push(json));
         }
+#if UNITY_EDITOR
+        internal static void CheckResourceRespawn()
+        {
+            if(CanRespawn(0,100,false)||CanRespawn(101,100,false)||CanRespawn(100,100,true)||
+                !CanRespawn(100,100,false)||!CanRespawn(1,100,false))
+                throw new InvalidOperationException("Некорректен срок или занятость площадки возрождения ресурса");
+        }
+#endif
         private IEnumerator Push(string json)
         {
             busy=true;
