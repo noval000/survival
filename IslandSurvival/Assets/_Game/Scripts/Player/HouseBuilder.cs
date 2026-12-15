@@ -880,6 +880,43 @@ namespace IslandSurvival.Player
 
 #if UNITY_EDITOR
         private Transform testFoundationParent;
+        private bool testRejectBuildingSave;
+
+        internal void CheckDoorDemolition(PlayerInventory profile, System.Action check)
+        {
+            string original = NetworkBuildings();
+            if (!IsValidBuildingSnapshot(original))
+                throw new System.InvalidOperationException("Некорректный исходный мир для проверки демонтажа двери");
+            inventory = profile;
+            buildingsReady = true;
+            var root = new GameObject("Проверка сетевого демонтажа двери");
+            int previousMode = SandboxNetwork.RequestedMode;
+            SandboxNetwork.RequestedMode = 1;
+            try
+            {
+                root.transform.position = Vector3.zero;
+                root.AddComponent<WoodDoor>();
+                var placedDoor = new Placed { Kind = Piece.Door, Root = root.transform, Position = Vector3.zero };
+                placed.Add(placedDoor);
+                check();
+            }
+            finally
+            {
+                if (!ApplyNetworkBuildings(original, false))
+                    Debug.LogError("LAN: не удалось восстановить мир после проверки демонтажа двери");
+                SandboxNetwork.RequestedMode = previousMode;
+                testRejectBuildingSave = false;
+                DestroyImmediate(root);
+            }
+        }
+
+        internal bool CheckTryDemolishDoor(string key, string identity, Vector3 actorPosition,
+            bool rejectSave, out string snapshot)
+        {
+            testRejectBuildingSave = rejectSave;
+            try { return TryDemolishDoor(key, identity, actorPosition, out snapshot); }
+            finally { testRejectBuildingSave = false; }
+        }
 
         internal void CheckDoorSave(PlayerInventory profile, string path, System.Action<GameObject, bool> check)
         {
@@ -1086,6 +1123,9 @@ namespace IslandSurvival.Player
         private bool TrySaveBuildings()
         {
             if (!buildingsReady || !Startup.CanWrite || !inventory || !inventory.FlushHostPickup()) return false;
+#if UNITY_EDITOR
+            if (testRejectBuildingSave) return false;
+#endif
             try
             {
                 var data = CaptureBuildings();

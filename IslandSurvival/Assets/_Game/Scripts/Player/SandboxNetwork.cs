@@ -2290,6 +2290,7 @@ namespace IslandSurvival.Player
         private static void CheckBuildingSync(GameObject root, HouseBuilder houses)
         {
             CheckHostDoorStateMerge();
+            CheckDoorDemolition(root, houses);
             int previousMode = RequestedMode;
             var client = root.AddComponent<SandboxNetwork>();
             try
@@ -2399,6 +2400,28 @@ namespace IslandSurvival.Player
             string foundationKey = Key(foundation);
             if (!CanRemoveBuilding(indexed, foundationKey) || CanRemoveBuilding(null, doorKey))
                 throw new System.InvalidOperationException("Проверка удаления построек не сохраняет обычные записи");
+        }
+
+        private static void CheckDoorDemolition(GameObject root, HouseBuilder houses)
+        {
+            houses.CheckDoorDemolition(root.AddComponent<PlayerInventory>(), () =>
+            {
+                string before = houses.NetworkBuildings();
+                if (!HouseBuilder.IsValidBuildingSnapshot(before))
+                    throw new System.InvalidOperationException("Некорректная исходная дверь для LAN-проверки");
+                string key = BuildingKey(3, 0, Vector3.zero);
+                if (houses.CheckTryDemolishDoor(key, "guest", Vector3.zero, true, out var rejected) ||
+                    rejected != before || houses.NetworkBuildings() != before ||
+                    !HouseBuilder.IsValidBuildingSnapshot(houses.NetworkBuildings()))
+                    throw new System.InvalidOperationException("Отказ записи не восстановил дверь и её состояние");
+                if (!houses.CheckTryDemolishDoor(key, "guest", Vector3.zero, false, out var committed) ||
+                    !HouseBuilder.IsValidBuildingSnapshot(committed) || committed != houses.NetworkBuildings() ||
+                    committed == before || !JsonUtility.FromJson<WorldState>(committed).pieces.TrueForAll(piece => piece.kind != 3))
+                    throw new System.InvalidOperationException("Не сохранён авторитетный демонтаж двери");
+                if (!houses.CheckTryDemolishDoor(key, "guest", Vector3.zero, false, out var duplicate) ||
+                    duplicate != committed || houses.NetworkBuildings() != committed)
+                    throw new System.InvalidOperationException("Повтор запроса изменил подтверждённый мир");
+            });
         }
 
         private static void CheckResourceSync(GameObject root, ResourcePersistence store)
