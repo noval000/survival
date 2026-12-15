@@ -30,7 +30,6 @@ namespace IslandSurvival.Player
         private Mesh mesh;
         private Material material;
         private Terrain terrain;
-        private readonly Matrix4x4[] drawBatch=new Matrix4x4[MaxInstancesPerBatch];
         private Vector2Int last=new Vector2Int(int.MinValue,int.MinValue);
         private void Start()
         {
@@ -92,8 +91,10 @@ namespace IslandSurvival.Player
                 for(int start=0;start<patch.count;start+=MaxInstancesPerBatch)
                 {
                     int count=Mathf.Min(MaxInstancesPerBatch,patch.count-start);
-                    System.Array.Copy(patch.matrices,start,drawBatch,0,count);
-                    Graphics.DrawMeshInstanced(mesh,0,material,drawBatch,count,null,ShadowCastingMode.Off,false);
+                    // Pass the resident patch buffer directly. Grass patches are
+                    // bounded below the instancing API's 1023 matrix limit, so
+                    // copying into a second per-frame buffer is unnecessary.
+                    Graphics.DrawMeshInstanced(mesh,0,material,patch.matrices,start,count,null,ShadowCastingMode.Off,false);
                 }
         }
         private void AddPending(Vector2Int key,Vector2Int center)
@@ -162,11 +163,13 @@ namespace IslandSurvival.Player
         internal static int RadiusForQualityCheck(int quality)=>RadiusForQuality(quality);
         internal static int SamplesForQualityCheck(int quality)=>SamplesForQuality(quality);
         internal static int BatchCountForCheck(int instances)=>instances<=0?0:(instances+MaxInstancesPerBatch-1)/MaxInstancesPerBatch;
+        internal static int DrawCallsPerPatchForCheck(int instances)=>BatchCountForCheck(instances);
         public static void CheckGrassStreaming()
         {
             if(RadiusForQuality(-1)!=3||RadiusForQuality(0)!=1||RadiusForQuality(1)!=3||RadiusForQuality(2)!=4||RadiusForQuality(3)!=3||
                 SamplesForQuality(0)!=100||SamplesForQuality(1)!=260||SamplesForQuality(2)!=340||
                 BatchCountForCheck(0)!=0||BatchCountForCheck(1)!=1||BatchCountForCheck(1023)!=1||BatchCountForCheck(1024)!=2||BatchCountForCheck(2047)!=3||
+                DrawCallsPerPatchForCheck(0)!=0||DrawCallsPerPatchForCheck(1)!=1||DrawCallsPerPatchForCheck(340)!=1||DrawCallsPerPatchForCheck(1023)!=1||DrawCallsPerPatchForCheck(1024)!=2||
                 TilesGeneratedPerFrameForCheck(0)!=0||TilesGeneratedPerFrameForCheck(1)!=1||TilesGeneratedPerFrameForCheck(25)!=2||
                 CompareByDistance(new Vector2Int(0,0),new Vector2Int(1,0),Vector2Int.zero)>=0||
                 CompareByDistance(new Vector2Int(1,0),new Vector2Int(0,1),Vector2Int.zero)>=0||
