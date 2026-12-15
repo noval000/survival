@@ -21,6 +21,8 @@ namespace IslandSurvival.Player
             pendingPoses.Clear();
             poseBudgets.Clear();
             pickupOwners.Clear();
+            boxOwners.Clear();
+            boxDeadline = 0;
             pickupBudgets.Clear();
             initialSyncDeadlines.Clear();
             departedPeers.Clear();
@@ -140,6 +142,7 @@ namespace IslandSurvival.Player
             pendingPoses.Remove(id);
             poseBudgets.Remove(id);
             pickupOwners.Remove(id);
+            boxOwners.Remove(id);
             pickupBudgets.Remove(id);
             initialSyncDeadlines.Remove(id);
             peers.Remove(id);peerPositions.Remove(id);peerRotations.Remove(id);peerHealth.Remove(id);nextMelee.Remove(id);
@@ -371,6 +374,54 @@ namespace IslandSurvival.Player
         private readonly Dictionary<ulong, ulong> pickupOwners = new();
         private string pickupEndpoint;
         private float pickupDeadline;
+
+        private readonly Dictionary<ulong, ulong> boxOwners = new();
+        private float boxDeadline;
+        private string BoxEndpoint => "box-client:" + pickupEndpoint;
+
+        internal bool RequestBox(string id, ResourceKind kind, int amount)
+        {
+            if (RequestedMode != 2 || !InitialSyncReady || !stationInventory ||
+                !stationInventory.BeginBox(BoxEndpoint, id, kind, amount)) return false;
+            SendBox();
+            return true;
+        }
+
+        private void SendBox()
+        {
+            boxDeadline = Time.unscaledTime + 3f;
+            var request = stationInventory.PickupToSend(BoxEndpoint);
+            if (request == null || !request.Pending) return;
+            using var writer = new FastBufferWriter(40, Allocator.Temp);
+            WritePickup(writer, request, request.Capacity);
+            net.CustomMessagingManager.SendNamedMessage("sandbox.boxTake1", NetworkManager.ServerClientId,
+                writer, NetworkDelivery.ReliableSequenced);
+        }
+
+        private void ReceiveBoxRequest(ulong sender, FastBufferReader reader)
+        {
+            if (!IsWorldChangeSender(sender) || !stationInventory ||
+                !SpendToken(pickupBudgets, sender, Time.unscaledTimeAsDouble, PickupBurst, PickupMessagesPerSecond) ||
+                !TryReadPickup(reader, PickupMessage.Request, out var packet) ||
+                (boxOwners.TryGetValue(sender, out var bound) && bound != packet.owner)) return;
+            Vector3? position = peerPositions.TryGetValue(sender, out var peer) ? peer : null;
+            var result = stationInventory.GrantBox(packet.owner, packet.sequence, packet.id,
+                packet.kind, packet.amount, position);
+            if (result == null) return;
+            boxOwners[sender] = packet.owner;
+            using var writer = new FastBufferWriter(44, Allocator.Temp);
+            WritePickup(writer, result, result.Count);
+            writer.WriteValueSafe(result.Durability);
+            net.CustomMessagingManager.SendNamedMessage("sandbox.boxGrant1", sender, writer, NetworkDelivery.ReliableSequenced);
+        }
+
+        private void ReceiveBoxGrant(ulong sender, FastBufferReader reader)
+        {
+            if (!IsWorldSnapshotSender(sender) || !stationInventory ||
+                !TryReadPickup(reader, PickupMessage.Grant, out var packet)) return;
+            stationInventory.ReceiveBox(BoxEndpoint, packet.owner, packet.sequence, packet.id,
+                packet.kind, packet.amount, packet.durability);
+        }
 
         public bool RequestPickup(DroppedItem item, PlayerInventory inventory)
         {
@@ -2094,6 +2145,7 @@ namespace IslandSurvival.Player
                 inventory.CheckStationSave();
                 inventory.CheckFurnaceSave();
                 inventory.CheckStorageSave();
+                inventory.CheckBoxTransfer();
                 string duplicate = "{\"stations\":[" + records[0] + "," + records[0] + "]}";
                 client.SendStationChanges(duplicate);
                 client.SendStationChanges(large);
@@ -2219,6 +2271,8 @@ namespace IslandSurvival.Player
                 Register("sandbox.melee",ReceiveMelee);
                 Register("sandbox.clock",ReceiveClock);
                 Register("sandbox.initialSync",ReceiveInitialSync);
+                Register("sandbox.boxTake1",ReceiveBoxRequest);
+                Register("sandbox.boxGrant1",ReceiveBoxGrant);
                 Register("sandbox.pickup3",ReceivePickup);
                 Register("sandbox.pickupGrant3",ReceivePickupGrant);
                 Register("sandbox.pickupSettle3",ReceivePickupReturn);
@@ -2356,6 +2410,8 @@ namespace IslandSurvival.Player
             TickStations();
             TickAtmosphere();
             TickInitialSync();
+            if (!net.IsServer && InitialSyncReady && stationInventory && Time.unscaledTime >= boxDeadline)
+                SendBox();
             if (!net.IsServer && InitialSyncReady && Time.unscaledTime >= pickupDeadline)
             {
                 var inventory = GetComponent<PlayerInventory>();

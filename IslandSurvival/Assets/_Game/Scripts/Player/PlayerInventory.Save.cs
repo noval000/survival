@@ -134,12 +134,17 @@ namespace IslandSurvival.Player
             if (state == null) return null;
             var changed = new HashSet<string>();
             foreach (var key in delta.removals)
-                if (string.IsNullOrEmpty(key) || !changed.Add(key) || !state.Remove(key)) return null;
+                if (string.IsNullOrEmpty(key) || !changed.Add(key) || !state.TryGetValue(key, out var removed) ||
+                    removed.kind == ResourceKind.WoodenStorage || !state.Remove(key)) return null;
             foreach (var record in delta.upserts)
             {
                 if (record == null) return null;
                 string key = StationKey(record);
                 if (!changed.Add(key)) return null;
+                // Only the host can mutate an existing box, including its lock.
+                if (record.kind == ResourceKind.WoodenStorage &&
+                    (state.ContainsKey(key) || record.storage?.counts == null ||
+                     Array.Exists(record.storage.counts, amount => amount != 0))) return null;
                 state[key] = record;
             }
             if (state.Count > MaxStations) return null;
@@ -500,8 +505,18 @@ namespace IslandSurvival.Player
             {
                 var endpoints = new HashSet<string>(StringComparer.Ordinal);
                 foreach (var entry in data.pickups)
+                {
                     if (entry == null || !entry.IsValidClientRecord() || !endpoints.Add(entry.Endpoint))
                         throw new InvalidDataException("Повреждён журнал подбора");
+                    bool boxHost = entry.Endpoint.StartsWith("box-host:", StringComparison.Ordinal);
+                    if (boxHost || entry.Endpoint.StartsWith("box-client:", StringComparison.Ordinal))
+                    {
+                        if ((boxHost && (entry.Endpoint != BoxHostEndpoint(entry.Owner) || !entry.Settled)) ||
+                            entry.Pending == entry.Settled || entry.Overflow != 0 ||
+                            (entry.Count == 0 && entry.Durability != 0))
+                            throw new InvalidDataException("Повреждена квитанция ящика");
+                    }
+                }
             }
             var restoredJobs = new List<CraftRecipe>();
             if (data.queue != null)
@@ -629,12 +644,15 @@ namespace IslandSurvival.Player
         }
 
         internal bool BeginPickup(string endpoint, DroppedItem item, int capacity)
+            => BeginRequest(endpoint, item.WorldId, item.Kind, capacity);
+
+        private bool BeginRequest(string endpoint, string id, ResourceKind kind, int capacity)
         {
             if (!saveReady || profileConflict || string.IsNullOrWhiteSpace(endpoint)) return false;
             var previous = FindPickup(endpoint);
             if (previous != null && !previous.Settled) return false;
             var request = previous?.Copy() ?? new PickupTransaction(BitConverter.ToUInt64(Guid.NewGuid().ToByteArray(), 0), endpoint);
-            if (request.Owner == 0 || !request.Begin(request.Sequence + 1, item.WorldId, item.Kind, capacity)) return false;
+            if (request.Owner == 0 || !request.Begin(request.Sequence + 1, id, kind, capacity)) return false;
             if (previous != null) pickups.Remove(previous);
             pickups.Add(request);
             if (SaveNow()) return true;
@@ -647,7 +665,7 @@ namespace IslandSurvival.Player
             => ApplyPickup(request, sequence, id, kind, count, wear, SaveNow);
 
         private bool ApplyPickup(PickupTransaction request, ulong sequence, string id, ResourceKind kind,
-            int count, int wear, Func<bool> save)
+            int count, int wear, Func<bool> save, bool box = false)
         {
             if (request == null || request != FindPickup(request.Endpoint)) return false;
             var receipt = request.Copy();
@@ -656,9 +674,10 @@ namespace IslandSurvival.Player
             var oldKinds = (ResourceKind[])kinds.Clone();
             var oldCounts = (int[])counts.Clone();
             var oldWear = (int[])durability.Clone();
+            if (box && !receipt.Settle(sequence, 0)) return false;
             receipt.RecordOverflow(count - Add(kind, count, wear));
             pickups[index] = receipt;
-            if (save()) return true;
+            if ((!box || receipt.Overflow == 0) && save()) return true;
             pickups[index] = request;
             oldKinds.CopyTo(kinds, 0);
             oldCounts.CopyTo(counts, 0);

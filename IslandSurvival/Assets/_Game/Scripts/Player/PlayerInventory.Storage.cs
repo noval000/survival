@@ -66,10 +66,111 @@ namespace IslandSurvival.Player
             for (int i = 0; i < storage.counts.Length; i++)
             {
                 if (!StorageSlotRect(i).Contains(point)) continue;
+                if (SandboxNetwork.RequestedMode == 2 && storages.ContainsKey(activeStorage))
+                {
+                    if (moveFrom >= 0 && counts[moveFrom] > 0)
+                        inventoryMessage = "Вносить предметы в ящик пока может только хост";
+                    else if (storage.counts[i] > 0)
+                    {
+                        var network = GetComponent<SandboxNetwork>();
+                        int amount = Mathf.Min(storage.counts[i], FreeFor(storage.kinds[i]), 1000);
+                        inventoryMessage = amount == 0 ? "Нет свободного места" :
+                            network && network.RequestBox(BoxId(activeStorage, i), storage.kinds[i], amount)
+                            ? "Ожидание ответа хоста" : "Запрос недоступен или уже отправлен";
+                    }
+                    return true;
+                }
                 TransferStorage(storage, i, furnace, SaveNow);
                 return true;
             }
             return false;
+        }
+
+        // Use the same rounded coordinates as station deltas and the existing 128-bit pickup wire ID.
+        private static string BoxId(GameObject root, int slot)
+        {
+            var key = StationKey(new StationRecord { kind = ResourceKind.WoodenStorage, position = root.transform.position });
+            return Hash128.Compute(key + "/" + slot).ToString();
+        }
+
+        private static string BoxHostEndpoint(ulong owner) => "box-host:" + owner.ToString("x16");
+
+        internal bool BeginBox(string endpoint, string id, ResourceKind kind, int amount)
+            => BeginRequest(endpoint, id, kind, amount);
+
+        internal void ReceiveBox(string endpoint, ulong owner, ulong sequence, string id,
+            ResourceKind kind, int count, int wear)
+        {
+            var request = FindPickup(endpoint);
+            if (request == null || !request.Pending || request.Owner != owner ||
+                !request.Matches(sequence, id, kind, request.Capacity) || count > request.Capacity) return;
+            if (FreeFor(kind) < count)
+            {
+                inventoryMessage = "Освободите место для получения предметов";
+                return;
+            }
+            inventoryMessage = ApplyPickup(request, sequence, id, kind, count, wear, SaveNow, true)
+                ? (count == 0 ? "Ящик или предмет недоступен" : "Предметы получены")
+                : "Не удалось сохранить выдачу, запрос будет повторён";
+        }
+
+        internal PickupTransaction GrantBox(ulong owner, ulong sequence, string id, ResourceKind kind,
+            int capacity, Vector3? position)
+            => ResolveBox(owner, sequence, id, kind, capacity, position, SaveNow);
+
+        private PickupTransaction ResolveBox(ulong owner, ulong sequence, string id, ResourceKind kind,
+            int capacity, Vector3? position, Func<bool> save)
+        {
+            if (!HostProfileReady || owner == 0) return null;
+            string endpoint = BoxHostEndpoint(owner);
+            var previous = FindPickup(endpoint);
+            if (previous != null && previous.Matches(sequence, id, kind, capacity))
+                return previous.Settled ? previous : null;
+            if (!position.HasValue || sequence != (previous?.Sequence ?? 0UL) + 1 ||
+                (previous == null && pickups.Count >= 1024)) return null;
+            var result = new PickupTransaction(owner, endpoint);
+            if (!result.Begin(sequence, id, kind, capacity)) return null;
+
+            StorageData source = null;
+            int slot = 0, count = 0, wear = 0;
+            foreach (var pair in storages)
+            {
+                var root = pair.Key;
+                if (!root || GetLock(root)?.locked == true ||
+                    !((root.transform.position - position.Value).sqrMagnitude <= 16f)) continue;
+                var storage = pair.Value;
+                for (int i = 0; i < storage.counts.Length; i++)
+                {
+                    if (storage.counts[i] <= 0 || storage.kinds[i] != kind || BoxId(root, i) != id) continue;
+                    source = storage;
+                    slot = i;
+                    count = Mathf.Min(capacity, storage.counts[i]);
+                    wear = storage.durability[i];
+                    break;
+                }
+                if (source != null) break;
+            }
+            // Persist denials too. Retrying an empty slot after a refill must still return zero.
+            if (!result.Complete(sequence, id, kind, count, wear) || !result.Settle(sequence, 0)) return null;
+            int index = previous == null ? pickups.Count : pickups.IndexOf(previous);
+            if (previous == null) pickups.Add(result);
+            else pickups[index] = result;
+            if (source != null) source.counts[slot] -= count;
+            bool saved = false;
+            try
+            {
+                saved = save();
+                return saved ? result : null;
+            }
+            finally
+            {
+                if (!saved)
+                {
+                    if (source != null) source.counts[slot] += count;
+                    if (previous == null) pickups.RemoveAt(index);
+                    else pickups[index] = previous;
+                }
+            }
         }
 
         private void ToggleFurnace(FurnaceState state, Func<bool> persist)
@@ -140,6 +241,75 @@ namespace IslandSurvival.Player
         }
 
 #if UNITY_EDITOR
+        internal void CheckBoxTransfer()
+        {
+            var root = new GameObject("Проверка ящика LAN");
+            var storage = new StorageData();
+            var journal = pickups;
+            var oldKinds = (ResourceKind[])kinds.Clone();
+            var oldCounts = (int[])counts.Clone();
+            var oldWear = (int[])durability.Clone();
+            try
+            {
+                pickups = new List<PickupTransaction>();
+                storages.Add(root, storage);
+                const ResourceKind wood = ResourceKind.Wood;
+                storage.kinds[3] = wood;
+                storage.counts[3] = 5;
+                string id = BoxId(root, 3);
+                int writes = 0;
+                PickupTransaction Take(ulong sequence, Vector3? position, int amount = 3) =>
+                    ResolveBox(42, sequence, id, wood, amount, position, () => ++writes > 1);
+                if (Take(1, Vector3.zero) != null || pickups.Count != 0 || storage.counts[3] != 5 ||
+                    Take(1, Vector3.zero)?.Count != 3 || storage.counts[3] != 2)
+                    throw new InvalidOperationException("Ошибка отката выдачи ящика");
+                var json = JsonUtility.ToJson(new SaveData
+                {
+                    pickups = pickups, kinds = kinds, counts = counts, durability = durability
+                });
+                var restored = JsonUtility.FromJson<SaveData>(json);
+                ValidateInventory(restored);
+                pickups = restored.pickups;
+                if (Take(1, null)?.Count != 3 || Take(1, Vector3.zero, 2) != null ||
+                    Take(3, Vector3.zero) != null || writes != 2 || storage.counts[3] != 2)
+                    throw new InvalidOperationException("Повторное списание из ящика");
+                RestoreLock(root, new LockData { owner = "test" });
+                if (Take(2, Vector3.zero)?.Count != 0) throw new InvalidOperationException("Ящик заперт");
+                ForgetLock(root);
+                if (Take(2, Vector3.zero)?.Count != 0 || Take(3, Vector3.one * 10)?.Count != 0 ||
+                    Take(4, Vector3.zero)?.Count != 2 || storage.counts[3] != 0)
+                    throw new InvalidOperationException("Ошибка проверки доступа к ящику");
+
+                var record = new StationRecord { kind = ResourceKind.WoodenStorage, storage = storage };
+                var delta = new StationDelta();
+                delta.upserts.Add(record);
+                if (MergeStationChanges(new[] { record }, JsonUtility.ToJson(delta)) != null)
+                    throw new InvalidOperationException("Разрешена перезапись ящика");
+                delta.upserts.Clear();
+                delta.removals.Add(StationKey(record));
+                if (MergeStationChanges(new[] { record }, JsonUtility.ToJson(delta)) != null)
+                    throw new InvalidOperationException("Разрешено удаление ящика");
+
+                Array.Clear(counts, 0, Capacity);
+                var request = new PickupTransaction(42, "box-client:test");
+                pickups.Add(request);
+                bool Accept(bool save) => ApplyPickup(request, 1, id, wood, 3, 0, () => save, true);
+                if (!request.Begin(1, id, wood, 3) || Accept(false) || counts[0] != 0 ||
+                    !Accept(true) || Accept(true) || counts[0] != 3 || PickupToSend(request.Endpoint) != null)
+                    throw new InvalidOperationException("Ошибка подтверждения выдачи ящика");
+            }
+            finally
+            {
+                pickups = journal;
+                oldKinds.CopyTo(kinds, 0);
+                oldCounts.CopyTo(counts, 0);
+                oldWear.CopyTo(durability, 0);
+                storages.Remove(root);
+                ForgetLock(root);
+                UnityEngine.Object.DestroyImmediate(root);
+            }
+        }
+
         internal void CheckStorageSave()
         {
             var originalKinds = (ResourceKind[])kinds.Clone();

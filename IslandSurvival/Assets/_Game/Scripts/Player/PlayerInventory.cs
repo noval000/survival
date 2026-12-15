@@ -108,6 +108,7 @@ namespace IslandSurvival.Player
                 var door = hit.collider.GetComponentInParent<WoodDoor>();
                 if (door) return door.gameObject;
                 var root = hit.collider.gameObject;
+                if (SandboxNetwork.RequestedMode == 2 && storages.ContainsKey(root)) return null;
                 return storages.ContainsKey(root) || claimContainers.ContainsKey(root) ? root : null;
             }
             return null;
