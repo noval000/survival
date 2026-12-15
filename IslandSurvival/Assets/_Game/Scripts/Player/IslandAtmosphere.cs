@@ -24,6 +24,7 @@ namespace IslandSurvival.Player
         public float WorldHours=>worldHours;
         public float AirTemperatureC { get; private set; } = 14f;
         public float RelativeHumidity { get; private set; } = 65f;
+        public float Overcast => weather;
         public void SetNetworkClock(float hours)
         {
             if(!IsValidNetworkClock(hours))return;

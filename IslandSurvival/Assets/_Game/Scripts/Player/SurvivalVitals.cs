@@ -24,6 +24,8 @@ namespace IslandSurvival.Player
         private float nextSurvivalSave;
         private IslandAtmosphere atmosphere;
         private float airTemperature=14f, relativeHumidity=65f;
+        private float shelterExposure=1f;
+        private float nextShelterCheck;
         private static float Valid(float v,float min=0)=>float.IsNaN(v)||float.IsInfinity(v)?100:Mathf.Clamp(v,min,100);
         public void Restore(float health,float hunger,float thirst,float stamina){Health=Valid(health,1);Hunger=Valid(hunger);Thirst=Valid(thirst);Stamina=Valid(stamina);exhausted=Stamina<25;}
         public void Nourish(float food,float water,float healing){Hunger=Valid(Hunger+food);Thirst=Valid(Thirst+water);if(Health>0)Health=Valid(Health+healing,0);}
@@ -39,10 +41,21 @@ namespace IslandSurvival.Player
         private void Start(){atmosphere=GetComponent<IslandAtmosphere>();}
         public float AirTemperatureC=>airTemperature;
         public float RelativeHumidity=>relativeHumidity;
+        public float ShelterExposure=>shelterExposure;
+        private void UpdateShelterExposure()
+        {
+            if(Time.unscaledTime<nextShelterCheck)return;
+            nextShelterCheck=Time.unscaledTime+1f;
+            // A short upward probe detects an actual overhead obstruction while avoiding
+            // a per-frame physics query on mobile devices.
+            bool sheltered=Physics.Raycast(transform.position+Vector3.up*.15f,Vector3.up,out _,2.6f,~0,QueryTriggerInteraction.Ignore);
+            shelterExposure=sheltered?.3f:1f;
+        }
         private void Update()
         {
             if(SandboxNetwork.RequestedMode==2 && (!GetComponent<SandboxNetwork>() || !GetComponent<SandboxNetwork>().InitialSyncReady))return;
             if(GamePause.Paused||!GetComponent<PlayerInventory>().SaveReady)return;
+            UpdateShelterExposure();
             if(Health<=0){Respawn();return;}
             TickSurvival(Time.deltaTime);
             if(Health<=0)Respawn();
@@ -54,8 +67,9 @@ namespace IslandSurvival.Player
             float hunger=Mathf.Max(0,Hunger-deltaTime*.035f);
             airTemperature=atmosphere?atmosphere.AirTemperatureC:14f;
             relativeHumidity=atmosphere?atmosphere.RelativeHumidity:65f;
-            float heatStress=CalculateHeatStress(airTemperature,relativeHumidity);
-            float coldStress=CalculateColdStress(airTemperature,relativeHumidity);
+            float humidity=CalculateShelterHumidity(relativeHumidity,atmosphere?atmosphere.Overcast:0f,shelterExposure);
+            float heatStress=CalculateHeatStress(airTemperature,humidity);
+            float coldStress=CalculateColdStress(airTemperature,humidity);
             float thirst=Mathf.Max(0,Thirst-deltaTime*(.055f+heatStress*.012f));
             float health=Health;
             if(hunger<=0||thirst<=0)health=Mathf.Max(0,health-deltaTime*.5f);
@@ -120,6 +134,23 @@ namespace IslandSurvival.Player
                 CalculateHeatStress(float.NaN)!=0||CalculateColdStress(float.PositiveInfinity)!=0)
                 throw new System.InvalidOperationException("Некорректные границы температурного воздействия");
         }
+        internal static float CalculateShelterHumidity(float humidity,float overcast,float shelter)
+        {
+            if(float.IsNaN(humidity)||float.IsInfinity(humidity)||float.IsNaN(overcast)||float.IsInfinity(overcast)||
+                float.IsNaN(shelter)||float.IsInfinity(shelter))return 50f;
+            float exposure=Mathf.Lerp(1f,Mathf.Clamp01(shelter),Mathf.Clamp01(overcast));
+            return Mathf.Lerp(50f,Mathf.Clamp(humidity,0f,100f),exposure);
+        }
+        internal static void CheckShelterExposure()
+        {
+            float open=CalculateShelterHumidity(96f,1f,1f);
+            float covered=CalculateShelterHumidity(96f,1f,.3f);
+            float clear=CalculateShelterHumidity(96f,0f,.3f);
+            if(open!=96f||covered>=open||clear!=open||
+                CalculateShelterHumidity(96f,1f,0f)<50f||
+                CalculateShelterHumidity(float.NaN,1f,.3f)!=50f)
+                throw new System.InvalidOperationException("Некорректная защита укрытия от осадков");
+        }
 #endif
         private void Respawn()
         {
@@ -150,7 +181,8 @@ namespace IslandSurvival.Player
             Bar(x,y+2*(h+3),w,h,"Жажда",Thirst,new Color(.25f,.53f,.72f));
             Bar(x,y+3*(h+3),w,h,"Выносливость",Stamina,new Color(.39f,.64f,.35f));
             GUI.Label(MobileControls.FitRectToArea(new Rect(x,y+4*(h+3),w,h),safe),$"Воздух {airTemperature:0} °C · влажность {relativeHumidity:0}%");
-            if(Bleeding>0)GUI.Box(MobileControls.FitRectToArea(new Rect(x,y+5*(h+3),w,h+8),safe),"Кровотечение");
+            if(shelterExposure<1f)GUI.Label(MobileControls.FitRectToArea(new Rect(x,y+5*(h+3),w,h),safe),"Укрытие от осадков");
+            if(Bleeding>0)GUI.Box(MobileControls.FitRectToArea(new Rect(x,y+6*(h+3),w,h+8),safe),"Кровотечение");
         }
         private static void Bar(float x,float y,float w,float h,string label,float value,Color color)
         {
