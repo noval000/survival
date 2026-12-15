@@ -27,6 +27,8 @@ namespace IslandSurvival.Player
         [SerializeField] private string endpoint;
         [SerializeField] private bool returned;
         [SerializeField] private int overflow;
+        [SerializeField] private int reservedWear;
+        public int ReservedWear => reservedWear;
         public ulong Owner => owner;
         public string Endpoint => endpoint;
         public int Overflow => overflow;
@@ -71,7 +73,7 @@ namespace IslandSurvival.Player
             HasValidFields() && !string.IsNullOrWhiteSpace(Endpoint) &&
             (!Pending || (!Settled && Count == 0 && Durability == 0));
 
-        public bool Begin(ulong sequence, string id, ResourceKind kind, int capacity)
+        public bool Begin(ulong sequence, string id, ResourceKind kind, int capacity, int reserveWear = 0)
         {
             if (Pending || sequence == 0 || sequence <= Sequence || sequence == ulong.MaxValue ||
                 !ValidRequest(id, kind, capacity))
@@ -81,6 +83,7 @@ namespace IslandSurvival.Player
             Id = id.ToLowerInvariant();
             Kind = kind;
             Capacity = capacity;
+            reservedWear = reserveWear;
             Count = 0;
             Durability = 0;
             returned = false;

@@ -40,9 +40,13 @@ namespace IslandSurvival.Player
             public System.Collections.Generic.List<PickupTransaction> entries;
         }
 
-        private static string PickupStamp(SaveData data) =>
-            data.pickups == null || data.pickups.Count == 0 ? "empty" :
-            Hash128.Compute(JsonUtility.ToJson(new PickupList { entries = data.pickups })).ToString();
+        private static string PickupStamp(SaveData data)
+        {
+            if (data.pickups == null || data.pickups.Count == 0) return "empty";
+            var json = JsonUtility.ToJson(new PickupList { entries = data.pickups });
+            // Keep the v1 baseline for journals written before tool reservations.
+            return Hash128.Compute(json.Replace(",\"reservedWear\":0}", "}")).ToString();
+        }
 
         // One attempt per base revision. A timeout can leave any retry of this
         // revision on the server while later receipts already exist on disk.
@@ -531,6 +535,7 @@ namespace IslandSurvival.Player
                 if (current == null || current.Sequence < old.Sequence) return false;
                 if (current.Sequence > old.Sequence) continue;
                 if (!current.Matches(old.Sequence, old.Id, old.Kind, old.Capacity) ||
+                    current.ReservedWear != old.ReservedWear ||
                     (old.Settled && !current.Settled) ||
                     (!old.Pending && (current.Pending || old.Count != current.Count ||
                     old.Durability != current.Durability || old.Overflow != current.Overflow)))

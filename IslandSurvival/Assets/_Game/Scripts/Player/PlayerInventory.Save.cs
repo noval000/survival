@@ -85,7 +85,8 @@ namespace IslandSurvival.Player
             public ClaimStock claimStock;
         }
 
-        [Serializable] private sealed class StationWorld {public StationRecord[] stations;}
+        [Serializable] private sealed class StationWorld {public StationRecord[] stations; public bool boxPut1;}
+        internal bool HostSupportsDeposits { get; private set; }
         [Serializable] private sealed class StationDelta {public List<StationRecord> upserts=new();public List<string> removals=new();}
         private static string StationKey(StationRecord r)=>FormattableString.Invariant($"{(int)r.kind}:{r.position.x:F2}:{r.position.y:F2}:{r.position.z:F2}");
         private const int MaxStations = 500;
@@ -104,7 +105,7 @@ namespace IslandSurvival.Player
             if (!saveReady) return null;
             var records = CaptureStations();
             if (StationIndex(records) == null) return null;
-            var json = JsonUtility.ToJson(new StationWorld { stations = records });
+            var json = JsonUtility.ToJson(new StationWorld { boxPut1 = true, stations = records });
             return SandboxNetwork.FitsWorldMessage(json) ? json : null;
         }
         private const int MaxStationChanges = 100;
@@ -149,7 +150,7 @@ namespace IslandSurvival.Player
             }
             if (state.Count > MaxStations) return null;
             var result = new List<StationRecord>(state.Values).ToArray();
-            var snapshot = JsonUtility.ToJson(new StationWorld { stations = result });
+            var snapshot = JsonUtility.ToJson(new StationWorld { boxPut1 = true, stations = result });
             // RestoreStations normalizes nested objects. Keep live storage and timers isolated.
             return SandboxNetwork.FitsWorldMessage(snapshot)
                 ? JsonUtility.FromJson<StationWorld>(snapshot).stations : null;
@@ -255,6 +256,7 @@ namespace IslandSurvival.Player
                 var state = JsonUtility.FromJson<StationWorld>(json);
                 if (StationIndex(state?.stations) == null) return false;
                 RestoreStations(state.stations);
+                HostSupportsDeposits = state.boxPut1;
                 return true;
             }
             catch (ArgumentException) { return false; }
@@ -414,7 +416,7 @@ namespace IslandSurvival.Player
                     var candidate = CaptureStations(tables, forges, restoredFurnaceStates, cores,
                         restoredHealth, restoredAccess, restoredStocks, restoredContainers, boxes, ReadLock);
                     if (StationIndex(candidate) == null ||
-                        !SandboxNetwork.FitsWorldMessage(JsonUtility.ToJson(new StationWorld { stations = candidate })) ||
+                        !SandboxNetwork.FitsWorldMessage(JsonUtility.ToJson(new StationWorld { boxPut1 = true, stations = candidate })) ||
                         !persist(candidate))
                         return false;
                 }
@@ -509,9 +511,15 @@ namespace IslandSurvival.Player
                     if (entry == null || !entry.IsValidClientRecord() || !endpoints.Add(entry.Endpoint))
                         throw new InvalidDataException("Повреждён журнал подбора");
                     bool boxHost = entry.Endpoint.StartsWith("box-host:", StringComparison.Ordinal);
-                    if (boxHost || entry.Endpoint.StartsWith("box-client:", StringComparison.Ordinal))
+                    bool depositHost = entry.Endpoint.StartsWith("box-put-host:", StringComparison.Ordinal);
+                    bool deposit = depositHost || entry.Endpoint.StartsWith("box-put-client:", StringComparison.Ordinal);
+                    if (deposit ? !ValidDeposit(entry.Kind, entry.Capacity, entry.ReservedWear) ||
+                        (entry.Count > 0 && entry.Durability != entry.ReservedWear) : entry.ReservedWear != 0)
+                        throw new InvalidDataException("Повреждён резерв ящика");
+                    if (deposit || boxHost || entry.Endpoint.StartsWith("box-client:", StringComparison.Ordinal))
                     {
-                        if ((boxHost && (entry.Endpoint != BoxHostEndpoint(entry.Owner) || !entry.Settled)) ||
+                        if ((depositHost && (entry.Endpoint != DepositHostEndpoint(entry.Owner) || !entry.Settled)) ||
+                            (boxHost && (entry.Endpoint != BoxHostEndpoint(entry.Owner) || !entry.Settled)) ||
                             entry.Pending == entry.Settled || entry.Overflow != 0 ||
                             (entry.Count == 0 && entry.Durability != 0))
                             throw new InvalidDataException("Повреждена квитанция ящика");
@@ -647,18 +655,28 @@ namespace IslandSurvival.Player
             => BeginRequest(endpoint, item.WorldId, item.Kind, capacity);
 
         private bool BeginRequest(string endpoint, string id, ResourceKind kind, int capacity)
+            => StoreRequest(endpoint, id, kind, capacity, 0, SaveNow);
+
+        private bool StoreRequest(string endpoint, string id, ResourceKind kind, int capacity, int wear, Func<bool> save)
         {
             if (!saveReady || profileConflict || string.IsNullOrWhiteSpace(endpoint)) return false;
             var previous = FindPickup(endpoint);
             if (previous != null && !previous.Settled) return false;
             var request = previous?.Copy() ?? new PickupTransaction(BitConverter.ToUInt64(Guid.NewGuid().ToByteArray(), 0), endpoint);
-            if (request.Owner == 0 || !request.Begin(request.Sequence + 1, id, kind, capacity)) return false;
-            if (previous != null) pickups.Remove(previous);
-            pickups.Add(request);
-            if (SaveNow()) return true;
-            pickups.Remove(request);
-            if (previous != null) pickups.Add(previous);
-            return false;
+            if (request.Owner == 0 || !request.Begin(request.Sequence + 1, id, kind, capacity, wear)) return false;
+            int index = previous == null ? pickups.Count : pickups.IndexOf(previous);
+            if (previous == null) pickups.Add(request);
+            else pickups[index] = request;
+            bool saved = false;
+            try { return saved = save(); }
+            finally
+            {
+                if (!saved)
+                {
+                    if (previous == null) pickups.RemoveAt(index);
+                    else pickups[index] = previous;
+                }
+            }
         }
 
         internal bool CommitPickup(PickupTransaction request, ulong sequence, string id, ResourceKind kind, int count, int wear)

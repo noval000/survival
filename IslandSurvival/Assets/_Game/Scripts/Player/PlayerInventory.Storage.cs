@@ -68,11 +68,21 @@ namespace IslandSurvival.Player
                 if (!StorageSlotRect(i).Contains(point)) continue;
                 if (SandboxNetwork.RequestedMode == 2 && storages.ContainsKey(activeStorage))
                 {
+                    var network = GetComponent<SandboxNetwork>();
                     if (moveFrom >= 0 && counts[moveFrom] > 0)
-                        inventoryMessage = "Вносить предметы в ящик пока может только хост";
+                    {
+                        var kind = kinds[moveFrom];
+                        int room = Limit(kind) - storage.counts[i];
+                        if (!HostSupportsDeposits)
+                            inventoryMessage = "Хост не поддерживает внесение в ящик";
+                        else if (room <= 0 || (storage.counts[i] > 0 && (storage.kinds[i] != kind || IsTool(kind))))
+                            inventoryMessage = "Выберите свободный или совместимый слот";
+                        else
+                            inventoryMessage = network && network.RequestDeposit(BoxId(activeStorage, i), moveFrom, room)
+                                ? "Предметы зарезервированы до ответа хоста" : "Не удалось создать резерв";
+                    }
                     else if (storage.counts[i] > 0)
                     {
-                        var network = GetComponent<SandboxNetwork>();
                         int amount = Mathf.Min(storage.counts[i], FreeFor(storage.kinds[i]), 1000);
                         inventoryMessage = amount == 0 ? "Нет свободного места" :
                             network && network.RequestBox(BoxId(activeStorage, i), storage.kinds[i], amount)
@@ -95,41 +105,84 @@ namespace IslandSurvival.Player
 
         private static string BoxHostEndpoint(ulong owner) => "box-host:" + owner.ToString("x16");
 
+        private static string DepositHostEndpoint(ulong owner) => "box-put-host:" + owner.ToString("x16");
+
+        private static bool ValidDeposit(ResourceKind kind, int amount, int wear) =>
+            amount > 0 && amount <= Limit(kind) && (IsTool(kind)
+                ? amount == 1 && wear > 0 && wear <= ItemCatalog.Get(kind).Durability
+                : wear == 0);
+
+        internal bool BeginDeposit(string endpoint, string id, int from, int room)
+            => ReserveDeposit(endpoint, id, from, room, SaveNow);
+
+        private bool ReserveDeposit(string endpoint, string id, int from, int room, Func<bool> save)
+        {
+            if (!HostProfileReady || from < 0 || from >= Capacity) return false;
+            var kind = kinds[from];
+            int amount = Mathf.Min(1000, Mathf.Min(counts[from], room));
+            int previousWear = durability[from];
+            int wear = IsTool(kind) ? previousWear : 0;
+            if (!ValidDeposit(kind, amount, wear)) return false;
+            counts[from] -= amount;
+            if (counts[from] == 0) durability[from] = 0;
+            bool saved = false;
+            try
+            {
+                saved = StoreRequest(endpoint, id, kind, amount, wear, save);
+                if (saved) moveFrom = -1;
+                return saved;
+            }
+            finally
+            {
+                if (!saved)
+                {
+                    counts[from] += amount;
+                    durability[from] = previousWear;
+                }
+            }
+        }
+
         internal bool BeginBox(string endpoint, string id, ResourceKind kind, int amount)
             => BeginRequest(endpoint, id, kind, amount);
 
         internal void ReceiveBox(string endpoint, ulong owner, ulong sequence, string id,
-            ResourceKind kind, int count, int wear)
+            ResourceKind kind, int count, int wear, bool deposit = false)
         {
             var request = FindPickup(endpoint);
             if (request == null || !request.Pending || request.Owner != owner ||
                 !request.Matches(sequence, id, kind, request.Capacity) || count > request.Capacity) return;
+            if (deposit && wear != (count == 0 ? 0 : request.ReservedWear)) return;
             if (FreeFor(kind) < count)
             {
                 inventoryMessage = "Освободите место для получения предметов";
                 return;
             }
-            inventoryMessage = ApplyPickup(request, sequence, id, kind, count, wear, SaveNow, true)
-                ? (count == 0 ? "Ящик или предмет недоступен" : "Предметы получены")
-                : "Не удалось сохранить выдачу, запрос будет повторён";
+            if (!ApplyPickup(request, sequence, id, kind, count, wear, SaveNow, true))
+                inventoryMessage = "Не удалось сохранить перенос, запрос будет повторён";
+            else if (deposit)
+                inventoryMessage = $"В ящик внесено {request.Capacity - count}, возвращено {count}";
+            else inventoryMessage = count == 0 ? "Ящик или предмет недоступен" : "Предметы получены";
         }
 
         internal PickupTransaction GrantBox(ulong owner, ulong sequence, string id, ResourceKind kind,
-            int capacity, Vector3? position)
-            => ResolveBox(owner, sequence, id, kind, capacity, position, SaveNow);
+            int capacity, Vector3? position, int? depositWear = null)
+            => ResolveBox(owner, sequence, id, kind, capacity, position, SaveNow, depositWear);
 
         private PickupTransaction ResolveBox(ulong owner, ulong sequence, string id, ResourceKind kind,
-            int capacity, Vector3? position, Func<bool> save)
+            int capacity, Vector3? position, Func<bool> save, int? depositWear = null)
         {
             if (!HostProfileReady || owner == 0) return null;
-            string endpoint = BoxHostEndpoint(owner);
+            bool deposit = depositWear.HasValue;
+            int reservedWear = depositWear ?? 0;
+            if (deposit && !ValidDeposit(kind, capacity, reservedWear)) return null;
+            string endpoint = deposit ? DepositHostEndpoint(owner) : BoxHostEndpoint(owner);
             var previous = FindPickup(endpoint);
             if (previous != null && previous.Matches(sequence, id, kind, capacity))
-                return previous.Settled ? previous : null;
+                return previous.Settled && previous.ReservedWear == reservedWear ? previous : null;
             if (!position.HasValue || sequence != (previous?.Sequence ?? 0UL) + 1 ||
                 (previous == null && pickups.Count >= 1024)) return null;
             var result = new PickupTransaction(owner, endpoint);
-            if (!result.Begin(sequence, id, kind, capacity)) return null;
+            if (!result.Begin(sequence, id, kind, capacity, reservedWear)) return null;
 
             StorageData source = null;
             int slot = 0, count = 0, wear = 0;
@@ -141,21 +194,37 @@ namespace IslandSurvival.Player
                 var storage = pair.Value;
                 for (int i = 0; i < storage.counts.Length; i++)
                 {
-                    if (storage.counts[i] <= 0 || storage.kinds[i] != kind || BoxId(root, i) != id) continue;
+                    int stored = storage.counts[i];
+                    if (stored > 0 && storage.kinds[i] != kind) continue;
+                    if (deposit ? stored >= Limit(kind) || (stored > 0 && IsTool(kind)) : stored <= 0) continue;
+                    if (BoxId(root, i) != id) continue;
                     source = storage;
                     slot = i;
-                    count = Mathf.Min(capacity, storage.counts[i]);
-                    wear = storage.durability[i];
+                    count = Mathf.Min(capacity, deposit ? Limit(kind) - stored : stored);
+                    wear = deposit || !IsTool(kind) ? 0 : storage.durability[i];
                     break;
                 }
                 if (source != null) break;
             }
-            // Persist denials too. Retrying an empty slot after a refill must still return zero.
-            if (!result.Complete(sequence, id, kind, count, wear) || !result.Settle(sequence, 0)) return null;
+            // Both directions journal the amount due to the client, including a full refund on denial.
+            int due = deposit ? capacity - count : count;
+            if (deposit && due > 0) wear = reservedWear;
+            if (!result.Complete(sequence, id, kind, due, wear) || !result.Settle(sequence, 0)) return null;
             int index = previous == null ? pickups.Count : pickups.IndexOf(previous);
             if (previous == null) pickups.Add(result);
             else pickups[index] = result;
-            if (source != null) source.counts[slot] -= count;
+            var oldKind = source == null ? default : source.kinds[slot];
+            int oldWear = source == null ? 0 : source.durability[slot];
+            int change = deposit ? count : -count;
+            if (source != null)
+            {
+                source.counts[slot] += change;
+                if (deposit)
+                {
+                    source.kinds[slot] = kind;
+                    source.durability[slot] = reservedWear;
+                }
+            }
             bool saved = false;
             try
             {
@@ -166,7 +235,12 @@ namespace IslandSurvival.Player
             {
                 if (!saved)
                 {
-                    if (source != null) source.counts[slot] += count;
+                    if (source != null)
+                    {
+                        source.counts[slot] -= change;
+                        source.kinds[slot] = oldKind;
+                        source.durability[slot] = oldWear;
+                    }
                     if (previous == null) pickups.RemoveAt(index);
                     else pickups[index] = previous;
                 }
@@ -246,6 +320,7 @@ namespace IslandSurvival.Player
             var root = new GameObject("Проверка ящика LAN");
             var storage = new StorageData();
             var journal = pickups;
+            int oldMove = moveFrom;
             var oldKinds = (ResourceKind[])kinds.Clone();
             var oldCounts = (int[])counts.Clone();
             var oldWear = (int[])durability.Clone();
@@ -297,9 +372,11 @@ namespace IslandSurvival.Player
                 if (!request.Begin(1, id, wood, 3) || Accept(false) || counts[0] != 0 ||
                     !Accept(true) || Accept(true) || counts[0] != 3 || PickupToSend(request.Endpoint) != null)
                     throw new InvalidOperationException("Ошибка подтверждения выдачи ящика");
+                CheckBoxDeposit(storage, id);
             }
             finally
             {
+                moveFrom = oldMove;
                 pickups = journal;
                 oldKinds.CopyTo(kinds, 0);
                 oldCounts.CopyTo(counts, 0);
@@ -308,6 +385,63 @@ namespace IslandSurvival.Player
                 ForgetLock(root);
                 UnityEngine.Object.DestroyImmediate(root);
             }
+        }
+
+        private void CheckBoxDeposit(StorageData storage, string id)
+        {
+            const string endpoint = "box-put-client:test";
+            const ResourceKind wood = ResourceKind.Wood;
+            int limit = Limit(wood);
+            storage.counts[3] = limit - 1;
+            moveFrom = 0;
+            bool Reserve(bool save) => ReserveDeposit(endpoint, id, 0, 3, () => save);
+            if (Reserve(false) || counts[0] != 3 || moveFrom != 0 || FindPickup(endpoint) != null ||
+                !Reserve(true) || counts[0] != 0 || moveFrom != -1)
+                throw new InvalidOperationException("Ошибка резерва ящика");
+
+            void ReloadJournal()
+            {
+                var data = JsonUtility.FromJson<SaveData>(JsonUtility.ToJson(new SaveData
+                {
+                    pickups = pickups, kinds = kinds, counts = counts, durability = durability
+                }));
+                ValidateInventory(data);
+                pickups = data.pickups;
+            }
+            ReloadJournal();
+            var pending = PickupToSend(endpoint);
+            int writes = 0;
+            PickupTransaction Put(Vector3? position) => ResolveBox(pending.Owner, pending.Sequence, id,
+                pending.Kind, pending.Capacity, position, () => ++writes > 1, pending.ReservedWear);
+            if (Put(Vector3.zero) != null || storage.counts[3] != limit - 1 ||
+                Put(Vector3.zero)?.Count != 2 || storage.counts[3] != limit)
+                throw new InvalidOperationException("Ошибка частичного внесения");
+            ReloadJournal();
+            pending = PickupToSend(endpoint);
+            if (Put(null)?.Count != 2 || writes != 2 || storage.counts[3] != limit)
+                throw new InvalidOperationException("Повторное внесение после загрузки");
+            bool Refund(bool save) => ApplyPickup(pending, 1, id, wood, 2, 0, () => save, true);
+            if (Refund(false) || counts[0] != 0 || !Refund(true) || Refund(true) || counts[0] != 2)
+                throw new InvalidOperationException("Ошибка возврата остатка");
+
+            kinds[0] = ResourceKind.StoneAxe;
+            counts[0] = 1;
+            durability[0] = 5;
+            if (!Reserve(true)) throw new InvalidOperationException("Нет резерва инструмента");
+            ReloadJournal();
+            pending = PickupToSend(endpoint);
+            var denied = Put(Vector3.zero);
+            if (denied?.Count != 1 || denied.Durability != 5 || storage.counts[3] != limit ||
+                !ApplyPickup(pending, 2, id, pending.Kind, 1, 5, () => true, true) || durability[0] != 5)
+                throw new InvalidOperationException("Ошибка возврата инструмента");
+            storage.counts[3] = 0;
+            if (!Reserve(true)) throw new InvalidOperationException("Нет повторного резерва");
+            pending = PickupToSend(endpoint);
+            if (Put(Vector3.zero)?.Count != 0 || storage.counts[3] != 1 ||
+                storage.kinds[3] != pending.Kind || storage.durability[3] != 5 ||
+                !ApplyPickup(pending, 3, id, pending.Kind, 0, 0, () => true, true) || counts[0] != 0)
+                throw new InvalidOperationException("Ошибка внесения инструмента");
+            ReloadJournal();
         }
 
         internal void CheckStorageSave()
