@@ -58,14 +58,16 @@ namespace IslandSurvival.Player
         private void OnGUI()
         {
             if(GamePause.Paused)return;
-            if(Time.unscaledTime<deathNoticeUntil)GUI.Box(new Rect(Screen.width*.3f,Screen.height*.15f,Screen.width*.4f,45),"Вы погибли. Предметы остались на месте смерти.");
+            var safe=MobileControls.ToGuiSafeArea(Screen.safeArea.width>0f?Screen.safeArea:new Rect(0f,0f,Screen.width,Screen.height),Screen.height);
+            if(Time.unscaledTime<deathNoticeUntil)GUI.Box(MobileControls.FitRectToArea(new Rect(Screen.width*.3f,Screen.height*.15f,Screen.width*.4f,45),safe),"Вы погибли. Предметы остались на месте смерти.");
             float w=Mathf.Min(Screen.width*.19f,220),h=Mathf.Max(18,Screen.height*.027f);
-            float x=Screen.safeArea.xMin+12,y=Screen.height-Screen.safeArea.yMax+90;
+            float x=safe.xMin+12,y=safe.yMin+90;
+            w=Mathf.Min(w,Mathf.Max(0,safe.width-24));
             Bar(x,y,w,h,"Здоровье",Health,new Color(.65f,.23f,.22f));
             Bar(x,y+h+3,w,h,"Голод",Hunger,new Color(.72f,.48f,.23f));
             Bar(x,y+2*(h+3),w,h,"Жажда",Thirst,new Color(.25f,.53f,.72f));
             Bar(x,y+3*(h+3),w,h,"Выносливость",Stamina,new Color(.39f,.64f,.35f));
-            if(Bleeding>0)GUI.Box(new Rect(x,y+4*(h+3),w,h+8),"Кровотечение");
+            if(Bleeding>0)GUI.Box(MobileControls.FitRectToArea(new Rect(x,y+4*(h+3),w,h+8),safe),"Кровотечение");
         }
         private static void Bar(float x,float y,float w,float h,string label,float value,Color color)
         {

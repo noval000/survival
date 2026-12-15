@@ -26,12 +26,14 @@ namespace IslandSurvival.Player
         private static readonly string[] TierNames = { "Ветки", "Дерево", "Камень", "Металл", "Железобетон" };
         private Material twig, stone, metal, concrete;
         private bool maintenance;
-        private Rect MaintenanceRect => new Rect(Screen.width*.57f,16,Screen.width*.19f,Screen.height*.07f);
+        private Rect ScreenRect(Rect rect) => MobileControls.FitRectToSafeArea(rect,
+            Screen.safeArea.width > 0f && Screen.safeArea.height > 0f ? Screen.safeArea : new Rect(0f,0f,Screen.width,Screen.height), Screen.height);
+        private Rect MaintenanceRect => ScreenRect(new Rect(Screen.width*.57f,16,Screen.width*.19f,Screen.height*.07f));
         private bool CanEdit => buildingsReady && inventory && inventory.LocalWorldReady;
         private bool HammerSelected => inventory && inventory.Equipped == ResourceKind.BuildingHammer;
-        private Rect UpgradeRect => new Rect(Screen.width*.70f, Screen.height*.22f, Screen.width*.25f, Screen.height*.08f);
-        private Rect RepairRect => new Rect(Screen.width*.70f, Screen.height*.31f, Screen.width*.25f, Screen.height*.08f);
-        private Rect DemolishRect => new Rect(Screen.width*.70f, Screen.height*.40f, Screen.width*.25f, Screen.height*.08f);
+        private Rect UpgradeRect => ScreenRect(new Rect(Screen.width*.70f, Screen.height*.22f, Screen.width*.25f, Screen.height*.08f));
+        private Rect RepairRect => ScreenRect(new Rect(Screen.width*.70f, Screen.height*.31f, Screen.width*.25f, Screen.height*.08f));
+        private Rect DemolishRect => ScreenRect(new Rect(Screen.width*.70f, Screen.height*.40f, Screen.width*.25f, Screen.height*.08f));
         private Placed demolitionTarget;
         private float demolitionUntil;
         private Placed HammerTarget()
@@ -462,13 +464,13 @@ namespace IslandSurvival.Player
         private static readonly string[] BuildCategories = { "Все", "Фундаменты", "Стены", "Перекрытия", "Двери" };
         private static readonly int[][] BuildCategoryItems = { new[]{0,1,2,3,4}, new[]{0}, new[]{1,2}, new[]{4}, new[]{3} };
         private int buildCategory;
-        private Rect BuildCategoryRect(int i) => new Rect(Screen.width*.015f,Screen.height*(.13f+i*.083f),Screen.width*.12f,Screen.height*.075f);
-        private Rect Button(int i) => new Rect(Screen.width*.142f,Screen.height*(.13f+i*.083f),Screen.width*.14f,Screen.height*.075f);
-        private Rect PickerRect => new Rect(Screen.width*.38f,Screen.height*.10f,Screen.width*.24f,Screen.height*.085f);
+        private Rect BuildCategoryRect(int i) => ScreenRect(new Rect(Screen.width*.015f,Screen.height*(.13f+i*.083f),Screen.width*.12f,Screen.height*.075f));
+        private Rect Button(int i) => ScreenRect(new Rect(Screen.width*.142f,Screen.height*(.13f+i*.083f),Screen.width*.14f,Screen.height*.075f));
+        private Rect PickerRect => ScreenRect(new Rect(Screen.width*.38f,Screen.height*.10f,Screen.width*.24f,Screen.height*.085f));
         public bool IsPickerOpen => Active && !Application.isMobilePlatform && (menu || (Keyboard.current != null && (Keyboard.current.leftAltKey.isPressed || Keyboard.current.rightAltKey.isPressed)));
-        private Rect ToggleRect => new Rect(Screen.width * .40f, 16, Screen.width * .16f, Screen.height * .07f);
-        private Rect PlaceRect => new Rect(Screen.width * .84f, Screen.height * .45f, Screen.width * .13f, Screen.height * .09f);
-        private Rect RotateRect => new Rect(Screen.width * .84f, Screen.height * .34f, Screen.width * .13f, Screen.height * .09f);
+        private Rect ToggleRect => ScreenRect(new Rect(Screen.width * .40f, 16, Screen.width * .16f, Screen.height * .07f));
+        private Rect PlaceRect => ScreenRect(new Rect(Screen.width * .84f, Screen.height * .45f, Screen.width * .13f, Screen.height * .09f));
+        private Rect RotateRect => ScreenRect(new Rect(Screen.width * .84f, Screen.height * .34f, Screen.width * .13f, Screen.height * .09f));
         private void Start()
         {
             inventory = GetComponent<PlayerInventory>();

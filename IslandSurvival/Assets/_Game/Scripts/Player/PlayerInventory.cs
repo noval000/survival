@@ -351,7 +351,9 @@ namespace IslandSurvival.Player
         private bool expanded;
         [SerializeField] private GameObject researchTableModel, weaponForgeModel;
         private bool StationSelected => Equipped == ResourceKind.ResearchTable || Equipped == ResourceKind.WeaponForge || Equipped == ResourceKind.WoodenStorage || Equipped == ResourceKind.ClaimCore || Equipped == ResourceKind.Furnace;
-        private Rect StationRect => new Rect(Screen.width * .68f, Screen.height * .57f, Cell * 2.2f, Cell * .7f);
+        private Rect ScreenRect(Rect rect) => MobileControls.FitRectToSafeArea(rect,
+            Screen.safeArea.width > 0f && Screen.safeArea.height > 0f ? Screen.safeArea : new Rect(0f,0f,Screen.width,Screen.height), Screen.height);
+        private Rect StationRect => ScreenRect(new Rect(Screen.width * .68f, Screen.height * .57f, Cell * 2.2f, Cell * .7f));
         private bool stationMagnet=true;
         private Rect MagnetRect=>new Rect(StationRect.x,StationRect.yMax+4,StationRect.width,StationRect.height);
         private Rect StationRotateRect=>new Rect(StationRect.x,MagnetRect.yMax+4,StationRect.width,StationRect.height);
@@ -458,13 +460,13 @@ namespace IslandSurvival.Player
             }
             return null;
         }
-        private Rect LockRect => new Rect(Screen.width*.68f, Screen.height*.23f, Cell*2.6f, Cell*.8f);
+        private Rect LockRect => ScreenRect(new Rect(Screen.width*.68f, Screen.height*.23f, Cell*2.6f, Cell*.8f));
         private GameObject pickingTarget;
         private Vector3 pickingOrigin;
         private int pickingHits, pickingErrors;
         private float pickingStart, pickingZone;
         private string pickingMessage = "";
-        private Rect PickRect => new Rect(Screen.width*.35f, Screen.height*.40f, Screen.width*.30f, Screen.height*.10f);
+        private Rect PickRect => ScreenRect(new Rect(Screen.width*.35f, Screen.height*.40f, Screen.width*.30f, Screen.height*.10f));
         private float PickPhase => Mathf.Repeat((Time.unscaledTime - pickingStart)*.7f, 1f);
         private enum BoxLockAction { Install, Toggle, Upgrade, BeginPicking, FinishPicking }
 
@@ -668,7 +670,7 @@ namespace IslandSurvival.Player
                 data.locked ? "Взломать [L]" : "Открыто");
             if (CanOfferUpgrade(root))
                 GUI.Box(LockUpgradeRect,$"Улучшить до {data.tier+1} [I]: {UpgradeCost(data.tier)} металла");
-            if (!string.IsNullOrEmpty(pickingMessage)) GUI.Label(new Rect(LockRect.x, LockRect.yMax, LockRect.width, 30), pickingMessage);
+            if (!string.IsNullOrEmpty(pickingMessage)) GUI.Label(ScreenRect(new Rect(LockRect.x, LockRect.yMax, LockRect.width, 30)), pickingMessage);
         }
         private readonly List<GameObject> claimCores = new List<GameObject>();
         private readonly Dictionary<GameObject, int> claimHealth = new Dictionary<GameObject, int>();
@@ -883,7 +885,7 @@ namespace IslandSurvival.Player
             if (!builder || !builder.TryCalculateUpkeep(core.transform.position, out var pieces, out var wood, out var stone, out var metal)) return;
             float days = Mathf.Min(wood > 0 ? ContainerCount(stock, ResourceKind.Wood) / wood : float.PositiveInfinity, stone > 0 ? ContainerCount(stock, ResourceKind.Stone) / stone : float.PositiveInfinity);
             days = Mathf.Min(days, metal > 0 ? ContainerCount(stock, ResourceKind.Metal) / metal : float.PositiveInfinity);
-            GUI.Box(new Rect(Screen.width*.35f, Screen.height*.12f, Screen.width*.30f, Screen.height*.11f),
+            GUI.Box(ScreenRect(new Rect(Screen.width*.35f, Screen.height*.12f, Screen.width*.30f, Screen.height*.11f)),
                 $"Сердце: {claimHealth[core]}/250 | Элементов: {pieces}\nВ сутки: {wood:F1} Д / {stone:F1} К / {metal:F1} М | Часов: {days*24:F1}");
         }
         private static readonly Vector3 ClaimSize = new Vector3(.45f, .30f, .35f);
@@ -1416,7 +1418,7 @@ namespace IslandSurvival.Player
 #endif
         private int craftPage;
         private bool craftOpen;
-        private Rect CraftToggleRect => new Rect(ToggleRect.xMax + 8, ToggleRect.y, ToggleRect.width, ToggleRect.height);
+        private Rect CraftToggleRect => ScreenRect(new Rect(ToggleRect.xMax + 8, ToggleRect.y, ToggleRect.width, ToggleRect.height));
         private void ToggleCraft() { researchOpen=false; if (expanded && craftOpen) { Toggle(); return; } if (!expanded) Toggle(); activeStorage = null; moveFrom = -1; craftOpen = true; }
         private static readonly ResourceKind[] AllCraftItems = {
             ResourceKind.StoneAxe, ResourceKind.StonePickaxe,
@@ -1842,7 +1844,7 @@ namespace IslandSurvival.Player
         }
         public void Toggle() { expanded = !expanded; craftOpen = false; researchOpen=false; if (!expanded) activeStorage = null; moveFrom = -1; if (!Application.isMobilePlatform) { Cursor.lockState = expanded ? CursorLockMode.None : CursorLockMode.Locked; Cursor.visible = expanded; } }
         private bool ConsumableSelected=>Equipped==ResourceKind.RaidGrenade||Equipped==ResourceKind.RaidCharge||Equipped==ResourceKind.SleepingBag||Equipped==ResourceKind.Berries||Equipped==ResourceKind.DrinkingWater||Equipped==ResourceKind.Bandage;
-        private Rect ConsumeRect=>new Rect(Screen.width*.68f,Screen.height*.68f,Cell*2,Cell);
+        private Rect ConsumeRect=>ScreenRect(new Rect(Screen.width*.68f,Screen.height*.68f,Cell*2,Cell));
         private void ConsumeSelected()
         {
             if(!LocalWorldReady||!ConsumableSelected)return;
@@ -2044,8 +2046,8 @@ namespace IslandSurvival.Player
                 if (keyboard[keys[i]].wasPressedThisFrame) selected = i;
         }
         private float Cell => Mathf.Min(Screen.height * .105f, Screen.width / 13f);
-        private Rect ToggleRect => new Rect(16, 16, Cell * 2, Cell * .65f);
-        private Rect PanelRect => new Rect(Screen.width / 2f - Cell * 3 - 8, Screen.height / 2f - Cell * 2 - 8, Cell * 6 + 16, Cell * 4 + 16);
+        private Rect ToggleRect => ScreenRect(new Rect(16, 16, Cell * 2, Cell * .65f));
+        private Rect PanelRect => ScreenRect(new Rect(Screen.width / 2f - Cell * 3 - 8, Screen.height / 2f - Cell * 2 - 8, Cell * 6 + 16, Cell * 4 + 16));
         private Rect SlotRect(int i, bool grid)
         {
             int index = grid ? i - HotbarSize : i;
@@ -2136,7 +2138,7 @@ namespace IslandSurvival.Player
         private void OnGUI()
         {
             if (profileConflict)
-                GUI.Box(new Rect(0, Screen.height - Screen.safeArea.yMax + 8, Screen.width, 48),
+                GUI.Box(ScreenRect(new Rect(0, Screen.height - Screen.safeArea.yMax + 8, Screen.width, 48)),
                     stationRecoveryMessage != null ? stationRecoveryMessage :
                     recoveryFailed ? "Профиль не восстановлен. Запись и подбор отключены.\nПроверьте соединение и войдите снова." :
                     "Конфликт сохранений. Игра идёт локально.\nПодбор и синхронизация профиля приостановлены.");
@@ -2144,7 +2146,7 @@ namespace IslandSurvival.Player
             if(GamePause.Paused)return;
             DrawClaimStatus();
             if (!expanded && Time.unscaledTime < lockNoticeUntil)
-                GUI.Label(new Rect(Screen.width * .25f, Screen.height * .15f, Screen.width * .6f, Cell), inventoryMessage);
+                GUI.Label(ScreenRect(new Rect(Screen.width * .25f, Screen.height * .15f, Screen.width * .6f, Cell)), inventoryMessage);
             DrawLock();
             DrawPicking();
             if (expanded) Tint(new Rect(0,0,Screen.width,Screen.height),new Color(.045f,.06f,.07f,.88f));

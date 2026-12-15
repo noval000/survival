@@ -9,7 +9,7 @@ namespace IslandSurvival.Player
         private Rect ResearchConfirm=>new Rect(Screen.width*.35f,Screen.height*.78f,Screen.width*.30f,Screen.height*.09f);
         private static readonly ResourceKind[] ResearchNodes={ResourceKind.BuildingHammer,ResourceKind.WoodenStorage,ResourceKind.WoodenSpear};
         private static readonly string[] ResearchBranches={"Строительство","Хозяйство","Оружие"};
-        private Rect ResearchEntry => new Rect(Screen.width*.34f,Screen.height*.42f,Screen.width*.32f,Screen.height*.08f);
+        private Rect ResearchEntry => ScreenRect(new Rect(Screen.width*.34f,Screen.height*.42f,Screen.width*.32f,Screen.height*.08f));
         private Rect ResearchNode(int i)=>new Rect(Screen.width*(.08f+i*.29f),Screen.height*.34f,Screen.width*.26f,Screen.height*.32f);
         private void OpenResearch()
         {

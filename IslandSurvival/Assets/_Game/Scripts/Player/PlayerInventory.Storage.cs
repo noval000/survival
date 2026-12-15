@@ -32,7 +32,7 @@ namespace IslandSurvival.Player
             }
             return null;
         }
-        private Rect StorageOpenRect => new Rect(Screen.width * .68f, Screen.height * .35f, Cell * 2.6f, Cell * .6f);
+        private Rect StorageOpenRect => ScreenRect(new Rect(Screen.width * .68f, Screen.height * .35f, Cell * 2.6f, Cell * .6f));
         private bool TryContainer(GameObject root, out StorageData storage)
         {
             if (storages.TryGetValue(root,out storage) || claimContainers.TryGetValue(root,out storage)) return true;

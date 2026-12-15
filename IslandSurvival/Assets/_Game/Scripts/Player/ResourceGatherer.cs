@@ -112,10 +112,11 @@ namespace IslandSurvival.Player
 #endif
         private void OnGUI()
         {
+            var safe=MobileControls.ToGuiSafeArea(Screen.safeArea.width>0f?Screen.safeArea:new Rect(0f,0f,Screen.width,Screen.height),Screen.height);
             if (!Application.isMobilePlatform)
-                GUI.Label(new Rect(Screen.width / 2f - 5, Screen.height / 2f - 10, 20, 20), "+");
+                GUI.Label(MobileControls.FitRectToArea(new Rect(Screen.width / 2f - 5, Screen.height / 2f - 10, 20, 20),safe), "+");
             if (target && target.Remaining > 0)
-                GUI.Box(new Rect(Screen.width / 2f - 110, Screen.height / 2f + 30, 220, 40),
+                GUI.Box(MobileControls.FitRectToArea(new Rect(Screen.width / 2f - 110, Screen.height / 2f + 30, 220, 40),safe),
                     $"{ItemCatalog.Get(target.Kind).Name}: {target.Remaining} | Добывать");
         }
     }

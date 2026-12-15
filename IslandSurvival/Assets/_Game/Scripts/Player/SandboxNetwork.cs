@@ -1330,8 +1330,10 @@ namespace IslandSurvival.Player
         private void DrawMap()
         {
             if(!mapTexture)BuildMap();if(!mapTexture)return;
-            float size=Mathf.Min(Screen.height*.76f,Screen.width*.65f);var rect=new Rect((Screen.width-size)/2,(Screen.height-size)/2,size,size);
-            GUI.Box(new Rect(rect.x-30,rect.y-30,size+60,size+60),"");GUI.DrawTexture(rect,mapTexture);
+            var safe=MobileControls.ToGuiSafeArea(Screen.safeArea.width>0f?Screen.safeArea:new Rect(0f,0f,Screen.width,Screen.height),Screen.height);
+            float size=Mathf.Min(Mathf.Min(safe.height*.76f,safe.width*.65f),Mathf.Min(safe.width-60,safe.height-60));size=Mathf.Max(0,size);
+            var rect=new Rect(safe.center.x-size/2,safe.center.y-size/2,size,size);
+            GUI.Box(MobileControls.FitRectToArea(new Rect(rect.x-30,rect.y-30,size+60,size+60),safe),"");GUI.DrawTexture(rect,mapTexture);
             var old=GUI.color;GUI.color=new Color(1,1,1,.35f);
             for(int i=0;i<=10;i++){float k=i*size/10;GUI.DrawTexture(new Rect(rect.x+k,rect.y,1,size),Texture2D.whiteTexture);GUI.DrawTexture(new Rect(rect.x,rect.y+k,size,1),Texture2D.whiteTexture);}
             GUI.color=old;
@@ -3000,17 +3002,18 @@ namespace IslandSurvival.Player
         }
         private void OnGUI()
         {
+            var safe=MobileControls.ToGuiSafeArea(Screen.safeArea.width>0f?Screen.safeArea:new Rect(0f,0f,Screen.width,Screen.height),Screen.height);
             if (hostLoadFailure != null)
             {
-                GUI.Box(new Rect(Screen.width*.1f, 8, Screen.width*.8f, 60),
+                GUI.Box(MobileControls.FitRectToArea(new Rect(Screen.width*.1f, safe.yMin+8, Screen.width*.8f, 60),safe),
                     "LAN: сервер недоступен.\nПроверьте данные острова — " + hostLoadFailure + ".");
                 return;
             }
             if(!net)return;
             if(!terrain)terrain=Terrain.activeTerrain;
-            if(GUI.Button(new Rect(Screen.width*.65f,8,150,42),mapOpen?"Закрыть карту":"Карта • "+Square(transform.position))){mapOpen=!mapOpen;}
+            if(GUI.Button(MobileControls.FitRectToArea(new Rect(safe.xMax-158,safe.yMin+8,150,42),safe),mapOpen?"Закрыть карту":"Карта • "+Square(transform.position))){mapOpen=!mapOpen;}
             if(mapOpen)DrawMap();
-            GUILayout.BeginArea(new Rect(Screen.width*.35f,8,Screen.width*.3f,150),GUI.skin.box);
+            GUILayout.BeginArea(MobileControls.FitRectToArea(new Rect((safe.xMin+safe.xMax-safe.width*.3f)/2f,safe.yMin+8,safe.width*.3f,150),safe),GUI.skin.box);
             GUILayout.Label(net.IsConnectedClient?"LAN: подключено":net.IsListening?"LAN: подключение":RequestedMode==2?"LAN: повторное подключение":"LAN: нет соединения");
             if(!InitialSyncReady)GUILayout.Label("Загрузка состояния острова…");
             GUILayout.Label("Вы: "+Square(transform.position));

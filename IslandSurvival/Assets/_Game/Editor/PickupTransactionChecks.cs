@@ -25,6 +25,7 @@ public static class PickupTransactionChecks
         }
         finally { Object.DestroyImmediate(combatVitalsRoot); }
         MobileControls.CheckMobileInputValidation();
+        MobileControls.CheckSafeAreaLayout();
         PlayerInventory.CheckProfileWorldValidation();
         PlayerInventory.CheckStoredSlotValidation();
         var transactionRoot = new GameObject("Проверка крафта и износа");

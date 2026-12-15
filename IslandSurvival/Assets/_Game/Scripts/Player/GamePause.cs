@@ -9,7 +9,9 @@ namespace IslandSurvival.Player
         public static bool Paused {get;private set;}
         private bool confirm;
         private float oldScale=1;
-        private Rect ButtonRect=>new Rect(Screen.safeArea.xMax-110,Screen.height-Screen.safeArea.yMax+8,100,36);
+        private Rect SafeGuiArea=>MobileControls.ToGuiSafeArea(Screen.safeArea.width>0f?Screen.safeArea:new Rect(0f,0f,Screen.width,Screen.height),Screen.height);
+        private Rect PauseRect=>MobileControls.FitRectToArea(new Rect((Screen.width-420f)/2f,Screen.height*.13f,420f,Screen.height*.8f),SafeGuiArea);
+        private Rect ButtonRect=>MobileControls.FitRectToArea(new Rect(SafeGuiArea.xMax-110,SafeGuiArea.yMin+8,100,36),SafeGuiArea);
         private void Start(){Application.targetFrameRate=PlayerPrefs.GetInt("game.fps",30);ApplyGraphics(PlayerPrefs.GetInt("game.graphics",1));}
         private void ApplyGraphics(int level){PlayerPrefs.SetInt("game.graphics",level);var cam=GetComponentInChildren<Camera>();if(cam)cam.farClipPlane=level==0?900:level==1?1800:4500;QualitySettings.lodBias=level==0?.65f:level==1?1f:1.5f;}
         private void Update()
@@ -36,8 +38,9 @@ namespace IslandSurvival.Player
         {
             if(!Paused){if(!Application.isMobilePlatform&&GUI.Button(ButtonRect,"Меню"))Toggle();else if(Application.isMobilePlatform)GUI.Box(ButtonRect,"Меню");return;}
             var old=GUI.color;GUI.color=new Color(0,0,0,.8f);GUI.DrawTexture(new Rect(0,0,Screen.width,Screen.height),Texture2D.whiteTexture);GUI.color=old;
-            float w=Mathf.Min(420,Screen.width*.75f),h=Mathf.Min(48,Screen.height*.085f);
-            GUILayout.BeginArea(new Rect((Screen.width-w)/2,Screen.height*.13f,w,Screen.height*.8f),GUI.skin.box);
+            var panel=PauseRect;
+            float w=panel.width,h=Mathf.Min(48,panel.height*.085f);
+            GUILayout.BeginArea(panel,GUI.skin.box);
             GUILayout.Label("ПАУЗА");
             if(GUILayout.Button("Продолжить",GUILayout.Height(h)))Toggle();
             GUILayout.Label("Громкость");

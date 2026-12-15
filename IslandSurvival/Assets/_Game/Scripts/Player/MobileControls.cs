@@ -26,6 +26,32 @@ namespace IslandSurvival.Player
         }
         private Rect SafeArea => Screen.safeArea.width > 0f && Screen.safeArea.height > 0f
             ? Screen.safeArea : new Rect(0f, 0f, Screen.width, Screen.height);
+        internal static Rect ToGuiSafeArea(Rect safeArea, float screenHeight) =>
+            new Rect(safeArea.xMin, screenHeight - safeArea.yMax, safeArea.width, safeArea.height);
+
+        internal static Rect FitRectToArea(Rect rect, Rect area)
+        {
+            float width = Mathf.Min(Mathf.Max(0f, rect.width), area.width);
+            float height = Mathf.Min(Mathf.Max(0f, rect.height), area.height);
+            return new Rect(Mathf.Clamp(rect.x, area.xMin, area.xMax - width),
+                Mathf.Clamp(rect.y, area.yMin, area.yMax - height), width, height);
+        }
+
+        internal static Rect FitRectToSafeArea(Rect guiRect, Rect screenSafeArea, float screenHeight) =>
+            FitRectToArea(guiRect, ToGuiSafeArea(screenSafeArea, screenHeight));
+
+        internal static void CheckSafeAreaLayout()
+        {
+            var safe = new Rect(80f, 60f, 1000f, 1800f);
+            var guiArea = ToGuiSafeArea(safe, 1920f);
+            var fitted = FitRectToSafeArea(new Rect(1040f, 20f, 220f, 80f), safe, 1920f);
+            var oversized = FitRectToSafeArea(new Rect(-50f, -20f, 1400f, 2000f), safe, 1920f);
+            if (guiArea != new Rect(80f, 60f, 1000f, 1800f) ||
+                fitted.xMax > guiArea.xMax || fitted.yMin < guiArea.yMin ||
+                oversized != guiArea || FitRectToSafeArea(new Rect(1f, 2f, 30f, 40f),
+                    new Rect(0f, 0f, 0f, 0f), 100f).width != 0f)
+                throw new System.InvalidOperationException("Проверка адаптации интерфейса к safe area");
+        }
         private Vector2 Home => SafePoint(.15f, .22f);
         private Rect JumpRect => SafeRect(.86f, .22f);
         private Rect SprintRect => SafeRect(.74f, .12f);
