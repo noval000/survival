@@ -29,6 +29,7 @@ public static class PickupTransactionChecks
         MobileControls.CheckSafeAreaLayout();
         GamePause.CheckGraphicsSettings();
         IslandEnvironment.CheckAlphaMapMemoryBudget();
+        IslandEnvironment.CheckEnvironmentLodSetup();
         BuildingMaterials.CheckTextureCacheKeys();
         WorldSetupEditor.CheckStationLodAssets();
         var stationLodRoot = new GameObject("Проверка LOD станций");

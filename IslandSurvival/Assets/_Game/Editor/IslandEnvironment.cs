@@ -12,6 +12,7 @@ namespace IslandSurvival.Editor
 
         public static void Generate(Terrain terrain, float sea, int seed, string root)
         {
+            CheckEnvironmentLodAssets();
             var data = terrain.terrainData;
             var grass = data.terrainLayers[0];
             var sand = Layer("Sand", new Color(.68f,.58f,.39f), root);
@@ -131,6 +132,63 @@ namespace IslandSurvival.Editor
                 throw new System.InvalidOperationException("Некорректен бюджет памяти alphamap окружения");
         }
 
+        internal static void CheckEnvironmentLodAssets()
+        {
+            CheckLodAssets("Assets/_Game/Models/Vegetation/Pine/", "pine_mobile", "сосны");
+            CheckLodAssets("Assets/_Game/Models/Resources/", "stone_rock", "камня");
+        }
+
+        private static void CheckLodAssets(string folder, string prefix, string label)
+        {
+            for (int i = 0; i < 3; i++)
+            {
+                var asset = AssetDatabase.LoadAssetAtPath<GameObject>($"{folder}{prefix}_lod{i}.glb");
+                if (!asset || asset.GetComponentInChildren<Renderer>(true) == null)
+                    throw new System.InvalidOperationException($"Не найдена модель LOD{i} {label}: {prefix}");
+            }
+        }
+
+        internal static void CheckLodGroup(LODGroup group, string label)
+        {
+            if (!group) throw new System.InvalidOperationException($"Не создана LOD-группа: {label}");
+            var lods = group.GetLODs();
+            float[] expected = label == "сосна"
+                ? new[] { .12f, .035f, .008f }
+                : new[] { .15f, .045f, .006f };
+            if (lods.Length != expected.Length)
+                throw new System.InvalidOperationException($"Неверное число уровней LOD: {label}");
+            for (int i = 0; i < lods.Length; i++)
+                if (Mathf.Abs(lods[i].screenRelativeTransitionHeight - expected[i]) > .0001f ||
+                    lods[i].renderers == null || lods[i].renderers.Length == 0)
+                    throw new System.InvalidOperationException($"Некорректен уровень LOD{i}: {label}");
+        }
+
+        internal static void CheckEnvironmentLodSetup()
+        {
+            CheckEnvironmentLodAssets();
+            const string checkFolder = "Assets/_Game/Generated/Check";
+            if (!AssetDatabase.IsValidFolder("Assets/_Game/Generated"))
+                AssetDatabase.CreateFolder("Assets/_Game", "Generated");
+            if (!AssetDatabase.IsValidFolder(checkFolder))
+                AssetDatabase.CreateFolder("Assets/_Game/Generated", "Check");
+            GameObject rock = null;
+            GameObject pine = null;
+            try
+            {
+                rock = CreateRockPrefab(checkFolder);
+                pine = CreatePinePrefab(checkFolder);
+                if (!rock || !pine)
+                    throw new System.InvalidOperationException("Не удалось собрать LOD-группы окружения");
+                CheckLodGroup(rock.GetComponent<LODGroup>(), "камень");
+                CheckLodGroup(pine.GetComponent<LODGroup>(), "сосна");
+            }
+            finally
+            {
+                if (rock) AssetDatabase.DeleteAsset(AssetDatabase.GetAssetPath(rock));
+                if (pine) AssetDatabase.DeleteAsset(AssetDatabase.GetAssetPath(pine));
+            }
+        }
+
         private static GameObject CreateRockPrefab(string root)
         {
             var rock = new GameObject("Stone deposit");
@@ -163,6 +221,7 @@ namespace IslandSurvival.Editor
                 var group = rock.AddComponent<LODGroup>();
                 group.SetLODs(lods);
                 group.RecalculateBounds();
+                CheckLodGroup(group, "камень");
                 var colliderBox = rock.AddComponent<BoxCollider>();
                 colliderBox.size = bounds.size*scale;
                 colliderBox.center = Vector3.up*bounds.size.y*scale*.5f;
@@ -212,6 +271,7 @@ namespace IslandSurvival.Editor
                 visual.localPosition = -new Vector3(bounds.center.x, bounds.min.y, bounds.center.z) * scale;
                 var group = tree.AddComponent<LODGroup>();
                 group.SetLODs(lods);
+                CheckLodGroup(group, "сосна");
                 group.RecalculateBounds();
                 var trunk = tree.AddComponent<CapsuleCollider>();
                 trunk.radius = .23f;
