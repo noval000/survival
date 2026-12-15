@@ -30,6 +30,9 @@ public static class PickupTransactionChecks
         MobileControls.CheckMobileInputValidation();
         MobileControls.CheckSafeAreaLayout();
         GamePause.CheckGraphicsSettings();
+        var researchUiRoot = new GameObject("Проверка safe area исследований и крафта");
+        try { researchUiRoot.AddComponent<PlayerInventory>().CheckResearchUiSafeArea(); }
+        finally { Object.DestroyImmediate(researchUiRoot); }
         PlayerInventory.CheckCraftSearch();
         IslandEnvironment.CheckAlphaMapMemoryBudget();
         IslandEnvironment.CheckEnvironmentLodSetup();
