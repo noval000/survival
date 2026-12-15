@@ -20,6 +20,8 @@ namespace IslandSurvival.Player
         // their authored renderer state and are simply not distance-managed.
         private const int MaxRegisteredGroups = 8192;
         private static int RangeForQuality(int quality) => quality == 0 ? 70 : quality == 2 ? 150 : 110;
+        private int Quality => NormalizeQuality(PlayerPrefs.GetInt("game.graphics", 1));
+        private static int NormalizeQuality(int quality) => Mathf.Clamp(quality, 0, 2);
 
         private readonly List<VisualGroup> groups = new List<VisualGroup>();
         private readonly List<bool> visibility = new List<bool>();
@@ -61,7 +63,7 @@ namespace IslandSurvival.Player
             }
             nextRefresh = Time.unscaledTime + RefreshInterval;
             CleanupInactiveGroups();
-            int quality = PlayerPrefs.GetInt("game.graphics", 1);
+            int quality = Quality;
             if (quality != appliedQuality)
             {
                 appliedQuality = quality;
@@ -116,6 +118,7 @@ namespace IslandSurvival.Player
 
         private void RemoveAt(int index)
         {
+            int previousCount = groups.Count;
             int last = groups.Count - 1;
             groups[index] = groups[last];
             groups.RemoveAt(last);
@@ -123,6 +126,8 @@ namespace IslandSurvival.Player
             visibility.RemoveAt(last);
             if (cursor > index) cursor--;
             if (cursor >= groups.Count) cursor = 0;
+            if (cleanupCursor > index) cleanupCursor--;
+            if (cleanupCursor >= previousCount - 1) cleanupCursor = 0;
         }
 
         private static void SetGroup(Renderer[] renderers, bool visible)
@@ -143,6 +148,8 @@ namespace IslandSurvival.Player
 
         internal static int ObjectsUpdatedForCheck(int count) => Mathf.Min(ObjectsPerFrame, Mathf.Max(0, count));
         internal static int RangeForQualityCheck(int quality) => RangeForQuality(quality);
+        internal static int NormalizeQualityForCheck(int quality) => NormalizeQuality(quality);
+        internal static int SafeCursorForCheck(int cursor, int count) => count <= 0 ? 0 : Mathf.Clamp(cursor, 0, count - 1);
         internal int RegisteredCountForCheck => groups.Count;
         internal int RejectedRegistrationsForCheck => rejectedRegistrations;
         internal int CleanupCursorForCheck => cleanupCursor;
@@ -175,6 +182,9 @@ namespace IslandSurvival.Player
             if (RestartCursorForQuality(1, 1, 128) != 128 ||
                 RestartCursorForQuality(2, 1, 128) != 0)
                 throw new System.InvalidOperationException("Смена качества должна перезапускать обход с начала");
+            if (NormalizeQualityForCheck(-1) != 0 || NormalizeQualityForCheck(3) != 2 ||
+                SafeCursorForCheck(20, 0) != 0 || SafeCursorForCheck(20, 4) != 3 || SafeCursorForCheck(-2, 4) != 0)
+                throw new System.InvalidOperationException("Некорректное качество или курсор потоковой видимости");
             var sampleBounds = new Bounds(Vector3.zero, new Vector3(20f, 4f, 4f));
             if (!BoundsWithinRangeForCheck(sampleBounds, new Vector3(15f, 0f, 0f), 5f) ||
                 BoundsWithinRangeForCheck(sampleBounds, new Vector3(15.01f, 0f, 0f), 5f) ||
@@ -203,6 +213,19 @@ namespace IslandSurvival.Player
                     throw new System.InvalidOperationException("Неактивный корень должен освобождать ссылки реестра видимости");
                 root.SetActive(true);
                 registry.Register(root);
+                var inactive = new List<GameObject>();
+                for (int i = 0; i < 3; i++)
+                {
+                    var item = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                    item.transform.SetParent(registry.transform, false);
+                    registry.Register(item);
+                    inactive.Add(item);
+                }
+                for (int i = 0; i < inactive.Count; i++) inactive[i].SetActive(false);
+                registry.cleanupCursor = 3;
+                registry.CleanupInactiveGroupsForCheck();
+                if (registry.RegisteredCountForCheck != 0 || registry.cleanupCursor != 0)
+                    throw new System.InvalidOperationException("Очистка должна корректно сбрасывать курсор после удаления последней группы");
                 if (RegistrationCapacityForCheck < 128 || ObjectsUpdatedForCheck(RegistrationCapacityForCheck) != 128)
                     throw new System.InvalidOperationException("Лимит реестра должен оставаться выше пакета обхода и ограничивать рост памяти");
                 for (int i = 1; i < RegistrationCapacityForCheck; i++)
