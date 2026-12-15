@@ -150,9 +150,23 @@ namespace IslandSurvival.Player
         private void ReceiveClock(ulong sender,FastBufferReader reader)
         {
             if(net.IsServer||sender!=NetworkManager.ServerClientId)return;
+            if(reader.Length-reader.Position!=sizeof(float))return;
             reader.ReadValueSafe(out float hours);
+            if(!IslandAtmosphere.IsValidNetworkClock(hours))return;
             var atmosphere=GetComponent<IslandAtmosphere>();
             if(atmosphere)atmosphere.SetNetworkClock(hours);
+        }
+        internal static void CheckClockSync()
+        {
+            if(!IslandAtmosphere.IsValidNetworkClock(0)||!IslandAtmosphere.IsValidNetworkClock(24)||
+                !IslandAtmosphere.IsValidNetworkClock(1000000)||IslandAtmosphere.IsValidNetworkClock(-.01f)||
+                IslandAtmosphere.IsValidNetworkClock(float.NaN)||IslandAtmosphere.IsValidNetworkClock(float.PositiveInfinity))
+                throw new System.InvalidOperationException("Проверка диапазона сетовых часов");
+            if(Mathf.Abs(IslandAtmosphere.CorrectClock(12,13,.1f,1.5f)-12.15f)>.0001f||
+                Mathf.Abs(IslandAtmosphere.CorrectClock(12,11,.1f,1.5f)-11.85f)>.0001f||
+                IslandAtmosphere.CorrectClock(12,13,0,1.5f)!=12||
+                IslandAtmosphere.CorrectClock(12,float.NaN,.1f,1.5f)!=12)
+                throw new System.InvalidOperationException("Проверка плавной коррекции сетовых часов");
         }
         private readonly Dictionary<ulong,Vector3> peerPositions=new();
         private readonly Dictionary<ulong,Quaternion> peerRotations=new();

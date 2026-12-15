@@ -18,11 +18,24 @@ namespace IslandSurvival.Player
         private float clock=8f;
         private float worldHours=8f;
         private bool networkClockReady;
+        private float networkClockTarget;
+        private bool networkClockTargetReady;
+        private const float ClockCatchupRate=1.5f;
         public float WorldHours=>worldHours;
         public void SetNetworkClock(float hours)
         {
-            if(float.IsNaN(hours)||float.IsInfinity(hours)||hours<0||hours>1000000)return;
-            worldHours=hours;networkClockReady=true;
+            if(!IsValidNetworkClock(hours))return;
+            networkClockTarget=hours;
+            networkClockTargetReady=true;
+            networkClockReady=true;
+        }
+        internal static bool IsValidNetworkClock(float hours)=>!float.IsNaN(hours)&&!float.IsInfinity(hours)&&hours>=0&&hours<=1000000;
+        internal static float CorrectClock(float current,float target,float deltaTime,float catchupRate)
+        {
+            if(!IsValidNetworkClock(current)||!IsValidNetworkClock(target)||float.IsNaN(deltaTime)||float.IsInfinity(deltaTime)||deltaTime<=0||
+                float.IsNaN(catchupRate)||float.IsInfinity(catchupRate)||catchupRate<=0)return current;
+            float maximum=deltaTime*catchupRate;
+            return current+Mathf.Clamp(target-current,-maximum,maximum);
         }
         private float weather;
         private bool initialized;
@@ -50,6 +63,8 @@ namespace IslandSurvival.Player
             if(!initialized)return;
             if(SandboxNetwork.RequestedMode==0)worldHours+=Time.deltaTime*24f/3600f;
             else if(SandboxNetwork.RequestedMode==1||networkClockReady)worldHours+=Time.unscaledDeltaTime*24f/3600f;
+            if(SandboxNetwork.RequestedMode==2&&networkClockTargetReady)
+                worldHours=CorrectClock(worldHours,networkClockTarget,Time.unscaledDeltaTime,ClockCatchupRate);
             clock=Mathf.Repeat(worldHours,24f);
             float elevation=Mathf.Sin((clock-6)*Mathf.PI/12);
             float day=Mathf.SmoothStep(0,1,Mathf.InverseLerp(-.12f,.25f,elevation));
