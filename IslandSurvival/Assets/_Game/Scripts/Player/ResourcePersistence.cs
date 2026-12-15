@@ -22,6 +22,9 @@ namespace IslandSurvival.Player
         private long revision;
         private float next;
         private string lastLocal,lastRemote;
+#if UNITY_EDITOR
+        internal Func<bool> resourceSaveOverride;
+#endif
         internal readonly HostWorldStartup Startup = new();
         private string hostResourcePath;
         private string PathName => hostResourcePath ?? Path.Combine(Application.persistentDataPath,(SandboxNetwork.RequestedMode!=0?"sandbox-":"")+"resources-"+(LocalSession.Active?LocalSession.PlayerId+"-":"")+gameObject.scene.name+".json");
@@ -326,6 +329,20 @@ namespace IslandSurvival.Player
             return true;
         }
 
+        // A guest's inventory may already be durable when it reports harvested
+        // resources. Commit the matching world depletion before acknowledging it.
+        // If persistence fails, restore the exact prior node state so the guest can
+        // retry without losing the resource or receiving a premature receipt.
+        internal bool ApplyNetworkResourceChanges(string json)
+        {
+            if (SandboxNetwork.RequestedMode != 1 || !Startup.CanWrite || !ready) return false;
+            var previous = Capture();
+            if (!ApplyNetworkResources(json, true)) return false;
+            if (SaveLocal() != null) return true;
+            if (previous != null) ApplyNetworkResources(previous, false);
+            return false;
+        }
+
         private string Capture()
         {
             var state=new State{scene=gameObject.scene.name,nodes=new List<Entry>()};
@@ -338,6 +355,9 @@ namespace IslandSurvival.Player
             if (!ready || !Startup.CanWrite) return null;
             string json=Capture();
             if(json==lastLocal)return json;
+#if UNITY_EDITOR
+            if(resourceSaveOverride!=null&&!resourceSaveOverride())return null;
+#endif
             try{File.WriteAllText(PathName+".tmp",json);if(File.Exists(PathName))File.Replace(PathName+".tmp",PathName,PathName+".bak");else File.Move(PathName+".tmp",PathName);lastLocal=json;return json;}
             catch(Exception e){Debug.LogWarning("Ошибка записи ресурсов: "+e.Message);return null;}
         }

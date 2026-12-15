@@ -933,7 +933,7 @@ namespace IslandSurvival.Player
             if (!resources) return;
             try
             {
-                if (!resources.ApplyNetworkResources(json, true)) return;
+                if (!resources.ApplyNetworkResourceChanges(json)) return;
                 // Sending the accepted authoritative snapshot back to the owner acts as
                 // an application receipt. Transport dispatch alone is not a commit.
                 var accepted = resources.NetworkResources();
