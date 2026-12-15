@@ -11,14 +11,50 @@ namespace IslandSurvival.Player
         private PlayerController player;
         private ResourceGatherer gatherer;
         private PlayerInventory inventory;
-        private Rect GatherRect => new Rect(Screen.width * .86f, Screen.height * .39f, Radius, Radius);
+        private Rect GatherRect => SafeRect(.86f, .39f);
         private int moveId = -1, lookId = -1, sprintId = -1, attackId = -1;
         private Vector2 origin, movement;
         private bool active;
-        private float Radius => Screen.height * .115f;
-        private Vector2 Home => new Vector2(Screen.width * .15f, Screen.height * .22f);
-        private Rect JumpRect => new Rect(Screen.width * .86f, Screen.height * .22f, Radius, Radius);
-        private Rect SprintRect => new Rect(Screen.width * .74f, Screen.height * .12f, Radius, Radius);
+        private float Radius
+        {
+            get
+            {
+                var area = SafeArea;
+                return Mathf.Min(Mathf.Min(area.width, area.height) * .115f,
+                    Mathf.Min(area.width * .14f, area.height * .18f));
+            }
+        }
+        private Rect SafeArea => Screen.safeArea.width > 0f && Screen.safeArea.height > 0f
+            ? Screen.safeArea : new Rect(0f, 0f, Screen.width, Screen.height);
+        private Vector2 Home => SafePoint(.15f, .22f);
+        private Rect JumpRect => SafeRect(.86f, .22f);
+        private Rect SprintRect => SafeRect(.74f, .12f);
+
+        // Touch coordinates use a bottom-left origin, matching Screen.safeArea.
+        // OnGUI converts the resulting rects back to its top-left origin in Draw.
+        private Vector2 SafePoint(float x, float y)
+        {
+            var area = SafeArea;
+            return new Vector2(area.xMin + area.width * x, area.yMin + area.height * y);
+        }
+
+        private Rect SafeRect(float x, float y)
+        {
+            var point = SafePoint(x, y);
+            var area = SafeArea;
+            float size = Mathf.Min(Radius, Mathf.Min(area.width, area.height));
+            return new Rect(Mathf.Clamp(point.x, area.xMin, area.xMax - size),
+                Mathf.Clamp(point.y, area.yMin, area.yMax - size), size, size);
+        }
+
+        internal static Rect SafeAreaPointRect(Rect safeArea, float screenWidth, float screenHeight, float x, float y, float size)
+        {
+            if (safeArea.width <= 0f || safeArea.height <= 0f)
+                safeArea = new Rect(0f, 0f, screenWidth, screenHeight);
+            size = Mathf.Clamp(size, 0f, Mathf.Min(safeArea.width, safeArea.height));
+            return new Rect(Mathf.Clamp(safeArea.xMin + safeArea.width * x, safeArea.xMin, safeArea.xMax - size),
+                Mathf.Clamp(safeArea.yMin + safeArea.height * y, safeArea.yMin, safeArea.yMax - size), size, size);
+        }
 
         private void OnEnable()
         {
@@ -64,13 +100,20 @@ namespace IslandSurvival.Player
 
         internal static void CheckMobileInputValidation()
         {
+            var insetArea = new Rect(80f, 60f, 1000f, 1800f);
+            var insetButton = SafeAreaPointRect(insetArea, 1200f, 1920f, .86f, .22f, 120f);
+            var fullButton = SafeAreaPointRect(new Rect(0f, 0f, 1200f, 1920f), 1200f, 1920f, .86f, .22f, 120f);
             if (!IsValidLookDelta(new Vector2(12f, -8f), 1920f) ||
                 IsValidLookDelta(new Vector2(float.NaN, 0f), 1920f) ||
                 IsValidLookDelta(new Vector2(float.PositiveInfinity, 0f), 1920f) ||
                 IsValidLookDelta(Vector2.one * 1000f, 1920f) ||
                 IsValidLookDelta(Vector2.one, 0f) ||
                 ScaleLookDelta(new Vector2(12f, -8f), 1920f) != new Vector2(6.75f, -4.5f) ||
-                ScaleLookDelta(new Vector2(float.NaN, 0f), 1920f) != Vector2.zero)
+                ScaleLookDelta(new Vector2(float.NaN, 0f), 1920f) != Vector2.zero ||
+                insetButton.xMin < insetArea.xMin || insetButton.yMin < insetArea.yMin ||
+                insetButton.xMax > insetArea.xMax || insetButton.yMax > insetArea.yMax ||
+                insetButton == fullButton ||
+                SafeAreaPointRect(new Rect(0f, 0f, 0f, 0f), 1200f, 1920f, .86f, .22f, 120f).xMin < 0f)
                 throw new System.InvalidOperationException("Проверка дельты мобильного обзора");
         }
 
