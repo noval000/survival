@@ -3,6 +3,12 @@ using UnityEngine.Rendering;
 
 namespace IslandSurvival.Player
 {
+    internal struct WeatherState
+    {
+        internal float overcast, rain, wind, fog;
+        internal string Label => rain > .72f ? "Шторм" : rain > .18f ? "Дождь" : fog > .62f ? "Туман" : wind > .68f ? "Ветрено" : "Ясно";
+    }
+
     // Runtime decoration only: never changes terrain, resource nodes or save identifiers.
     public sealed class IslandAtmosphere : MonoBehaviour
     {
@@ -43,6 +49,12 @@ namespace IslandSurvival.Player
         private float weather;
         private bool initialized;
         private CameraClearFlags previousClear;
+        private ParticleSystem rainParticles;
+        private Material rainMaterial;
+        private float rainIntensity, windIntensity;
+        public float RainIntensity => rainIntensity;
+        public float WindIntensity => windIntensity;
+        public string WeatherLabel { get; private set; } = "Ясно";
         private void Start()
         {
             view=GetComponentInChildren<Camera>();
@@ -60,6 +72,7 @@ namespace IslandSurvival.Player
             var ocean=GameObject.Find("Ocean");var oceanShader=Shader.Find("IslandSurvival/Ocean");
             if(ocean&&oceanShader){oceanRenderer=ocean.GetComponent<Renderer>();if(oceanRenderer){oldOcean=oceanRenderer.sharedMaterial;oceanMaterial=new Material(oceanShader);oceanRenderer.sharedMaterial=oceanMaterial;}}
             initialized=true;
+            CreateRainEmitter();
         }
         private void Update()
         {
@@ -71,7 +84,11 @@ namespace IslandSurvival.Player
             clock=Mathf.Repeat(worldHours,24f);
             float elevation=Mathf.Sin((clock-6)*Mathf.PI/12);
             float day=Mathf.SmoothStep(0,1,Mathf.InverseLerp(-.12f,.25f,elevation));
-            weather=Mathf.SmoothStep(0,1,Mathf.InverseLerp(.45f,.8f,Mathf.PerlinNoise(worldHours*.24f,7.2f)));
+            var state=CalculateWeather(worldHours);
+            weather=state.overcast;
+            rainIntensity=state.rain;
+            windIntensity=state.wind;
+            WeatherLabel=state.Label;
             AirTemperatureC=CalculateAirTemperature(clock,weather);
             RelativeHumidity=CalculateHumidity(weather);
             if(oceanMaterial)oceanMaterial.SetFloat("_LightLevel",day*(1-weather*.4f));
@@ -80,7 +97,54 @@ namespace IslandSurvival.Player
             RenderSettings.ambientLight=Color.Lerp(new Color(.07f,.09f,.16f),oldAmbient,day);
             RenderSettings.fog=true;RenderSettings.fogMode=FogMode.ExponentialSquared;
             RenderSettings.fogColor=Color.Lerp(new Color(.025f,.04f,.08f),new Color(.65f,.72f,.76f),day);
-            RenderSettings.fogDensity=Mathf.Lerp(.001f,.012f,weather);
+            RenderSettings.fogDensity=Mathf.Lerp(.001f,.012f,Mathf.Max(weather,state.fog));
+            UpdateRainEmitter();
+        }
+        internal static WeatherState CalculateWeather(float hours)
+        {
+            if(float.IsNaN(hours)||float.IsInfinity(hours)||hours<0) hours=0;
+            // A stable daily weather seed makes every LAN participant derive the same
+            // conditions from the host-synchronized world clock.
+            float day=Mathf.Floor(hours/24f);
+            float phase=Mathf.Repeat(hours,24f);
+            float seed=Mathf.PerlinNoise(day*.173f+.37f,.713f);
+            float transition=Mathf.SmoothStep(0,1,Mathf.Clamp01((seed-.38f)*3.2f));
+            float cycle=Mathf.SmoothStep(0,1,Mathf.Sin((phase-3f)*Mathf.PI/12f)*.5f+.5f);
+            float rain=Mathf.Clamp01(transition*(.48f+cycle*.52f));
+            float fog=Mathf.Clamp01((.28f+transition*.62f)*(1-cycle*.28f));
+            float wind=Mathf.Clamp01(.16f+seed*.56f+rain*.28f);
+            float overcast=Mathf.Clamp01(Mathf.Max(transition*.84f,rain*.72f));
+            return new WeatherState{overcast=overcast,rain=rain,wind=wind,fog=fog};
+        }
+        private void CreateRainEmitter()
+        {
+            if(!view)return;
+            var shader=Shader.Find("Universal Render Pipeline/Particles/Unlit");
+            if(!shader)shader=Shader.Find("Particles/Standard Unlit");
+            if(!shader)return;
+            rainMaterial=new Material(shader){color=new Color(.72f,.82f,.9f,.42f)};
+            var root=new GameObject("Погодные осадки");
+            root.transform.SetParent(view.transform,false);
+            root.transform.localPosition=new Vector3(0,7,0);
+            rainParticles=root.AddComponent<ParticleSystem>();
+            var main=rainParticles.main;main.loop=true;main.playOnAwake=false;main.maxParticles=384;
+            main.startLifetime=1.15f;main.startSpeed=14f;main.startSize=.035f;main.startColor=new Color(.72f,.82f,.9f,.42f);
+            main.simulationSpace=ParticleSystemSimulationSpace.Local;
+            var emission=rainParticles.emission;emission.rateOverTime=0;
+            var shape=rainParticles.shape;shape.shapeType=ParticleSystemShapeType.Box;shape.scale=new Vector3(20,.1f,20);
+            var velocity=rainParticles.velocityOverLifetime;velocity.enabled=true;velocity.space=ParticleSystemSimulationSpace.Local;velocity.y=new ParticleSystem.MinMaxCurve(-1f);
+            var renderer=rainParticles.GetComponent<ParticleSystemRenderer>();renderer.renderMode=ParticleSystemRenderMode.Stretch;renderer.cameraVelocityScale=0;renderer.velocityScale=.025f;renderer.lengthScale=2.2f;renderer.sharedMaterial=rainMaterial;
+            rainParticles.Play();
+        }
+        private void UpdateRainEmitter()
+        {
+            if(!rainParticles)return;
+            var emission=rainParticles.emission;
+            emission.rateOverTime=rainIntensity<.12f?0:Mathf.Lerp(0,330,rainIntensity);
+            var main=rainParticles.main;
+            main.startSpeed=Mathf.Lerp(12,18,windIntensity);
+            var velocity=rainParticles.velocityOverLifetime;
+            velocity.x=new ParticleSystem.MinMaxCurve(Mathf.Lerp(-.4f,-4f,windIntensity));
         }
         internal static float CalculateAirTemperature(float hour,float overcast)
         {
@@ -96,11 +160,28 @@ namespace IslandSurvival.Player
         private void OnDestroy()
         {
             if(oceanMaterial){if(oceanRenderer)oceanRenderer.sharedMaterial=oldOcean;Destroy(oceanMaterial);}
+            if(rainParticles)Destroy(rainParticles.gameObject);
+            if(rainMaterial)Destroy(rainMaterial);
             if(initialized){if(sun){sun.transform.rotation=oldRotation;sun.intensity=oldIntensity;sun.color=oldSunColor;}RenderSettings.ambientLight=oldAmbient;RenderSettings.fog=oldFog;RenderSettings.fogColor=oldFogColor;RenderSettings.fogDensity=oldDensity;RenderSettings.fogMode=oldFogMode;}
             if(!sky)return;
             if(RenderSettings.skybox==sky)RenderSettings.skybox=previousSky;
             if(view)view.clearFlags=previousClear;
             Destroy(sky);
+        }
+        internal static void CheckWeatherCalculation()
+        {
+            var initial=CalculateWeather(0);
+            bool rain=false,storm=false,fog=false,wind=false;
+            for(int day=0;day<365;day++)
+            for(int phase=0;phase<4;phase++)
+            {
+                var s=CalculateWeather(day*24f+phase*6f);
+                if(s.rain>.18f)rain=true;if(s.rain>.72f)storm=true;if(s.fog>.62f)fog=true;if(s.wind>.68f)wind=true;
+                if(s.rain<0||s.rain>1||s.wind<0||s.wind>1||s.fog<0||s.fog>1||s.overcast<0||s.overcast>1)
+                    throw new System.InvalidOperationException("Погодные показатели вышли за диапазон");
+            }
+            if(!rain||!storm||!fog||!wind||CalculateWeather(0).rain!=initial.rain||CalculateWeather(float.NaN).rain!=initial.rain)
+                throw new System.InvalidOperationException("Погодный цикл не воспроизводится или лишён ожидаемых состояний");
         }
     }
 }

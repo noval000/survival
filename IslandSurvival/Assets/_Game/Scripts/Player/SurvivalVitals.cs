@@ -249,9 +249,11 @@ namespace IslandSurvival.Player
             Bar(x,y+2*(h+3),w,h,"Жажда",Thirst,new Color(.25f,.53f,.72f));
             Bar(x,y+3*(h+3),w,h,"Выносливость",Stamina,new Color(.39f,.64f,.35f));
             GUI.Label(MobileControls.FitRectToArea(new Rect(x,y+4*(h+3),w,h),safe),$"Воздух {airTemperature:0} °C · влажность {relativeHumidity:0}%");
-            GUI.Label(MobileControls.FitRectToArea(new Rect(x,y+5*(h+3),w,h),safe),$"Тепловой комфорт {Mathf.RoundToInt(ThermalComfort*100)}%");
-            if(shelterExposure<1f)GUI.Label(MobileControls.FitRectToArea(new Rect(x,y+6*(h+3),w,h),safe),"Укрытие от осадков");
-            if(Bleeding>0)GUI.Box(MobileControls.FitRectToArea(new Rect(x,y+7*(h+3),w,h+8),safe),"Кровотечение");
+            var weather = atmosphere ? atmosphere.WeatherLabel : "Ясно";
+            GUI.Label(MobileControls.FitRectToArea(new Rect(x,y+5*(h+3),w,h),safe),$"Погода: {weather}");
+            GUI.Label(MobileControls.FitRectToArea(new Rect(x,y+6*(h+3),w,h),safe),$"Тепловой комфорт {Mathf.RoundToInt(ThermalComfort*100)}%");
+            if(shelterExposure<1f)GUI.Label(MobileControls.FitRectToArea(new Rect(x,y+7*(h+3),w,h),safe),"Укрытие от осадков");
+            if(Bleeding>0)GUI.Box(MobileControls.FitRectToArea(new Rect(x,y+8*(h+3),w,h+8),safe),"Кровотечение");
         }
         private static void Bar(float x,float y,float w,float h,string label,float value,Color color)
         {

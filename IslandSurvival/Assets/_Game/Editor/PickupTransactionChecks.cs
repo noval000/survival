@@ -15,6 +15,7 @@ public static class PickupTransactionChecks
     {
         CheckPlayerComponentSetup();
         SandboxNetwork.CheckClockSync();
+        IslandAtmosphere.CheckWeatherCalculation();
         SandboxNetwork.CheckMeleeValidation();
         SandboxNetwork.CheckRaidRequestValidation();
         SandboxNetwork.CheckCombatReceiptValidation();

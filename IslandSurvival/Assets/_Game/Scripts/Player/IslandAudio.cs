@@ -7,11 +7,13 @@ namespace IslandSurvival.Player
         private CharacterController motor;
         private AudioSource steps,wind,sea;
         private AudioClip[] clips;
+        private IslandAtmosphere atmosphere;
         private float distance;
         private bool grounded;
         private void Start()
         {
             motor=GetComponent<CharacterController>();
+            atmosphere=GetComponent<IslandAtmosphere>();
             steps=Source(false);wind=Source(true);sea=Source(true);
             clips=new AudioClip[6];
             for(int i=0;i<4;i++)clips[i]=Noise("Шаг",.19f,100+i,.72f,true);
@@ -42,7 +44,7 @@ namespace IslandSurvival.Player
             if(!motor||!steps)return;
             bool paused=GamePause.Paused;
             float volume=paused?0:GamePause.NormalizeVolume(PlayerPrefs.GetFloat("menu.volume",1));
-            wind.volume=volume*.18f;
+            wind.volume=volume*.18f*(atmosphere?Mathf.Lerp(.35f,1.8f,atmosphere.WindIntensity):1f);
             sea.volume=volume*.32f*(1-Mathf.InverseLerp(23,65,transform.position.y));
             steps.volume=volume*.45f;
             if(paused||!motor.enabled){distance=0;grounded=false;return;}
