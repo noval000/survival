@@ -220,9 +220,9 @@ namespace IslandSurvival.Player
 #if UNITY_EDITOR
             testProfilePath ??
 #endif
-            Path.Combine(Application.persistentDataPath, (SandboxNetwork.RequestedMode!=0?"sandbox-":"")+
+            Path.Combine(PersistencePaths.RootDirectory, (SandboxNetwork.RequestedMode!=0?"sandbox-":"")+
                 (Authenticated ? "player-"+databasePlayer+"-" : "player-")+gameObject.scene.name+"-v1.json");
-        private string LegacySavePath => Path.Combine(Application.persistentDataPath,
+        private string LegacySavePath => Path.Combine(PersistencePaths.RootDirectory,
             (SandboxNetwork.RequestedMode!=0?"sandbox-":"")+(Authenticated ? "player-"+databasePlayer+"-v1.json" : "player-v1.json"));
 
         [Serializable]
@@ -1865,7 +1865,7 @@ namespace IslandSurvival.Player
                 var vitals=GetComponent<SurvivalVitals>();
                 if(vitals){data.hasVitals=true;data.bleeding=vitals.Bleeding;data.health=vitals.Health;data.hunger=vitals.Hunger;data.thirst=vitals.Thirst;data.stamina=vitals.Stamina;}
                 if (TrackProfile) StampProfile(data);
-                Directory.CreateDirectory(Application.persistentDataPath);
+                Directory.CreateDirectory(PersistencePaths.RootDirectory);
                 if (transfer != null)
                 {
                     transfer.player = JsonUtility.ToJson(data);

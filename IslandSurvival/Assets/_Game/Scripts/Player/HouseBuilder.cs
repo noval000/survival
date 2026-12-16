@@ -823,7 +823,7 @@ namespace IslandSurvival.Player
         public bool Ready => buildingsReady;
         internal readonly HostWorldStartup Startup = new();
         private string hostBuildingPath;
-        private string BuildingPath => hostBuildingPath ?? System.IO.Path.Combine(Application.persistentDataPath,
+        private string BuildingPath => hostBuildingPath ?? System.IO.Path.Combine(PersistencePaths.RootDirectory,
             (SandboxNetwork.RequestedMode!=0?"sandbox-buildings-":"buildings-") + (IslandSurvival.UI.LocalSession.Active ? IslandSurvival.UI.LocalSession.PlayerId + "-" : "") + gameObject.scene.name + ".json");
         private long remoteRevision;
         private bool remoteReady,remoteBusy;

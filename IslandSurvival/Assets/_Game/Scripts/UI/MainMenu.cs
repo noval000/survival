@@ -319,11 +319,23 @@ namespace IslandSurvival.UI
                 authStatus.text="Сначала войдите в учётную запись";
                 return;
             }
+            if (!TryNormalizeGameHost(PlayerPrefs.GetString("server.game.address", IslandSurvival.Player.NetworkTransportSecurity.ServerCommonName),
+                    out _, out string hostError))
+            {
+                serverStatus.text = hostError;
+                return;
+            }
             StartCoroutine(AuthorizeAndConnect());
         }
         private IEnumerator AuthorizeAndConnect()
         {
             if(authBusy)yield break;
+            string configuredHost = PlayerPrefs.GetString("server.game.address", IslandSurvival.Player.NetworkTransportSecurity.ServerCommonName);
+            if (!TryNormalizeGameHost(configuredHost, out string gameHost, out string hostError))
+            {
+                serverStatus.text = hostError;
+                yield break;
+            }
             if(!TryNormalizeSecureApiBase(LocalSession.Url,out string apiBase,out string urlError))
             {
                 LocalSession.Clear();
@@ -356,7 +368,7 @@ namespace IslandSurvival.UI
                 yield break;
             }
             servers.SetActive(false);
-            LaunchIsland(2,PlayerPrefs.GetString("server.game.address","192.168.0.121"),true);
+            LaunchIsland(2,gameHost,true);
         }
         private IEnumerator ValidateSession()
         {
@@ -511,6 +523,49 @@ namespace IslandSurvival.UI
             return true;
         }
 
+        internal static bool TryNormalizeGameHost(string value, out string normalized, out string error)
+        {
+            normalized = null;
+            error = null;
+            string host = value?.Trim();
+            if (string.IsNullOrEmpty(host) || host.Length > 253 || host.Contains(":") || host.Contains("/") ||
+                host.Contains("\\") || host.Contains(" ") || host.Contains("\t") || host.Contains("\r") ||
+                host.Contains("\n") || host.Contains("@") || host.Contains("?") || host.Contains("#"))
+            {
+                error = "Не настроен безопасный адрес игрового сервера.";
+                return false;
+            }
+
+            string[] labels = host.TrimEnd('.').Split('.');
+            foreach (string label in labels)
+            {
+                if (label.Length == 0 || label.Length > 63 || label[0] == '-' || label[label.Length - 1] == '-')
+                {
+                    error = "Не настроен безопасный адрес игрового сервера.";
+                    return false;
+                }
+                foreach (char character in label)
+                {
+                    if ((character >= 'a' && character <= 'z') || (character >= 'A' && character <= 'Z') ||
+                        (character >= '0' && character <= '9') || character == '-') continue;
+                    error = "Не настроен безопасный адрес игрового сервера.";
+                    return false;
+                }
+            }
+
+            bool numericAddress = true;
+            foreach (char character in host)
+                if ((character < '0' || character > '9') && character != '.') numericAddress = false;
+            if (numericAddress && !System.Net.IPAddress.TryParse(host, out _))
+            {
+                error = "Не настроен безопасный адрес игрового сервера.";
+                return false;
+            }
+
+            normalized = host.TrimEnd('.');
+            return true;
+        }
+
 #if UNITY_EDITOR
         internal static void CheckSecureApiUrlParsing()
         {
@@ -522,6 +577,19 @@ namespace IslandSurvival.UI
                TryNormalizeSecureApiBase("https://api.example.test/path#fragment",out _,out _) ||
                TryNormalizeSecureApiBase("api.example.test",out _,out _))
                 throw new System.InvalidOperationException("Проверка безопасного адреса API авторизации");
+        }
+
+        internal static void CheckGameHostConfiguration()
+        {
+            if (!TryNormalizeGameHost(IslandSurvival.Player.NetworkTransportSecurity.ServerCommonName, out string host, out _) ||
+                host != "island39.local" ||
+                !TryNormalizeGameHost(" 192.168.0.121 ", out string ipv4, out _) || ipv4 != "192.168.0.121" ||
+                TryNormalizeGameHost("https://island39.local", out _, out _) ||
+                TryNormalizeGameHost("island39.local:7777", out _, out _) ||
+                TryNormalizeGameHost("island39.local/path", out _, out _) ||
+                TryNormalizeGameHost("999.999.999.999", out _, out _) ||
+                TryNormalizeGameHost("bad..local", out _, out _))
+                throw new System.InvalidOperationException("Проверка адреса игрового сервера");
         }
 #endif
         internal static float CanvasMatch(int width, int height) => width > 0 && height > 0 && width < height ? 0f : 1f;

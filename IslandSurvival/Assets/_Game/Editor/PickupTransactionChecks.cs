@@ -41,6 +41,8 @@ public static class PickupTransactionChecks
         MobileControls.CheckSafeAreaLayout();
         IslandSurvival.UI.MainMenu.CheckResponsiveLayout();
         IslandSurvival.UI.MainMenu.CheckSecureApiUrlParsing();
+        IslandSurvival.UI.MainMenu.CheckGameHostConfiguration();
+        PersistencePaths.CheckRootResolution();
         GamePause.CheckGraphicsSettings();
         var resourceCommitRoot = new GameObject("Проверка фиксации добычи гостя");
         try

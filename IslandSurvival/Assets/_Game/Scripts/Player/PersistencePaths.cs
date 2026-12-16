@@ -1,0 +1,82 @@
+using System;
+using System.IO;
+using UnityEngine;
+
+namespace IslandSurvival.Player
+{
+    internal static class PersistencePaths
+    {
+        internal const string DataDirectoryEnvironmentVariable = "ISLAND39_DATA_DIR";
+
+        internal static string RootDirectory
+        {
+            get
+            {
+                string configured = Environment.GetEnvironmentVariable(DataDirectoryEnvironmentVariable);
+                if (string.IsNullOrWhiteSpace(configured)) return Application.persistentDataPath;
+                if (!TryResolveRoot(configured, Application.persistentDataPath, out string root, out string error))
+                    throw new InvalidOperationException(error);
+                return root;
+            }
+        }
+
+        internal static bool TryResolveRoot(string configured, string fallback, out string root, out string error)
+        {
+            root = null;
+            error = null;
+            if (string.IsNullOrWhiteSpace(configured))
+            {
+                root = fallback;
+                return !string.IsNullOrWhiteSpace(root);
+            }
+
+            try
+            {
+                if (!Path.IsPathRooted(configured))
+                {
+                    error = "ISLAND39_DATA_DIR должен содержать абсолютный путь.";
+                    return false;
+                }
+
+                string full = Path.GetFullPath(configured);
+                string volumeRoot = Path.GetPathRoot(full);
+                if (string.IsNullOrWhiteSpace(volumeRoot) ||
+                    string.Equals(full.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
+                        volumeRoot.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
+                        StringComparison.OrdinalIgnoreCase))
+                {
+                    error = "ISLAND39_DATA_DIR не может указывать на корень диска.";
+                    return false;
+                }
+
+                root = full;
+                return true;
+            }
+            catch (Exception exception) when (exception is ArgumentException || exception is IOException ||
+                                               exception is NotSupportedException || exception is PathTooLongException)
+            {
+                error = "ISLAND39_DATA_DIR содержит недопустимый путь (" + exception.GetType().Name + ").";
+                return false;
+            }
+        }
+
+#if UNITY_EDITOR
+        internal static void CheckRootResolution()
+        {
+            string fallbackPath = Path.Combine(Path.GetTempPath(), "island39-default");
+            string configuredPath = Path.Combine(Path.GetTempPath(), "island39-configured");
+            string normalizedPath = Path.GetFullPath(Path.Combine(configuredPath, "..", "island39-normalized"));
+            string volumeRoot = Path.GetPathRoot(Path.GetFullPath(Path.GetTempPath()));
+            if (!TryResolveRoot(null, fallbackPath, out string fallback, out _) ||
+                fallback != fallbackPath ||
+                !TryResolveRoot(configuredPath, fallbackPath, out string configured, out _) ||
+                configured != Path.GetFullPath(configuredPath) ||
+                !TryResolveRoot(Path.Combine(configuredPath, "..", "island39-normalized"), fallbackPath,
+                    out string normalized, out _) || normalized != normalizedPath ||
+                TryResolveRoot("relative/island39", fallbackPath, out _, out _) ||
+                TryResolveRoot(volumeRoot, fallbackPath, out _, out _))
+                throw new InvalidOperationException("Проверка каталога данных Dedicated Server");
+        }
+#endif
+    }
+}
