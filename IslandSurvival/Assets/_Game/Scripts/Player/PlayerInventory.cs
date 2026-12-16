@@ -6,6 +6,44 @@ namespace IslandSurvival.Player
 {
     public sealed partial class PlayerInventory : MonoBehaviour
     {
+        [System.Serializable]
+        internal sealed class DeathDropRecord
+        {
+            public string id;
+            public Vector3 position;
+            public ResourceKind kind;
+            public int count;
+            public int durability;
+            public long expiresAt;
+        }
+
+        private readonly List<DeathDropRecord> deathJournal = new List<DeathDropRecord>();
+        internal DeathDropRecord[] CopyPendingDeathDrops() => deathJournal.ToArray();
+
+        internal bool CompleteDeathDrops(ICollection<string> ids)
+        {
+            if (ids == null || ids.Count == 0) return true;
+            var removed = deathJournal.FindAll(entry => entry != null && ids.Contains(entry.id));
+            if (removed.Count == 0) return true;
+            deathJournal.RemoveAll(entry => entry != null && ids.Contains(entry.id));
+            if (SaveNow()) return true;
+            deathJournal.AddRange(removed);
+            return false;
+        }
+
+        internal DroppedItem SpawnDeathDrop(DeathDropRecord record)
+        {
+            if (record == null) return null;
+            var item = DroppedItem.Spawn(record.position, record.kind, record.count,
+                record.durability, record.expiresAt, record.id);
+            if (SandboxNetwork.RequestedMode == 2)
+            {
+                var persistence = GetComponent<DropPersistence>();
+                if (persistence) persistence.TrackCreation(item);
+            }
+            return item;
+        }
+
         private void SpawnInventoryDrop(Vector3 position, ResourceKind kind, int count, int durability)
         {
 #if UNITY_EDITOR
@@ -2259,10 +2297,14 @@ namespace IslandSurvival.Player
         public bool DropOnDeath()
         {
             if (!saveReady || !CanSpawnInventoryDrop()) return false;
+            int pendingSlots = 0;
+            for (int i = 0; i < Capacity; i++) if (counts[i] > 0) pendingSlots++;
+            if (deathJournal.Count + pendingSlots > Capacity * 100) return false;
             var oldKinds = (ResourceKind[])kinds.Clone();
             var oldCounts = (int[])counts.Clone();
             var oldWear = (int[])durability.Clone();
             var oldJobs = jobs.ToArray();
+            var oldDeathJournal = new List<DeathDropRecord>(deathJournal);
             bool oldHasDeathPosition = hasDeathPosition;
             Vector3 oldDeathPosition = deathPosition;
             hasDeathPosition = true;
@@ -2279,8 +2321,16 @@ namespace IslandSurvival.Player
             }
             jobs.Clear();craftRemaining=0;outputBlocked=false;moveFrom=-1;selected=0;
             Add(ResourceKind.StoneAxe,1);
+            foreach (var drop in drops)
+                deathJournal.Add(new DeathDropRecord
+                {
+                    id = System.Guid.NewGuid().ToString("N"), position = drop.position,
+                    kind = drop.kind, count = drop.count, durability = drop.wear,
+                    expiresAt = System.DateTimeOffset.UtcNow.ToUnixTimeSeconds() + 1800
+                });
             if (!SaveNow())
             {
+                deathJournal.Clear(); deathJournal.AddRange(oldDeathJournal);
                 hasDeathPosition = oldHasDeathPosition;
                 deathPosition = oldDeathPosition;
                 oldKinds.CopyTo(kinds,0); oldCounts.CopyTo(counts,0); oldWear.CopyTo(durability,0);
@@ -2290,7 +2340,9 @@ namespace IslandSurvival.Player
                 return false;
             }
             if(expanded)Toggle();
-            foreach(var drop in drops) SpawnInventoryDrop(drop.position,drop.kind,drop.count,drop.wear);
+            var persistence = GetComponent<DropPersistence>();
+            if (!persistence) persistence = gameObject.AddComponent<DropPersistence>();
+            if (persistence) persistence.ProcessDeathJournal();
             return true;
         }
 #if UNITY_EDITOR
@@ -2298,6 +2350,12 @@ namespace IslandSurvival.Player
         internal System.Func<bool> combatVitalsSaveOverride;
         internal System.Func<bool> vitalsTickSaveOverride;
         internal System.Action<Vector3,ResourceKind,int,int> deathDropOverride;
+        internal int EditorPendingDeathDropCount => deathJournal.Count;
+        internal void EditorSetDeathJournal(params DeathDropRecord[] records)
+        {
+            deathJournal.Clear();
+            if (records != null) deathJournal.AddRange(records);
+        }
         internal void CheckCombatVitalsSave()
         {
             var vitals = GetComponent<SurvivalVitals>();
@@ -2364,24 +2422,38 @@ namespace IslandSurvival.Player
             var oldKinds=(ResourceKind[])kinds.Clone();var oldCounts=(int[])counts.Clone();var oldWear=(int[])durability.Clone();
             var oldJobs=jobs.ToArray();float oldRemaining=craftRemaining;bool oldBlocked=outputBlocked;
             bool oldHasDeathPosition=hasDeathPosition;Vector3 oldDeathPosition=deathPosition;
+            var oldDeathJournal=new List<DeathDropRecord>(deathJournal);
             bool ready=saveReady;int mode=SandboxNetwork.RequestedMode;
             try
             {
                 SandboxNetwork.RequestedMode=0;saveReady=true;jobs.Clear();craftRemaining=0;outputBlocked=false;deathDropOverride=(_,_,_,_)=>{};
+                deathJournal.Clear();
                 for(int i=0;i<Capacity;i++){kinds[i]=default;counts[i]=0;durability[i]=0;}
                 kinds[0]=ResourceKind.Wood;counts[0]=7;durability[0]=0;
                 deathSaveOverride=()=>false;
-                if(DropOnDeath()||counts[0]!=7||kinds[0]!=ResourceKind.Wood||counts[HotbarSize-1]!=0||hasDeathPosition)
+                if(DropOnDeath()||counts[0]!=7||kinds[0]!=ResourceKind.Wood||counts[HotbarSize-1]!=0||hasDeathPosition||deathJournal.Count!=0)
                     throw new System.InvalidOperationException("Отказ записи потери изменил инвентарь смерти");
                 deathSaveOverride=()=>true;
-                if(!DropOnDeath()||counts[0]!=0||Count(ResourceKind.StoneAxe)!=1||!TryGetDeathPosition(out var savedDeath)||savedDeath!=transform.position)
+                if(!DropOnDeath()||counts[0]!=0||Count(ResourceKind.StoneAxe)!=1||!TryGetDeathPosition(out var savedDeath)||savedDeath!=transform.position||deathJournal.Count!=1)
                     throw new System.InvalidOperationException("Повтор потери не зафиксировал сброс и стартовый топор");
+                var journalEntry=deathJournal[0];
+                var saveData=new SaveData
+                {
+                    kinds=new ResourceKind[Capacity],counts=new int[Capacity],durability=new int[Capacity],
+                    selected=0,smeltRemaining=0,remaining=0,deathDrops=new List<DeathDropRecord>(deathJournal)
+                };
+                var restored=JsonUtility.FromJson<SaveData>(JsonUtility.ToJson(saveData));
+                if(restored.deathDrops==null||restored.deathDrops.Count!=1||restored.deathDrops[0].id!=journalEntry.id||
+                    restored.deathDrops[0].count!=7||restored.deathDrops[0].kind!=ResourceKind.Wood)
+                    throw new System.InvalidOperationException("Журнал смерти не сохраняет устойчивую запись стопки");
+                ValidateInventory(restored);
             }
             finally
             {
                 deathSaveOverride=null;deathDropOverride=null;System.Array.Copy(oldKinds,kinds,Capacity);System.Array.Copy(oldCounts,counts,Capacity);System.Array.Copy(oldWear,durability,Capacity);
                 jobs.Clear();foreach(var job in oldJobs)jobs.Enqueue(job);craftRemaining=oldRemaining;outputBlocked=oldBlocked;
                 hasDeathPosition=oldHasDeathPosition;deathPosition=oldDeathPosition;
+                deathJournal.Clear();deathJournal.AddRange(oldDeathJournal);
                 saveReady=ready;SandboxNetwork.RequestedMode=mode;
             }
         }

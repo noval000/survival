@@ -17,7 +17,10 @@ namespace IslandSurvival.Player
         [Serializable] private class HostState : State { public List<RetiredDrop> retired; public List<PickupTransaction> pickups; }
         private Dictionary<string,RetiredDrop> retired = new(StringComparer.OrdinalIgnoreCase);
         [Serializable] private class Snapshot {public long revision;public State payload;}
-        private bool ready,busy,remote;
+        private bool ready,busy,remote,remoteConflict;
+#if UNITY_EDITOR
+        internal Func<string> deathPersistenceSaveOverride;
+#endif
         private long revision;
         private float next;
         private string lastLocal,lastRemote;
@@ -56,7 +59,7 @@ namespace IslandSurvival.Player
                     if(req.result==UnityWebRequest.Result.Success)
                     {
                         try{var s=JsonUtility.FromJson<Snapshot>(req.downloadHandler.text);
-                            if(s!=null&&s.revision>0&&s.payload!=null&&s.payload.scene==gameObject.scene.name&&s.payload.drops!=null){state=s.payload;revision=s.revision;remote=true;}
+                            if(s!=null&&s.revision>0&&s.payload!=null&&s.payload.scene==gameObject.scene.name&&s.payload.drops!=null){state=s.payload;revision=s.revision;remote=true;lastRemote=JsonUtility.ToJson(state);}
                         }catch(Exception e){Debug.LogWarning(e.Message);}
                     }
                     else if(req.responseCode==404)remote=true;
@@ -85,7 +88,7 @@ namespace IslandSurvival.Player
                     item.transform.rotation=e.rotation;
                 }
             }
-            ready=true;SaveLocal();
+            ready=true;SaveLocal();ProcessDeathJournal();
         }
         // A live ID in any broadcast also acknowledges the client's creation.
         private readonly HashSet<string> unpublished = new(StringComparer.OrdinalIgnoreCase);
@@ -125,11 +128,62 @@ namespace IslandSurvival.Player
 
         private void ConfirmCreations(DropReply reply)
         {
-            foreach(var entry in reply.drops)
-                if(Valid(entry))pending.Remove(entry.id);
+            if (reply == null) return;
+            var acknowledged = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (reply.drops != null) foreach(var entry in reply.drops)
+                if(Valid(entry)) { pending.Remove(entry.id); acknowledged.Add(entry.id); }
             if(reply.collected!=null)
                 foreach(var id in reply.collected)
-                    if(id!=null)pending.Remove(id);
+                    if(id!=null) { pending.Remove(id); acknowledged.Add(id); }
+            var inventory = GetComponent<PlayerInventory>();
+            if (inventory && acknowledged.Count > 0) inventory.CompleteDeathDrops(acknowledged);
+        }
+
+        private readonly Dictionary<string, List<string>> remoteDeathAcks = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+
+        internal void ProcessDeathJournal()
+        {
+            if (!ready || remoteConflict) return;
+            var inventory = GetComponent<PlayerInventory>();
+            if (!inventory) return;
+            var journal = inventory.CopyPendingDeathDrops();
+            if (journal.Length == 0) return;
+            var existing = new Dictionary<string, DroppedItem>(StringComparer.OrdinalIgnoreCase);
+            foreach (var item in FindObjectsByType<DroppedItem>(FindObjectsSortMode.None))
+                if (item && item.gameObject.scene == gameObject.scene && !string.IsNullOrEmpty(item.WorldId))
+                    existing[item.WorldId] = item;
+
+            var commitIds = new List<string>(journal.Length);
+            var expiredIds = new List<string>();
+            long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            foreach (var record in journal)
+            {
+                if (record == null || string.IsNullOrEmpty(record.id)) continue;
+                if (record.expiresAt <= now) { expiredIds.Add(record.id); continue; }
+                commitIds.Add(record.id);
+                if (retired.ContainsKey(record.id)) continue;
+                if (!existing.TryGetValue(record.id, out var item))
+                {
+                    item = inventory.SpawnDeathDrop(record);
+                    existing[record.id] = item;
+                }
+                if (SandboxNetwork.RequestedMode == 2) TrackCreation(item);
+            }
+
+            if (expiredIds.Count > 0) inventory.CompleteDeathDrops(expiredIds);
+            if (SandboxNetwork.RequestedMode == 2) return;
+            string saved = SaveLocal();
+            if (saved == null) return;
+            if (remote)
+            {
+                if (saved == lastRemote) inventory.CompleteDeathDrops(commitIds);
+                else
+                {
+                    remoteDeathAcks[saved] = commitIds;
+                }
+                return;
+            }
+            inventory.CompleteDeathDrops(commitIds);
         }
 
         private static Dictionary<string,Entry> Index(string json)
@@ -480,6 +534,9 @@ namespace IslandSurvival.Player
         }
         private string SaveLocal()
         {
+#if UNITY_EDITOR
+            if (deathPersistenceSaveOverride != null) return deathPersistenceSaveOverride();
+#endif
             if(!ready||SandboxNetwork.RequestedMode==2)return null;
             if (SandboxNetwork.RequestedMode == 1)
             {
@@ -1079,11 +1136,63 @@ namespace IslandSurvival.Player
             }
             finally { DestroyImmediate(obj); }
         }
+
+        public static void CheckDeathJournalRecovery()
+        {
+            int previousMode = SandboxNetwork.RequestedMode;
+            var root = new GameObject("Проверка восстановления потери при смерти");
+            try
+            {
+                SandboxNetwork.RequestedMode = 0;
+                var inventory = root.AddComponent<PlayerInventory>();
+                inventory.EditorSaveReady = true;
+                inventory.deathSaveOverride = () => true;
+                string id = Guid.NewGuid().ToString("N");
+                inventory.EditorSetDeathJournal(new PlayerInventory.DeathDropRecord
+                {
+                    id = id, position = new Vector3(3, 1, -2), kind = ResourceKind.Wood,
+                    count = 7, durability = 0, expiresAt = DateTimeOffset.UtcNow.ToUnixTimeSeconds() + 1800
+                });
+                var persistence = root.AddComponent<DropPersistence>();
+                persistence.ready = true;
+                int writes = 0;
+                persistence.deathPersistenceSaveOverride = () => ++writes > 1 ? "world committed" : null;
+
+                persistence.ProcessDeathJournal();
+                int count = 0;
+                foreach (var item in FindObjectsByType<DroppedItem>(FindObjectsSortMode.None))
+                    if (item && item.WorldId == id) count++;
+                if (inventory.EditorPendingDeathDropCount != 1 || count != 1)
+                    throw new InvalidOperationException("Отказ записи мира должен оставить журнал и одну стопку для повтора");
+
+                persistence.ProcessDeathJournal();
+                count = 0;
+                foreach (var item in FindObjectsByType<DroppedItem>(FindObjectsSortMode.None))
+                    if (item && item.WorldId == id) count++;
+                if (inventory.EditorPendingDeathDropCount != 0 || count != 1 || writes != 2)
+                    throw new InvalidOperationException("Повтор должен сохранить одну стопку и закрыть журнал профиля");
+
+                persistence.ProcessDeathJournal();
+                count = 0;
+                foreach (var item in FindObjectsByType<DroppedItem>(FindObjectsSortMode.None))
+                    if (item && item.WorldId == id) count++;
+                if (count != 1 || writes != 2)
+                    throw new InvalidOperationException("Повтор закрытой смерти создал дубликат");
+            }
+            finally
+            {
+                foreach (var item in FindObjectsByType<DroppedItem>(FindObjectsSortMode.None))
+                    if (item && item.gameObject.scene == root.scene) item.ApplyWorldCount(0);
+                if (root) DestroyImmediate(root);
+                SandboxNetwork.RequestedMode = previousMode;
+            }
+        }
 #endif
         private void Update()
         {
             if(!ready||Time.unscaledTime<next)return;
             next=Time.unscaledTime+5;
+            ProcessDeathJournal();
             string json=SaveLocal();
             if(remote&&!busy&&json!=null&&json!=lastRemote)StartCoroutine(Push(json));
         }
@@ -1096,8 +1205,8 @@ namespace IslandSurvival.Player
                 req.downloadHandler=new DownloadHandlerBuffer();req.timeout=8;
                 req.SetRequestHeader("Content-Type","application/json");req.SetRequestHeader("Authorization","Bearer "+LocalSession.Token);
                 yield return req.SendWebRequest();
-                if(req.result==UnityWebRequest.Result.Success){var s=JsonUtility.FromJson<Snapshot>(req.downloadHandler.text);if(s!=null&&s.revision>revision){revision=s.revision;lastRemote=json;}}
-                else if(req.responseCode==409){remote=false;Debug.LogError("Конфликт сохранения предметов");}
+                if(req.result==UnityWebRequest.Result.Success){var s=JsonUtility.FromJson<Snapshot>(req.downloadHandler.text);if(s!=null&&s.revision>revision){revision=s.revision;lastRemote=json;if(remoteDeathAcks.TryGetValue(json,out var ids)){remoteDeathAcks.Remove(json);var inventory=GetComponent<PlayerInventory>();if(inventory)inventory.CompleteDeathDrops(ids);}}}
+                else if(req.responseCode==409){remote=false;remoteConflict=true;remoteDeathAcks.Clear();Debug.LogError("Конфликт сохранения предметов");}
             }
             busy=false;
         }

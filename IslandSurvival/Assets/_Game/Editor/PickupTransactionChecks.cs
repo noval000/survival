@@ -96,6 +96,7 @@ public static class PickupTransactionChecks
         var deathRoot = new GameObject("Проверка потери инвентаря при смерти");
         try { deathRoot.AddComponent<PlayerInventory>().CheckDeathDropSave(); }
         finally { Object.DestroyImmediate(deathRoot); }
+        DropPersistence.CheckDeathJournalRecovery();
         var legacySmeltRoot = new GameObject("Проверка старой плавки");
         try { legacySmeltRoot.AddComponent<PlayerInventory>().CheckLegacySmeltSave(); }
         finally { Object.DestroyImmediate(legacySmeltRoot); }

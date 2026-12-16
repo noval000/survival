@@ -238,6 +238,8 @@ namespace IslandSurvival.Player
             public bool hasVitals;
             public bool hasDeathPosition;
             public Vector3 deathPosition;
+            // Optional in v1 saves; non-empty records are an uncommitted death transaction.
+            public List<DeathDropRecord> deathDrops;
             public bool[] exploredMap;
             public float bleeding;
             public bool hasBag;
@@ -875,6 +877,18 @@ namespace IslandSurvival.Player
             if (data.hasDeathPosition && (!Finite(data.deathPosition.x) ||
                 !Finite(data.deathPosition.y) || !Finite(data.deathPosition.z)))
                 throw new InvalidDataException("Повреждена точка смерти");
+            if (data.deathDrops != null)
+            {
+                if (data.deathDrops.Count > Capacity * 100)
+                    throw new InvalidDataException("Слишком большой журнал смерти");
+                var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var drop in data.deathDrops)
+                    if (drop == null || !Guid.TryParseExact(drop.id, "N", out _) || !ids.Add(drop.id) ||
+                        !Enum.IsDefined(typeof(ResourceKind), drop.kind) || drop.count <= 0 || drop.count > 1000 ||
+                        !Finite(drop.position.x) || !Finite(drop.position.y) || !Finite(drop.position.z) ||
+                        drop.durability < -1 || drop.durability > 1000000 || drop.expiresAt <= 0)
+                        throw new InvalidDataException("Повреждён журнал смерти");
+            }
             if (data.exploredMap != null && data.exploredMap.Length != 100)
                 throw new InvalidDataException("Повреждена карта исследования");
             if (data.hasVitals && (!Finite(data.health) || data.health < 0 || data.health > 100 ||
@@ -1219,6 +1233,8 @@ namespace IslandSurvival.Player
             LoadProfileStations(data, SandboxNetwork.RequestedMode == 2);
             hasDeathPosition = data.hasDeathPosition;
             deathPosition = data.hasDeathPosition ? data.deathPosition : Vector3.zero;
+            deathJournal.Clear();
+            if (data.deathDrops != null) deathJournal.AddRange(data.deathDrops);
             SetExploredMap(data.exploredMap);
             pickups = data.pickups ?? new List<PickupTransaction>();
             smelting = data.smelting;
@@ -1784,6 +1800,7 @@ namespace IslandSurvival.Player
                     data.hasDeathPosition = true;
                     data.deathPosition = deathPosition;
                 }
+                if (deathJournal.Count > 0) data.deathDrops = new List<DeathDropRecord>(deathJournal);
                 if (exploredMap != null) data.exploredMap = (bool[])exploredMap.Clone();
                 var controller=GetComponent<PlayerController>();
                 if(controller){data.hasBag=controller.HasBag;data.bagPosition=controller.BagPosition;data.bagReadyAt=controller.BagReadyAt;}
