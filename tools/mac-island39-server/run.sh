@@ -3,6 +3,14 @@ set -euo pipefail
 umask 077
 
 config_file="${ISLAND39_SERVER_ENV_FILE:-$HOME/Library/Application Support/IslandSurvival/server.env}"
+validate_only=0
+if [[ "${1:-}" == "--validate" && $# -eq 1 ]]; then
+  validate_only=1
+elif [[ $# -ne 0 ]]; then
+  echo "Usage: $0 [--validate]" >&2
+  exit 64
+fi
+
 if [[ ! -f "$config_file" ]]; then
   echo "Missing server environment file: $config_file" >&2
   exit 78
@@ -62,6 +70,11 @@ server_port="${ISLAND39_SERVER_PORT:-7777}"
 if [[ ! "$server_port" =~ ^[0-9]{1,5}$ ]] || (( server_port < 1 || server_port > 65535 )); then
   echo "ISLAND39_SERVER_PORT must be an integer from 1 to 65535." >&2
   exit 78
+fi
+
+if (( validate_only )); then
+  echo "Dedicated server configuration is valid."
+  exit 0
 fi
 
 # The config file uses ordinary assignments. Export only the settings consumed

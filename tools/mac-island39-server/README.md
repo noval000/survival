@@ -1,6 +1,6 @@
 # Mac launchd wrapper for Island 39
 
-These per-user launchd files are deployment scaffolding for the future Unity Dedicated Server build. They do not build Unity, configure a gameplay scene, migrate saves, or implement the server bootstrap. `run.sh` intentionally refuses to start unless the trusted local environment file sets `ISLAND39_DEDICATED_SERVER_READY=1`; do not set it until the dedicated Unity lifecycle and its scene have passed their checks.
+These per-user launchd files are deployment scaffolding for the future Unity Dedicated Server build. They do not build Unity, configure a gameplay scene, migrate saves, or implement the server bootstrap. `run.sh` intentionally refuses to start unless the trusted local environment file sets `ISLAND39_DEDICATED_SERVER_READY=1`; do not set it until the dedicated Unity lifecycle and its scene have passed their checks. `launch-agent.sh install` runs the same full configuration preflight as `run.sh --validate` before writing or loading a LaunchAgent, so missing admission/TLS settings or a legacy data path are rejected before launchd can enter a restart loop.
 
 ## Prepare on the Mac
 

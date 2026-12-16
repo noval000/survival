@@ -24,6 +24,7 @@ case "${1:-}" in
       echo "Refusing installation: a validated dedicated build and executable are required." >&2
       exit 78
     fi
+    ISLAND39_SERVER_ENV_FILE="$config_file" "$script_dir/run.sh" --validate
     mkdir -p "$agent_dir" "$log_dir"
     python3 - "$plist" "$script_dir/run.sh" "$config_file" "$log_dir" <<'PY'
 import plistlib
