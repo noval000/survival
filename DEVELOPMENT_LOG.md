@@ -136,6 +136,15 @@
 
 # Журнал разработки Island Survival
 
+## 2026-12-16 — Повторная проверка прямого P0 и admission-контракта
+
+- [x] Прочитаны `AGENTS.md`, `ROADMAP.md`, `DEVELOPMENT_LOG.md`; подтверждены ветка `feature/unity-migration`, HEAD `a67cc83` и чистое исходное дерево. Сверена история последних коммитов.
+- [x] Прослежены реальные цепочки авторизации: `/v2/session` и `/v2/game-ticket` в `MainMenu`, `RequestedAdmissionTicket` в `SandboxNetwork`, NGO `ConnectionApprovalCallback` и `/internal/v2/game-ticket/consume`; API проверяет сессию, срок, world ID и одноразовое погашение. Этот код работает только в текущем host-пути и не реализует отдельный Dedicated lifecycle.
+- [x] Повторно проверены `StartSession`, `HostWorldStartup`, `PlayerInventory.HostProfileReady`, источники построек/ресурсов/drops/станций и API CAS snapshot. `RequestedMode == 1` по-прежнему ждёт профиль и вызывает `StartHost`; CAS-снимки и heartbeat не вызываются Unity. Не добавлялся изолированный `StartServer()`, который обошёл бы загрузку станций и оставил бы сервер без безопасного server-owned состояния.
+- [x] Проверки: `python3 -m unittest discover -s tests -v` — 89 тестов пройдены, 1 модуль пропущен из-за отсутствующих требований Persistence API; `python3 -m py_compile persistence/*.py tests/*.py tools/mac-island39-server/audit-legacy-saves.py`, `bash -n tools/mac-island39-server/*.sh` и `git diff --check` прошли. Проверена доступность Unity/UnityEditor/C#-компиляторов и файлов сцен: Unity и компиляторы отсутствуют, в checkout есть только `SampleScene.unity`.
+- [ ] Не выполнялись C# compilation, Editor scene audit, API/PostgreSQL/TLS integration, Dedicated build/UDP, launchd и iOS/Android проверки. Исходная сцена, Mac saves/profile stations и CA Resource недоступны на VPS; оригиналы сохранений не читались и не менялись.
+- [ ] P0 остаётся открытым, `.priority-task-done` не создан. Точное действие пользователя на Mac: открыть исходный Unity `6000.3.29f1`, включить существующую `Island 39` в Build Settings, запустить `Island Survival > Validate Mac Dedicated Server Scene` и передать полный Console report; затем остановить игру и выполнить read-only `python3 ./audit-legacy-saves.py "$HOME/Library/Application Support/DefaultCompany/IslandSurvival"` из `tools/mac-island39-server`. Передать только schema/валидность/revision/count/наличие `.bak`, подтвердить отдельный проверенный backup и путь публичного CA Resource. Ничего из legacy-каталога не перемещать и не перезаписывать. После входных данных продолжить только P0: server-owned four-snapshot lifecycle и миграция, Dedicated `StartServer`, heartbeat и привязка авторизованных профилей.
+
 ## 2026-12-16 — Состояние подключения к серверу в меню (P0.3)
 
 - [x] Прочитаны `AGENTS.md`, `ROADMAP.md`, `DEVELOPMENT_LOG.md`; подтверждены ветка `feature/unity-migration`, HEAD `5821df8` и отсутствие чужих незакоммиченных изменений до этой итерации. Прослежены реальные пути `MainMenu.ValidateServerSession` → `/v2/game-server/island-39/status`, включение кнопки подключения, повторная проверка `/v2/session` и получение одноразового билета; контракт API проверен в `persistence/app.py` и `game_server_status.py`.
