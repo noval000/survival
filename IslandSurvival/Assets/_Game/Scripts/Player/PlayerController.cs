@@ -22,6 +22,15 @@ namespace IslandSurvival.Player
         private bool respawnUsesBag;
         private long previousBagReadyAt;
         private Vector3 preparedRespawnPosition;
+        private readonly Collider[] respawnHits = new Collider[32];
+        private static readonly Vector2[] respawnOffsets =
+        {
+            Vector2.zero,
+            new Vector2(1f, 0f), new Vector2(-1f, 0f),
+            new Vector2(0f, 1f), new Vector2(0f, -1f),
+            new Vector2(.7071f, .7071f), new Vector2(-.7071f, .7071f),
+            new Vector2(.7071f, -.7071f), new Vector2(-.7071f, -.7071f)
+        };
         public bool HasBag {get;private set;}
         public Vector3 BagPosition {get;private set;}
         public long BagReadyAt {get;private set;}
@@ -33,9 +42,11 @@ namespace IslandSurvival.Player
         {
             if(respawnPrepared||commitDeath==null)return false;
             long now=System.DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-            respawnUsesBag=HasBag&&now>=BagReadyAt;
+            bool bagAvailable=HasBag&&now>=BagReadyAt;
             previousBagReadyAt=BagReadyAt;
-            preparedRespawnPosition=respawnUsesBag?BagPosition+Vector3.up*.3f:initialSpawn;
+            bool found=bagAvailable&&TryFindRespawnPosition(BagPosition+Vector3.up*.3f,out preparedRespawnPosition);
+            respawnUsesBag=found;
+            if(!found&&!TryFindRespawnPosition(initialSpawn,out preparedRespawnPosition))return false;
             if(respawnUsesBag)BagReadyAt=now+300;
             respawnPrepared=true;
             bool committed=false;
@@ -49,6 +60,47 @@ namespace IslandSurvival.Player
             respawnPrepared=false;
             return true;
         }
+
+        private bool TryFindRespawnPosition(Vector3 origin,out Vector3 position)
+        {
+            position=origin;
+            if(!motor)motor=GetComponent<CharacterController>();
+            if(!motor||!Finite(origin))return false;
+            float scaleX=Mathf.Abs(transform.lossyScale.x),scaleY=Mathf.Abs(transform.lossyScale.y),scaleZ=Mathf.Abs(transform.lossyScale.z);
+            float radius=motor.radius*Mathf.Max(scaleX,scaleZ);
+            float height=Mathf.Max(motor.height*scaleY,radius*2f);
+            if(!Finite(radius)||!Finite(height)||radius<=0||height<=0)return false;
+            float searchRadius=Mathf.Max(radius*2.25f,1.9f);
+            for(int i=0;i<respawnOffsets.Length;i++)
+            {
+                Vector2 offset=respawnOffsets[i]*searchRadius;
+                Vector3 candidate=origin+new Vector3(offset.x,0,offset.y);
+                Vector3 center=candidate+transform.rotation*Vector3.Scale(motor.center,transform.lossyScale);
+                Vector3 axis=transform.rotation*Vector3.up;
+                float segment=Mathf.Max(0,height*.5f-radius);
+                Vector3 a=center-axis*segment,b=center+axis*segment;
+                // Lift the query slightly so touching the supporting floor is not
+                // mistaken for a wall obstruction.
+                a+=axis*.02f;b+=axis*.02f;
+                int count=Physics.OverlapCapsuleNonAlloc(a,b,Mathf.Max(.01f,radius-.01f),respawnHits,~0,QueryTriggerInteraction.Ignore);
+                if(count==respawnHits.Length)continue;
+                bool blocked=false;
+                for(int hitIndex=0;hitIndex<count;hitIndex++)
+                {
+                    Collider hit=respawnHits[hitIndex];
+                    if(!hit||hit.transform==transform||hit.transform.IsChildOf(transform))continue;
+                    blocked=true;break;
+                }
+                if(!blocked){position=candidate;return true;}
+            }
+            return false;
+        }
+
+        private static bool Finite(Vector3 value)=>
+            !float.IsNaN(value.x)&&!float.IsInfinity(value.x)&&
+            !float.IsNaN(value.y)&&!float.IsInfinity(value.y)&&
+            !float.IsNaN(value.z)&&!float.IsInfinity(value.z);
+        private static bool Finite(float value)=>!float.IsNaN(value)&&!float.IsInfinity(value);
         private void CancelRespawn()
         {
             if(respawnPrepared&&respawnUsesBag)BagReadyAt=previousBagReadyAt;
@@ -85,6 +137,48 @@ namespace IslandSurvival.Player
                 !persistedReady||BagReadyAt<System.DateTimeOffset.UtcNow.ToUnixTimeSeconds()+299||
                 Vector3.Distance(transform.position,new Vector3(12,.3f,9))>.001f)
                 throw new System.InvalidOperationException("Успешная запись смерти не сохранила перезарядку до возрождения у спальника");
+        }
+
+        internal void CheckRespawnClearance()
+        {
+            if(!motor)motor=GetComponent<CharacterController>();
+            if(!motor)throw new System.InvalidOperationException("Нет CharacterController для проверки безопасного возрождения");
+            Vector3 oldPosition=transform.position;
+            Vector3 oldInitialSpawn=initialSpawn;
+            bool oldHasBag=HasBag;
+            Vector3 oldBagPosition=BagPosition;
+            long oldReadyAt=BagReadyAt;
+            GameObject obstacle=null;
+            try
+            {
+                motor.enabled=false;
+                initialSpawn=oldPosition;
+                Vector3 target=oldPosition+Vector3.right*8f;
+                RestoreBag(target,0);
+                obstacle=GameObject.CreatePrimitive(PrimitiveType.Cube);
+                obstacle.transform.position=target+Vector3.up;
+                obstacle.transform.localScale=new Vector3(3,3,3);
+                Physics.SyncTransforms();
+                if(!TryFindRespawnPosition(target+Vector3.up*.3f,out var offset) ||
+                    Vector3.Distance(offset,target+Vector3.up*.3f)<.5f)
+                    throw new System.InvalidOperationException("Поиск возрождения не обошёл занятое место у спальника");
+
+                obstacle.transform.position=oldPosition+Vector3.up;
+                obstacle.transform.localScale=new Vector3(30,30,30);
+                RestoreBag(oldPosition,0);
+                Physics.SyncTransforms();
+                long cooldown=BagReadyAt;
+                if(TryRespawn(()=>true)||BagReadyAt!=cooldown||transform.position!=oldPosition)
+                    throw new System.InvalidOperationException("Возрождение состоялось без безопасной позиции");
+            }
+            finally
+            {
+                if(obstacle)Object.DestroyImmediate(obstacle);
+                if(oldHasBag)RestoreBag(oldBagPosition,oldReadyAt);else RemoveSpawnBag();
+                transform.position=oldPosition;initialSpawn=oldInitialSpawn;
+                motor.enabled=true;
+                Physics.SyncTransforms();
+            }
         }
 #endif
 

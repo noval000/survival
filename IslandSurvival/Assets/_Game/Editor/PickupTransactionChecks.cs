@@ -102,6 +102,7 @@ public static class PickupTransactionChecks
             var controller = sleepingBagRoot.AddComponent<PlayerController>();
             inventory.CheckSleepingBagCommit(controller);
             controller.CheckRespawnCooldownCommit();
+            controller.CheckRespawnClearance();
         }
         finally { Object.DestroyImmediate(sleepingBagRoot); }
         var deathRoot = new GameObject("Проверка потери инвентаря при смерти");
