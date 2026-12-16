@@ -37,7 +37,7 @@ namespace IslandSurvival.UI
             root.GetComponent<Canvas>().renderMode = RenderMode.ScreenSpaceOverlay;
             var scaler=root.GetComponent<CanvasScaler>();
             scaler.uiScaleMode=CanvasScaler.ScaleMode.ScaleWithScreenSize;
-            scaler.referenceResolution=new Vector2(1920,1080);
+            scaler.referenceResolution=CanvasReferenceResolution(Screen.width, Screen.height);
             scaler.matchWidthOrHeight=CanvasMatch(Screen.width, Screen.height);
             var bg=Panel(root.transform,"Background",Vector2.zero,Vector2.one,Color.white);
             bg.sprite=background; bg.color=background?Color.white:ink;
@@ -786,6 +786,11 @@ namespace IslandSurvival.UI
 
         internal static float CanvasMatch(int width, int height) => width > 0 && height > 0 && width < height ? 0f : 1f;
 
+        internal static Vector2 CanvasReferenceResolution(int width, int height) =>
+            width > 0 && height > 0 && width < height
+                ? new Vector2(1080f, 1920f)
+                : new Vector2(1920f, 1080f);
+
         internal static bool IsInsideHorizontalBounds(float childMin, float childMax, float parentMin, float parentMax) =>
             childMin >= parentMin && childMax <= parentMax && childMax > childMin;
 
@@ -800,6 +805,10 @@ namespace IslandSurvival.UI
             var cardButton = ButtonHorizontalAnchors(false, true);
             if (CanvasMatch(1080, 1920) != 0f || CanvasMatch(1920, 1080) != 1f ||
                 CanvasMatch(0, 1080) != 1f ||
+                CanvasReferenceResolution(1080, 1920) != new Vector2(1080f, 1920f) ||
+                CanvasReferenceResolution(320, 568) != new Vector2(1080f, 1920f) ||
+                CanvasReferenceResolution(1920, 1080) != new Vector2(1920f, 1080f) ||
+                CanvasReferenceResolution(844, 390) != new Vector2(1920f, 1080f) ||
                 !IsInsideHorizontalBounds(cardButton.x, cardButton.y, 0f, 1f) ||
                 !IsInsideHorizontalBounds(portraitHome.x, portraitHome.y, 0f, 1f) ||
                 !IsInsideHorizontalBounds(landscapeHome.x, landscapeHome.y, 0f, 1f) ||
@@ -826,7 +835,11 @@ namespace IslandSurvival.UI
             }
             var canvas = safe ? safe.GetComponentInParent<Canvas>() : null;
             var scaler = canvas ? canvas.GetComponent<CanvasScaler>() : null;
-            if (scaler) scaler.matchWidthOrHeight = CanvasMatch(Screen.width, Screen.height);
+            if (scaler)
+            {
+                scaler.referenceResolution = CanvasReferenceResolution(Screen.width, Screen.height);
+                scaler.matchWidthOrHeight = CanvasMatch(Screen.width, Screen.height);
+            }
             bool portrait = Screen.height > Screen.width;
             if (home)
             {
