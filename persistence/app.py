@@ -8,8 +8,10 @@ from typing import Annotated, Literal
 
 import psycopg
 from psycopg.types.json import Jsonb
-from fastapi import FastAPI, Header, HTTPException, Depends, Response
+from fastapi import FastAPI, Header, HTTPException, Depends, Response, Request
 from pydantic import BaseModel, Field
+from admission import (GAME_TICKET_TTL_SECONDS, GAME_WORLD_ID, create_ticket,
+                       hash_ticket, is_server_key_valid)
 
 def connect():
     return psycopg.connect(os.environ["DATABASE_URL"])
@@ -43,6 +45,18 @@ async def lifespan(app):
                 expires_at timestamptz NOT NULL DEFAULT now() + interval '7 days'
             )
         """)
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS game_admission_tickets (
+                ticket_hash text PRIMARY KEY,
+                account_id uuid NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+                session_hash text NOT NULL REFERENCES sessions(token_hash) ON DELETE CASCADE,
+                world_id text NOT NULL CHECK (world_id = 'Island 39'),
+                expires_at timestamptz NOT NULL,
+                created_at timestamptz NOT NULL DEFAULT now()
+            )
+        """)
+        db.execute("CREATE INDEX IF NOT EXISTS game_admission_tickets_expiry_idx ON game_admission_tickets(expires_at)")
+        db.execute("DELETE FROM game_admission_tickets WHERE expires_at <= now()")
     yield
 
 app = FastAPI(lifespan=lifespan)
@@ -102,6 +116,9 @@ class PasswordChange(BaseModel):
     current_password: str = Field(min_length=10, max_length=128)
     new_password: str = Field(min_length=10, max_length=128)
 
+class TicketConsume(BaseModel):
+    ticket: str = Field(min_length=40, max_length=128)
+
 def password_hash(password, salt):
     return hashlib.scrypt(password.encode(), salt=bytes.fromhex(salt), n=16384, r=8, p=1).hex()
 
@@ -140,6 +157,58 @@ def authenticated(authorization: Annotated[str, Header()] = ""):
     if row is None:
         raise HTTPException(401, "Invalid session")
     return str(row[0])
+
+@app.post("/v2/game-ticket")
+def issue_game_ticket(request: Request,
+                      authorization: Annotated[str, Header()] = "",
+                      owner: str = Depends(authenticated)):
+    """Issue a short-lived, single-use gameplay admission ticket over HTTPS."""
+    if request.url.scheme != "https":
+        raise HTTPException(426, "HTTPS required")
+    ticket, digest = create_ticket()
+    session_digest = hash_ticket(authorization[7:])
+    with connect() as db:
+        db.execute("DELETE FROM game_admission_tickets WHERE expires_at <= now()")
+        # Recheck the session in the same transaction that creates its ticket.
+        row = db.execute(
+            """SELECT account_id FROM sessions
+               WHERE token_hash=%s AND account_id=%s AND expires_at>now()
+               FOR SHARE""",
+            (session_digest, owner),
+        ).fetchone()
+        if row is None:
+            raise HTTPException(401, "Invalid session")
+        db.execute(
+            """INSERT INTO game_admission_tickets
+               (ticket_hash,account_id,session_hash,world_id,expires_at)
+               VALUES (%s,%s,%s,%s,now() + interval '45 seconds')""",
+            (digest, row[0], session_digest, GAME_WORLD_ID),
+        )
+    return {"ticket": ticket, "world_id": GAME_WORLD_ID, "expires_in": GAME_TICKET_TTL_SECONDS}
+
+@app.post("/internal/v2/game-ticket/consume")
+def consume_game_ticket(request: Request, body: TicketConsume,
+                        x_game_server_key: Annotated[str, Header()] = ""):
+    """Atomically consume one ticket; this endpoint is for the private game server only."""
+    if request.url.scheme != "https":
+        raise HTTPException(426, "HTTPS required")
+    server_key = os.environ.get("GAME_SERVER_SHARED_SECRET", "")
+    if not is_server_key_valid(x_game_server_key, server_key):
+        raise HTTPException(401, "Unauthorized")
+    digest = hash_ticket(body.ticket)
+    with connect() as db:
+        row = db.execute(
+            """DELETE FROM game_admission_tickets
+               WHERE ticket_hash=%s AND world_id=%s AND expires_at>now()
+                 AND EXISTS (SELECT 1 FROM sessions s
+                             WHERE s.token_hash=game_admission_tickets.session_hash
+                               AND s.expires_at>now())
+               RETURNING account_id, world_id""",
+            (digest, GAME_WORLD_ID),
+        ).fetchone()
+    if row is None:
+        raise HTTPException(401, "Invalid or expired ticket")
+    return {"player_id": str(row[0]), "world_id": row[1]}
 
 @app.get("/v2/session")
 def inspect_session(owner: str = Depends(authenticated)):
