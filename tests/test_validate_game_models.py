@@ -13,6 +13,7 @@ from tools.validate_game_models import (
     JSON_CHUNK,
     read_glb,
     triangle_count,
+    validate_document_references,
     validate_meta_guids,
 )
 
@@ -64,6 +65,39 @@ class GameModelValidationTests(unittest.TestCase):
 
     def write(self, data: bytes) -> None:
         self.path.write_bytes(data)
+
+    def test_rejects_node_cycle(self) -> None:
+        document = {
+            "nodes": [{"children": [1]}, {"children": [0]}],
+            "scenes": [{"nodes": [0]}],
+            "scene": 0,
+        }
+
+        with self.assertRaisesRegex(ValueError, "node graph contains a cycle"):
+            validate_document_references(self.path, document)
+
+    def test_rejects_scene_root_with_parent(self) -> None:
+        document = {
+            "nodes": [{"children": [1]}, {}],
+            "scenes": [{"nodes": [0, 1]}],
+        }
+
+        with self.assertRaisesRegex(ValueError, "root node 1 also has a parent"):
+            validate_document_references(self.path, document)
+
+    def test_rejects_invalid_material_texture_reference(self) -> None:
+        document = {
+            "materials": [{"pbrMetallicRoughness": {"baseColorTexture": {"index": 0}}}],
+        }
+
+        with self.assertRaisesRegex(ValueError, "references an invalid texture"):
+            validate_document_references(self.path, document)
+
+    def test_rejects_invalid_texture_image_reference(self) -> None:
+        document = {"textures": [{"source": 1}], "images": [{}]}
+
+        with self.assertRaisesRegex(ValueError, "references an invalid image"):
+            validate_document_references(self.path, document)
 
     def test_reads_embedded_triangle_mesh(self) -> None:
         self.write(make_glb(triangle_document()))

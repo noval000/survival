@@ -128,6 +128,118 @@ def read_glb(path: Path) -> tuple[dict, bytes]:
     return document, binary_chunks[0] if binary_chunks else b""
 
 
+def validate_document_references(path: Path, document: dict) -> None:
+    """Validate the scene, mesh, material and texture graph used by game GLBs."""
+    def array(name: str) -> list:
+        value = document.get(name, [])
+        if not isinstance(value, list):
+            fail(path, f"{name} must be an array")
+        if any(not isinstance(item, dict) for item in value):
+            fail(path, f"{name} entries must be objects")
+        return value
+
+    def reference(owner: str, index: object, target: list, label: str) -> int:
+        if not isinstance(index, int) or isinstance(index, bool) or not 0 <= index < len(target):
+            fail(path, f"{owner} references an invalid {label}")
+        return index
+
+    scenes = array("scenes")
+    nodes = array("nodes")
+    meshes = array("meshes")
+    materials = array("materials")
+    textures = array("textures")
+    images = array("images")
+    samplers = array("samplers")
+
+    default_scene = document.get("scene")
+    if default_scene is not None:
+        reference("default scene", default_scene, scenes, "scene")
+
+    parents: dict[int, int] = {}
+    edges: list[list[int]] = [[] for _ in nodes]
+    for node_index, node in enumerate(nodes):
+        if "mesh" in node:
+            reference(f"node {node_index}", node["mesh"], meshes, "mesh")
+        children = node.get("children", [])
+        if not isinstance(children, list):
+            fail(path, f"node {node_index} children must be an array")
+        seen_children: set[int] = set()
+        for child in children:
+            child_index = reference(f"node {node_index}", child, nodes, "child node")
+            if child_index in seen_children:
+                fail(path, f"node {node_index} contains duplicate children")
+            seen_children.add(child_index)
+            if child_index in parents:
+                fail(path, f"node {child_index} has multiple parents")
+            parents[child_index] = node_index
+            edges[node_index].append(child_index)
+
+    visit_state = [0] * len(nodes)
+    for start in range(len(nodes)):
+        if visit_state[start] == 2:
+            continue
+        stack = [(start, False)]
+        while stack:
+            node_index, exiting = stack.pop()
+            if exiting:
+                visit_state[node_index] = 2
+                continue
+            if visit_state[node_index] == 1:
+                fail(path, f"node graph contains a cycle at node {node_index}")
+            if visit_state[node_index] == 2:
+                continue
+            visit_state[node_index] = 1
+            stack.append((node_index, True))
+            stack.extend((child_index, False) for child_index in edges[node_index])
+
+    for scene_index, scene in enumerate(scenes):
+        roots = scene.get("nodes", [])
+        if not isinstance(roots, list):
+            fail(path, f"scene {scene_index} nodes must be an array")
+        seen_roots: set[int] = set()
+        for root in roots:
+            root_index = reference(f"scene {scene_index}", root, nodes, "root node")
+            if root_index in seen_roots:
+                fail(path, f"scene {scene_index} contains duplicate root nodes")
+            seen_roots.add(root_index)
+            if root_index in parents:
+                fail(path, f"scene {scene_index} root node {root_index} also has a parent")
+
+    for mesh_index, mesh in enumerate(meshes):
+        primitives = mesh.get("primitives", [])
+        if not isinstance(primitives, list) or not primitives:
+            fail(path, f"mesh {mesh_index} must contain at least one primitive")
+        for primitive_index, primitive in enumerate(primitives):
+            if not isinstance(primitive, dict):
+                fail(path, f"mesh {mesh_index} primitive {primitive_index} must be an object")
+            if "material" in primitive:
+                reference(f"mesh {mesh_index} primitive {primitive_index}", primitive["material"], materials, "material")
+
+    for texture_index, texture in enumerate(textures):
+        if "source" in texture:
+            reference(f"texture {texture_index}", texture["source"], images, "image")
+        if "sampler" in texture:
+            reference(f"texture {texture_index}", texture["sampler"], samplers, "sampler")
+
+    texture_fields = ("baseColorTexture", "metallicRoughnessTexture")
+    for material_index, material in enumerate(materials):
+        pbr = material.get("pbrMetallicRoughness", {})
+        if not isinstance(pbr, dict):
+            fail(path, f"material {material_index} pbrMetallicRoughness must be an object")
+        for field in texture_fields:
+            info = pbr.get(field)
+            if info is not None:
+                if not isinstance(info, dict):
+                    fail(path, f"material {material_index} {field} must be an object")
+                reference(f"material {material_index} {field}", info.get("index"), textures, "texture")
+        for field in ("normalTexture", "occlusionTexture", "emissiveTexture"):
+            info = material.get(field)
+            if info is not None:
+                if not isinstance(info, dict):
+                    fail(path, f"material {material_index} {field} must be an object")
+                reference(f"material {material_index} {field}", info.get("index"), textures, "texture")
+
+
 def triangle_count(path: Path, document: dict, binary: bytes) -> int:
     accessors = document.get("accessors", [])
     views = document.get("bufferViews", [])
@@ -270,6 +382,7 @@ def main() -> int:
             if not path.is_file():
                 fail(path, "required model is missing")
             document, binary = read_glb(path)
+            validate_document_references(path, document)
             triangles = triangle_count(path, document, binary)
             validated[relative] = triangles
             if triangles > budget:
