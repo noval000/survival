@@ -15,17 +15,17 @@ These per-user launchd files are deployment scaffolding for the future Unity Ded
    ISLAND39_SERVER_PORT="7777"
    # Set to 1 only after dedicated bootstrap and scene validation are complete.
    ISLAND39_DEDICATED_SERVER_READY="0"
-   # Keep ticket approval disabled until the API TLS proxy and certificates work.
-   ISLAND39_REQUIRE_GAME_TICKET="0"
-   ISLAND39_API_BASE_URL=""
+   # Dedicated startup will refuse to run until all admission settings are valid.
+   ISLAND39_REQUIRE_GAME_TICKET="1"
+   ISLAND39_API_BASE_URL="https://api.example.test/persistence"
    # Must match the API's GAME_SERVER_SHARED_SECRET; never put this in a plist or mobile build.
    ISLAND39_GAME_SERVER_SHARED_SECRET=""
-   ISLAND39_SERVER_CERTIFICATE_FILE=""
-   ISLAND39_SERVER_PRIVATE_KEY_FILE=""
+   ISLAND39_SERVER_CERTIFICATE_FILE="$HOME/Library/Application Support/IslandSurvival/game-server.crt.pem"
+   ISLAND39_SERVER_PRIVATE_KEY_FILE="$HOME/Library/Application Support/IslandSurvival/game-server.key.pem"
    ```
 
    Keep this file owned by the Mac account and private: `mkdir -p "$HOME/Library/Application Support/IslandSurvival" && chmod 700 "$HOME/Library/Application Support/IslandSurvival"`; after creating it, run `chmod 600 "$HOME/Library/Application Support/IslandSurvival/server.env"`. Never put private-key contents or the API server secret in a mobile build, plist, or log. `run.sh` exports the configured data directory, UDP port, API/admission settings and certificate paths to the Unity process. The port is validated and passed both as `ISLAND39_SERVER_PORT` and `-island39ServerPort`; Unity rejects conflicting values. The `DATA_DIR` path must not point at the legacy profile directory.
-4. Do not set `ISLAND39_DEDICATED_SERVER_READY="1"` yet: the dedicated bootstrap is not implemented. After it is implemented and the scene/build are verified, set it and install launchd. For ticket approval, use the public HTTPS API base URL, a strong server secret matching the API configuration, and external certificate/key files; set `ISLAND39_REQUIRE_GAME_TICKET="1"` only after that setup is checked. These admission settings currently support the existing host code path, not a headless Dedicated Server. `launchd` will start the process at login, restart it after an exit, retain logs under `~/Library/Logs/IslandSurvival/`, and `caffeinate` will prevent system sleep while it runs.
+4. Do not set `ISLAND39_DEDICATED_SERVER_READY="1"` yet: the dedicated bootstrap is not implemented. After it is implemented and the scene/build are verified, set it and install launchd. `run.sh` refuses startup unless ticket admission is explicitly `1`, the API URL starts with HTTPS, the server secret is at least 32 characters, and the external certificate and private key are readable. The API secret and private key stay out of the plist, mobile build, and logs. These admission settings currently support the existing host code path, not a headless Dedicated Server. `launchd` will start the process at login, restart it after an exit, retain logs under `~/Library/Logs/IslandSurvival/`, and `caffeinate` will prevent system sleep while it runs.
 
 ## Operations
 

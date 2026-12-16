@@ -19,6 +19,26 @@ if [[ "${ISLAND39_DEDICATED_SERVER_READY:-}" != "1" ]]; then
   exit 78
 fi
 
+# A future dedicated build must never inherit the old host path's opt-in
+# admission default. Refuse startup if any part of ticket admission is absent.
+admission_secret="${ISLAND39_GAME_SERVER_SHARED_SECRET:-}"
+certificate_file="${ISLAND39_SERVER_CERTIFICATE_FILE:-}"
+private_key_file="${ISLAND39_SERVER_PRIVATE_KEY_FILE:-}"
+if [[ "${ISLAND39_REQUIRE_GAME_TICKET:-}" != "1" ]]; then
+  echo "Game ticket admission must be explicitly enabled; refusing to start." >&2
+  exit 78
+fi
+if [[ "${ISLAND39_API_BASE_URL:-}" != https://* ||
+      -z "$admission_secret" || ${#admission_secret} -lt 32 ]]; then
+  echo "A public HTTPS API URL and a game server secret of at least 32 characters are required." >&2
+  exit 78
+fi
+if [[ -z "$certificate_file" || ! -r "$certificate_file" ||
+      -z "$private_key_file" || ! -r "$private_key_file" ]]; then
+  echo "Readable external game server certificate and private key files are required." >&2
+  exit 78
+fi
+
 if [[ -z "${ISLAND39_SERVER_EXECUTABLE:-}" || ! -x "$ISLAND39_SERVER_EXECUTABLE" ]]; then
   echo "Set ISLAND39_SERVER_EXECUTABLE to the built, executable Mac server player." >&2
   exit 78
@@ -48,7 +68,7 @@ fi
 # by the Unity process; without this, sourcing server.env does not pass them on.
 export ISLAND39_DATA_DIR="${ISLAND39_DATA_DIR:-}"
 export ISLAND39_SERVER_PORT="$server_port"
-export ISLAND39_REQUIRE_GAME_TICKET="${ISLAND39_REQUIRE_GAME_TICKET:-0}"
+export ISLAND39_REQUIRE_GAME_TICKET="1"
 export ISLAND39_API_BASE_URL="${ISLAND39_API_BASE_URL:-}"
 export ISLAND39_GAME_SERVER_SHARED_SECRET="${ISLAND39_GAME_SERVER_SHARED_SECRET:-}"
 export ISLAND39_SERVER_CERTIFICATE_FILE="${ISLAND39_SERVER_CERTIFICATE_FILE:-}"
