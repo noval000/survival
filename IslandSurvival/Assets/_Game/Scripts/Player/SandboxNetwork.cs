@@ -37,6 +37,7 @@ namespace IslandSurvival.Player
         internal bool IsAdmittedHost => net && net.IsServer && InitialSyncReady && CanProcessHostMessages;
         public static int RequestedMode { get; set; }
         public static string RequestedAddress { get; set; } = "192.168.0.121";
+        public static bool RequireSecureGameTransport { get; set; }
         private string address;
         private float next;
         private readonly Dictionary<ulong,GameObject> peers=new();
@@ -2973,6 +2974,12 @@ namespace IslandSurvival.Player
         {
             var transport=net.GetComponent<UnityTransport>();
             transport.SetConnectionData(address,7777,"0.0.0.0");
+            if (!host && RequireSecureGameTransport &&
+                !NetworkTransportSecurity.TryConfigureClient(transport, out string securityError))
+            {
+                clientStartupFailure = securityError;
+                return;
+            }
             if(!host && clientStartupDeadline<=0f)
                 clientStartupDeadline=Time.unscaledTime+ClientStartupTimeout;
             if(host?net.StartHost():net.StartClient())

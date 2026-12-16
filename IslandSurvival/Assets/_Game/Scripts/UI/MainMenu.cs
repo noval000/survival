@@ -150,10 +150,10 @@ namespace IslandSurvival.UI
                     return;
                 }
             }
-            StartCoroutine(LoadIsland(scene, mode, host));
+            StartCoroutine(LoadIsland(scene, mode, host, requireSession));
         }
 
-        private IEnumerator LoadIsland(string scene, int mode, string host)
+        private IEnumerator LoadIsland(string scene, int mode, string host, bool requireSession)
         {
             launchBusy = true;
             if (homeStatus) homeStatus.text = "";
@@ -180,6 +180,7 @@ namespace IslandSurvival.UI
 
             // Commit the requested profile only after Unity accepted the scene load.
             IslandSurvival.Player.SandboxNetwork.RequestedMode = mode;
+            IslandSurvival.Player.SandboxNetwork.RequireSecureGameTransport = mode == 2 && requireSession;
             if (mode != 0)
             {
                 IslandSurvival.Player.SandboxNetwork.RequestedAddress = host;
