@@ -17,6 +17,7 @@ from game_admission import consume_game_ticket as take_game_ticket
 from https_proxy import TrustedHttpsProxyMiddleware
 from world_snapshots import (InvalidWorldSnapshotPayload, InvalidWorldSnapshotScope, WorldSnapshotConflict,
                              WorldSnapshotNotFound, load_server_world as read_server_world,
+                             migrate_legacy_server_world as migrate_server_world,
                              save_server_world as write_server_world)
 from game_server_status import (InvalidGameServerStatusScope,
                                 configured_endpoint_from_environment,
@@ -92,6 +93,9 @@ SharedWorldKind = Literal["buildings", "stations", "resources", "drops"]
 class Snapshot(BaseModel):
     revision: int = Field(ge=0)
     payload: dict
+
+class LegacyWorldMigration(BaseModel):
+    snapshots: dict[SharedWorldKind, dict]
 
 @app.get("/health")
 def health():
@@ -243,6 +247,21 @@ def save_server_world(world_id: str, kind: SharedWorldKind, body: Snapshot,
         raise HTTPException(422, "Invalid world snapshot")
     except WorldSnapshotConflict:
         raise HTTPException(409, "Revision conflict")
+
+@app.post("/internal/v2/world/{world_id}/migrate-legacy")
+def migrate_legacy_world(world_id: str, body: LegacyWorldMigration, request: Request,
+                         _server=Depends(authorize_game_server)):
+    """Atomically create the four server-owned snapshots from a reviewed legacy export."""
+    if request.url.scheme != "https":
+        raise HTTPException(426, "HTTPS required")
+    try:
+        return migrate_server_world(connect, Jsonb, world_id, body.snapshots)
+    except InvalidWorldSnapshotScope:
+        raise HTTPException(404, "World not found")
+    except InvalidWorldSnapshotPayload:
+        raise HTTPException(422, "Invalid legacy world snapshots")
+    except WorldSnapshotConflict:
+        raise HTTPException(409, "World already exists or migration is incomplete")
 
 @app.get("/v2/game-server/island-39/status")
 def game_server_status(response: Response):

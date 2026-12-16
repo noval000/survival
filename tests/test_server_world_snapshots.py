@@ -8,7 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "persistence"))
 from admission import SERVER_WORLD_OWNER, is_server_key_valid
 from world_snapshots import (MAX_SNAPSHOT_REVISION, InvalidWorldSnapshotPayload, InvalidWorldSnapshotScope, WorldSnapshotConflict,
                              WorldSnapshotNotFound, load_server_world,
-                             save_server_world)
+                             migrate_legacy_server_world, save_server_world)
 
 
 class SnapshotDatabase:
@@ -25,6 +25,12 @@ class SnapshotDatabase:
 
     def execute(self, query, parameters):
         normalized = " ".join(query.split())
+        if normalized.startswith("SELECT kind, revision, payload FROM game_snapshots"):
+            world, owner, kinds = parameters
+            return _Result(rows=[(kind, revision, payload)
+                                 for (row_world, row_owner, kind), (revision, payload) in self.rows.items()
+                                 if row_world == world and row_owner == owner and kind in kinds])
+
         if normalized.startswith("SELECT revision, payload FROM game_snapshots"):
             world, owner, kind = parameters
             row = self.rows.get((world, owner, kind))
@@ -51,11 +57,15 @@ class SnapshotDatabase:
 
 
 class _Result:
-    def __init__(self, row):
+    def __init__(self, row=None, rows=None):
         self.row = row
+        self.rows = rows
 
     def fetchone(self):
         return self.row
+
+    def fetchall(self):
+        return self.rows
 
 
 class ServerWorldSnapshotTests(unittest.TestCase):
@@ -68,6 +78,19 @@ class ServerWorldSnapshotTests(unittest.TestCase):
 
     def load(self, kind, world="Island 39"):
         return load_server_world(lambda: self.database, world, kind)
+
+    @staticmethod
+    def migration_payloads():
+        return {
+            "buildings": {"version": 2, "pieces": [{"id": "house-1"}]},
+            "drops": {"scene": "Island 39", "drops": [{"id": "drop-1"}]},
+            "resources": {"scene": "Island 39", "nodes": [{"id": "oak-1"}]},
+            "stations": {"stations": [{"id": "box-1"}]},
+        }
+
+    def migrate(self, snapshots, world="Island 39"):
+        return migrate_legacy_server_world(lambda: self.database, lambda value: value,
+                                           world, snapshots)
 
     def test_create_read_and_compare_and_swap_are_revisioned(self):
         initial = {"scene": "Island 39", "nodes": [{"id": "oak", "remaining": 3}]}
@@ -130,6 +153,8 @@ class ServerWorldSnapshotTests(unittest.TestCase):
         invalid = (
             ("buildings", 0, {}),
             ("buildings", 0, {"version": 3, "pieces": []}),
+            ("buildings", 0, {"version": True, "pieces": []}),
+            ("buildings", 0, {"version": 1.0, "pieces": []}),
             ("resources", 0, {"scene": "SampleScene", "nodes": []}),
             ("resources", 0, {"scene": "Island 39", "nodes": [None]}),
             ("resources", 0, {"scene": "Island 39", "nodes": [], "invalid": float("nan")}),
@@ -175,6 +200,44 @@ class ServerWorldSnapshotTests(unittest.TestCase):
         self.assertTrue(is_server_key_valid("s" * 40, "s" * 40))
         self.assertFalse(is_server_key_valid("wrong", "s" * 40))
         self.assertFalse(is_server_key_valid("short", "short"))
+
+    def test_legacy_migration_creates_all_four_server_snapshots_and_is_idempotent(self):
+        payloads = self.migration_payloads()
+        self.assertEqual(self.migrate(payloads), {"created": True})
+        self.assertEqual(self.migrate(payloads), {"created": False})
+        self.assertEqual(len(self.database.rows), 4)
+        for kind, payload in payloads.items():
+            self.assertEqual(self.load(kind), {"revision": 1, "payload": payload})
+
+    def test_legacy_migration_refuses_partial_or_changed_world_without_replacement(self):
+        payloads = self.migration_payloads()
+        self.database.rows[("Island 39", SERVER_WORLD_OWNER, "buildings")] = (1, payloads["buildings"])
+        before = dict(self.database.rows)
+        with self.assertRaises(WorldSnapshotConflict):
+            self.migrate(payloads)
+        self.assertEqual(self.database.rows, before)
+
+        self.database.rows = {
+            ("Island 39", SERVER_WORLD_OWNER, kind): (1, payload)
+            for kind, payload in payloads.items()
+        }
+        changed = dict(payloads)
+        changed["drops"] = {"scene": "Island 39", "drops": []}
+        before = dict(self.database.rows)
+        with self.assertRaises(WorldSnapshotConflict):
+            self.migrate(changed)
+        self.assertEqual(self.database.rows, before)
+
+    def test_legacy_migration_requires_exact_complete_valid_snapshot_set_before_db(self):
+        payloads = self.migration_payloads()
+        for invalid in (
+            {key: value for key, value in payloads.items() if key != "stations"},
+            {**payloads, "player": {"items": []}},
+            {**payloads, "resources": {"scene": "SampleScene", "nodes": []}},
+        ):
+            with self.subTest(invalid=invalid), self.assertRaises(InvalidWorldSnapshotPayload):
+                migrate_legacy_server_world(lambda: self.fail("invalid migration opened a database connection"),
+                                           lambda value: value, "Island 39", invalid)
 
 
 if __name__ == "__main__":

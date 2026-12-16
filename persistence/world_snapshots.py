@@ -6,6 +6,7 @@ from admission import GAME_WORLD_ID, SERVER_WORLD_OWNER, is_shared_world_scope
 MAX_WORLD_SNAPSHOT_BYTES = 120_000
 MAX_SHARED_STATIONS = 500
 MAX_SNAPSHOT_REVISION = (1 << 63) - 1
+MIGRATABLE_SHARED_WORLD_KINDS = ("buildings", "drops", "resources", "stations")
 
 
 class WorldSnapshotError(Exception):
@@ -49,7 +50,8 @@ def validate_server_world_payload(world_id, kind, payload):
     # not, so their scope is enforced by the endpoint's fixed world ID instead.
     if kind in ("resources", "drops") and payload.get("scene") != GAME_WORLD_ID:
         raise InvalidWorldSnapshotPayload()
-    if kind == "buildings" and payload.get("version") not in (1, 2):
+    if kind == "buildings" and (type(payload.get("version")) is not int or
+                                  payload.get("version") not in (1, 2)):
         raise InvalidWorldSnapshotPayload()
     if kind == "stations" and len(records) > MAX_SHARED_STATIONS:
         raise InvalidWorldSnapshotPayload()
@@ -107,3 +109,46 @@ def save_server_world(connect, jsonb, world_id, kind, revision, payload):
     if row is None:
         raise WorldSnapshotConflict()
     return {"revision": row[0]}
+
+
+def migrate_legacy_server_world(connect, jsonb, world_id, snapshots):
+    """Create all four initial server snapshots atomically and without replacement.
+
+    A retry succeeds only when the complete server-owned world already exists
+    at its initial revision with exactly the supplied payloads. Partial or
+    changed worlds are left untouched and require operator review.
+    """
+    if not is_shared_world_scope(world_id, "buildings"):
+        raise InvalidWorldSnapshotScope()
+    if not isinstance(snapshots, dict) or set(snapshots) != set(MIGRATABLE_SHARED_WORLD_KINDS):
+        raise InvalidWorldSnapshotPayload()
+    for kind in MIGRATABLE_SHARED_WORLD_KINDS:
+        validate_server_world_payload(world_id, kind, snapshots[kind])
+
+    with connect() as db:
+        rows = db.execute(
+            """SELECT kind, revision, payload FROM game_snapshots
+               WHERE world_id=%s AND owner_id=%s AND kind = ANY(%s) FOR UPDATE""",
+            (GAME_WORLD_ID, SERVER_WORLD_OWNER, list(MIGRATABLE_SHARED_WORLD_KINDS)),
+        ).fetchall()
+        existing = {kind: (revision, payload) for kind, revision, payload in rows}
+
+        if existing:
+            if set(existing) != set(MIGRATABLE_SHARED_WORLD_KINDS):
+                raise WorldSnapshotConflict()
+            for kind in MIGRATABLE_SHARED_WORLD_KINDS:
+                revision, payload = existing[kind]
+                if revision != 1 or payload != snapshots[kind]:
+                    raise WorldSnapshotConflict()
+            return {"created": False}
+
+        for kind in MIGRATABLE_SHARED_WORLD_KINDS:
+            row = db.execute(
+                """INSERT INTO game_snapshots(world_id,owner_id,kind,payload)
+                   VALUES (%s,%s,%s,%s) ON CONFLICT DO NOTHING RETURNING revision""",
+                (GAME_WORLD_ID, SERVER_WORLD_OWNER, kind, jsonb(snapshots[kind])),
+            ).fetchone()
+            if row is None:
+                # Raising inside the transaction rolls back every earlier insert.
+                raise WorldSnapshotConflict()
+    return {"created": True}
