@@ -9,8 +9,9 @@ namespace IslandSurvival.Player
         public static bool Paused {get;private set;}
         private bool confirm;
         private float oldScale=1;
+        private Vector2 pauseScroll;
         private Rect SafeGuiArea=>MobileControls.ToGuiSafeArea(Screen.safeArea.width>0f?Screen.safeArea:new Rect(0f,0f,Screen.width,Screen.height),Screen.height);
-        private Rect PauseRect=>MobileControls.FitRectToArea(new Rect((Screen.width-420f)/2f,Screen.height*.13f,420f,Screen.height*.8f),SafeGuiArea);
+        private Rect PauseRect=>PausePanelRect(SafeGuiArea);
         private Rect ButtonRect=>Application.isMobilePlatform
             ? PauseButtonRect(SafeGuiArea)
             : MobileControls.FitRectToArea(new Rect(SafeGuiArea.xMax-110,SafeGuiArea.yMin+8,100,36),SafeGuiArea);
@@ -59,14 +60,26 @@ namespace IslandSurvival.Player
             foreach(var safe in new[] { new Rect(0,0,640,900), new Rect(80,40,1080,2250), new Rect(40,20,2300,1060) })
             {
                 var pause=PauseButtonRect(safe);
+                var panel=PausePanelRect(safe);
                 var map=MobileControls.FitRectToArea(new Rect(safe.xMax-158,safe.yMin+8,150,42),safe);
                 if(pause.Overlaps(map)||pause.xMin<safe.xMin||pause.yMin<safe.yMin||
-                    pause.xMax>safe.xMax||pause.yMax>safe.yMax)
-                    throw new System.InvalidOperationException("Кнопка паузы перекрывает карту или выходит за Safe Area");
+                    pause.xMax>safe.xMax||pause.yMax>safe.yMax||panel.xMin<safe.xMin||panel.yMin<safe.yMin||
+                    panel.xMax>safe.xMax||panel.yMax>safe.yMax||panel.width>420f||panel.height>safe.height)
+                    throw new System.InvalidOperationException("Панель паузы или кнопка выходит за Safe Area");
             }
+            var compactPanel=PausePanelRect(new Rect(0,0,320,480));
+            if(compactPanel.width!=320f||compactPanel.height>384f)
+                throw new System.InvalidOperationException("Панель паузы не адаптируется к компактному экрану");
         }
         internal static Rect PauseButtonRect(Rect safeArea) =>
             MobileControls.FitRectToArea(new Rect(safeArea.xMin+8,safeArea.yMin+8,100,36),safeArea);
+        internal static Rect PausePanelRect(Rect safeArea)
+        {
+            float width=Mathf.Min(420f,safeArea.width);
+            float height=Mathf.Min(safeArea.height*.8f,safeArea.height);
+            return MobileControls.FitRectToArea(new Rect(safeArea.center.x-width*.5f,
+                safeArea.center.y-height*.5f,width,height),safeArea);
+        }
         private void Update()
         {
             if(Keyboard.current!=null&&Keyboard.current.escapeKey.wasPressedThisFrame)
@@ -92,8 +105,10 @@ namespace IslandSurvival.Player
             if(!Paused){if(!Application.isMobilePlatform&&GUI.Button(ButtonRect,"Меню"))Toggle();else if(Application.isMobilePlatform)GUI.Box(ButtonRect,"Меню");return;}
             var old=GUI.color;GUI.color=new Color(0,0,0,.8f);GUI.DrawTexture(new Rect(0,0,Screen.width,Screen.height),Texture2D.whiteTexture);GUI.color=old;
             var panel=PauseRect;
-            float w=panel.width,h=Mathf.Min(48,panel.height*.085f);
+            const float h=48f;
             GUILayout.BeginArea(panel,GUI.skin.box);
+            pauseScroll=GUILayout.BeginScrollView(pauseScroll,GUILayout.Width(panel.width),GUILayout.Height(panel.height));
+            GUILayout.BeginVertical();
             GUILayout.Label("ПАУЗА");
             if(GUILayout.Button("Продолжить",GUILayout.Height(h)))Toggle();
             GUILayout.Label("Громкость");
@@ -138,6 +153,8 @@ namespace IslandSurvival.Player
             if(GUILayout.Button("Сохранить настройки",GUILayout.Height(h)))PlayerPrefs.Save();
             if(GUILayout.Button("Выйти в главное меню",GUILayout.Height(h)))confirm=true;
             if(confirm){GUILayout.Label("Локальный прогресс будет сохранён.");if(GUILayout.Button("Подтвердить выход",GUILayout.Height(h))){GetComponent<PlayerInventory>().SaveForExit();GetComponent<HouseBuilder>().SaveBuildings();PlayerPrefs.Save();Toggle();SceneManager.LoadScene(0);}}
+            GUILayout.EndVertical();
+            GUILayout.EndScrollView();
             GUILayout.EndArea();
         }
         private void OnDestroy(){if(Paused){Paused=false;Time.timeScale=oldScale;}}
