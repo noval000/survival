@@ -506,8 +506,86 @@ namespace IslandSurvival.Player
         private Rect PickerRect => ScreenRect(new Rect(Screen.width*.38f,Screen.height*.10f,Screen.width*.24f,Screen.height*.085f));
         public bool IsPickerOpen => Active && !Application.isMobilePlatform && (menu || (Keyboard.current != null && (Keyboard.current.leftAltKey.isPressed || Keyboard.current.rightAltKey.isPressed)));
         private Rect ToggleRect => ScreenRect(new Rect(Screen.width * .40f, 16, Screen.width * .16f, Screen.height * .07f));
-        private Rect PlaceRect => ScreenRect(new Rect(Screen.width * .84f, Screen.height * .45f, Screen.width * .13f, Screen.height * .09f));
-        private Rect RotateRect => ScreenRect(new Rect(Screen.width * .84f, Screen.height * .34f, Screen.width * .13f, Screen.height * .09f));
+        private Rect PlaceRect => Application.isMobilePlatform
+            ? MobileBuildActionRect(Screen.safeArea.width > 0f && Screen.safeArea.height > 0f
+                ? Screen.safeArea : new Rect(0f, 0f, Screen.width, Screen.height), Screen.height, true)
+            : ScreenRect(new Rect(Screen.width * .84f, Screen.height * .45f, Screen.width * .13f, Screen.height * .09f));
+        private Rect RotateRect => Application.isMobilePlatform
+            ? MobileBuildActionRect(Screen.safeArea.width > 0f && Screen.safeArea.height > 0f
+                ? Screen.safeArea : new Rect(0f, 0f, Screen.width, Screen.height), Screen.height, false)
+            : ScreenRect(new Rect(Screen.width * .84f, Screen.height * .34f, Screen.width * .13f, Screen.height * .09f));
+
+        internal static Rect MobileBuildActionRect(Rect screenSafeArea, float screenHeight, bool place)
+        {
+            Rect safe = MobileControls.ToGuiSafeArea(screenSafeArea, screenHeight);
+            bool landscape = screenSafeArea.width >= screenSafeArea.height;
+            float x = landscape ? .55f : .75f;
+            float y = place ? (landscape ? .43f : .20f) : (landscape ? .32f : .10f);
+            float width = landscape ? .15f : .14f;
+            return MobileControls.FitRectToArea(new Rect(safe.xMin + safe.width * x,
+                safe.yMin + safe.height * y, safe.width * width, safe.height * .09f), safe);
+        }
+
+#if UNITY_EDITOR
+        internal static void CheckMobileBuildActionLayout()
+        {
+            foreach (var screen in new[]
+            {
+                new Rect(0f, 0f, 640f, 900f),
+                new Rect(0f, 0f, 320f, 568f),
+                new Rect(48f, 24f, 640f, 900f),
+                new Rect(0f, 0f, 568f, 320f),
+                new Rect(40f, 12f, 844f, 366f),
+                new Rect(40f, 20f, 2300f, 1060f)
+            })
+            {
+                float height = screen.height + screen.yMin * 2f;
+                var guiSafe = MobileControls.ToGuiSafeArea(screen, height);
+                var place = MobileBuildActionRect(screen, height, true);
+                var rotate = MobileBuildActionRect(screen, height, false);
+                var pause = MobileControls.FitRectToArea(new Rect(guiSafe.xMin + 8f,
+                    guiSafe.yMin + 8f, 100f, 36f), guiSafe);
+                var map = MobileControls.FitRectToArea(new Rect(guiSafe.xMax - 158f,
+                    guiSafe.yMin + 8f, 150f, 42f), guiSafe);
+                float screenWidth = screen.width + screen.xMin * 2f;
+                bool landscape = screen.width >= screen.height;
+                var picker = MobileControls.FitRectToSafeArea(new Rect(screenWidth * .38f,
+                    height * .10f, screenWidth * .24f, height * .085f), screen, height);
+                var buildStatus = MobileControls.FitRectToSafeArea(new Rect(screenWidth * .30f,
+                    height * .21f, screenWidth * .40f, height * .09f), screen, height);
+                var toggle = MobileControls.FitRectToSafeArea(new Rect(screenWidth * .40f,
+                    16f, screenWidth * .16f, height * .07f), screen, height);
+                var maintenance = MobileControls.FitRectToSafeArea(new Rect(screenWidth * .57f,
+                    16f, screenWidth * .19f, height * .07f), screen, height);
+                if (place.Overlaps(rotate) || place.Overlaps(pause) || rotate.Overlaps(pause) ||
+                    place.Overlaps(map) || rotate.Overlaps(map) ||
+                    place.Overlaps(picker) || rotate.Overlaps(picker) ||
+                    place.Overlaps(buildStatus) || rotate.Overlaps(buildStatus) ||
+                    place.Overlaps(toggle) || rotate.Overlaps(toggle) ||
+                    place.Overlaps(maintenance) || rotate.Overlaps(maintenance) ||
+                    place.xMin < guiSafe.xMin || place.yMin < guiSafe.yMin ||
+                    place.xMax > guiSafe.xMax || place.yMax > guiSafe.yMax ||
+                    rotate.xMin < guiSafe.xMin || rotate.yMin < guiSafe.yMin ||
+                    rotate.xMax > guiSafe.xMax || rotate.yMax > guiSafe.yMax)
+                    throw new System.InvalidOperationException("Кнопки строительства перекрываются с интерфейсом/картой или выходят за Safe Area");
+
+                float radius = Mathf.Min(Mathf.Min(screen.width, screen.height) * .115f,
+                    Mathf.Min(screen.width * .14f, screen.height * .18f)) * MobileControls.GetLayoutScale(1.4f);
+                foreach (bool rightHanded in new[] { false, true })
+                foreach (var button in rightHanded
+                    ? new[] { new Vector2(.14f, .24f), new Vector2(.14f, .43f), new Vector2(.26f, .05f) }
+                    : new[] { new Vector2(.86f, .24f), new Vector2(.86f, .43f), new Vector2(.74f, .05f) })
+                {
+                    var touchRect = MobileControls.SafeAreaPointRect(screen, screenWidth,
+                        height, button.x, button.y, radius * 2f);
+                    var action = new Rect(touchRect.xMin, height - touchRect.yMax,
+                        touchRect.width, touchRect.height);
+                    if (place.Overlaps(action) || rotate.Overlaps(action))
+                        throw new System.InvalidOperationException("Кнопка строительства перекрывается с мобильным управлением");
+                }
+            }
+        }
+#endif
         private void Start()
         {
             inventory = GetComponent<PlayerInventory>();
