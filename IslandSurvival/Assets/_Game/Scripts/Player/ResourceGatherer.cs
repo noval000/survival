@@ -15,6 +15,10 @@ namespace IslandSurvival.Player
         private bool swinging;
         private PlayerInventory inventory;
         private ResourcePersistence resourcePersistence;
+        // FindTarget runs every frame. Reuse bounded query buffers instead of allocating
+        // RaycastAll/SphereCastAll result arrays on mobile devices.
+        private readonly RaycastHit[] rayHits = new RaycastHit[32];
+        private readonly RaycastHit[] sphereHits = new RaycastHit[32];
         private void Awake() { view = GetComponentInChildren<Camera>(); inventory = GetComponent<PlayerInventory>(); toolView = GetComponent<ToolView>(); if (!toolView) toolView = gameObject.AddComponent<ToolView>(); if (!GetComponent<HouseBuilder>()) gameObject.AddComponent<HouseBuilder>(); if(!GetComponent<DropPersistence>())gameObject.AddComponent<DropPersistence>(); resourcePersistence=GetComponent<ResourcePersistence>(); if(!resourcePersistence)resourcePersistence=gameObject.AddComponent<ResourcePersistence>(); if(!GetComponent<IslandAtmosphere>())gameObject.AddComponent<IslandAtmosphere>(); if(!GetComponent<IslandGrass>())gameObject.AddComponent<IslandGrass>(); }
         private bool CanGather => inventory && inventory.LocalWorldReady &&
             resourcePersistence && resourcePersistence.Ready;
@@ -36,21 +40,24 @@ namespace IslandSurvival.Player
         {
             if (!view) return null;
             var ray = new Ray(view.transform.position, view.transform.forward);
-            var hits=Physics.RaycastAll(ray,4.5f,~0,QueryTriggerInteraction.Ignore);
-            System.Array.Sort(hits,(a,b)=>a.distance.CompareTo(b.distance));
+            int hitCount = Physics.RaycastNonAlloc(ray, rayHits, 4.5f, ~0, QueryTriggerInteraction.Ignore);
+            SortHits(rayHits, hitCount);
             float limit=4.5f;
-            foreach(var hit in hits)
+            for (int i = 0; i < hitCount; i++)
             {
+                var hit = rayHits[i];
                 if(hit.collider.transform.IsChildOf(transform))continue;
                 var node=hit.collider.GetComponentInParent<ResourceNode>();
                 if(node&&node.Remaining>0)return node;
                 limit=hit.distance;
                 break;
             }
-            var candidates=Physics.SphereCastAll(ray,.25f,limit,~0,QueryTriggerInteraction.Ignore);
-            System.Array.Sort(candidates,(a,b)=>a.distance.CompareTo(b.distance));
-            foreach(var hit in candidates)
+            int candidateCount = Physics.SphereCastNonAlloc(ray, .25f, sphereHits, limit, ~0,
+                QueryTriggerInteraction.Ignore);
+            SortHits(sphereHits, candidateCount);
+            for (int i = 0; i < candidateCount; i++)
             {
+                var hit = sphereHits[i];
                 if(hit.collider.transform.IsChildOf(transform))continue;
                 var node=hit.collider.GetComponentInParent<ResourceNode>();
                 if(node&&node.Remaining>0)return node;
@@ -58,6 +65,49 @@ namespace IslandSurvival.Player
             }
             return null;
         }
+        private static void SortHits(RaycastHit[] hits, int count)
+        {
+            // The buffers are small and bounded; insertion sort avoids comparer/delegate
+            // allocations while preserving the nearest-hit ordering used by the old queries.
+            for (int i = 1; i < count; i++)
+            {
+                RaycastHit value = hits[i];
+                int j = i - 1;
+                while (j >= 0 && hits[j].distance > value.distance)
+                {
+                    hits[j + 1] = hits[j];
+                    j--;
+                }
+                hits[j + 1] = value;
+            }
+        }
+#if UNITY_EDITOR
+        internal static void CheckHitOrdering()
+        {
+            var origin = new Vector3(10000f, 10000f, 10000f);
+            var near = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            var far = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            try
+            {
+                near.transform.position = origin + Vector3.forward * 2f;
+                far.transform.position = origin + Vector3.forward * 4f;
+                Physics.SyncTransforms();
+                var hits = new RaycastHit[4];
+                int count = Physics.RaycastNonAlloc(new Ray(origin, Vector3.forward), hits, 5f,
+                    ~0, QueryTriggerInteraction.Ignore);
+                SortHits(hits, count);
+                if (count != 2 || hits[0].distance >= hits[1].distance ||
+                    hits[0].collider != near.GetComponent<Collider>() ||
+                    hits[1].collider != far.GetComponent<Collider>())
+                    throw new System.InvalidOperationException("Добыча не сортирует попадания по расстоянию");
+            }
+            finally
+            {
+                Object.DestroyImmediate(near);
+                Object.DestroyImmediate(far);
+            }
+        }
+#endif
         public void Gather()
         {
             if (!CanGather) return;

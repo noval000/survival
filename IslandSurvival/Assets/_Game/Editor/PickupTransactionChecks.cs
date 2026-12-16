@@ -18,6 +18,7 @@ public static class PickupTransactionChecks
         SandboxNetwork.CheckClockSync();
         IslandAtmosphere.CheckWeatherCalculation();
         SandboxNetwork.CheckMeleeValidation();
+        ResourceGatherer.CheckHitOrdering();
         SandboxNetwork.CheckRaidRequestValidation();
         SandboxNetwork.CheckCombatReceiptValidation();
         SurvivalVitals.CheckShelterExposure();
