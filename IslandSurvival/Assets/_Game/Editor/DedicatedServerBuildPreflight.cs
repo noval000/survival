@@ -1,9 +1,11 @@
 using System;
 using System.IO;
+using System.Text;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.SceneManagement;
+using Unity.Netcode;
 using IslandSurvival.Player;
 
 namespace IslandSurvival.Editor
@@ -17,15 +19,16 @@ namespace IslandSurvival.Editor
         {
             if (TryValidateBuildScenes(EditorBuildSettings.scenes, out string error))
             {
-                if (!TryValidateSceneComponents(EditorBuildSettings.scenes, out error))
+                if (!TryValidateSceneComponents(EditorBuildSettings.scenes, out error, out string audit))
                 {
                     Debug.LogError("Dedicated Server scene preflight: " + error);
                     EditorUtility.DisplayDialog("Проверка сцены не пройдена", error, "ОК");
                     return;
                 }
 
+                Debug.Log("Dedicated Server scene audit (read-only):\n" + audit);
                 EditorUtility.DisplayDialog("Проверка Dedicated Server",
-                    "Сцена Island 39 найдена, включена в Build Settings и содержит текущий комплект компонентов LAN-мира. Dedicated Server lifecycle и источник миграции всё ещё требуют реализации и отдельной проверки.",
+                    "Сцена Island 39 найдена и содержит обязательные компоненты. Отчёт иерархии записан в Console. Это только preflight: Dedicated lifecycle и миграция данных требуют отдельной реализации и проверки.",
                     "ОК");
                 return;
             }
@@ -77,9 +80,14 @@ namespace IslandSurvival.Editor
             return true;
         }
 
-        internal static bool TryValidateSceneComponents(EditorBuildSettingsScene[] scenes, out string error)
+        internal static bool TryValidateSceneComponents(EditorBuildSettingsScene[] scenes, out string error) =>
+            TryValidateSceneComponents(scenes, out error, out _);
+
+        internal static bool TryValidateSceneComponents(EditorBuildSettingsScene[] scenes, out string error,
+            out string audit)
         {
             error = null;
+            audit = null;
             string path = null;
             if (scenes != null)
                 foreach (var scene in scenes)
@@ -125,7 +133,11 @@ namespace IslandSurvival.Editor
                 if (!networkObject.GetComponent<HouseBuilder>()) missing.Add(nameof(HouseBuilder));
                 if (!networkObject.GetComponent<ResourcePersistence>()) missing.Add(nameof(ResourcePersistence));
                 if (!networkObject.GetComponent<DropPersistence>()) missing.Add(nameof(DropPersistence));
-                if (missing.Count == 0) return true;
+                if (missing.Count == 0)
+                {
+                    audit = BuildSceneAudit(path, roots, networkObject);
+                    return true;
+                }
 
                 error = "На объекте SandboxNetwork сцены Island 39 отсутствуют компоненты: " +
                         string.Join(", ", missing) + ". Текущие сетевые загрузчики получают их через GetComponent().";
@@ -141,6 +153,65 @@ namespace IslandSurvival.Editor
                 if (openedForValidation && loaded.IsValid() && loaded.isLoaded)
                     EditorSceneManager.CloseScene(loaded, true);
             }
+        }
+
+        private static string BuildSceneAudit(string scenePath, GameObject[] roots, GameObject networkObject)
+        {
+            var report = new StringBuilder();
+            report.AppendLine("Scene: " + scenePath);
+            report.AppendLine("SandboxNetwork: " + HierarchyPath(networkObject.transform));
+            report.Append("Components on SandboxNetwork object: ");
+            var components = networkObject.GetComponents<Component>();
+            for (int i = 0; i < components.Length; i++)
+            {
+                if (i > 0) report.Append(", ");
+                report.Append(components[i] ? components[i].GetType().Name : "Missing Script");
+            }
+            report.AppendLine();
+
+            int cameraCount = 0;
+            int canvasCount = 0;
+            int networkManagerCount = 0;
+            foreach (var root in roots)
+            {
+                foreach (var camera in root.GetComponentsInChildren<Camera>(true))
+                {
+                    cameraCount++;
+                    report.AppendLine("Camera: " + HierarchyPath(camera.transform) +
+                        (camera.transform.IsChildOf(networkObject.transform) ? " [under SandboxNetwork]" : ""));
+                }
+                foreach (var canvas in root.GetComponentsInChildren<Canvas>(true))
+                {
+                    canvasCount++;
+                    report.AppendLine("Canvas: " + HierarchyPath(canvas.transform) +
+                        (canvas.transform.IsChildOf(networkObject.transform) ? " [under SandboxNetwork]" : ""));
+                }
+                foreach (var manager in root.GetComponentsInChildren<NetworkManager>(true))
+                {
+                    networkManagerCount++;
+                    string playerPrefab = manager.NetworkConfig != null && manager.NetworkConfig.PlayerPrefab
+                        ? manager.NetworkConfig.PlayerPrefab.name
+                        : "не назначен / NetworkManager создаётся кодом";
+                    report.AppendLine("NetworkManager: " + HierarchyPath(manager.transform) +
+                        "; player prefab: " + playerPrefab);
+                }
+            }
+
+            report.AppendLine("Scene totals: cameras=" + cameraCount + ", canvases=" + canvasCount +
+                ", NetworkManagers=" + networkManagerCount + ". Отчёт только читает сцену; saves не затрагиваются.");
+            return report.ToString();
+        }
+
+        private static string HierarchyPath(Transform transform)
+        {
+            if (!transform) return "<null>";
+            var path = new StringBuilder(transform.name);
+            while (transform.parent)
+            {
+                transform = transform.parent;
+                path.Insert(0, transform.name + "/");
+            }
+            return path.ToString();
         }
     }
 }
