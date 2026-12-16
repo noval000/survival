@@ -99,6 +99,33 @@ class ServerWorldSnapshotTests(unittest.TestCase):
                          (8, player_payload))
         self.assertEqual(self.load("stations"), {"revision": 1, "payload": server_payload})
 
+    def test_all_four_shared_snapshots_have_independent_cas_revisions(self):
+        kinds = ("buildings", "resources", "drops", "stations")
+        originals = {
+            "buildings": {"scene": "Island 39", "pieces": [{"id": "house-1"}]},
+            "resources": {"scene": "Island 39", "nodes": [{"id": "oak-1"}]},
+            "drops": {"scene": "Island 39", "drops": [{"id": "drop-1"}]},
+            "stations": {"scene": "Island 39", "stations": [{"id": "box-1"}]},
+        }
+
+        for kind in kinds:
+            with self.subTest(kind=kind):
+                self.assertEqual(self.save(kind, 0, originals[kind]), {"revision": 1})
+
+        changed = {"scene": "Island 39", "nodes": []}
+        self.assertEqual(self.save("resources", 1, changed), {"revision": 2})
+        with self.assertRaises(WorldSnapshotConflict):
+            self.save("resources", 1, originals["resources"])
+
+        for kind in kinds:
+            with self.subTest(kind=kind):
+                expected_payload = changed if kind == "resources" else originals[kind]
+                expected_revision = 2 if kind == "resources" else 1
+                self.assertEqual(self.load(kind), {
+                    "revision": expected_revision,
+                    "payload": expected_payload,
+                })
+
     def test_scope_and_missing_snapshot_fail_closed(self):
         for world, kind in (("test-island", "buildings"), ("Island 39", "player")):
             with self.subTest(world=world, kind=kind), self.assertRaises(InvalidWorldSnapshotScope):

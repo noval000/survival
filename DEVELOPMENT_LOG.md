@@ -1,3 +1,13 @@
+## 2026-12-16 — Контрактная проверка четырёх общих снимков P0.4
+
+- [x] Прочитаны `AGENTS.md`, `ROADMAP.md`, `DEVELOPMENT_LOG.md`, `PRIORITY_MAC_SERVER.md`; проверены чистое исходное дерево, ветка `feature/unity-migration`, актуальные реализации API CAS snapshots, NGO initial sync, `SandboxNetwork`, `PlayerInventory`, `HouseBuilder`, `ResourcePersistence`, `DropPersistence`, preflight исходной сцены и Mac wrappers.
+- [x] Добавлен тест полного набора server-owned снимков: `buildings`, `resources`, `drops`, `stations` создаются в одном мире с независимыми ревизиями; повторная устаревшая запись одного типа конфликтует и не повреждает три остальных. Production API и Unity код не менялись.
+- [x] `python3 -m unittest tests/test_server_world_snapshots.py -v` — 6 passed. `python3 -m unittest discover -s tests -v` — 69 passed, 1 skipped (`test_game_admission_api`: отсутствуют FastAPI/Pydantic/psycopg/httpx). `python3 -m py_compile persistence/world_snapshots.py tests/test_server_world_snapshots.py`, `bash -n tools/mac-island39-server/run.sh tools/mac-island39-server/launch-agent.sh` и `git diff --check` прошли.
+- [ ] P0 остаётся открытым: Unity по-прежнему запускает `StartHost()` в режиме 1, серверный Unity lifecycle не читает/записывает CAS snapshots и не отправляет heartbeat. Checkout не содержит исходной сцены `Island 39` и Mac legacy snapshots/станций; данные Mac не читались и не менялись. Unity Editor, Dedicated Player, C# компиляторы, API dependencies, PostgreSQL и Mac runtime недоступны; сборка, Editor preflight и интеграционный тест не выполнялись.
+- [ ] `.priority-task-done`, commit и push не создавались.
+
+Точное следующее действие пользователя на Mac: открыть исходный проект Unity `6000.3.29f1`, не менять и не перемещать `~/Library/Application Support/DefaultCompany/IslandSurvival/` или `.bak`; выполнить `Island Survival > Validate Mac Dedicated Server Scene` и передать полный Console report/ошибку, исходный путь `Island 39`, `SandboxNetwork` hierarchy/components, `NetworkManager`/player prefab и подтверждённое расположение legacy snapshots и профильных станций. После этого продолжить P0.1 с выделенным `StartServer`, server-owned lifecycle четырёх снимков и проверяемой резервируемой миграцией.
+
 ## 2026-12-15 — Статическая валидация игровых GLB-моделей
 
 - [x] Прочитаны `AGENTS.md`, `ROADMAP.md`, `DEVELOPMENT_LOG.md`; изучены `IslandSurvival/README.md`, модельные GLB, реальные пути их загрузки в `WorldSetupEditor`/`IslandEnvironment` и история Git. Выбрана автономная статическая часть незавершённого пункта «Проверка моделей, LOD и Unity meta-файлов».
