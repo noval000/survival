@@ -6,7 +6,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "persistence"))
 
 from admission import is_server_key_valid
-from world_snapshots import (InvalidWorldSnapshotScope, WorldSnapshotConflict,
+from world_snapshots import (InvalidWorldSnapshotPayload, InvalidWorldSnapshotScope, WorldSnapshotConflict,
                              WorldSnapshotNotFound, load_server_world,
                              save_server_world)
 
@@ -82,8 +82,8 @@ class ServerWorldSnapshotTests(unittest.TestCase):
         self.assertEqual(self.load("resources"), {"revision": 2, "payload": changed})
 
     def test_initial_create_is_idempotent_and_does_not_replace_existing_world(self):
-        first = {"scene": "Island 39", "pieces": [{"id": "wall-1"}]}
-        second = {"scene": "Island 39", "pieces": []}
+        first = {"version": 2, "scene": "Island 39", "pieces": [{"id": "wall-1"}]}
+        second = {"version": 2, "scene": "Island 39", "pieces": []}
         self.assertEqual(self.save("buildings", 0, first), {"revision": 1})
         with self.assertRaises(WorldSnapshotConflict):
             self.save("buildings", 0, second)
@@ -102,7 +102,7 @@ class ServerWorldSnapshotTests(unittest.TestCase):
     def test_all_four_shared_snapshots_have_independent_cas_revisions(self):
         kinds = ("buildings", "resources", "drops", "stations")
         originals = {
-            "buildings": {"scene": "Island 39", "pieces": [{"id": "house-1"}]},
+            "buildings": {"version": 2, "scene": "Island 39", "pieces": [{"id": "house-1"}]},
             "resources": {"scene": "Island 39", "nodes": [{"id": "oak-1"}]},
             "drops": {"scene": "Island 39", "drops": [{"id": "drop-1"}]},
             "stations": {"scene": "Island 39", "stations": [{"id": "box-1"}]},
@@ -125,6 +125,26 @@ class ServerWorldSnapshotTests(unittest.TestCase):
                     "revision": expected_revision,
                     "payload": expected_payload,
                 })
+
+    def test_invalid_or_wrong_scene_payloads_are_rejected_before_database_access(self):
+        invalid = (
+            ("buildings", 0, {}),
+            ("buildings", 0, {"version": 3, "pieces": []}),
+            ("resources", 0, {"scene": "SampleScene", "nodes": []}),
+            ("resources", 0, {"scene": "Island 39", "nodes": [None]}),
+            ("resources", 0, {"scene": "Island 39", "nodes": [], "invalid": float("nan")}),
+            ("drops", 0, {"scene": "Island 39", "drops": {}}),
+            ("stations", 0, {"stations": [{}] * 501}),
+        )
+        for kind, revision, payload in invalid:
+            with self.subTest(kind=kind, payload=payload), self.assertRaises(InvalidWorldSnapshotPayload):
+                save_server_world(lambda: self.fail("invalid snapshot opened a database connection"),
+                                  lambda value: value, "Island 39", kind, revision, payload)
+
+    def test_payload_limit_matches_maximum_network_snapshot(self):
+        too_large = {"scene": "Island 39", "nodes": [{"id": "x" * 120_001}]}
+        with self.assertRaises(InvalidWorldSnapshotPayload):
+            self.save("resources", 0, too_large)
 
     def test_scope_and_missing_snapshot_fail_closed(self):
         for world, kind in (("test-island", "buildings"), ("Island 39", "player")):

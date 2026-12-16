@@ -15,7 +15,7 @@ from admission import (GAME_TICKET_TTL_SECONDS, GAME_WORLD_ID, create_ticket,
 from game_admission import issue_game_ticket as store_game_ticket
 from game_admission import consume_game_ticket as take_game_ticket
 from https_proxy import TrustedHttpsProxyMiddleware
-from world_snapshots import (InvalidWorldSnapshotScope, WorldSnapshotConflict,
+from world_snapshots import (InvalidWorldSnapshotPayload, InvalidWorldSnapshotScope, WorldSnapshotConflict,
                              WorldSnapshotNotFound, load_server_world as read_server_world,
                              save_server_world as write_server_world)
 from game_server_status import (InvalidGameServerStatusScope,
@@ -239,6 +239,8 @@ def save_server_world(world_id: str, kind: SharedWorldKind, body: Snapshot,
         return write_server_world(connect, Jsonb, world_id, kind, body.revision, body.payload)
     except InvalidWorldSnapshotScope:
         raise HTTPException(404, "World not found")
+    except InvalidWorldSnapshotPayload:
+        raise HTTPException(422, "Invalid world snapshot")
     except WorldSnapshotConflict:
         raise HTTPException(409, "Revision conflict")
 

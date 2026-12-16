@@ -1,5 +1,10 @@
 """Database operations for the server-owned Island 39 world snapshots."""
+import json
+
 from admission import GAME_WORLD_ID, SERVER_WORLD_OWNER, is_shared_world_scope
+
+MAX_WORLD_SNAPSHOT_BYTES = 120_000
+MAX_SHARED_STATIONS = 500
 
 
 class WorldSnapshotError(Exception):
@@ -16,6 +21,45 @@ class WorldSnapshotConflict(WorldSnapshotError):
 
 class InvalidWorldSnapshotScope(WorldSnapshotError):
     pass
+
+
+class InvalidWorldSnapshotPayload(WorldSnapshotError):
+    pass
+
+
+def validate_server_world_payload(world_id, kind, payload):
+    """Reject wrong-world or structurally incomplete snapshots before a CAS write."""
+    if not is_shared_world_scope(world_id, kind):
+        raise InvalidWorldSnapshotScope()
+    if not isinstance(payload, dict):
+        raise InvalidWorldSnapshotPayload()
+
+    collection_name = {
+        "buildings": "pieces",
+        "resources": "nodes",
+        "drops": "drops",
+        "stations": "stations",
+    }[kind]
+    records = payload.get(collection_name)
+    if not isinstance(records, list) or any(not isinstance(record, dict) for record in records):
+        raise InvalidWorldSnapshotPayload()
+
+    # These serializers include a scene identifier. Buildings and stations do
+    # not, so their scope is enforced by the endpoint's fixed world ID instead.
+    if kind in ("resources", "drops") and payload.get("scene") != GAME_WORLD_ID:
+        raise InvalidWorldSnapshotPayload()
+    if kind == "buildings" and payload.get("version") not in (1, 2):
+        raise InvalidWorldSnapshotPayload()
+    if kind == "stations" and len(records) > MAX_SHARED_STATIONS:
+        raise InvalidWorldSnapshotPayload()
+
+    try:
+        encoded = json.dumps(payload, ensure_ascii=False, allow_nan=False,
+                             separators=(",", ":")).encode("utf-8")
+    except (TypeError, ValueError, UnicodeEncodeError) as exc:
+        raise InvalidWorldSnapshotPayload() from exc
+    if len(encoded) > MAX_WORLD_SNAPSHOT_BYTES:
+        raise InvalidWorldSnapshotPayload()
 
 
 def load_server_world(connect, world_id, kind):
@@ -35,8 +79,7 @@ def load_server_world(connect, world_id, kind):
 
 def save_server_world(connect, jsonb, world_id, kind, revision, payload):
     """Create once at revision zero or update only the caller's current revision."""
-    if not is_shared_world_scope(world_id, kind):
-        raise InvalidWorldSnapshotScope()
+    validate_server_world_payload(world_id, kind, payload)
 
     with connect() as db:
         if revision == 0:
