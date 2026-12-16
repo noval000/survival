@@ -34,6 +34,23 @@ EXPECTED = {
     "Tools/stone_pickaxe.glb": 4000,
 }
 
+# Groups whose filenames encode the actual runtime LOD order. Tools are single
+# meshes, while resources, station assets and pine models must get cheaper at
+# each successive level.
+LOD_GROUPS = {
+    "stone rock": ["Resources/stone_rock_lod0.glb", "Resources/stone_rock_lod1.glb", "Resources/stone_rock_lod2.glb"],
+    "research table": ["Stations/research_table_lod0.glb", "Stations/research_table_lod1.glb", "Stations/research_table_lod2.glb"],
+    "weapon forge": ["Stations/weapon_forge_lod0.glb", "Stations/weapon_forge_lod1.glb", "Stations/weapon_forge_lod2.glb"],
+    "pine": ["Vegetation/Pine/pine_mobile_lod0.glb", "Vegetation/Pine/pine_mobile_lod1.glb", "Vegetation/Pine/pine_mobile_lod2.glb"],
+}
+
+REQUIRED_META = [
+    *(f"Assets/_Game/Models/{relative}" for relative in EXPECTED),
+    "Assets/_Game/Resources/IslandGrass.shader",
+    "Assets/_Game/Resources/IslandOcean.shader",
+    "Assets/_Game/Resources/IslandSky.shader",
+]
+
 
 def fail(path: Path, message: str) -> None:
     raise ValueError(f"{path.relative_to(ROOT)}: {message}")
@@ -146,6 +163,8 @@ def triangle_count(path: Path, document: dict, binary: bytes) -> int:
 
 def main() -> int:
     errors = 0
+    blocked = 0
+    validated: dict[str, int] = {}
     for relative, budget in EXPECTED.items():
         path = MODEL_ROOT / relative
         try:
@@ -153,16 +172,49 @@ def main() -> int:
                 fail(path, "required model is missing")
             document, binary = read_glb(path)
             triangles = triangle_count(path, document, binary)
+            validated[relative] = triangles
             if triangles > budget:
                 fail(path, f"{triangles} triangles exceed mobile budget {budget}")
             print(f"OK {relative}: {triangles}/{budget} triangles, {path.stat().st_size / 1048576:.2f} MiB")
         except (OSError, ValueError, KeyError, TypeError, IndexError, struct.error) as error:
             errors += 1
             print(f"ERROR {error}", file=sys.stderr)
+    for label, levels in LOD_GROUPS.items():
+        counts = [validated.get(level) for level in levels]
+        if all(count is not None for count in counts):
+            if not all(counts[index] > counts[index + 1] for index in range(len(counts) - 1)):
+                errors += 1
+                print(f"ERROR {label}: triangle counts must strictly decrease from LOD0 to LOD2 ({counts})", file=sys.stderr)
+            else:
+                print(f"OK {label} LOD order: {counts}")
+
+    seen_guids: dict[str, str] = {}
+    for asset in REQUIRED_META:
+        asset_path = ROOT / "IslandSurvival" / asset
+        meta_path = Path(str(asset_path) + ".meta")
+        if not meta_path.is_file():
+            blocked += 1
+            print(f"BLOCKED Unity import metadata missing: {meta_path.relative_to(ROOT)}", file=sys.stderr)
+            continue
+        try:
+            lines = meta_path.read_text(encoding="utf-8").splitlines()
+            guids = [line[6:].strip().lower() for line in lines if line.startswith("guid: ")]
+            if len(guids) != 1 or len(guids[0]) != 32 or any(ch not in "0123456789abcdef" for ch in guids[0]):
+                raise ValueError("expected exactly one 32-character hexadecimal GUID")
+            guid = guids[0]
+            if guid in seen_guids:
+                raise ValueError(f"GUID duplicates {seen_guids[guid]}")
+            seen_guids[guid] = str(meta_path.relative_to(ROOT))
+            print(f"OK Unity metadata: {meta_path.relative_to(ROOT)}")
+        except (OSError, ValueError) as error:
+            errors += 1
+            print(f"ERROR {meta_path.relative_to(ROOT)}: {error}", file=sys.stderr)
     if errors:
         print(f"Model validation failed: {errors} error(s)", file=sys.stderr)
         return 1
-    print(f"Validated {len(EXPECTED)} game GLB assets; Unity import still requires the editor.")
+    print(f"Validated {len(EXPECTED)} game GLB assets and LOD ordering; Unity import still requires the editor.")
+    if blocked:
+        print(f"Unity import acceptance blocked: {blocked} required .meta file(s) are absent; generate them through Unity Editor.")
     return 0
 
 
