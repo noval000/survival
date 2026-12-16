@@ -11,6 +11,7 @@ namespace IslandSurvival.UI
 {
     public sealed class MainMenu : MonoBehaviour
     {
+        private const string DefaultApiBaseUrl = "https://island39.local:8010";
         public Sprite background, logo;
         public string islandScene;
         private RectTransform safe;
@@ -227,7 +228,7 @@ namespace IslandSurvival.UI
         {
             auth=Panel(safe,"Account",new Vector2(.20f,.06f),new Vector2(.80f,.94f),ink).gameObject;
             Label(Panel(auth.transform,"Title",new Vector2(.05f,.85f),new Vector2(.95f,.99f),Color.clear).transform,"ПРОФИЛЬ",48);
-            address=Field("Адрес сервера",.71f);address.text=PlayerPrefs.GetString("server.url","http://192.168.0.121:8010");
+            address=Field("Адрес API (HTTPS)",.71f);address.text=PlayerPrefs.GetString("server.url",DefaultApiBaseUrl);
             username=Field("Логин",.58f);password=Field("Пароль",.45f,true);
             AuthButton("Войти",.08f,.30f,.40f,()=>StartCoroutine(Authenticate(false)));
             AuthButton("Регистрация",.52f,.30f,.40f,()=>StartCoroutine(Authenticate(true)));
@@ -719,7 +720,9 @@ namespace IslandSurvival.UI
                     throw new System.InvalidOperationException("Запрос API не должен следовать перенаправлениям");
             }
 
-            if(!TryNormalizeSecureApiBase("https://api.example.test:8443/persistence/",out var accepted,out _) ||
+            if(!TryNormalizeSecureApiBase(DefaultApiBaseUrl,out var defaultApi,out _) ||
+               defaultApi!=DefaultApiBaseUrl ||
+               !TryNormalizeSecureApiBase("https://api.example.test:8443/persistence/",out var accepted,out _) ||
                accepted!="https://api.example.test:8443/persistence" ||
                TryNormalizeSecureApiBase("http://api.example.test",out _,out _) ||
                TryNormalizeSecureApiBase("https://user:pass@api.example.test",out _,out _) ||
