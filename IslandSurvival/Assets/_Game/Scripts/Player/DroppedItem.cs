@@ -100,7 +100,7 @@ namespace IslandSurvival.Player
             obj.transform.SetPositionAndRotation(position, Quaternion.identity);
             obj.transform.localScale = Vector3.one * .25f;
             var body = obj.GetComponent<Rigidbody>();
-            body.velocity = Vector3.zero;
+            body.linearVelocity = Vector3.zero;
             body.angularVelocity = Vector3.zero;
             body.Sleep();
             var item = obj.GetComponent<DroppedItem>();

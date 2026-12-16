@@ -149,7 +149,7 @@ namespace IslandSurvival.Player
             var temporary = GameObject.CreatePrimitive(type);
             var filter = temporary.GetComponent<MeshFilter>();
             var mesh = filter ? filter.sharedMesh : null;
-            Object.Destroy(temporary);
+            UnityEngine.Object.Destroy(temporary);
             return mesh;
         }
 
@@ -307,7 +307,7 @@ namespace IslandSurvival.Player
                         throw new InvalidOperationException("Истощённый источник повторно перестраивает batch-буферы");
                 }
             }
-            finally { Object.DestroyImmediate(root); }
+            finally { UnityEngine.Object.DestroyImmediate(root); }
         }
 
         internal static int FallbackVisualCountForCheck(int requested) => AddWithinLimit(0, requested, MaxFallbackVisualObjects);

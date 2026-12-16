@@ -1274,7 +1274,7 @@ namespace IslandSurvival.Player
                 if (!changed.Add(key)) return;
                 if (piece.kind == 3 && demolishedDoorKeys.Contains(key))
                 {
-                    SendWorld("sandbox.world", sender, builder.NetworkBuildings());
+                    // Rejected: caller must handle resynchronization.
                     return;
                 }
                 if (state.TryGetValue(key, out var current))

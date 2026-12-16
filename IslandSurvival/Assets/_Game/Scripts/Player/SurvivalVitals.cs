@@ -153,7 +153,7 @@ namespace IslandSurvival.Player
             bool oldExhausted=exhausted,ready=inventory.SaveReady;
             try
             {
-                inventory.saveReady=true;
+                inventory.EditorSaveReady=true;
                 Restore(100,50,50,20);
                 inventory.vitalsTickSaveOverride=()=>false;
                 if(TrySpendMeleeStamina()||Stamina!=20)throw new System.InvalidOperationException("Отказ записи применил расход выносливости удара");
@@ -167,7 +167,7 @@ namespace IslandSurvival.Player
             finally
             {
                 inventory.vitalsTickSaveOverride=null;
-                Restore(oldHealth,50,50,oldStamina);exhausted=oldExhausted;inventory.saveReady=ready;
+                Restore(oldHealth,50,50,oldStamina);exhausted=oldExhausted;inventory.EditorSaveReady=ready;
             }
         }
         internal void CheckTick(float deltaTime)
@@ -182,7 +182,7 @@ namespace IslandSurvival.Player
             bool ready=inventory.SaveReady;
             try
             {
-                inventory.saveReady=true;
+                inventory.EditorSaveReady=true;
                 Restore(70,50,40,100);RestoreBleeding(1);
                 inventory.vitalsTickSaveOverride=()=>false;
                 Damage(10,true);
@@ -194,7 +194,7 @@ namespace IslandSurvival.Player
             finally
             {
                 inventory.vitalsTickSaveOverride=null;Restore(oldHealth,50,40,100);RestoreBleeding(oldBleeding);
-                inventory.saveReady=ready;
+                inventory.EditorSaveReady=ready;
             }
         }
         internal static void CheckClimateExposure()
