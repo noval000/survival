@@ -144,9 +144,9 @@ namespace IslandSurvival.UI
                     return;
                 }
                 host=configuredAddress;
-                if(!System.Net.IPAddress.TryParse(host,out var ip)||ip.AddressFamily!=System.Net.Sockets.AddressFamily.InterNetwork)
+                if(!TryNormalizeLaunchHost(host, requireSession, out host, out string hostError))
                 {
-                    if(homeStatus)homeStatus.text="Адрес игрового сервера настроен неверно";
+                    if(homeStatus)homeStatus.text=hostError;
                     return;
                 }
             }
@@ -566,6 +566,25 @@ namespace IslandSurvival.UI
             return true;
         }
 
+        internal static bool TryNormalizeLaunchHost(string value, bool requireSession, out string normalized, out string error)
+        {
+            normalized = null;
+            error = null;
+            if (requireSession)
+                return TryNormalizeGameHost(value, out normalized, out error);
+
+            string host = value?.Trim();
+            if (System.Net.IPAddress.TryParse(host, out var address) &&
+                address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork)
+            {
+                normalized = address.ToString();
+                return true;
+            }
+
+            error = "Для подключения в LAN введите корректный IPv4-адрес сервера.";
+            return false;
+        }
+
 #if UNITY_EDITOR
         internal static void CheckSecureApiUrlParsing()
         {
@@ -583,6 +602,11 @@ namespace IslandSurvival.UI
         {
             if (!TryNormalizeGameHost(IslandSurvival.Player.NetworkTransportSecurity.ServerCommonName, out string host, out _) ||
                 host != "island39.local" ||
+                !TryNormalizeLaunchHost("island39.local", true, out string authenticatedHost, out _) ||
+                authenticatedHost != "island39.local" ||
+                TryNormalizeLaunchHost("island39.local", false, out _, out _) ||
+                !TryNormalizeLaunchHost(" 192.168.0.121 ", false, out string lanHost, out _) ||
+                lanHost != "192.168.0.121" ||
                 !TryNormalizeGameHost(" 192.168.0.121 ", out string ipv4, out _) || ipv4 != "192.168.0.121" ||
                 TryNormalizeGameHost("https://island39.local", out _, out _) ||
                 TryNormalizeGameHost("island39.local:7777", out _, out _) ||
