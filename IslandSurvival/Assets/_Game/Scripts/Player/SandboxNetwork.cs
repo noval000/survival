@@ -58,6 +58,10 @@ namespace IslandSurvival.Player
         private float next;
         private readonly Dictionary<ulong,GameObject> peers=new();
         private bool registered;
+        // Set only after the private API consumes a one-time ticket. Clients never
+        // provide the account ID used by server-side gameplay code.
+        private readonly Dictionary<ulong, string> authenticatedPlayers = new();
+        private readonly Dictionary<string, ulong> authenticatedPlayerOwners = new(System.StringComparer.OrdinalIgnoreCase);
         private float retryConnectionAt;
         private const float ClientStartupTimeout = 45f;
         private const float HostStartupTimeout = 45f;
@@ -129,7 +133,7 @@ namespace IslandSurvival.Player
         }
         private void ReceiveInitialSync(ulong sender,FastBufferReader reader)
         {
-            if(!net.IsServer||sender==net.LocalClientId||!net.ConnectedClients.ContainsKey(sender))return;
+            if(!IsWorldChangeSender(sender))return;
             if (TryAcceptInitialSync(sender, reader, Time.unscaledTimeAsDouble, out byte missing))
                 SendInitialState(sender, missing);
         }
@@ -244,6 +248,12 @@ namespace IslandSurvival.Player
         }
         private void RemovePeer(ulong id)
         {
+            if (authenticatedPlayers.TryGetValue(id, out string playerId))
+            {
+                authenticatedPlayers.Remove(id);
+                if (authenticatedPlayerOwners.TryGetValue(playerId, out ulong owner) && owner == id)
+                    authenticatedPlayerOwners.Remove(playerId);
+            }
             if(peers.TryGetValue(id,out var avatar)&&avatar)Destroy(avatar);
             pendingPoses.Remove(id);
             poseBudgets.Remove(id);
@@ -1085,7 +1095,52 @@ namespace IslandSurvival.Player
             !net.IsServer && net.IsConnectedClient && sender == NetworkManager.ServerClientId;
 
         private bool IsWorldChangeSender(ulong sender) =>
-            net.IsServer && sender != net.LocalClientId && net.ConnectedClients.ContainsKey(sender);
+            net.IsServer && sender != net.LocalClientId && net.ConnectedClients.ContainsKey(sender) &&
+            (!RequiresTicketAdmission || authenticatedPlayers.ContainsKey(sender));
+
+        private static bool RequiresTicketAdmission =>
+            string.Equals(System.Environment.GetEnvironmentVariable(AdmissionTicketServerEnvironmentVariable), "1", System.StringComparison.Ordinal);
+
+        internal bool TryGetAuthenticatedPlayerId(ulong clientId, out string playerId) =>
+            authenticatedPlayers.TryGetValue(clientId, out playerId);
+
+        private bool TryBindAuthenticatedPlayer(ulong clientId, string playerId)
+        {
+            if (!System.Guid.TryParse(playerId, out var parsed)) return false;
+            string canonicalId = parsed.ToString("D");
+            if (authenticatedPlayerOwners.TryGetValue(canonicalId, out ulong owner) && owner != clientId)
+                return false;
+            if (authenticatedPlayers.TryGetValue(clientId, out string previous) &&
+                !string.Equals(previous, canonicalId, System.StringComparison.OrdinalIgnoreCase))
+                return false;
+            authenticatedPlayers[clientId] = canonicalId;
+            authenticatedPlayerOwners[canonicalId] = clientId;
+            return true;
+        }
+
+#if UNITY_EDITOR
+        internal static void CheckAuthenticatedPlayerBinding()
+        {
+            var root = new GameObject("Проверка привязки игрового аккаунта");
+            var network = root.AddComponent<SandboxNetwork>();
+            try
+            {
+                string first = System.Guid.NewGuid().ToString("D");
+                string second = System.Guid.NewGuid().ToString("D");
+                if (!network.TryBindAuthenticatedPlayer(10, first) ||
+                    !network.TryGetAuthenticatedPlayerId(10, out string bound) || bound != first ||
+                    network.TryBindAuthenticatedPlayer(11, first) ||
+                    network.TryBindAuthenticatedPlayer(10, second) ||
+                    network.TryBindAuthenticatedPlayer(10, "not-an-account-id"))
+                    throw new System.InvalidOperationException("Проверка уникальной server-side привязки аккаунта");
+                network.RemovePeer(10);
+                if (network.TryGetAuthenticatedPlayerId(10, out _) ||
+                    !network.TryBindAuthenticatedPlayer(11, first))
+                    throw new System.InvalidOperationException("Отключение должно освобождать привязку аккаунта");
+            }
+            finally { DestroyImmediate(root); }
+        }
+#endif
 
         private static bool TryReadWorldMessage(FastBufferReader reader, out string json)
         {
@@ -1387,6 +1442,13 @@ namespace IslandSurvival.Player
         }
         private void ClientJoined(ulong id)
         {
+            if (net.IsServer && id != net.LocalClientId && RequiresTicketAdmission &&
+                !authenticatedPlayers.ContainsKey(id))
+            {
+                Debug.LogError("Island 39: отклонено подключение без привязанной учётной записи.");
+                net.DisconnectClient(id);
+                return;
+            }
             if(!net.IsServer && id==net.LocalClientId)
             {
                 RequestedAdmissionTicket = null;
@@ -3345,10 +3407,10 @@ namespace IslandSurvival.Player
                 FinishGameApproval(response, false, "Допуск к острову недействителен или истёк.");
                 return;
             }
-            StartCoroutine(ConsumeGameTicket(ticket, response));
+            StartCoroutine(ConsumeGameTicket(request.ClientNetworkId, ticket, response));
         }
 
-        private System.Collections.IEnumerator ConsumeGameTicket(string ticket,
+        private System.Collections.IEnumerator ConsumeGameTicket(ulong clientId, string ticket,
             NetworkManager.ConnectionApprovalResponse response)
         {
             var body = new TicketConsumeRequest { ticket = ticket };
@@ -3374,6 +3436,8 @@ namespace IslandSurvival.Player
                 }
                 bool approved = request.result == UnityWebRequest.Result.Success && result != null &&
                     System.Guid.TryParse(result.player_id, out _) && result.world_id == "Island 39";
+                if (approved && !TryBindAuthenticatedPlayer(clientId, result.player_id))
+                    approved = false;
                 if (!approved && request.result == UnityWebRequest.Result.ConnectionError)
                     Debug.LogWarning("API проверки игрового допуска недоступен: " + request.error);
                 FinishGameApproval(response, approved, approved ? null :
@@ -3487,7 +3551,8 @@ namespace IslandSurvival.Player
             // Charge malformed packets too. Clients receive all peers through one server.
             id = default;
             pose = default;
-            if (host && (sender == localId || !SpendToken(poseBudgets, sender, now, PoseBurst, PosesPerSecond))) return false;
+            if (host && (sender == localId || !IsWorldChangeSender(sender) ||
+                !SpendToken(poseBudgets, sender, now, PoseBurst, PosesPerSecond))) return false;
             if (!TryReadPose(reader, out id, out pose)) return false;
             if (host) id = sender;
             if (id == localId || (!host && departedPeers.Contains(id))) return false;

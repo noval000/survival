@@ -149,6 +149,19 @@
 
 # Журнал разработки Island Survival
 
+## 2026-12-16 — Server-side привязка игрового аккаунта к NGO client ID (P0.1/P0.2)
+
+- [x] Прочитаны `AGENTS.md`, `ROADMAP.md`, журнал и проверена история Git; активна `feature/unity-migration`, исходная рабочая копия была чистой.
+- [x] Прослежены `/v2/game-ticket` → одноразовое `/internal/v2/game-ticket/consume` → NGO approval. API возвращает `player_id`, но Unity раньше лишь валидировала GUID и теряла соответствие с `ClientNetworkId`.
+- [x] После успешного погашения билета сервер теперь связывает NGO client ID с каноническим account GUID; клиент не задаёт это значение. Один аккаунт не может иметь два одновременных client ID. Привязка удаляется при отключении, а в режиме `ISLAND39_REQUIRE_GAME_TICKET=1` обработчики gameplay-изменений принимают только идентифицированные соединения. Добавлен server-side accessor для будущей загрузки персонального профиля.
+- [x] Добавлена Editor-проверка валидной привязки, запрета дубликата аккаунта, отказа невалидного GUID и освобождения идентификатора после отключения; она включена в `Island Survival > Check UTP Certificate Configuration`.
+- [x] `python3 -m unittest discover -s tests -v`: 95 passed, 1 skipped (`test_game_admission_api`, отсутствуют зависимости Persistence API). `py_compile` для API/тестов/audit, `bash -n tools/mac-island39-server/*.sh` и `git diff --check` прошли. Python suite не исполняет C# Editor-проверку.
+- [ ] `Unity`, `UnityEditor`, `dotnet`, `csc`, `mcs` отсутствуют; в checkout есть только `SampleScene.unity`. C# compilation, Editor-проверка, NGO/API handshake, Dedicated Player, PostgreSQL/TLS, launchd и мобильные устройства не запускались.
+
+Ограничения и проблемы. Привязка решает только серверную идентификацию соединения. Ещё не реализованы Dedicated `StartServer`, отдельный account-owned player/inventory lifecycle, server-owned станции и четыре CAS snapshot load/save, heartbeat и безопасная миграция. Сцену и legacy saves Mac не читали и не меняли. `.priority-task-done`, commit и push не создавались.
+
+Следующее точное действие на Mac: открыть исходный Unity `6000.3.29f1`, включить прежнюю `Island 39` в Build Settings, выполнить `Island Survival > Validate Mac Dedicated Server Scene` и `Island Survival > Check UTP Certificate Configuration`; передать Console report и hierarchy/component audit `SandboxNetwork`/`NetworkManager`/player prefab/Camera/Canvas. Затем остановить игру и запустить read-only `python3 ./audit-legacy-saves.py "$HOME/Library/Application Support/DefaultCompany/IslandSurvival"` из `tools/mac-island39-server`; передать только schema/status/revision/count/backup metadata трёх snapshots и legacy-профиля станций, подтвердить отдельный проверенный backup и наличие публичного API CA. Оригиналы и `.bak` не менять. По этим входным данным продолжить только P0.1.
+
 ## 2026-12-16 — Повторная проверка прямого P0 и admission-контракта
 
 - [x] Прочитаны `AGENTS.md`, `ROADMAP.md`, `DEVELOPMENT_LOG.md`; подтверждены ветка `feature/unity-migration`, HEAD `a67cc83` и чистое исходное дерево. Сверена история последних коммитов.
