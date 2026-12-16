@@ -5,6 +5,7 @@ import json
 import struct
 import tempfile
 import unittest
+import zlib
 from pathlib import Path
 
 from tools.validate_game_models import (
@@ -54,6 +55,17 @@ def triangle_document(**primitive_changes: object) -> dict:
         ],
         "meshes": [{"primitives": [primitive]}],
     }
+
+
+def png_chunk(chunk_type: bytes, payload: bytes) -> bytes:
+    body = chunk_type + payload
+    return struct.pack(">I", len(payload)) + body + struct.pack(">I", zlib.crc32(body) & 0xFFFFFFFF)
+
+
+def valid_png() -> bytes:
+    header = struct.pack(">IIBBBBB", 1, 1, 8, 6, 0, 0, 0)
+    pixels = zlib.compress(b"\x00\x00\x00\x00\x00")
+    return b"\x89PNG\r\n\x1a\n" + png_chunk(b"IHDR", header) + png_chunk(b"IDAT", pixels) + png_chunk(b"IEND", b"")
 
 
 class GameModelValidationTests(unittest.TestCase):
@@ -136,11 +148,36 @@ class GameModelValidationTests(unittest.TestCase):
     def test_accepts_embedded_png_signature(self) -> None:
         document = {
             "images": [{"mimeType": "image/png", "bufferView": 0}],
-            "bufferViews": [{"byteLength": 24}],
+            "bufferViews": [{"byteLength": len(valid_png())}],
         }
-        png_header = b"\x89PNG\r\n\x1a\n" + b"\x00\x00\x00\x0dIHDR" + b"\x00" * 8
 
-        validate_embedded_image_signatures(self.path, document, png_header)
+        validate_embedded_image_signatures(self.path, document, valid_png())
+
+    def test_rejects_png_chunk_crc_mismatch(self) -> None:
+        payload = bytearray(valid_png())
+        payload[29] ^= 0x01
+        document = {"images": [{"mimeType": "image/png", "bufferView": 0}],
+                    "bufferViews": [{"byteLength": len(payload)}]}
+
+        with self.assertRaisesRegex(ValueError, "IHDR has an invalid CRC"):
+            validate_embedded_image_signatures(self.path, document, bytes(payload))
+
+    def test_rejects_truncated_png_chunk(self) -> None:
+        payload = valid_png()[:-5]
+        document = {"images": [{"mimeType": "image/png", "bufferView": 0}],
+                    "bufferViews": [{"byteLength": len(payload)}]}
+
+        with self.assertRaisesRegex(ValueError, "chunk .* exceeds image data|truncated chunk"):
+            validate_embedded_image_signatures(self.path, document, payload)
+
+    def test_rejects_png_with_zero_dimension(self) -> None:
+        header = struct.pack(">IIBBBBB", 0, 1, 8, 6, 0, 0, 0)
+        payload = b"\x89PNG\r\n\x1a\n" + png_chunk(b"IHDR", header) + png_chunk(b"IDAT", zlib.compress(b"\x00")) + png_chunk(b"IEND", b"")
+        document = {"images": [{"mimeType": "image/png", "bufferView": 0}],
+                    "bufferViews": [{"byteLength": len(payload)}]}
+
+        with self.assertRaisesRegex(ValueError, "invalid dimensions"):
+            validate_embedded_image_signatures(self.path, document, payload)
 
     def test_accepts_embedded_jpeg_signature(self) -> None:
         document = {

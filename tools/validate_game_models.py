@@ -8,6 +8,7 @@ import json
 import math
 import struct
 import sys
+import zlib
 from pathlib import Path
 
 
@@ -312,8 +313,95 @@ def validate_document_references(path: Path, document: dict) -> None:
                 finite_number(owner, "occlusionTexture strength", info["strength"], 0, 1)
 
 
+def validate_png(path: Path, payload: bytes, image_index: int) -> None:
+    """Validate PNG chunk framing, key IHDR fields and per-chunk CRCs."""
+    label = f"image {image_index} PNG"
+    signature = b"\x89PNG\r\n\x1a\n"
+    if not payload.startswith(signature):
+        fail(path, f"{label} has an invalid signature")
+
+    offset = len(signature)
+    seen_ihdr = False
+    seen_plte = False
+    seen_idat = False
+    idat_finished = False
+    seen_iend = False
+    idat_size = 0
+    while offset < len(payload):
+        if offset + 12 > len(payload):
+            fail(path, f"{label} has a truncated chunk")
+        length = struct.unpack_from(">I", payload, offset)[0]
+        chunk_type = payload[offset + 4:offset + 8]
+        end = offset + 12 + length
+        if end > len(payload):
+            fail(path, f"{label} chunk {chunk_type!r} exceeds image data")
+        if any(not (65 <= byte <= 90 or 97 <= byte <= 122) for byte in chunk_type):
+            fail(path, f"{label} has an invalid chunk type")
+        if chunk_type[2] & 0x20:
+            fail(path, f"{label} chunk {chunk_type!r} uses the reserved bit")
+        chunk_data = payload[offset + 8:offset + 8 + length]
+        expected_crc = struct.unpack_from(">I", payload, offset + 8 + length)[0]
+        actual_crc = zlib.crc32(chunk_type)
+        actual_crc = zlib.crc32(chunk_data, actual_crc) & 0xFFFFFFFF
+        if actual_crc != expected_crc:
+            fail(path, f"{label} chunk {chunk_type.decode('ascii')} has an invalid CRC")
+
+        if not seen_ihdr:
+            if chunk_type != b"IHDR" or length != 13:
+                fail(path, f"{label} must begin with a 13-byte IHDR chunk")
+            width, height, bit_depth, color_type, compression, filtering, interlace = struct.unpack(
+                ">IIBBBBB", chunk_data
+            )
+            valid_depths = {
+                0: {1, 2, 4, 8, 16},
+                2: {8, 16},
+                3: {1, 2, 4, 8},
+                4: {8, 16},
+                6: {8, 16},
+            }
+            if width == 0 or height == 0 or width > 0x7FFFFFFF or height > 0x7FFFFFFF:
+                fail(path, f"{label} has invalid dimensions")
+            if bit_depth not in valid_depths.get(color_type, set()):
+                fail(path, f"{label} has an invalid bit depth or color type")
+            if compression != 0 or filtering != 0 or interlace not in {0, 1}:
+                fail(path, f"{label} has unsupported IHDR methods")
+            seen_ihdr = True
+        elif chunk_type == b"IHDR":
+            fail(path, f"{label} contains more than one IHDR chunk")
+
+        if chunk_type == b"PLTE":
+            if seen_plte or seen_idat or length == 0 or length > 768 or length % 3:
+                fail(path, f"{label} has an invalid PLTE chunk")
+            if color_type in {0, 4}:
+                fail(path, f"{label} has PLTE for a grayscale image")
+            seen_plte = True
+        elif chunk_type == b"IDAT":
+            if idat_finished:
+                fail(path, f"{label} has non-contiguous IDAT chunks")
+            seen_idat = True
+            idat_size += length
+        else:
+            if seen_idat:
+                idat_finished = True
+            if chunk_type == b"IEND":
+                if length != 0 or not seen_idat:
+                    fail(path, f"{label} has an invalid IEND chunk")
+                seen_iend = True
+                if end != len(payload):
+                    fail(path, f"{label} has data after IEND")
+                offset = end
+                break
+            if chunk_type[0] & 0x20 == 0 and chunk_type not in {b"IHDR", b"PLTE"}:
+                fail(path, f"{label} contains unknown critical chunk {chunk_type!r}")
+
+        offset = end
+
+    if not seen_ihdr or not seen_idat or idat_size == 0 or not seen_iend:
+        fail(path, f"{label} is missing required IHDR, IDAT or IEND data")
+
+
 def validate_embedded_image_signatures(path: Path, document: dict, binary: bytes) -> None:
-    """Check that embedded image bytes agree with their declared glTF MIME type."""
+    """Check MIME signatures and validate PNG framing before Unity imports it."""
     views = document.get("bufferViews", [])
     for image_index, image in enumerate(document.get("images", [])):
         view_index = image.get("bufferView")
@@ -331,7 +419,10 @@ def validate_embedded_image_signatures(path: Path, document: dict, binary: bytes
         payload = binary[start:start + length]
         mime_type = image.get("mimeType")
         if mime_type == "image/png":
-            matches = len(payload) >= 24 and payload.startswith(b"\x89PNG\r\n\x1a\n") and payload[12:16] == b"IHDR"
+            if not payload.startswith(b"\x89PNG\r\n\x1a\n"):
+                fail(path, f"image {image_index} bytes do not match {mime_type}")
+            validate_png(path, payload, image_index)
+            matches = True
         elif mime_type == "image/jpeg":
             matches = len(payload) >= 4 and payload.startswith(b"\xff\xd8\xff")
         else:
