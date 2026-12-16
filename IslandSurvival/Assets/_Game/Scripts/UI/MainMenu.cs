@@ -434,7 +434,7 @@ namespace IslandSurvival.UI
                 else if(req.responseCode==422)authStatus.text="Сервер отклонил данные. Проверьте логин и пароль.";
                 else if(req.responseCode==409)authStatus.text="Этот логин уже занят";
                 else if(req.responseCode==401)authStatus.text="Неверный логин или пароль";
-                else authStatus.text="Ошибка подключения: "+req.responseCode+" "+req.error;
+                else authStatus.text=AuthenticationError(req);
             }
             authBusy=false;
             if(sessionCreated)
@@ -442,6 +442,26 @@ namespace IslandSurvival.UI
                 auth.SetActive(false);
                 yield return ValidateServerSession();
             }
+        }
+
+        internal static string AuthenticationError(UnityWebRequest request)
+        {
+            if (request == null) return "Не удалось выполнить запрос. Повторите попытку.";
+            if (request.responseCode == 0)
+                return "Не удалось связаться с сервером. Проверьте адрес и подключение к сети.";
+            if (request.responseCode == 400)
+                return "Сервер не принял запрос. Проверьте введённые данные.";
+            if (request.responseCode == 401)
+                return "Сессия недействительна. Войдите снова.";
+            if (request.responseCode == 409)
+                return "Этот логин уже занят.";
+            if (request.responseCode == 422)
+                return "Сервер отклонил данные. Проверьте логин и пароль.";
+            if (request.responseCode == 426)
+                return "Для безопасного подключения серверу требуется HTTPS.";
+            if (request.responseCode >= 500)
+                return "Сервис временно недоступен. Попробуйте позже.";
+            return "Сервер отклонил запрос (код " + request.responseCode + ").";
         }
         internal static float CanvasMatch(int width, int height) => width > 0 && height > 0 && width < height ? 0f : 1f;
 

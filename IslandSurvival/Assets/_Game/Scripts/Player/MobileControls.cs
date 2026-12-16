@@ -13,7 +13,7 @@ namespace IslandSurvival.Player
         private PlayerInventory inventory;
         private bool rightHanded => PlayerPrefs.GetInt("game.mobileRightHanded", 0) != 0;
         private float layoutScale => GetLayoutScale(PlayerPrefs.GetFloat("game.mobileControlScale", 1f));
-        private Rect GatherRect => SafeRect(rightHanded ? .14f : .86f, .39f);
+        private Rect GatherRect => SafeRect(rightHanded ? .14f : .86f, .43f);
         private int moveId = -1, lookId = -1, sprintId = -1, attackId = -1;
         private Vector2 origin, movement;
         private bool active;
@@ -55,8 +55,8 @@ namespace IslandSurvival.Player
                 throw new System.InvalidOperationException("Проверка адаптации интерфейса к safe area");
         }
         private Vector2 Home => SafePoint(rightHanded ? .85f : .15f, .22f);
-        private Rect JumpRect => SafeRect(rightHanded ? .14f : .86f, .22f);
-        private Rect SprintRect => SafeRect(rightHanded ? .26f : .74f, .12f);
+        private Rect JumpRect => SafeRect(rightHanded ? .14f : .86f, .24f);
+        private Rect SprintRect => SafeRect(rightHanded ? .26f : .74f, .05f);
 
         internal static float GetLayoutScale(float scale) =>
             float.IsNaN(scale) || float.IsInfinity(scale) ? 1f : Mathf.Clamp(scale, .75f, 1.4f);
@@ -183,6 +183,35 @@ namespace IslandSurvival.Player
                 IsMovementTouch(new Vector2(1100f, 400f), insetArea, true) ||
                 IsMovementTouch(new Vector2(500f, 400f), new Rect(0f, 0f, 0f, 0f), false))
                 throw new System.InvalidOperationException("Проверка раскладки сенсорного управления");
+
+            foreach (var safeArea in new[]
+            {
+                new Rect(0f, 0f, 640f, 900f),
+                new Rect(80f, 40f, 1080f, 2250f),
+                new Rect(40f, 20f, 2300f, 1060f),
+                new Rect(0f, 0f, 854f, 480f)
+            })
+            {
+                foreach (bool right in new[] { false, true })
+                {
+                    float radius = Mathf.Min(Mathf.Min(safeArea.width, safeArea.height) * .115f,
+                        Mathf.Min(safeArea.width * .14f, safeArea.height * .18f)) * GetLayoutScale(1.4f);
+                    Rect jump = SafeAreaPointRect(safeArea, 2400f, 2400f, right ? .14f : .86f,
+                        .24f, radius);
+                    Rect sprint = SafeAreaPointRect(safeArea, 2400f, 2400f, right ? .26f : .74f,
+                        .05f, radius);
+                    Rect gather = SafeAreaPointRect(safeArea, 2400f, 2400f, right ? .14f : .86f,
+                        .43f, radius);
+                    if (jump.Overlaps(sprint) || jump.Overlaps(gather) || sprint.Overlaps(gather) ||
+                        jump.xMin < safeArea.xMin || jump.yMin < safeArea.yMin ||
+                        jump.xMax > safeArea.xMax || jump.yMax > safeArea.yMax ||
+                        sprint.xMin < safeArea.xMin || sprint.yMin < safeArea.yMin ||
+                        sprint.xMax > safeArea.xMax || sprint.yMax > safeArea.yMax ||
+                        gather.xMin < safeArea.xMin || gather.yMin < safeArea.yMin ||
+                        gather.xMax > safeArea.xMax || gather.yMax > safeArea.yMax)
+                        throw new System.InvalidOperationException("Мобильные кнопки действия перекрываются или выходят за Safe Area");
+                }
+            }
         }
 
         private void Update()
