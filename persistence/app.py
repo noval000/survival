@@ -10,10 +10,12 @@ import psycopg
 from psycopg.types.json import Jsonb
 from fastapi import FastAPI, Header, HTTPException, Depends, Response, Request
 from pydantic import BaseModel, Field
-from admission import (GAME_TICKET_TTL_SECONDS, GAME_WORLD_ID, SERVER_WORLD_OWNER,
-                       create_ticket, hash_ticket, is_server_key_valid,
-                       is_shared_world_scope)
+from admission import (GAME_TICKET_TTL_SECONDS, GAME_WORLD_ID, create_ticket,
+                       hash_ticket, is_server_key_valid)
 from https_proxy import TrustedHttpsProxyMiddleware
+from world_snapshots import (InvalidWorldSnapshotScope, WorldSnapshotConflict,
+                             WorldSnapshotNotFound, load_server_world as read_server_world,
+                             save_server_world as write_server_world)
 
 def connect():
     return psycopg.connect(os.environ["DATABASE_URL"])
@@ -73,7 +75,6 @@ def authorize(x_dev_token: Annotated[str, Header()] = ""):
 
 Kind = Literal["player", "buildings", "stations", "resources", "drops"]
 SharedWorldKind = Literal["buildings", "stations", "resources", "drops"]
-SERVER_WORLD_ID = GAME_WORLD_ID
 
 class Snapshot(BaseModel):
     revision: int = Field(ge=0)
@@ -229,41 +230,22 @@ def consume_game_ticket(request: Request, body: TicketConsume,
 def load_server_world(world_id: str, kind: SharedWorldKind,
                       _server=Depends(authorize_game_server)):
     """Load one shared Island 39 snapshot, isolated from per-player profiles."""
-    if not is_shared_world_scope(world_id, kind):
-        raise HTTPException(404, "World not found")
-    with connect() as db:
-        row = db.execute(
-            "SELECT revision, payload FROM game_snapshots WHERE world_id=%s AND owner_id=%s AND kind=%s",
-            (SERVER_WORLD_ID, SERVER_WORLD_OWNER, kind),
-        ).fetchone()
-    if row is None:
+    try:
+        return read_server_world(connect, world_id, kind)
+    except (InvalidWorldSnapshotScope, WorldSnapshotNotFound):
         raise HTTPException(404, "World snapshot not found")
-    return {"revision": row[0], "payload": row[1]}
 
 
 @app.put("/internal/v2/world/{world_id}/{kind}")
 def save_server_world(world_id: str, kind: SharedWorldKind, body: Snapshot,
                       _server=Depends(authorize_game_server)):
     """Create or compare-and-swap a shared snapshot without touching player saves."""
-    if not is_shared_world_scope(world_id, kind):
+    try:
+        return write_server_world(connect, Jsonb, world_id, kind, body.revision, body.payload)
+    except InvalidWorldSnapshotScope:
         raise HTTPException(404, "World not found")
-    with connect() as db:
-        if body.revision == 0:
-            row = db.execute(
-                """INSERT INTO game_snapshots(world_id,owner_id,kind,payload)
-                   VALUES (%s,%s,%s,%s) ON CONFLICT DO NOTHING RETURNING revision""",
-                (SERVER_WORLD_ID, SERVER_WORLD_OWNER, kind, Jsonb(body.payload)),
-            ).fetchone()
-        else:
-            row = db.execute(
-                """UPDATE game_snapshots SET payload=%s, revision=revision+1, updated_at=now()
-                   WHERE world_id=%s AND owner_id=%s AND kind=%s AND revision=%s
-                   RETURNING revision""",
-                (Jsonb(body.payload), SERVER_WORLD_ID, SERVER_WORLD_OWNER, kind, body.revision),
-            ).fetchone()
-        if row is None:
-            raise HTTPException(409, "Revision conflict")
-    return {"revision": row[0]}
+    except WorldSnapshotConflict:
+        raise HTTPException(409, "Revision conflict")
 
 @app.get("/v2/session")
 def inspect_session(owner: str = Depends(authenticated)):

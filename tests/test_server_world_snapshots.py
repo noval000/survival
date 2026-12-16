@@ -1,0 +1,117 @@
+"""Contract checks for the private, compare-and-swap Island 39 snapshot API."""
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "persistence"))
+
+from admission import is_server_key_valid
+from world_snapshots import (InvalidWorldSnapshotScope, WorldSnapshotConflict,
+                             WorldSnapshotNotFound, load_server_world,
+                             save_server_world)
+
+
+class SnapshotDatabase:
+    """Small SQL-shaped fake that exercises the API handlers without PostgreSQL."""
+
+    def __init__(self):
+        self.rows = {}
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        return False
+
+    def execute(self, query, parameters):
+        normalized = " ".join(query.split())
+        if normalized.startswith("SELECT revision, payload FROM game_snapshots"):
+            world, owner, kind = parameters
+            row = self.rows.get((world, owner, kind))
+            return _Result(row)
+
+        if normalized.startswith("INSERT INTO game_snapshots"):
+            world, owner, kind, payload = parameters
+            key = (world, owner, kind)
+            if key in self.rows:
+                return _Result(None)
+            self.rows[key] = (1, payload)
+            return _Result((1,))
+
+        if normalized.startswith("UPDATE game_snapshots SET payload="):
+            payload, world, owner, kind, revision = parameters
+            key = (world, owner, kind)
+            current = self.rows.get(key)
+            if current is None or current[0] != revision:
+                return _Result(None)
+            self.rows[key] = (revision + 1, payload)
+            return _Result((revision + 1,))
+
+        raise AssertionError("Unexpected SQL in snapshot endpoint: " + normalized)
+
+
+class _Result:
+    def __init__(self, row):
+        self.row = row
+
+    def fetchone(self):
+        return self.row
+
+
+class ServerWorldSnapshotTests(unittest.TestCase):
+    def setUp(self):
+        self.database = SnapshotDatabase()
+
+    def save(self, kind, revision, payload, world="Island 39"):
+        return save_server_world(lambda: self.database, lambda value: value,
+                                 world, kind, revision, payload)
+
+    def load(self, kind, world="Island 39"):
+        return load_server_world(lambda: self.database, world, kind)
+
+    def test_create_read_and_compare_and_swap_are_revisioned(self):
+        initial = {"scene": "Island 39", "nodes": [{"id": "oak", "remaining": 3}]}
+        created = self.save("resources", 0, initial)
+        self.assertEqual(created, {"revision": 1})
+        self.assertEqual(self.load("resources"), {"revision": 1, "payload": initial})
+
+        changed = {"scene": "Island 39", "nodes": []}
+        self.assertEqual(self.save("resources", 1, changed), {"revision": 2})
+        with self.assertRaises(WorldSnapshotConflict):
+            self.save("resources", 1, initial)
+        self.assertEqual(self.load("resources"), {"revision": 2, "payload": changed})
+
+    def test_initial_create_is_idempotent_and_does_not_replace_existing_world(self):
+        first = {"scene": "Island 39", "pieces": [{"id": "wall-1"}]}
+        second = {"scene": "Island 39", "pieces": []}
+        self.assertEqual(self.save("buildings", 0, first), {"revision": 1})
+        with self.assertRaises(WorldSnapshotConflict):
+            self.save("buildings", 0, second)
+        self.assertEqual(self.load("buildings"), {"revision": 1, "payload": first})
+
+    def test_server_snapshots_are_separate_from_player_saves(self):
+        player_payload = {"scene": "Island 39", "stations": [{"id": "personal"}]}
+        server_payload = {"scene": "Island 39", "stations": [{"id": "shared"}]}
+        self.database.rows[("Island 39", "player-1", "stations")] = (8, player_payload)
+        self.save("stations", 0, server_payload)
+
+        self.assertEqual(self.database.rows[("Island 39", "player-1", "stations")],
+                         (8, player_payload))
+        self.assertEqual(self.load("stations"), {"revision": 1, "payload": server_payload})
+
+    def test_scope_and_missing_snapshot_fail_closed(self):
+        for world, kind in (("test-island", "buildings"), ("Island 39", "player")):
+            with self.subTest(world=world, kind=kind), self.assertRaises(InvalidWorldSnapshotScope):
+                self.save(kind, 0, {"scene": "Island 39"}, world=world)
+
+        with self.assertRaises(WorldSnapshotNotFound):
+            self.load("drops")
+
+    def test_server_secret_primitive_fails_closed(self):
+        self.assertTrue(is_server_key_valid("s" * 40, "s" * 40))
+        self.assertFalse(is_server_key_valid("wrong", "s" * 40))
+        self.assertFalse(is_server_key_valid("short", "short"))
+
+
+if __name__ == "__main__":
+    unittest.main()
