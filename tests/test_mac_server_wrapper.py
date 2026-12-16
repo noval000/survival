@@ -101,6 +101,99 @@ class MacServerWrapperTests(unittest.TestCase):
         self.assertEqual(result.returncode, 64)
         self.assertIn("Usage:", result.stderr)
 
+    def test_launch_agent_start_stop_start_reloads_unloaded_job(self):
+        with tempfile.TemporaryDirectory(prefix="island39-launch-cycle-") as temp_dir:
+            temp = Path(temp_dir)
+            env_file = self.write_config(temp, {})
+            agent_dir = temp / "Library" / "LaunchAgents"
+            agent_dir.mkdir(parents=True)
+            (agent_dir / "com.noval000.islandsurvival.server.plist").write_text("test", encoding="utf-8")
+            bin_dir = temp / "bin"
+            bin_dir.mkdir()
+            state = temp / "loaded"
+            calls = temp / "launchctl.log"
+            launchctl = bin_dir / "launchctl"
+            launchctl.write_text(
+                "#!/bin/bash\n"
+                f"state='{state}'\n"
+                f"calls='{calls}'\n"
+                "command=${1:-}; shift || true\n"
+                "echo \"$command $*\" >> \"$calls\"\n"
+                "case \"$command\" in\n"
+                "  print) [[ -f \"$state\" ]] ;;\n"
+                "  bootstrap) touch \"$state\" ;;\n"
+                "  bootout) rm -f \"$state\" ;;\n"
+                "  kickstart) [[ -f \"$state\" ]] ;;\n"
+                "  *) exit 64 ;;\n"
+                "esac\n",
+                encoding="utf-8",
+            )
+            launchctl.chmod(0o755)
+            env = os.environ.copy()
+            env["HOME"] = str(temp)
+            env["PATH"] = str(bin_dir) + os.pathsep + env["PATH"]
+            env["ISLAND39_SERVER_ENV_FILE"] = str(env_file)
+
+            def invoke(action):
+                return subprocess.run(
+                    ["bash", str(INSTALL_SCRIPT), action], env=env,
+                    text=True, capture_output=True, check=False,
+                )
+
+            first_start = invoke("start")
+            self.assertEqual(first_start.returncode, 0, first_start.stderr)
+            self.assertTrue(state.exists())
+            self.assertEqual(invoke("stop").returncode, 0)
+            self.assertFalse(state.exists())
+            second_start = invoke("start")
+            self.assertEqual(second_start.returncode, 0, second_start.stderr)
+            self.assertTrue(state.exists())
+            operations = [line.split(" ", 1)[0] for line in calls.read_text(encoding="utf-8").splitlines()]
+            self.assertEqual(operations.count("bootstrap"), 2)
+            self.assertEqual(operations.count("kickstart"), 0)
+            self.assertEqual(operations.count("bootout"), 1)
+
+    def test_launch_agent_start_kickstarts_loaded_job(self):
+        with tempfile.TemporaryDirectory(prefix="island39-launch-loaded-") as temp_dir:
+            temp = Path(temp_dir)
+            env_file = self.write_config(temp, {})
+            agent_dir = temp / "Library" / "LaunchAgents"
+            agent_dir.mkdir(parents=True)
+            (agent_dir / "com.noval000.islandsurvival.server.plist").write_text("test", encoding="utf-8")
+            bin_dir = temp / "bin"
+            bin_dir.mkdir()
+            state = temp / "loaded"
+            state.touch()
+            calls = temp / "launchctl.log"
+            launchctl = bin_dir / "launchctl"
+            launchctl.write_text(
+                "#!/bin/bash\n"
+                f"state='{state}'\n"
+                f"calls='{calls}'\n"
+                "command=${1:-}; shift || true\n"
+                "echo \"$command $*\" >> \"$calls\"\n"
+                "case \"$command\" in\n"
+                "  print) [[ -f \"$state\" ]] ;;\n"
+                "  kickstart) [[ -f \"$state\" ]] ;;\n"
+                "  bootstrap) exit 1 ;;\n"
+                "  *) exit 64 ;;\n"
+                "esac\n",
+                encoding="utf-8",
+            )
+            launchctl.chmod(0o755)
+            env = os.environ.copy()
+            env["HOME"] = str(temp)
+            env["PATH"] = str(bin_dir) + os.pathsep + env["PATH"]
+            env["ISLAND39_SERVER_ENV_FILE"] = str(env_file)
+            result = subprocess.run(
+                ["bash", str(INSTALL_SCRIPT), "start"], env=env,
+                text=True, capture_output=True, check=False,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            operations = [line.split(" ", 1)[0] for line in calls.read_text(encoding="utf-8").splitlines()]
+            self.assertIn("kickstart", operations)
+            self.assertNotIn("bootstrap", operations)
+
 
 if __name__ == "__main__":
     unittest.main()

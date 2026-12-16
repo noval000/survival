@@ -55,10 +55,25 @@ PY
     echo "Installed and loaded $label. The Unity dedicated bootstrap must be ready before launch."
     ;;
   start)
-    launchctl kickstart -k "$domain/$label"
+    if [[ ! -f "$plist" ]]; then
+      echo "LaunchAgent is not installed. Run '$0 install' first." >&2
+      exit 78
+    fi
+    if [[ ! -f "$config_file" ]]; then
+      echo "Missing server environment file: $config_file" >&2
+      exit 78
+    fi
+    ISLAND39_SERVER_ENV_FILE="$config_file" "$script_dir/run.sh" --validate
+    if launchctl print "$domain/$label" >/dev/null 2>&1; then
+      launchctl kickstart -k "$domain/$label"
+    else
+      launchctl bootstrap "$domain" "$plist"
+    fi
     ;;
   stop)
-    launchctl bootout "$domain/$label"
+    # bootout unloads the KeepAlive job, so a later `start` must bootstrap it.
+    # Treat an already-unloaded service as stopped.
+    launchctl bootout "$domain/$label" 2>/dev/null || true
     ;;
   status)
     launchctl print "$domain/$label"

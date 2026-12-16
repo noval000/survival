@@ -36,7 +36,7 @@ These per-user launchd files are deployment scaffolding for the future Unity Ded
 ./launch-agent.sh uninstall
 ```
 
-`stop` unloads the per-user agent. `uninstall` unloads it and removes only its generated plist. Neither script touches Unity project files or save data. To inspect application logs, read `~/Library/Logs/IslandSurvival/dedicated-server.log`; stdout/stderr from launchd are kept in adjacent files. Rotate logs during maintenance while the process is stopped.
+`stop` unloads the per-user agent so `KeepAlive` does not immediately restart it. `start` validates the current configuration, then loads the existing plist with `launchctl bootstrap` when it is unloaded or restarts the loaded job with `kickstart`. `uninstall` unloads it and removes only its generated plist. Neither script touches Unity project files or save data. To inspect application logs, read `~/Library/Logs/IslandSurvival/dedicated-server.log`; stdout/stderr from launchd are kept in adjacent files. Rotate logs during maintenance while the process is stopped.
 
 VPS checks cover shell syntax and fail-closed configuration cases only. `launchctl`, `plutil`, `caffeinate`, Unity environment inheritance in a Mac player, the Mac Unity build, port binding, persistence, crash restart, and sleep behavior still require the user's Mac acceptance run.
 
