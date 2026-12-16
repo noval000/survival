@@ -254,9 +254,16 @@ namespace IslandSurvival.UI
         private IEnumerator ValidateServerSession()
         {
             if(authBusy || !LocalSession.Active) yield break;
+            if(!TryNormalizeSecureApiBase(LocalSession.Url,out string apiBase,out string urlError))
+            {
+                LocalSession.Clear();
+                auth.SetActive(true);
+                authStatus.text=urlError;
+                yield break;
+            }
             authBusy=true;
             serverStatus.text="Проверка учётной записи…";
-            using(var req=UnityWebRequest.Get(LocalSession.Url.TrimEnd('/')+"/v2/session"))
+            using(var req=UnityWebRequest.Get(apiBase+"/v2/session"))
             {
                 req.timeout=10;
                 req.SetRequestHeader("Authorization","Bearer "+LocalSession.Token);
@@ -316,10 +323,16 @@ namespace IslandSurvival.UI
         private IEnumerator AuthorizeAndConnect()
         {
             if(authBusy)yield break;
+            if(!TryNormalizeSecureApiBase(LocalSession.Url,out string apiBase,out string urlError))
+            {
+                LocalSession.Clear();
+                servers.SetActive(false);auth.SetActive(true);authStatus.text=urlError;
+                yield break;
+            }
             authBusy=true;
             serverStatus.text="Проверка учётной записи…";
             bool authorized=false;
-            using(var req=UnityWebRequest.Get(LocalSession.Url.TrimEnd('/')+"/v2/session"))
+            using(var req=UnityWebRequest.Get(apiBase+"/v2/session"))
             {
                 req.timeout=10;
                 req.SetRequestHeader("Authorization","Bearer "+LocalSession.Token);
@@ -347,9 +360,15 @@ namespace IslandSurvival.UI
         private IEnumerator ValidateSession()
         {
             if (authBusy || !LocalSession.Active) yield break;
+            if(!TryNormalizeSecureApiBase(LocalSession.Url,out string apiBase,out string urlError))
+            {
+                LocalSession.Clear();
+                authStatus.text=urlError;
+                yield break;
+            }
             authBusy=true;
             authStatus.text="Проверка сессии…";
-            using (var req=UnityWebRequest.Get(LocalSession.Url.TrimEnd('/')+"/v2/session"))
+            using (var req=UnityWebRequest.Get(apiBase+"/v2/session"))
             {
                 req.timeout=10;
                 req.SetRequestHeader("Authorization","Bearer "+LocalSession.Token);
@@ -384,9 +403,14 @@ namespace IslandSurvival.UI
                 authStatus.text="Активной сессии нет";
                 yield break;
             }
+            if(!TryNormalizeSecureApiBase(LocalSession.Url,out string apiBase,out string urlError))
+            {
+                authStatus.text=urlError+" Токен не отправлен.";
+                yield break;
+            }
             authBusy=true;
             authStatus.text="Завершение сессии…";
-            using (var req=new UnityWebRequest(LocalSession.Url.TrimEnd('/')+"/v2/session","DELETE"))
+            using (var req=new UnityWebRequest(apiBase+"/v2/session","DELETE"))
             {
                 req.downloadHandler=new DownloadHandlerBuffer();
                 req.timeout=10;
@@ -405,8 +429,8 @@ namespace IslandSurvival.UI
         private IEnumerator Authenticate(bool register)
         {
             if(authBusy)yield break;
-            string url=address.text.Trim().TrimEnd('/');
-            if(!System.Uri.TryCreate(url,System.UriKind.Absolute,out var uri)||(uri.Scheme!="http"&&uri.Scheme!="https")){authStatus.text="Некорректный адрес";yield break;}
+            if(!TryNormalizeSecureApiBase(address.text,out string url,out string urlError))
+            {authStatus.text=urlError;yield break;}
             string login=username.text.Trim();
             if(!System.Text.RegularExpressions.Regex.IsMatch(login,@"\A[a-zA-Z0-9_-]{3,40}\z"))
             {authStatus.text="Логин: 3–40 символов, латиница, цифры, дефис или подчёркивание";yield break;}
@@ -463,6 +487,42 @@ namespace IslandSurvival.UI
                 return "Сервис временно недоступен. Попробуйте позже.";
             return "Сервер отклонил запрос (код " + request.responseCode + ").";
         }
+
+        internal static bool TryNormalizeSecureApiBase(string value,out string normalized,out string error)
+        {
+            normalized=null;
+            error=null;
+            if(!System.Uri.TryCreate(value?.Trim(),System.UriKind.Absolute,out var uri) ||
+               !string.Equals(uri.Scheme,System.Uri.UriSchemeHttps,System.StringComparison.OrdinalIgnoreCase) ||
+               string.IsNullOrEmpty(uri.Host) || !string.IsNullOrEmpty(uri.UserInfo) ||
+               !string.IsNullOrEmpty(uri.Query) || !string.IsNullOrEmpty(uri.Fragment))
+            {
+                error="Для безопасной авторизации укажите адрес API по HTTPS без логина, пароля и параметров.";
+                return false;
+            }
+
+            normalized=uri.GetLeftPart(System.UriPartial.Path).TrimEnd('/');
+            if(string.IsNullOrEmpty(normalized))
+            {
+                error="Некорректный адрес API. Проверьте адрес сервера и повторите.";
+                return false;
+            }
+            return true;
+        }
+
+#if UNITY_EDITOR
+        internal static void CheckSecureApiUrlParsing()
+        {
+            if(!TryNormalizeSecureApiBase("https://api.example.test:8443/persistence/",out var accepted,out _) ||
+               accepted!="https://api.example.test:8443/persistence" ||
+               TryNormalizeSecureApiBase("http://api.example.test",out _,out _) ||
+               TryNormalizeSecureApiBase("https://user:pass@api.example.test",out _,out _) ||
+               TryNormalizeSecureApiBase("https://api.example.test/path?token=x",out _,out _) ||
+               TryNormalizeSecureApiBase("https://api.example.test/path#fragment",out _,out _) ||
+               TryNormalizeSecureApiBase("api.example.test",out _,out _))
+                throw new System.InvalidOperationException("Проверка безопасного адреса API авторизации");
+        }
+#endif
         internal static float CanvasMatch(int width, int height) => width > 0 && height > 0 && width < height ? 0f : 1f;
 
         internal static bool IsInsideHorizontalBounds(float childMin, float childMax, float parentMin, float parentMax) =>

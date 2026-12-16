@@ -15,6 +15,13 @@ namespace IslandSurvival.Editor
             EditorUtility.DisplayDialog("Проверка меню", "Расчёты раскладки для портретной и альбомной ориентации пройдены.", "ОК");
         }
 
+        [MenuItem("Island Survival/Check Secure Authentication URLs")]
+        public static void CheckSecureAuthenticationUrls()
+        {
+            MainMenu.CheckSecureApiUrlParsing();
+            EditorUtility.DisplayDialog("Проверка авторизации", "HTTPS адреса API принимаются, HTTP и URL с учётными данными/параметрами отклоняются.", "ОК");
+        }
+
         [MenuItem("Island Survival/Generate Main Menu")]
         public static void Generate()
         {
