@@ -103,7 +103,21 @@ class LegacySaveAuditTests(unittest.TestCase):
             report = json.loads(result.stdout)
             schema = report["world_snapshots"][0]["snapshot"]["schema_validation"]
             self.assertFalse(schema["valid"])
-            self.assertIn("version must be 1 or 2", schema["errors"])
+            self.assertIn("version must be integer 1 or 2", schema["errors"])
+
+    def test_rejects_boolean_and_float_building_versions(self):
+        for encoded_version in ("true", "false", "1.0", "2.0"):
+            with self.subTest(version=encoded_version), tempfile.TemporaryDirectory(
+                    prefix="island39-audit-building-type-") as temp_dir:
+                directory = Path(temp_dir)
+                (directory / "buildings-Island 39.json").write_text(
+                    '{"version":' + encoded_version + ',"pieces":[]}', encoding="utf-8")
+
+                result = self.run_audit(directory)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                schema = json.loads(result.stdout)["world_snapshots"][0]["snapshot"]["schema_validation"]
+                self.assertFalse(schema["valid"])
+                self.assertIn("version must be integer 1 or 2", schema["errors"])
 
     def test_marks_wrong_scene_and_incomplete_schema_as_invalid(self):
         with tempfile.TemporaryDirectory(prefix="island39-audit-invalid-") as temp_dir:

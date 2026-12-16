@@ -33,7 +33,8 @@ def _validate_document(name: str, document) -> dict:
             # HouseBuilder.RestoreBuildings still reads legacy version 1 and
             # current version 2. Keep the read-only migration preflight aligned
             # with that loader and the server snapshot API.
-            require(document.get("version") in (1, 2), "version must be 1 or 2")
+            version = document.get("version")
+            require(type(version) is int and version in (1, 2), "version must be integer 1 or 2")
             pieces = document.get("pieces")
             require(isinstance(pieces, list), "pieces must be an array")
             if isinstance(pieces, list):
