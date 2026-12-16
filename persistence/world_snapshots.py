@@ -5,6 +5,7 @@ from admission import GAME_WORLD_ID, SERVER_WORLD_OWNER, is_shared_world_scope
 
 MAX_WORLD_SNAPSHOT_BYTES = 120_000
 MAX_SHARED_STATIONS = 500
+MAX_SNAPSHOT_REVISION = (1 << 63) - 1
 
 
 class WorldSnapshotError(Exception):
@@ -79,6 +80,14 @@ def load_server_world(connect, world_id, kind):
 
 def save_server_world(connect, jsonb, world_id, kind, revision, payload):
     """Create once at revision zero or update only the caller's current revision."""
+    # Unity's serializer uses Int64 and PostgreSQL stores revisions as BIGINT.
+    # Keep the boundary explicit here too: direct callers must not be able to
+    # trigger driver adaptation/overflow errors or a database increment past it.
+    if type(revision) is not int or revision < 0 or revision > MAX_SNAPSHOT_REVISION:
+        raise InvalidWorldSnapshotPayload()
+    if revision == MAX_SNAPSHOT_REVISION:
+        raise WorldSnapshotConflict()
+
     validate_server_world_payload(world_id, kind, payload)
 
     with connect() as db:

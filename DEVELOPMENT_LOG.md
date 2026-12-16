@@ -1,3 +1,13 @@
+# 2026-12-16 — Защита переполнения CAS-ревизий снимков P0.4
+
+- [x] Прочитаны `AGENTS.md`, `ROADMAP.md`, `DEVELOPMENT_LOG.md`; подтверждены ветка `feature/unity-migration`, `HEAD 7fd3cfe` и чистое исходное дерево до работы. Изучены CAS endpoint, `persistence/world_snapshots.py`, SQL `BIGINT`, Unity сериализаторы ревизий `long` и существующие fake-DB контракты.
+- [x] Доступная независимая P0.4 правка: `save_server_world` теперь принимает только точный Python `int` в диапазоне signed Int64, отклоняет negative/bool/float/out-of-range до соединения с БД и возвращает `WorldSnapshotConflict` при исчерпанной `Int64.MaxValue`, не пытаясь увеличить PostgreSQL `BIGINT`. Поведение и предел отражены в Persistence README; добавлены regression cases.
+- [x] `python3 -m unittest tests/test_server_world_snapshots.py -v` — 10 тестов пройдено. `python3 -m unittest discover -s tests -v` — 85 тестов пройдено, 1 модуль пропущен (`test_game_admission_api`, отсутствуют зависимости Persistence API). Пропущен только ASGI-модуль; PostgreSQL/TLS integration не запускались.
+- [ ] Не запускались Unity/C# compilation, Editor scene preflight, Dedicated Player, Mac launchd, API/PostgreSQL runtime или мобильные устройства. Эта правка не подключает Unity к CAS и не подтверждает игровой runtime.
+- [ ] `.priority-task-done`, commit и push не создавались. P0 остаётся открытым.
+
+Точное следующее действие пользователя на Mac: открыть исходный Unity `6000.3.29f1` проект с существующей сценой `Island 39`, включить её в Build Settings, выполнить `Island Survival > Validate Mac Dedicated Server Scene` и передать полный Console report/path/hierarchy. Остановить игру и выполнить read-only `python3 ./audit-legacy-saves.py "$HOME/Library/Application Support/DefaultCompany/IslandSurvival"` из `tools/mac-island39-server`; передать metadata/ревизии snapshots, `.bak` и legacy station profile и подтвердить отдельный проверенный backup. Не перемещать и не изменять originals. После этих данных продолжить только P0.1: отделить server-owned станции/снимки от профиля игрока, подключить четыре CAS snapshot и heartbeat, затем `StartServer`/migration. До реализации и Unity/Mac проверок не выставлять `ISLAND39_DEDICATED_SERVER_READY=1`.
+
 # 2026-12-16 — Прямой приоритет P0: аудит Dedicated lifecycle и готовности меню
 
 - [x] Повторно прочитаны `AGENTS.md`, `ROADMAP.md`, `DEVELOPMENT_LOG.md` и прямое P0 ТЗ; проверены `feature/unity-migration`, `HEAD 7d985db` и чистое исходное рабочее дерево. Изучены реальные цепочки `SandboxNetwork.StartSession/OpenSession/Connect/ApproveGameConnection`, `PlayerInventory` profile/station persistence, `HouseBuilder`, `ResourcePersistence`, `DropPersistence`, MainMenu/session/ticket/status, backend CAS endpoints и Mac launchd wrappers.

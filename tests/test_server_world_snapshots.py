@@ -5,8 +5,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "persistence"))
 
-from admission import is_server_key_valid
-from world_snapshots import (InvalidWorldSnapshotPayload, InvalidWorldSnapshotScope, WorldSnapshotConflict,
+from admission import SERVER_WORLD_OWNER, is_server_key_valid
+from world_snapshots import (MAX_SNAPSHOT_REVISION, InvalidWorldSnapshotPayload, InvalidWorldSnapshotScope, WorldSnapshotConflict,
                              WorldSnapshotNotFound, load_server_world,
                              save_server_world)
 
@@ -145,6 +145,23 @@ class ServerWorldSnapshotTests(unittest.TestCase):
         too_large = {"scene": "Island 39", "nodes": [{"id": "x" * 120_001}]}
         with self.assertRaises(InvalidWorldSnapshotPayload):
             self.save("resources", 0, too_large)
+
+    def test_revision_must_fit_unity_int64_and_postgresql_bigint(self):
+        payload = {"scene": "Island 39", "nodes": []}
+        for revision in (-1, MAX_SNAPSHOT_REVISION + 1, True, 0.0):
+            with self.subTest(revision=revision), self.assertRaises(InvalidWorldSnapshotPayload):
+                save_server_world(lambda: self.fail("invalid revision opened a database connection"),
+                                  lambda value: value, "Island 39", "resources", revision, payload)
+
+    def test_maximum_revision_conflicts_without_incrementing_or_mutating(self):
+        payload = {"scene": "Island 39", "nodes": [{"id": "oak", "remaining": 1}]}
+        key = ("Island 39", SERVER_WORLD_OWNER, "resources")
+        self.database.rows[key] = (MAX_SNAPSHOT_REVISION, payload)
+
+        with self.assertRaises(WorldSnapshotConflict):
+            self.save("resources", MAX_SNAPSHOT_REVISION, {"scene": "Island 39", "nodes": []})
+
+        self.assertEqual(self.database.rows[key], (MAX_SNAPSHOT_REVISION, payload))
 
     def test_scope_and_missing_snapshot_fail_closed(self):
         for world, kind in (("test-island", "buildings"), ("Island 39", "player")):
