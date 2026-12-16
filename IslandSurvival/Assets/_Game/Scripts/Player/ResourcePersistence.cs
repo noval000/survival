@@ -26,6 +26,7 @@ namespace IslandSurvival.Player
         private Collider[] respawnOverlapHits = new Collider[InitialRespawnOverlapCapacity];
 #if UNITY_EDITOR
         internal Func<bool> resourceSaveOverride;
+        internal Func<bool> resourceRecoveryOverride;
 #endif
         internal readonly HostWorldStartup Startup = new();
         private string hostResourcePath;
@@ -64,9 +65,10 @@ namespace IslandSurvival.Player
                     else if(req.responseCode==404)remote=true;
                 }
             }
-            if(SandboxNetwork.RequestedMode==0&&state==null&&File.Exists(PathName))
+            if(SandboxNetwork.RequestedMode == 0 && state == null &&
+                (File.Exists(PathName) || File.Exists(PathName + ".bak")))
             {
-                try{state=ReadResources(File.ReadAllText(PathName), false);}
+                try{state=ReadLocalResources(PathName);}
                 catch(Exception e){Debug.LogError("Ошибка сохранения ресурсов: "+e.Message);yield break;}
             }
             if (state != null && (state.scene != gameObject.scene.name || state.nodes == null))
@@ -194,6 +196,123 @@ namespace IslandSurvival.Player
             }
             return state;
         }
+
+        private State ReadLocalResources(string path)
+        {
+            Exception primaryFailure = null;
+            if (File.Exists(path))
+            {
+                try { return ReadResources(File.ReadAllText(path), false); }
+                catch (Exception e) { primaryFailure = e; }
+            }
+
+            string backupPath = path + ".bak";
+            if (!File.Exists(backupPath))
+            {
+                if (primaryFailure != null)
+                    throw new InvalidDataException("Основное сохранение ресурсов повреждено, резервная копия отсутствует", primaryFailure);
+                return null;
+            }
+
+            string backupJson;
+            State backupState;
+            try
+            {
+                backupJson = File.ReadAllText(backupPath);
+                backupState = ReadResources(backupJson, false);
+            }
+            catch (Exception e)
+            {
+                throw new InvalidDataException("Основное и резервное сохранения ресурсов недоступны", primaryFailure ?? e);
+            }
+
+            // Never promote the ordinary .tmp file: it may be a partial write.
+            // Repair from the validated backup while preserving that backup until
+            // the next successful regular save.
+            string recoveryPath = path + ".recovery.tmp";
+            try
+            {
+#if UNITY_EDITOR
+                if (resourceRecoveryOverride != null && !resourceRecoveryOverride())
+                    throw new IOException("Тестовый отказ восстановления сохранения ресурсов");
+#endif
+                File.WriteAllText(recoveryPath, backupJson);
+                if (File.Exists(path)) File.Replace(recoveryPath, path, null);
+                else File.Move(recoveryPath, path);
+            }
+            catch (Exception e)
+            {
+                throw new InvalidDataException("Резервное сохранение ресурсов найдено, но восстановить основной файл не удалось", e);
+            }
+            return backupState;
+        }
+
+#if UNITY_EDITOR
+        internal void CheckLocalBackupRecovery(string directory)
+        {
+            Directory.CreateDirectory(directory);
+            string path = Path.Combine(directory, "resources-test.json");
+            var good = JsonUtility.ToJson(new State
+            {
+                scene = gameObject.scene.name,
+                nodes = new List<Entry> { new Entry { id = "legacy-node", remaining = 2, respawnAt = 123 } }
+            });
+            var suspect = JsonUtility.ToJson(new State
+            {
+                scene = gameObject.scene.name,
+                nodes = new List<Entry> { new Entry { id = "legacy-node", remaining = 1, respawnAt = 456 } }
+            });
+            try
+            {
+                File.WriteAllText(path, "{");
+                File.WriteAllText(path + ".bak", good);
+                File.WriteAllText(path + ".tmp", suspect);
+                resourceRecoveryOverride = () => false;
+                try
+                {
+                    ReadLocalResources(path);
+                    throw new InvalidOperationException("Отказ записи восстановления ресурсов не обнаружен");
+                }
+                catch (InvalidDataException) { }
+                if (File.ReadAllText(path) != "{" || File.ReadAllText(path + ".bak") != good ||
+                    File.ReadAllText(path + ".tmp") != suspect)
+                    throw new InvalidOperationException("Отказ восстановления изменил исходные копии ресурсов");
+
+                resourceRecoveryOverride = null;
+                var recovered = ReadLocalResources(path);
+                if (recovered.nodes.Count != 1 || recovered.nodes[0].remaining != 2 ||
+                    File.ReadAllText(path) != good || File.ReadAllText(path + ".bak") != good ||
+                    File.ReadAllText(path + ".tmp") != suspect)
+                    throw new InvalidOperationException("Не восстановлена проверенная резервная копия ресурсов");
+
+                File.Delete(path);
+                File.WriteAllText(path + ".tmp", suspect);
+                recovered = ReadLocalResources(path);
+                if (recovered.nodes[0].remaining != 2 || !File.Exists(path) ||
+                    File.ReadAllText(path) != good || File.ReadAllText(path + ".tmp") != suspect)
+                    throw new InvalidOperationException("Не восстановлена резервная копия после отсутствия основного файла");
+
+                File.WriteAllText(path, "{");
+                File.WriteAllText(path + ".bak", "{}");
+                try
+                {
+                    ReadLocalResources(path);
+                    throw new InvalidOperationException("Принята повреждённая резервная копия ресурсов");
+                }
+                catch (InvalidDataException) { }
+            }
+            finally
+            {
+                resourceRecoveryOverride = null;
+                foreach (string suffix in new[] { "", ".bak", ".tmp", ".recovery.tmp" })
+                {
+                    string candidate = path + suffix;
+                    if (File.Exists(candidate)) File.Delete(candidate);
+                }
+                if (Directory.Exists(directory)) Directory.Delete(directory, true);
+            }
+        }
+#endif
 
         private bool TryReadRemoteSnapshot(string json,out State state,out long remoteRevision)
         {

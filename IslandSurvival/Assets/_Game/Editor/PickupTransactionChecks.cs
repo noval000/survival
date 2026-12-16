@@ -45,6 +45,8 @@ public static class PickupTransactionChecks
         {
             var resources = resourceCommitRoot.AddComponent<ResourcePersistence>();
             resources.CheckGuestResourceChanges();
+            string resourceRecoveryDirectory = System.IO.Path.Combine(System.IO.Path.GetTempPath(), System.Guid.NewGuid().ToString("N"));
+            resources.CheckLocalBackupRecovery(resourceRecoveryDirectory);
             resources.CheckRespawnSave();
             resources.CheckRespawnOverlapBuffer();
         }
