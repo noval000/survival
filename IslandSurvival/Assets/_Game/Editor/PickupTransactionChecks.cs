@@ -39,6 +39,7 @@ public static class PickupTransactionChecks
         finally { Object.DestroyImmediate(combatVitalsRoot); }
         MobileControls.CheckMobileInputValidation();
         MobileControls.CheckSafeAreaLayout();
+        IslandSurvival.UI.MainMenu.CheckResponsiveLayout();
         GamePause.CheckGraphicsSettings();
         var resourceCommitRoot = new GameObject("Проверка фиксации добычи гостя");
         try

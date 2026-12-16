@@ -19,6 +19,7 @@ namespace IslandSurvival.UI
         private InputField lanAddress;
         private Font font;
         private Rect lastSafe;
+        private Vector2Int lastScreenSize;
         private Text homeStatus, loadingStatus;
         private bool launchBusy;
         private readonly Color ink = new Color(.09f,.11f,.12f,.94f);
@@ -35,7 +36,7 @@ namespace IslandSurvival.UI
             var scaler=root.GetComponent<CanvasScaler>();
             scaler.uiScaleMode=CanvasScaler.ScaleMode.ScaleWithScreenSize;
             scaler.referenceResolution=new Vector2(1920,1080);
-            scaler.matchWidthOrHeight=.5f;
+            scaler.matchWidthOrHeight=CanvasMatch(Screen.width, Screen.height);
             var bg=Panel(root.transform,"Background",Vector2.zero,Vector2.one,Color.white);
             bg.sprite=background; bg.color=background?Color.white:ink;
             if(background) { var fit=bg.gameObject.AddComponent<AspectRatioFitter>(); fit.aspectMode=AspectRatioFitter.AspectMode.EnvelopeParent; fit.aspectRatio=background.rect.width/background.rect.height; }
@@ -78,7 +79,7 @@ namespace IslandSurvival.UI
             back.gameObject.AddComponent<Button>().onClick.AddListener(()=>{PlayerPrefs.Save();ShowSettings(false);});
             settings.SetActive(false);
             if(!FindFirstObjectByType<EventSystem>()) new GameObject("EventSystem",typeof(EventSystem),typeof(InputSystemUIInputModule));
-            UpdateSafe();
+            UpdateLayout();
         }
         private GameObject auth;
         private Text serverStatus;
@@ -411,6 +412,7 @@ namespace IslandSurvival.UI
             {authStatus.text="Логин: 3–40 символов, латиница, цифры, дефис или подчёркивание";yield break;}
             if(password.text.Length<10||password.text.Length>128)
             {authStatus.text="Пароль должен содержать от 10 до 128 символов";yield break;}
+            bool sessionCreated=false;
             authBusy=true;authStatus.text="Подключение...";
             using(var req=new UnityWebRequest(url+(register?"/v2/register":"/v2/login"),"POST"))
             {
@@ -419,11 +421,13 @@ namespace IslandSurvival.UI
                 yield return req.SendWebRequest();
                 if(req.result==UnityWebRequest.Result.Success)
                 {
-                    var session=JsonUtility.FromJson<SessionResponse>(req.downloadHandler.text);
+                    SessionResponse session=null;
+                    try{session=JsonUtility.FromJson<SessionResponse>(req.downloadHandler.text);}
+                    catch(System.Exception exception){Debug.LogWarning("Не удалось прочитать ответ входа: "+exception.GetType().Name);}
                     if(session!=null&&System.Guid.TryParse(session.player_id,out _)&&!string.IsNullOrEmpty(session.token))
                     {
                         LocalSession.Set(url,session.player_id,session.token);PlayerPrefs.SetString("server.url",url);PlayerPrefs.Save();
-                        password.text="";authStatus.text="Вход выполнен. Нажмите Назад, затем Сетевая игра.";
+                        password.text="";authStatus.text="Вход выполнен. Проверка сессии…";sessionCreated=true;
                     }
                     else authStatus.text="Некорректный ответ сервера";
                 }
@@ -433,9 +437,96 @@ namespace IslandSurvival.UI
                 else authStatus.text="Ошибка подключения: "+req.responseCode+" "+req.error;
             }
             authBusy=false;
+            if(sessionCreated)
+            {
+                auth.SetActive(false);
+                yield return ValidateServerSession();
+            }
         }
-        private void Update(){ if(safe && lastSafe!=Screen.safeArea) UpdateSafe(); }
-        private void UpdateSafe(){ lastSafe=Screen.safeArea; safe.anchorMin=lastSafe.min/new Vector2(Screen.width,Screen.height); safe.anchorMax=lastSafe.max/new Vector2(Screen.width,Screen.height); safe.offsetMin=safe.offsetMax=Vector2.zero; }
+        internal static float CanvasMatch(int width, int height) => width > 0 && height > 0 && width < height ? 0f : 1f;
+
+        internal static bool IsInsideHorizontalBounds(float childMin, float childMax, float parentMin, float parentMax) =>
+            childMin >= parentMin && childMax <= parentMax && childMax > childMin;
+
+        internal static Vector2 ButtonHorizontalAnchors(bool homeButton, bool portrait) => homeButton
+            ? (portrait ? new Vector2(.10f, .90f) : new Vector2(.04f, .32f))
+            : new Vector2(.06f, .94f);
+
+        internal static void CheckResponsiveLayout()
+        {
+            var portraitHome = ButtonHorizontalAnchors(true, true);
+            var landscapeHome = ButtonHorizontalAnchors(true, false);
+            var cardButton = ButtonHorizontalAnchors(false, true);
+            if (CanvasMatch(1080, 1920) != 0f || CanvasMatch(1920, 1080) != 1f ||
+                CanvasMatch(0, 1080) != 1f ||
+                !IsInsideHorizontalBounds(cardButton.x, cardButton.y, 0f, 1f) ||
+                !IsInsideHorizontalBounds(portraitHome.x, portraitHome.y, 0f, 1f) ||
+                !IsInsideHorizontalBounds(landscapeHome.x, landscapeHome.y, 0f, 1f) ||
+                IsInsideHorizontalBounds(-.01f, .90f, 0f, 1f))
+                throw new System.InvalidOperationException("Проверка адаптивной раскладки главного меню");
+        }
+
+        private void Update()
+        {
+            var size = new Vector2Int(Screen.width, Screen.height);
+            if (safe && (size != lastScreenSize || lastSafe != Screen.safeArea)) UpdateLayout();
+        }
+
+        private void UpdateLayout()
+        {
+            lastScreenSize = new Vector2Int(Screen.width, Screen.height);
+            lastSafe = Screen.safeArea.width > 0f && Screen.safeArea.height > 0f
+                ? Screen.safeArea : new Rect(0f, 0f, Screen.width, Screen.height);
+            if (safe)
+            {
+                safe.anchorMin=lastSafe.min/new Vector2(Screen.width,Screen.height);
+                safe.anchorMax=lastSafe.max/new Vector2(Screen.width,Screen.height);
+                safe.offsetMin=safe.offsetMax=Vector2.zero;
+            }
+            var canvas = safe ? safe.GetComponentInParent<Canvas>() : null;
+            var scaler = canvas ? canvas.GetComponent<CanvasScaler>() : null;
+            if (scaler) scaler.matchWidthOrHeight = CanvasMatch(Screen.width, Screen.height);
+            bool portrait = Screen.height > Screen.width;
+            if (home)
+            {
+                var buttonColumn = ButtonHorizontalAnchors(true, portrait);
+                foreach (Transform child in home.transform)
+                    if (child.name == "ОДИНОЧНАЯ ИГРА" || child.name == "СЕТЕВАЯ ИГРА" ||
+                        child.name == "ПЕСОЧНИЦА / LAN" || child.name == "НАСТРОЙКИ" || child.name == "ПРОФИЛЬ")
+                        SetHorizontalAnchors(child, buttonColumn.x, buttonColumn.y);
+                if (portrait)
+                {
+                    SetHorizontalAnchors(home.transform.Find("Logo"), .10f, .90f);
+                    SetHorizontalAnchors(home.transform.Find("Note"), .10f, .90f);
+                    SetHorizontalAnchors(home.transform.Find("Launch status"), .10f, .90f);
+                }
+                else
+                {
+                    SetHorizontalAnchors(home.transform.Find("Logo"), .035f, .32f);
+                    SetHorizontalAnchors(home.transform.Find("Note"), .04f, .35f);
+                    SetHorizontalAnchors(home.transform.Find("Launch status"), .04f, .35f);
+                }
+            }
+            ResizeActionButtons(lan);
+            ResizeActionButtons(servers);
+        }
+
+        private static void ResizeActionButtons(GameObject panel)
+        {
+            if (!panel) return;
+            foreach (Transform child in panel.transform)
+                if (child.GetComponent<Button>()) SetHorizontalAnchors(child, .06f, .94f);
+        }
+
+        private static void SetHorizontalAnchors(Transform target, float min, float max)
+        {
+            if (!target) return;
+            var rect = target.GetComponent<RectTransform>();
+            if (!rect) return;
+            rect.anchorMin = new Vector2(min, rect.anchorMin.y);
+            rect.anchorMax = new Vector2(max, rect.anchorMax.y);
+        }
+
         private void ShowSettings(bool show){ home.SetActive(!show);settings.SetActive(show); }
         private Image Panel(Transform parent,string name,Vector2 min,Vector2 max,Color color)
         {
@@ -451,7 +542,10 @@ namespace IslandSurvival.UI
         }
         private void ButtonAt(Transform parent,string title,float y,Color color,UnityEngine.Events.UnityAction action)
         {
-            var image=Panel(parent,title,new Vector2(.04f,y),new Vector2(.32f,y+.095f),color);
+            bool portrait = Screen.height > Screen.width;
+            bool homeButton = parent == (home ? home.transform : null);
+            var horizontal = ButtonHorizontalAnchors(homeButton, portrait);
+            var image=Panel(parent,title,new Vector2(horizontal.x,y),new Vector2(horizontal.y,y+.095f),color);
             var button=image.gameObject.AddComponent<Button>();button.targetGraphic=image;
             Label(image.transform,action==null?title+" • Скоро":title,40);
             button.interactable=action!=null;if(action!=null)button.onClick.AddListener(action);

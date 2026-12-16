@@ -11,7 +11,9 @@ namespace IslandSurvival.Player
         private float oldScale=1;
         private Rect SafeGuiArea=>MobileControls.ToGuiSafeArea(Screen.safeArea.width>0f?Screen.safeArea:new Rect(0f,0f,Screen.width,Screen.height),Screen.height);
         private Rect PauseRect=>MobileControls.FitRectToArea(new Rect((Screen.width-420f)/2f,Screen.height*.13f,420f,Screen.height*.8f),SafeGuiArea);
-        private Rect ButtonRect=>MobileControls.FitRectToArea(new Rect(SafeGuiArea.xMax-110,SafeGuiArea.yMin+8,100,36),SafeGuiArea);
+        private Rect ButtonRect=>Application.isMobilePlatform
+            ? PauseButtonRect(SafeGuiArea)
+            : MobileControls.FitRectToArea(new Rect(SafeGuiArea.xMax-110,SafeGuiArea.yMin+8,100,36),SafeGuiArea);
         private const string FrameRateKey="game.fps";
         private const string GraphicsKey="game.graphics";
         private void Start()
@@ -54,7 +56,17 @@ namespace IslandSurvival.Player
                 NormalizeVolume(-1f)!=0f||NormalizeVolume(.5f)!=.5f||NormalizeVolume(2f)!=1f||
                 NormalizeVolume(float.NaN)!=1f||NormalizeVolume(float.NegativeInfinity)!=1f)
                 throw new System.InvalidOperationException("Некорректная нормализация графики или частоты кадров");
+            foreach(var safe in new[] { new Rect(0,0,640,900), new Rect(80,40,1080,2250), new Rect(40,20,2300,1060) })
+            {
+                var pause=PauseButtonRect(safe);
+                var map=MobileControls.FitRectToArea(new Rect(safe.xMax-158,safe.yMin+8,150,42),safe);
+                if(pause.Overlaps(map)||pause.xMin<safe.xMin||pause.yMin<safe.yMin||
+                    pause.xMax>safe.xMax||pause.yMax>safe.yMax)
+                    throw new System.InvalidOperationException("Кнопка паузы перекрывает карту или выходит за Safe Area");
+            }
         }
+        internal static Rect PauseButtonRect(Rect safeArea) =>
+            MobileControls.FitRectToArea(new Rect(safeArea.xMin+8,safeArea.yMin+8,100,36),safeArea);
         private void Update()
         {
             if(Keyboard.current!=null&&Keyboard.current.escapeKey.wasPressedThisFrame)

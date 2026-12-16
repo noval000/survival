@@ -8,6 +8,13 @@ namespace IslandSurvival.Editor
 {
     public static class MainMenuSetup
     {
+        [MenuItem("Island Survival/Check Responsive Menu Layout")]
+        public static void CheckResponsiveLayout()
+        {
+            MainMenu.CheckResponsiveLayout();
+            EditorUtility.DisplayDialog("Проверка меню", "Расчёты раскладки для портретной и альбомной ориентации пройдены.", "ОК");
+        }
+
         [MenuItem("Island Survival/Generate Main Menu")]
         public static void Generate()
         {
