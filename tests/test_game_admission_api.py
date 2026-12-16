@@ -1,0 +1,175 @@
+"""ASGI integration checks for the player-to-game-server admission contract."""
+import asyncio
+import hashlib
+import json
+import os
+import sys
+import types
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "persistence"))
+
+try:
+    import fastapi  # noqa: F401
+except ModuleNotFoundError as exception:
+    raise unittest.SkipTest("Persistence API requirements are not installed") from exception
+
+# The route tests never enter the database lifespan. Keep psycopg optional in
+# this unit-test environment while leaving the production app imports intact.
+try:
+    import psycopg  # noqa: F401
+except ModuleNotFoundError:
+    psycopg_stub = types.ModuleType("psycopg")
+    psycopg_types_stub = types.ModuleType("psycopg.types")
+    psycopg_json_stub = types.ModuleType("psycopg.types.json")
+    psycopg_json_stub.Jsonb = lambda value: value
+    psycopg_stub.types = psycopg_types_stub
+    sys.modules["psycopg"] = psycopg_stub
+    sys.modules["psycopg.types"] = psycopg_types_stub
+    sys.modules["psycopg.types.json"] = psycopg_json_stub
+
+import app as persistence_app
+from admission import GAME_WORLD_ID
+
+
+class _Result:
+    def __init__(self, row=None):
+        self.row = row
+
+    def fetchone(self):
+        return self.row
+
+
+class _AdmissionDatabase:
+    """Small SQL-shaped database shared by the real FastAPI route handlers."""
+
+    def __init__(self):
+        self.sessions = {}
+        self.tickets = {}
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        return False
+
+    def execute(self, query, parameters=()):
+        normalized = " ".join(query.split())
+        if normalized.startswith("DELETE FROM game_admission_tickets WHERE expires_at <= now()"):
+            return _Result()
+        if normalized.startswith("SELECT account_id FROM sessions"):
+            session_hash = parameters[0]
+            account = self.sessions.get(session_hash)
+            return _Result((account,) if account else None)
+        if normalized.startswith("INSERT INTO game_admission_tickets"):
+            digest, account, session_hash, world = parameters
+            if digest in self.tickets:
+                raise AssertionError("Ticket digest collision must not overwrite an existing ticket")
+            self.tickets[digest] = {"account": account, "session": session_hash, "world": world}
+            return _Result()
+        if normalized.startswith("DELETE FROM game_admission_tickets") and "RETURNING account_id, world_id" in normalized:
+            digest, world = parameters
+            ticket = self.tickets.get(digest)
+            session = self.sessions.get(ticket["session"]) if ticket else None
+            if ticket is None or ticket["world"] != world or session is None:
+                return _Result()
+            del self.tickets[digest]
+            return _Result((ticket["account"], ticket["world"]))
+        raise AssertionError("Unexpected admission SQL: " + normalized)
+
+
+class GameAdmissionApiTests(unittest.TestCase):
+    def setUp(self):
+        self.db = _AdmissionDatabase()
+        self.token = "player-session-token-for-api-test"
+        self.owner = "2e7d9365-8ac6-4d86-becd-a63a8ee0bb11"
+        self.session_hash = hashlib.sha256(self.token.encode()).hexdigest()
+        self.db.sessions[self.session_hash] = self.owner
+        self.server_key = "test-server-key-that-is-at-least-thirty-two-bytes"
+        self.environment = {
+            "DEV_TOKEN": os.environ.get("DEV_TOKEN"),
+            "GAME_SERVER_SHARED_SECRET": os.environ.get("GAME_SERVER_SHARED_SECRET"),
+        }
+        os.environ["DEV_TOKEN"] = "test-dev-token"
+        os.environ["GAME_SERVER_SHARED_SECRET"] = self.server_key
+        self.original_connect = persistence_app.connect
+        persistence_app.connect = lambda: self.db
+
+    def tearDown(self):
+        persistence_app.connect = self.original_connect
+        for key, value in self.environment.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+
+    def request(self, method, path, body=None, headers=(), scheme="https"):
+        payload = b"" if body is None else json.dumps(body).encode()
+        sent = []
+        delivered = False
+
+        async def receive():
+            nonlocal delivered
+            if delivered:
+                return {"type": "http.disconnect"}
+            delivered = True
+            return {"type": "http.request", "body": payload, "more_body": False}
+
+        async def send(message):
+            sent.append(message)
+
+        scope = {
+            "type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1",
+            "method": method, "scheme": scheme, "path": path, "raw_path": path.encode(),
+            "query_string": b"", "root_path": "", "headers": list(headers),
+            "client": ("127.0.0.1", 12345), "server": ("test", 443 if scheme == "https" else 80),
+        }
+        asyncio.run(persistence_app.app(scope, receive, send))
+        response = sent[0]
+        response_body = next(item["body"] for item in sent if item["type"] == "http.response.body")
+        return response["status"], json.loads(response_body or b"{}")
+
+    def test_ticket_requires_valid_player_session_and_https(self):
+        status, _ = self.request("POST", "/v2/game-ticket", {}, scheme="http",
+                                 headers=[(b"authorization", ("Bearer " + self.token).encode())])
+        self.assertEqual(status, 426)
+
+        status, _ = self.request("POST", "/v2/game-ticket", {}, headers=[
+            (b"authorization", b"Bearer expired-session")])
+        self.assertEqual(status, 401)
+
+        status, ticket = self.request("POST", "/v2/game-ticket", {}, headers=[
+            (b"authorization", ("Bearer " + self.token).encode())])
+        self.assertEqual(status, 200)
+        self.assertEqual(ticket["world_id"], GAME_WORLD_ID)
+        self.assertEqual(ticket["expires_in"], 45)
+        self.assertEqual(len(ticket["ticket"]), 43)
+        self.assertNotIn(ticket["ticket"], json.dumps(self.db.tickets))
+
+    def test_game_server_key_and_ticket_are_single_use(self):
+        status, issued = self.request("POST", "/v2/game-ticket", {}, headers=[
+            (b"authorization", ("Bearer " + self.token).encode())])
+        self.assertEqual(status, 200)
+        body = {"ticket": issued["ticket"]}
+
+        status, _ = self.request("POST", "/internal/v2/game-ticket/consume", body,
+                                 headers=[(b"x-game-server-key", b"wrong-server-key")])
+        self.assertEqual(status, 401)
+
+        status, _ = self.request("POST", "/internal/v2/game-ticket/consume", {"ticket": "short"},
+                                 headers=[(b"x-game-server-key", self.server_key.encode())])
+        self.assertEqual(status, 422)
+
+        status, consumed = self.request("POST", "/internal/v2/game-ticket/consume", body,
+                                        headers=[(b"x-game-server-key", self.server_key.encode())])
+        self.assertEqual(status, 200)
+        self.assertEqual(consumed, {"player_id": self.owner, "world_id": GAME_WORLD_ID})
+
+        status, _ = self.request("POST", "/internal/v2/game-ticket/consume", body,
+                                 headers=[(b"x-game-server-key", self.server_key.encode())])
+        self.assertEqual(status, 401)
+
+
+if __name__ == "__main__":
+    unittest.main()
