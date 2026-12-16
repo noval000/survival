@@ -529,7 +529,7 @@ namespace IslandSurvival.Player
             if (!inventory || inventory.RecoveryBlocked) return;
             if (SandboxNetwork.RequestedMode == 1) StartCoroutine(LoadHostBuildings(inventory, BuildingPath));
             else if (SandboxNetwork.RequestedMode == 2) buildingsReady = true;
-            else if (IslandSurvival.UI.LocalSession.Active) StartCoroutine(LoadRemoteBuildings());
+            else if (SandboxNetwork.RequestedMode != 0 && IslandSurvival.UI.LocalSession.Active) StartCoroutine(LoadRemoteBuildings());
             else LoadBuildings();
         }
         private void Toggle()

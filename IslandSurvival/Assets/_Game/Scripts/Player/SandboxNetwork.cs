@@ -337,9 +337,12 @@ namespace IslandSurvival.Player
             var budgets = new Dictionary<ulong, MessageBudget>();
             if (!SpendToken(budgets, 1, 0, MeleeBurst, MeleesPerSecond) ||
                 !SpendToken(budgets, 1, 0, MeleeBurst, MeleesPerSecond) ||
-                SpendToken(budgets, 1, 0, MeleeBurst, MeleesPerSecond) ||
+                SpendToken(budgets, 1, .49, MeleeBurst, MeleesPerSecond) ||
                 !SpendToken(budgets, 1, 1, MeleeBurst, MeleesPerSecond) ||
-                SpendToken(budgets, 1, 1, MeleeBurst, MeleesPerSecond))
+                SpendToken(budgets, 1, 1, MeleeBurst, MeleesPerSecond) ||
+                !SpendToken(budgets, 1, 1.5, MeleeBurst, MeleesPerSecond) ||
+                !SpendToken(budgets, 1, 1.5, MeleeBurst, MeleesPerSecond) ||
+                SpendToken(budgets, 1, 1.5, MeleeBurst, MeleesPerSecond))
                 throw new System.InvalidOperationException("Неверный лимит сетевых запросов ближнего боя");
         }
 #endif
@@ -3167,6 +3170,7 @@ namespace IslandSurvival.Player
         }
         private void OnGUI()
         {
+            if (RequestedMode == 0) return;
             var safe=MobileControls.ToGuiSafeArea(Screen.safeArea.width>0f?Screen.safeArea:new Rect(0f,0f,Screen.width,Screen.height),Screen.height);
             if (hostLoadFailure != null)
             {

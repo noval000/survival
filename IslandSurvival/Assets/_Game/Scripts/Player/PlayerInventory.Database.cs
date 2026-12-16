@@ -10,7 +10,7 @@ namespace IslandSurvival.Player
 {
     public sealed partial class PlayerInventory
     {
-        [SerializeField] private bool useDatabase = true;
+        [SerializeField] private bool useDatabase;
         [SerializeField] private string databaseUrl = "http://127.0.0.1:8010";
         [SerializeField] private string databaseWorld = "test-island";
         [SerializeField] private string databasePlayer = "local-player";

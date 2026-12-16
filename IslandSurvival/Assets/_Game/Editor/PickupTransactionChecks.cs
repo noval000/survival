@@ -66,6 +66,10 @@ public static class PickupTransactionChecks
         try { mapRoot.AddComponent<PlayerInventory>().CheckSoloMapSave(); }
         finally { Object.DestroyImmediate(mapRoot); }
         PlayerInventory.CheckProfileWorldValidation();
+        string migrationDirectory = System.IO.Path.Combine(System.IO.Path.GetTempPath(), System.Guid.NewGuid().ToString("N"));
+        var migrationRoot = new GameObject("Проверка миграции профиля между сценами");
+        try { migrationRoot.AddComponent<PlayerInventory>().CheckSceneSaveMigration(migrationDirectory); }
+        finally { Object.DestroyImmediate(migrationRoot); }
         PlayerInventory.CheckStoredSlotValidation();
         var transactionRoot = new GameObject("Проверка крафта и износа");
         try { transactionRoot.AddComponent<PlayerInventory>().CheckCraftAndWearSave(); }

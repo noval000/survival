@@ -41,7 +41,7 @@ namespace IslandSurvival.Player
 
             if (!InitializeNodes()) yield break;
             State state=null;
-            if(SandboxNetwork.RequestedMode==0&&LocalSession.Active)
+            if(SandboxNetwork.RequestedMode!=0&&LocalSession.Active)
             {
                 using(var req=UnityWebRequest.Get(Endpoint))
                 {

@@ -220,7 +220,10 @@ namespace IslandSurvival.Player
 #if UNITY_EDITOR
             testProfilePath ??
 #endif
-            Path.Combine(Application.persistentDataPath, (SandboxNetwork.RequestedMode!=0?"sandbox-":"")+(Authenticated ? "player-"+databasePlayer+"-v1.json" : "player-v1.json"));
+            Path.Combine(Application.persistentDataPath, (SandboxNetwork.RequestedMode!=0?"sandbox-":"")+
+                (Authenticated ? "player-"+databasePlayer+"-" : "player-")+gameObject.scene.name+"-v1.json");
+        private string LegacySavePath => Path.Combine(Application.persistentDataPath,
+            (SandboxNetwork.RequestedMode!=0?"sandbox-":"")+(Authenticated ? "player-"+databasePlayer+"-v1.json" : "player-v1.json"));
 
         [Serializable]
         private sealed class SaveData
@@ -782,19 +785,43 @@ namespace IslandSurvival.Player
 
         private void InitializeLocalSave()
         {
-            if (File.Exists(SavePath) || File.Exists(SavePath + ".bak"))
+            bool hasCurrent = File.Exists(SavePath) || File.Exists(SavePath + ".bak");
+            bool migratingLegacy = !hasCurrent && LegacySavePath != SavePath &&
+                (File.Exists(LegacySavePath) || File.Exists(LegacySavePath + ".bak"));
+            string[] candidates = hasCurrent
+                ? new[] { SavePath, SavePath + ".bak" }
+                : migratingLegacy ? new[] { LegacySavePath, LegacySavePath + ".bak" }
+                : new[] { SavePath, SavePath + ".bak" };
+            if (File.Exists(candidates[0]) || File.Exists(candidates[1]))
             {
-                foreach (string path in new[] { SavePath, SavePath + ".bak" })
+                foreach (string path in candidates)
                 {
                     if (!File.Exists(path)) continue;
                     try
                     {
                         var local = JsonUtility.FromJson<SaveData>(File.ReadAllText(path));
+                        if (migratingLegacy)
+                        {
+                            // A scene-less legacy profile cannot safely be assigned to an
+                            // arbitrary island. Preserve it until its scene is established.
+                            if (string.IsNullOrEmpty(local.scene))
+                                throw new InvalidDataException("Старое сохранение не содержит сцены; миграция остановлена для защиты прогресса");
+                            if (local.scene != gameObject.scene.name)
+                            {
+                                BlockStationRecovery(new StationSceneMismatch(local.scene));
+                                return;
+                            }
+                        }
                         Restore(local);
                         preserveBackup = path != SavePath;
                         saveReady = true;
                         EnsureTestSupplies();
-                        SaveNow();
+                        if (!SaveNow())
+                        {
+                            saveReady = false;
+                            recoveryFailed = true;
+                            return;
+                        }
                         return;
                     }
                     // A valid island in another scene must never fall back to an older .bak.
@@ -1074,6 +1101,67 @@ namespace IslandSurvival.Player
             var missingToolWear = Valid(); missingToolWear.kinds[0] = ResourceKind.StoneAxe;
             missingToolWear.counts[0] = 1; Reject(missingToolWear, "missing tool durability");
         }
+
+        internal void CheckSceneSaveMigration(string directory)
+        {
+            int previousMode = SandboxNetwork.RequestedMode;
+            string previousTestPath = testProfilePath;
+            bool previousReady = saveReady;
+            bool previousBlocked = recoveryFailed;
+            bool previousRecoveryBlocked = RecoveryBlocked;
+            bool previousTestSupplies = testStarterResources;
+            string scene = gameObject.scene.name;
+            string legacy = Path.Combine(directory, Authenticated ? "player-" + databasePlayer + "-v1.json" : "player-v1.json");
+            string current = Path.Combine(directory, "player-" + scene + "-v1.json");
+            try
+            {
+                SandboxNetwork.RequestedMode = 0;
+                testStarterResources = false;
+                Directory.CreateDirectory(directory);
+                testProfilePath = current;
+                saveReady = false;
+                recoveryFailed = false;
+                File.Delete(current); File.Delete(current + ".bak");
+                File.Delete(legacy); File.Delete(legacy + ".bak");
+
+                var legacyData = new SaveData
+                {
+                    kinds = new ResourceKind[Capacity], counts = new int[Capacity], durability = new int[Capacity],
+                    scene = scene
+                };
+                legacyData.kinds[0] = ResourceKind.Wood;
+                legacyData.counts[0] = 17;
+                File.WriteAllText(legacy, JsonUtility.ToJson(legacyData));
+                InitializeLocalSave();
+                if (!saveReady || Count(ResourceKind.Wood) != 17 || !File.Exists(current) || !File.Exists(legacy))
+                    throw new InvalidOperationException("Совместимый legacy-профиль не перенесён с сохранением исходника");
+
+                File.Delete(current); File.Delete(current + ".bak");
+                legacyData.scene = scene + "_Other";
+                File.WriteAllText(legacy, JsonUtility.ToJson(legacyData));
+                saveReady = recoveryFailed = false;
+                InitializeLocalSave();
+                if (saveReady || !RecoveryBlocked || !File.Exists(legacy) || File.Exists(current))
+                    throw new InvalidOperationException("Legacy-профиль другой сцены не был безопасно заблокирован");
+
+                legacyData.scene = null;
+                File.WriteAllText(legacy, JsonUtility.ToJson(legacyData));
+                saveReady = recoveryFailed = RecoveryBlocked = false;
+                InitializeLocalSave();
+                if (saveReady || !File.Exists(legacy) || File.Exists(current))
+                    throw new InvalidOperationException("Legacy-профиль без сцены был записан в профиль текущего острова");
+            }
+            finally
+            {
+                SandboxNetwork.RequestedMode = previousMode;
+                testProfilePath = previousTestPath;
+                saveReady = previousReady;
+                recoveryFailed = previousBlocked;
+                RecoveryBlocked = previousRecoveryBlocked;
+                testStarterResources = previousTestSupplies;
+                if (Directory.Exists(directory)) Directory.Delete(directory, true);
+            }
+        }
 #endif
 
         // LAN roles share a profile. Client scene objects belong to the remote host.
@@ -1168,7 +1256,7 @@ namespace IslandSurvival.Player
 
         private void InitializeSave()
         {
-            if(Authenticated){databasePlayer=IslandSurvival.UI.LocalSession.PlayerId;databaseUrl=IslandSurvival.UI.LocalSession.Url;useDatabase=true;}
+            if(Authenticated){databasePlayer=IslandSurvival.UI.LocalSession.PlayerId;databaseUrl=IslandSurvival.UI.LocalSession.Url;useDatabase=SandboxNetwork.RequestedMode!=0;}
             else if(SandboxNetwork.RequestedMode!=0)useDatabase=false;
             if(SandboxNetwork.RequestedMode!=0)databaseWorld="sandbox-01";
             // Doors share the profile journal in solo play and LAN. Replay before either load.
