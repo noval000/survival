@@ -14,10 +14,18 @@ namespace IslandSurvival.Player
         [Serializable] private class Entry {public string id;public int remaining;public long respawnAt;}
         [Serializable] private class State {public string scene;public List<Entry> nodes;}
         [Serializable] private class Snapshot {public long revision;public State payload;}
+        [Serializable] private class HarvestTransaction
+        {
+            public string id, scene, node;
+            public ResourceKind kind;
+            public int amount, previousRemaining, remaining;
+            public long respawnAt;
+        }
         private readonly Dictionary<string,ResourceNode> nodes=new Dictionary<string,ResourceNode>();
         private readonly Dictionary<string,int> initial=new Dictionary<string,int>();
         private bool ready,busy,remote;
         private bool nodesInitialized;
+        private bool harvestPending;
         private long revision;
         private float next;
         private string lastLocal,lastRemote;
@@ -27,6 +35,7 @@ namespace IslandSurvival.Player
 #if UNITY_EDITOR
         internal Func<bool> resourceSaveOverride;
         internal Func<bool> resourceRecoveryOverride;
+        internal Func<bool> harvestJournalDeleteOverride;
 #endif
         internal readonly HostWorldStartup Startup = new();
         private string hostResourcePath;
@@ -74,6 +83,14 @@ namespace IslandSurvival.Player
             if (state != null && (state.scene != gameObject.scene.name || state.nodes == null))
             { Debug.LogError("Несовместимое сохранение ресурсов"); yield break; }
             RestoreResources(state);
+            if (SandboxNetwork.RequestedMode == 0 && !RecoverLocalHarvest(GetComponent<PlayerInventory>()))
+            {
+                ready = false;
+                var inventory = GetComponent<PlayerInventory>();
+                if (inventory) inventory.SetHarvestRecoveryBlocked(true);
+                Debug.LogError("Не удалось восстановить одиночную добычу; остров заблокирован для защиты сохранения");
+                yield break;
+            }
             SaveLocal();
         }
 
@@ -574,6 +591,63 @@ namespace IslandSurvival.Player
             try{File.WriteAllText(PathName+".tmp",json);if(File.Exists(PathName))File.Replace(PathName+".tmp",PathName,PathName+".bak");else File.Move(PathName+".tmp",PathName);lastLocal=json;return json;}
             catch(Exception e){Debug.LogWarning("Ошибка записи ресурсов: "+e.Message);return null;}
         }
+        private string HarvestJournalPath => PathName + ".harvest";
+
+        private void WriteHarvestTransaction(HarvestTransaction transaction)
+        {
+            string path = HarvestJournalPath;
+            string temp = path + ".tmp";
+            Directory.CreateDirectory(Path.GetDirectoryName(path));
+            File.WriteAllText(temp, JsonUtility.ToJson(transaction));
+            if (File.Exists(path)) File.Replace(temp, path, null);
+            else File.Move(temp, path);
+        }
+
+        private bool DeleteHarvestTransaction()
+        {
+#if UNITY_EDITOR
+            if (harvestJournalDeleteOverride != null && !harvestJournalDeleteOverride()) return false;
+#endif
+            File.Delete(HarvestJournalPath);
+            return !File.Exists(HarvestJournalPath);
+        }
+
+        private bool RecoverLocalHarvest(PlayerInventory inventory)
+        {
+            string path = HarvestJournalPath;
+            if (!File.Exists(path)) { harvestPending = false; return true; }
+            HarvestTransaction transaction;
+            try
+            {
+                transaction = JsonUtility.FromJson<HarvestTransaction>(File.ReadAllText(path));
+                if (transaction == null || string.IsNullOrWhiteSpace(transaction.id) ||
+                    transaction.scene != gameObject.scene.name || string.IsNullOrWhiteSpace(transaction.node) ||
+                    transaction.amount <= 0 || transaction.previousRemaining <= 0 ||
+                    transaction.remaining < 0 || transaction.respawnAt < 0 ||
+                    !nodes.TryGetValue(transaction.node, out var target) || !target ||
+                    target.Kind != transaction.kind ||
+                    transaction.previousRemaining > initial[transaction.node] ||
+                    transaction.remaining > transaction.previousRemaining ||
+                    transaction.amount != transaction.previousRemaining - transaction.remaining ||
+                    (transaction.remaining == 0) != (transaction.respawnAt > 0))
+                    throw new InvalidDataException("Некорректная запись журнала одиночной добычи");
+
+                target.RestoreRemaining(transaction.remaining, transaction.respawnAt);
+                if (SaveLocal() == null || !inventory ||
+                    !inventory.ApplyLocalHarvestReceipt(transaction.id, transaction.kind, transaction.amount))
+                    return false;
+                if (!DeleteHarvestTransaction()) return false;
+                inventory.SetHarvestRecoveryBlocked(false);
+                harvestPending = false;
+                return true;
+            }
+            catch (Exception e)
+            {
+                Debug.LogError("Ошибка восстановления журнала одиночной добычи: " + e.Message);
+                return false;
+            }
+        }
+
         internal bool TryCommitLocalHarvest(ResourceNode node, int amount, PlayerInventory inventory)
         {
             return CommitLocalHarvest(node, amount, inventory, SaveLocal);
@@ -586,33 +660,58 @@ namespace IslandSurvival.Player
             if (node)
                 foreach (var pair in nodes)
                     if (pair.Value == node) { registered = true; break; }
-            if (SandboxNetwork.RequestedMode != 0 || !Startup.CanWrite || !ready || !node ||
+            if (SandboxNetwork.RequestedMode != 0 || !Startup.CanWrite || !ready || harvestPending || !node ||
                 !inventory || !inventory.LocalWorldReady || amount <= 0 || !registered ||
                 node.Remaining <= 0 || amount > node.Remaining || inventory.FreeFor(node.Kind) < amount)
                 return false;
 
+            string nodeId = null;
+            foreach (var pair in nodes) if (pair.Value == node) { nodeId = pair.Key; break; }
             int previousRemaining = node.Remaining;
             long previousDeadline = node.RespawnAt;
             int harvested = node.Harvest(amount);
-            if (harvested != amount || persistResources() == null)
+            if (harvested != amount)
             {
                 node.RestoreRemaining(previousRemaining, previousDeadline);
                 return false;
             }
-
-            if (inventory.TryCommitLocalHarvest(node.Kind, harvested)) return true;
-
-            // Preserve the resource when the profile write fails. The compensation
-            // is retried by the regular world save cadence if this write also fails.
-            node.RestoreRemaining(previousRemaining, previousDeadline);
-            persistResources();
-            return false;
+            var transaction = new HarvestTransaction
+            {
+                id = Guid.NewGuid().ToString("N"), scene = gameObject.scene.name,
+                node = nodeId, kind = node.Kind, amount = harvested, previousRemaining = previousRemaining,
+                remaining = node.Remaining, respawnAt = node.RespawnAt
+            };
+            try
+            {
+                WriteHarvestTransaction(transaction);
+            }
+            catch (Exception e)
+            {
+                node.RestoreRemaining(previousRemaining, previousDeadline);
+                Debug.LogWarning("Не удалось записать журнал добычи: " + e.Message);
+                return false;
+            }
+            harvestPending = true;
+            inventory.SetHarvestRecoveryBlocked(true);
+            if (persistResources() == null || !inventory.ApplyLocalHarvestReceipt(transaction.id, transaction.kind, harvested))
+                return false;
+            try
+            {
+                if (!DeleteHarvestTransaction()) return false;
+                inventory.SetHarvestRecoveryBlocked(false);
+                harvestPending = false;
+                return true;
+            }
+            catch (Exception e) { Debug.LogWarning("Не удалось завершить журнал добычи: " + e.Message); return false; }
         }
 #if UNITY_EDITOR
         internal void CheckLocalHarvestCommit(PlayerInventory inventory)
         {
             var root = new GameObject("Проверка сохранения одиночной добычи");
             var node = root.AddComponent<ResourceNode>();
+            string directory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(directory);
+            string previousPath = hostResourcePath;
             int previousMode = SandboxNetwork.RequestedMode;
             bool previousReady = ready;
             bool previousProfileReady = inventory.EditorSaveReady;
@@ -620,41 +719,69 @@ namespace IslandSurvival.Player
             try
             {
                 SandboxNetwork.RequestedMode = 0;
+                hostResourcePath = Path.Combine(directory, "resources.json");
                 ready = true;
                 inventory.EditorSaveReady = true;
+                resourceSaveOverride = () => true;
                 node.Configure(ResourceKind.Wood, 5);
                 nodes.Add("local-harvest-check", node);
                 initial.Add("local-harvest-check", 5);
+                string validResourcePath = hostResourcePath;
+                string blocker = Path.Combine(directory, "blocked-parent");
+                File.WriteAllText(blocker, "file");
+                hostResourcePath = Path.Combine(blocker, "resources.json");
+                if (CommitLocalHarvest(node, 1, inventory, () => "saved") || node.Remaining != 5 ||
+                    inventory.Count(ResourceKind.Wood) != previousWood)
+                    throw new InvalidOperationException("Отказ записи журнала изменил состояние добычи");
+                hostResourcePath = validResourcePath;
                 inventory.harvestSaveOverride = () => false;
                 int writes = 0;
                 if (CommitLocalHarvest(node, 2, inventory, () => { writes++; return "saved"; }) ||
-                    writes != 2 || node.Remaining != 5 || inventory.Count(ResourceKind.Wood) != previousWood)
-                    throw new InvalidOperationException("Отказ записи инвентаря не откатил одиночную добычу");
-
-                writes = 0;
-                if (CommitLocalHarvest(node, 2, inventory, () => ++writes == 1 ? "saved" : null) ||
-                    writes != 2 || node.Remaining != 5 || inventory.Count(ResourceKind.Wood) != previousWood)
-                    throw new InvalidOperationException("Отказ компенсационной записи изменил состояние добычи в памяти");
+                    writes != 1 || node.Remaining != 3 || inventory.Count(ResourceKind.Wood) != previousWood ||
+                    !File.Exists(HarvestJournalPath))
+                    throw new InvalidOperationException("Сбой после записи мира не сохранил журнал для повтора");
 
                 inventory.harvestSaveOverride = () => true;
-                writes = 0;
-                if (!CommitLocalHarvest(node, 2, inventory, () => { writes++; return "saved"; }) ||
-                    writes != 1 || node.Remaining != 3 || inventory.Count(ResourceKind.Wood) != previousWood + 2)
-                    throw new InvalidOperationException("Успешная одиночная добыча не сохранила узел и инвентарь");
+                if (!RecoverLocalHarvest(inventory) || File.Exists(HarvestJournalPath) ||
+                    inventory.Count(ResourceKind.Wood) != previousWood + 2)
+                    throw new InvalidOperationException("Повтор журнала не зафиксировал выдачу после перезапуска");
+                if (!RecoverLocalHarvest(inventory) || inventory.Count(ResourceKind.Wood) != previousWood + 2)
+                    throw new InvalidOperationException("Повтор восстановления выдал предмет второй раз");
 
                 writes = 0;
-                if (CommitLocalHarvest(node, 2, inventory, () => { writes++; return null; }) ||
-                    writes != 1 || node.Remaining != 3 || inventory.Count(ResourceKind.Wood) != previousWood + 2)
-                    throw new InvalidOperationException("Отказ записи ресурса выдал предмет или истощил узел");
+                if (!CommitLocalHarvest(node, 1, inventory, () => { writes++; return "saved"; }) ||
+                    writes != 1 || node.Remaining != 2 || inventory.Count(ResourceKind.Wood) != previousWood + 3)
+                    throw new InvalidOperationException("Успешная добыча не записала оба результата");
+
+                // A failed world write leaves a durable intent; replay then completes it once.
+                if (CommitLocalHarvest(node, 1, inventory, () => null) || !File.Exists(HarvestJournalPath) ||
+                    node.Remaining != 1 || inventory.Count(ResourceKind.Wood) != previousWood + 3 ||
+                    !RecoverLocalHarvest(inventory) || inventory.Count(ResourceKind.Wood) != previousWood + 4)
+                    throw new InvalidOperationException("Повтор после отказа записи мира потерял или продублировал добычу");
+
+                harvestJournalDeleteOverride = () => false;
+                if (CommitLocalHarvest(node, 1, inventory, () => "saved") ||
+                    !File.Exists(HarvestJournalPath) || inventory.Count(ResourceKind.Wood) != previousWood + 5)
+                    throw new InvalidOperationException("Отказ удаления журнала не оставил повторяемую квитанцию");
+                harvestJournalDeleteOverride = () => true;
+                if (!RecoverLocalHarvest(inventory) || File.Exists(HarvestJournalPath) ||
+                    inventory.Count(ResourceKind.Wood) != previousWood + 5)
+                    throw new InvalidOperationException("Повтор после отказа удаления журнала выдал предмет второй раз");
             }
             finally
             {
                 inventory.harvestSaveOverride = null;
+                resourceSaveOverride = null;
+                harvestJournalDeleteOverride = null;
                 inventory.EditorSaveReady = previousProfileReady;
                 ready = previousReady;
+                harvestPending = false;
+                inventory.SetHarvestRecoveryBlocked(false);
+                hostResourcePath = previousPath;
                 nodes.Remove("local-harvest-check"); initial.Remove("local-harvest-check");
                 SandboxNetwork.RequestedMode = previousMode;
                 DestroyImmediate(root);
+                if (Directory.Exists(directory)) Directory.Delete(directory, true);
             }
         }
 #endif

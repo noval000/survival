@@ -1974,12 +1974,13 @@ namespace IslandSurvival.Player
         private static int Limit(ResourceKind kind) => ItemCatalog.Get(kind).StackLimit;
         public int Count(ResourceKind kind) { int total = 0; for (int i = 0; i < Capacity; i++) if (kinds[i] == kind) total += counts[i]; return total; }
         private SandboxNetwork localNetwork;
+        private bool localHarvestRecoveryBlocked;
         internal bool LocalWorldReady
         {
             get
             {
                 if (!SaveReady) return false;
-                if (SandboxNetwork.RequestedMode == 0) return true;
+                if (SandboxNetwork.RequestedMode == 0) return !localHarvestRecoveryBlocked;
                 if (SandboxNetwork.RequestedMode == 1 && !HostProfileReady) return false;
                 if (!localNetwork) localNetwork = GetComponent<SandboxNetwork>();
                 return localNetwork && localNetwork.isActiveAndEnabled && localNetwork.InitialSyncReady;
@@ -2523,6 +2524,35 @@ namespace IslandSurvival.Player
 #if UNITY_EDITOR
         internal System.Func<bool> harvestSaveOverride;
 #endif
+        private string harvestReceipt;
+        internal void SetHarvestRecoveryBlocked(bool blocked) => localHarvestRecoveryBlocked = blocked;
+        internal bool ApplyLocalHarvestReceipt(string transactionId, ResourceKind kind, int amount)
+        {
+            if (SandboxNetwork.RequestedMode != 0 || !SaveReady ||
+                string.IsNullOrWhiteSpace(transactionId) || amount <= 0) return false;
+            if (string.Equals(harvestReceipt, transactionId, System.StringComparison.Ordinal)) return true;
+            if (FreeFor(kind) < amount) return false;
+
+            var oldKinds = (ResourceKind[])kinds.Clone();
+            var oldCounts = (int[])counts.Clone();
+            var oldDurability = (int[])durability.Clone();
+            string oldReceipt = harvestReceipt;
+            if (Add(kind, amount) != amount)
+            {
+                oldKinds.CopyTo(kinds, 0); oldCounts.CopyTo(counts, 0); oldDurability.CopyTo(durability, 0);
+                return false;
+            }
+            harvestReceipt = transactionId;
+#if UNITY_EDITOR
+            bool saved = harvestSaveOverride != null ? harvestSaveOverride() : SaveNow();
+#else
+            bool saved = SaveNow();
+#endif
+            if (saved) return true;
+            oldKinds.CopyTo(kinds, 0); oldCounts.CopyTo(counts, 0); oldDurability.CopyTo(durability, 0);
+            harvestReceipt = oldReceipt;
+            return false;
+        }
         internal bool TryCommitLocalHarvest(ResourceKind kind, int amount)
         {
             if (SandboxNetwork.RequestedMode != 0 || !LocalWorldReady || amount <= 0 || FreeFor(kind) < amount)

@@ -234,6 +234,8 @@ namespace IslandSurvival.Player
             public long hostSequence, syncedHostSequence;
             public string hostReceipt;
             public string profileAttempt, syncedPickups;
+            // Receipt for the single in-flight solo harvest journal.
+            public string harvestReceipt;
             public List<PickupTransaction> pickups;
             public bool hasVitals;
             public bool hasDeathPosition;
@@ -1282,6 +1284,7 @@ namespace IslandSurvival.Player
             if (data.deathDrops != null) deathJournal.AddRange(data.deathDrops);
             SetExploredMap(data.exploredMap);
             pickups = data.pickups ?? new List<PickupTransaction>();
+            harvestReceipt = data.harvestReceipt;
             smelting = data.smelting;
             smeltRemaining = float.IsNaN(data.smeltRemaining) || float.IsInfinity(data.smeltRemaining) ? 30f : Mathf.Clamp(data.smeltRemaining,0,30f);
             if (data.hasPosition && data.scene == gameObject.scene.name &&
@@ -1842,6 +1845,7 @@ namespace IslandSurvival.Player
                 var data = new SaveData
                 {
                     pickups = pickups, kinds = kinds, counts = counts, durability = durability,
+                    harvestReceipt = harvestReceipt,
                     learned = new List<ResourceKind>(learnedRecipes).ToArray(),
                     smelting = smelting, smeltRemaining = smeltRemaining,
                     selected = selected, queue = queue.ToArray(), legacyLockpick=legacyLockpick.ToArray(), remaining = craftRemaining,
