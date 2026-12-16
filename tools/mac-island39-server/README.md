@@ -39,3 +39,19 @@ These per-user launchd files are deployment scaffolding for the future Unity Ded
 `stop` unloads the per-user agent. `uninstall` unloads it and removes only its generated plist. Neither script touches Unity project files or save data. To inspect application logs, read `~/Library/Logs/IslandSurvival/dedicated-server.log`; stdout/stderr from launchd are kept in adjacent files. Rotate logs during maintenance while the process is stopped.
 
 The scripts have only had shell syntax checks in the VPS environment. `launchctl`, `plutil`, `caffeinate`, the Mac Unity build, port binding, persistence, crash restart, and sleep behavior still require the user's Mac acceptance run.
+
+## Two-device acceptance after the bootstrap is ready
+
+Do not run this while `ISLAND39_DEDICATED_SERVER_READY` is `0`, and do not point `ISLAND39_DATA_DIR` at the legacy profile directory. Keep an untouched copy of the original `Island 39` saves and their `.bak` files before the first migration. The server migration must report the source snapshot/revision and its backup destination before it is allowed to write.
+
+On the Mac, open the original Unity `6000.3.29f1` project, keep the existing `Island 39` scene, run `Island Survival > Validate Mac Dedicated Server Scene`, build the Dedicated Server target, and configure the validated executable and separate data directory in `server.env`. Then install and inspect the per-user service:
+
+```sh
+chmod 600 "$HOME/Library/Application Support/IslandSurvival/server.env"
+./launch-agent.sh install
+./launch-agent.sh status
+```
+
+On two separate iOS/Android devices, register or sign in with two different accounts and connect to **Наш остров — Island 39**. Confirm that both clients show the same existing seven buildings and two drops, and that resource nodes and stations match the preserved world. Make one harmless, reversible world change and verify it appears on the other client. Exit both clients, then confirm `./launch-agent.sh status` still reports the server process running. Restart with `./launch-agent.sh stop` followed by `./launch-agent.sh start`; reconnect both accounts and verify the same world, each account's separate inventory, and the world change. Check `~/Library/Logs/IslandSurvival/dedicated-server.log` for successful snapshot/revision writes and absence of startup or persistence errors; redact credentials before sharing logs.
+
+If the scene preflight, migration backup, snapshot validation, admission, or persistence check fails, stop the service and preserve both the original saves and the server data directory for diagnosis. This acceptance scenario is a user procedure, not a result observed from the VPS.
