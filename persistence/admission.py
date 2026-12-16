@@ -3,6 +3,8 @@ import hashlib
 import secrets
 
 GAME_WORLD_ID = "Island 39"
+SERVER_WORLD_OWNER = "__server_world__"
+SHARED_WORLD_KINDS = frozenset(("buildings", "stations", "resources", "drops"))
 GAME_TICKET_TTL_SECONDS = 45
 
 
@@ -20,3 +22,8 @@ def is_server_key_valid(supplied: str, configured: str) -> bool:
     """Fail closed when no strong server secret is configured."""
     return len(configured) >= 32 and secrets.compare_digest(
         supplied.encode("utf-8"), configured.encode("utf-8"))
+
+
+def is_shared_world_scope(world_id: str, kind: str) -> bool:
+    """Keep server snapshots restricted to the one shared world and its state kinds."""
+    return world_id == GAME_WORLD_ID and kind in SHARED_WORLD_KINDS

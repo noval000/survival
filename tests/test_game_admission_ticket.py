@@ -6,7 +6,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "persistence"))
 
 from admission import (GAME_TICKET_TTL_SECONDS, GAME_WORLD_ID, create_ticket,
-                      hash_ticket, is_server_key_valid)
+                      hash_ticket, is_server_key_valid, is_shared_world_scope)
 
 
 class AdmissionTicketTests(unittest.TestCase):
@@ -29,6 +29,13 @@ class AdmissionTicketTests(unittest.TestCase):
         self.assertFalse(is_server_key_valid("short", "short"))
         self.assertFalse(is_server_key_valid("x" * 32, "y" * 32))
         self.assertTrue(is_server_key_valid("x" * 32, "x" * 32))
+
+    def test_server_snapshot_scope_is_limited_to_shared_island_state(self):
+        for kind in ("buildings", "stations", "resources", "drops"):
+            self.assertTrue(is_shared_world_scope(GAME_WORLD_ID, kind))
+        for world, kind in (("test-island", "buildings"), ("sandbox-01", "drops"),
+                            (GAME_WORLD_ID, "player"), (GAME_WORLD_ID, "unknown")):
+            self.assertFalse(is_shared_world_scope(world, kind))
 
 
 if __name__ == "__main__":

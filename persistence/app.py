@@ -10,8 +10,9 @@ import psycopg
 from psycopg.types.json import Jsonb
 from fastapi import FastAPI, Header, HTTPException, Depends, Response, Request
 from pydantic import BaseModel, Field
-from admission import (GAME_TICKET_TTL_SECONDS, GAME_WORLD_ID, create_ticket,
-                       hash_ticket, is_server_key_valid)
+from admission import (GAME_TICKET_TTL_SECONDS, GAME_WORLD_ID, SERVER_WORLD_OWNER,
+                       create_ticket, hash_ticket, is_server_key_valid,
+                       is_shared_world_scope)
 from https_proxy import TrustedHttpsProxyMiddleware
 
 def connect():
@@ -71,6 +72,8 @@ def authorize(x_dev_token: Annotated[str, Header()] = ""):
         raise HTTPException(401, "Unauthorized")
 
 Kind = Literal["player", "buildings", "stations", "resources", "drops"]
+SharedWorldKind = Literal["buildings", "stations", "resources", "drops"]
+SERVER_WORLD_ID = GAME_WORLD_ID
 
 class Snapshot(BaseModel):
     revision: int = Field(ge=0)
@@ -123,6 +126,12 @@ class PasswordChange(BaseModel):
 
 class TicketConsume(BaseModel):
     ticket: str = Field(min_length=40, max_length=128)
+
+
+def authorize_game_server(x_game_server_key: Annotated[str, Header()] = ""):
+    """Authorize private game-server operations; never accept player credentials here."""
+    if not is_server_key_valid(x_game_server_key, os.environ.get("GAME_SERVER_SHARED_SECRET", "")):
+        raise HTTPException(401, "Unauthorized")
 
 def password_hash(password, salt):
     return hashlib.scrypt(password.encode(), salt=bytes.fromhex(salt), n=16384, r=8, p=1).hex()
@@ -214,6 +223,47 @@ def consume_game_ticket(request: Request, body: TicketConsume,
     if row is None:
         raise HTTPException(401, "Invalid or expired ticket")
     return {"player_id": str(row[0]), "world_id": row[1]}
+
+
+@app.get("/internal/v2/world/{world_id}/{kind}")
+def load_server_world(world_id: str, kind: SharedWorldKind,
+                      _server=Depends(authorize_game_server)):
+    """Load one shared Island 39 snapshot, isolated from per-player profiles."""
+    if not is_shared_world_scope(world_id, kind):
+        raise HTTPException(404, "World not found")
+    with connect() as db:
+        row = db.execute(
+            "SELECT revision, payload FROM game_snapshots WHERE world_id=%s AND owner_id=%s AND kind=%s",
+            (SERVER_WORLD_ID, SERVER_WORLD_OWNER, kind),
+        ).fetchone()
+    if row is None:
+        raise HTTPException(404, "World snapshot not found")
+    return {"revision": row[0], "payload": row[1]}
+
+
+@app.put("/internal/v2/world/{world_id}/{kind}")
+def save_server_world(world_id: str, kind: SharedWorldKind, body: Snapshot,
+                      _server=Depends(authorize_game_server)):
+    """Create or compare-and-swap a shared snapshot without touching player saves."""
+    if not is_shared_world_scope(world_id, kind):
+        raise HTTPException(404, "World not found")
+    with connect() as db:
+        if body.revision == 0:
+            row = db.execute(
+                """INSERT INTO game_snapshots(world_id,owner_id,kind,payload)
+                   VALUES (%s,%s,%s,%s) ON CONFLICT DO NOTHING RETURNING revision""",
+                (SERVER_WORLD_ID, SERVER_WORLD_OWNER, kind, Jsonb(body.payload)),
+            ).fetchone()
+        else:
+            row = db.execute(
+                """UPDATE game_snapshots SET payload=%s, revision=revision+1, updated_at=now()
+                   WHERE world_id=%s AND owner_id=%s AND kind=%s AND revision=%s
+                   RETURNING revision""",
+                (Jsonb(body.payload), SERVER_WORLD_ID, SERVER_WORLD_OWNER, kind, body.revision),
+            ).fetchone()
+        if row is None:
+            raise HTTPException(409, "Revision conflict")
+    return {"revision": row[0]}
 
 @app.get("/v2/session")
 def inspect_session(owner: str = Depends(authenticated)):
