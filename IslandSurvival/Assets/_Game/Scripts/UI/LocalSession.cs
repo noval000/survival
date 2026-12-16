@@ -14,8 +14,18 @@ namespace IslandSurvival.UI
 
         public static void PreventRedirects(UnityWebRequest request)
         {
+            TrustApiRequest(request);
+        }
+
+        public static void TrustApiRequest(UnityWebRequest request)
+        {
             if (request == null) throw new ArgumentNullException(nameof(request));
             request.redirectLimit = 0;
+            if (Uri.TryCreate(request.url, UriKind.Absolute, out var uri) &&
+                uri.Scheme == Uri.UriSchemeHttps &&
+                string.Equals(uri.IdnHost.TrimEnd('.'), IslandSurvival.Player.NetworkTransportSecurity.ServerCommonName,
+                    StringComparison.OrdinalIgnoreCase))
+                request.certificateHandler = IslandSurvival.Player.NetworkTransportSecurity.CreateApiCertificateHandler(request.url);
         }
     }
 }

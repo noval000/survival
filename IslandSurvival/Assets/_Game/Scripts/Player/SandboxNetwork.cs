@@ -3322,10 +3322,10 @@ namespace IslandSurvival.Player
             string json = JsonUtility.ToJson(body);
             using (var request = new UnityWebRequest(admissionApiBase + "/internal/v2/game-ticket/consume", "POST"))
             {
+                LocalSession.TrustApiRequest(request);
                 request.uploadHandler = new UploadHandlerRaw(Encoding.UTF8.GetBytes(json));
                 request.downloadHandler = new DownloadHandlerBuffer();
                 request.timeout = AdmissionRequestTimeoutSeconds;
-                request.redirectLimit = 0;
                 request.SetRequestHeader("Content-Type", "application/json");
                 request.SetRequestHeader("X-Game-Server-Key", admissionServerKey);
                 yield return request.SendWebRequest();

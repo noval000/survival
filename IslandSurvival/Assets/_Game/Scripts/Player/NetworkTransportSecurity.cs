@@ -1,7 +1,10 @@
 using System;
 using System.IO;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using Unity.Netcode.Transports.UTP;
 using UnityEngine;
+using UnityEngine.Networking;
 
 namespace IslandSurvival.Player
 {
@@ -13,6 +16,98 @@ namespace IslandSurvival.Player
         private const string CertificateEnd = "-----END CERTIFICATE-----";
         private const string PrivateKeyBegin = "-----BEGIN PRIVATE KEY-----";
         private const string RsaPrivateKeyBegin = "-----BEGIN RSA PRIVATE KEY-----";
+
+        private sealed class ApiCertificateHandler : CertificateHandler
+        {
+            private readonly string expectedHost;
+            private readonly byte[] trustedRootData;
+
+            internal ApiCertificateHandler(string expectedHost, byte[] trustedRootData)
+            {
+                this.expectedHost = expectedHost;
+                this.trustedRootData = trustedRootData;
+            }
+
+            protected override bool ValidateCertificate(byte[] certificateData)
+            {
+                if (certificateData == null || certificateData.Length == 0 || trustedRootData == null ||
+                    trustedRootData.Length == 0) return false;
+                try
+                {
+                    using (var leaf = new X509Certificate2(certificateData))
+                    using (var trustedRoot = new X509Certificate2(trustedRootData))
+                    using (var chain = new X509Chain())
+                    {
+                        if (!string.Equals(leaf.GetNameInfo(X509NameType.DnsName, false)?.TrimEnd('.'),
+                                expectedHost, StringComparison.OrdinalIgnoreCase)) return false;
+
+                        chain.ChainPolicy.ExtraStore.Add(trustedRoot);
+                        chain.ChainPolicy.VerificationFlags = X509VerificationFlags.AllowUnknownCertificateAuthority;
+                        if (!chain.Build(leaf))
+                        {
+                            foreach (var status in chain.ChainStatus)
+                                if (status.Status != X509ChainStatusFlags.UntrustedRoot) return false;
+                        }
+
+                        if (chain.ChainElements.Count < 2) return false;
+                        string rootThumbprint = chain.ChainElements[chain.ChainElements.Count - 1].Certificate.Thumbprint;
+                        if (!string.Equals(rootThumbprint, trustedRoot.Thumbprint, StringComparison.OrdinalIgnoreCase))
+                            return false;
+
+                        bool hasServerAuth = false;
+                        foreach (X509Extension extension in leaf.Extensions)
+                        {
+                            if (!(extension is X509EnhancedKeyUsageExtension usage)) continue;
+                            foreach (Oid purpose in usage.EnhancedKeyUsages)
+                                if (purpose.Value == "1.3.6.1.5.5.7.3.1") hasServerAuth = true;
+                            if (!hasServerAuth) return false;
+                        }
+                        return hasServerAuth && DateTime.UtcNow >= leaf.NotBefore.ToUniversalTime() &&
+                               DateTime.UtcNow <= leaf.NotAfter.ToUniversalTime();
+                    }
+                }
+                catch (Exception)
+                {
+                    return false;
+                }
+            }
+        }
+
+        private sealed class RejectApiCertificateHandler : CertificateHandler
+        {
+            protected override bool ValidateCertificate(byte[] certificateData) => false;
+        }
+
+        internal static CertificateHandler CreateApiCertificateHandler(string url)
+        {
+            try
+            {
+                if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps ||
+                    string.IsNullOrEmpty(uri.Host)) return new RejectApiCertificateHandler();
+                var ca = Resources.Load<TextAsset>(ClientCaResource);
+                if (!ca || !HasCertificatePem(ca.text)) return new RejectApiCertificateHandler();
+                string encoded = ca.text.Replace(CertificateBegin, string.Empty)
+                    .Replace(CertificateEnd, string.Empty).Replace("\r", string.Empty).Replace("\n", string.Empty)
+                    .Replace(" ", string.Empty).Replace("\t", string.Empty);
+                var root = new X509Certificate2(Convert.FromBase64String(encoded));
+                bool isCertificateAuthority = false;
+                foreach (X509Extension extension in root.Extensions)
+                    if (extension is X509BasicConstraintsExtension constraints && constraints.CertificateAuthority)
+                        isCertificateAuthority = true;
+                if (!isCertificateAuthority)
+                {
+                    root.Dispose();
+                    return new RejectApiCertificateHandler();
+                }
+                byte[] rootData = root.RawData;
+                root.Dispose();
+                return new ApiCertificateHandler(uri.IdnHost.TrimEnd('.'), rootData);
+            }
+            catch (Exception)
+            {
+                return new RejectApiCertificateHandler();
+            }
+        }
 
         internal static bool TryConfigureClient(UnityTransport transport, out string error)
         {
