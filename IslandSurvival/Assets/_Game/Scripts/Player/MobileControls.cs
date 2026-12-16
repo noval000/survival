@@ -42,6 +42,15 @@ namespace IslandSurvival.Player
         internal static Rect FitRectToSafeArea(Rect guiRect, Rect screenSafeArea, float screenHeight) =>
             FitRectToArea(guiRect, ToGuiSafeArea(screenSafeArea, screenHeight));
 
+        internal static Vector2 ClampJoystickCenter(Vector2 center, Rect safeArea, float radius)
+        {
+            if (safeArea.width <= 0f || safeArea.height <= 0f) return safeArea.center;
+            float boundedRadius = Mathf.Clamp(radius, 0f, Mathf.Min(safeArea.width, safeArea.height) * .5f);
+            return new Vector2(
+                Mathf.Clamp(center.x, safeArea.xMin + boundedRadius, safeArea.xMax - boundedRadius),
+                Mathf.Clamp(center.y, safeArea.yMin + boundedRadius, safeArea.yMax - boundedRadius));
+        }
+
         internal static void CheckSafeAreaLayout()
         {
             var safe = new Rect(80f, 60f, 1000f, 1800f);
@@ -53,6 +62,27 @@ namespace IslandSurvival.Player
                 oversized != guiArea || FitRectToSafeArea(new Rect(1f, 2f, 30f, 40f),
                     new Rect(0f, 0f, 0f, 0f), 100f).width != 0f)
                 throw new System.InvalidOperationException("Проверка адаптации интерфейса к safe area");
+
+            foreach (var area in new[]
+            {
+                new Rect(0f, 0f, 320f, 568f),
+                new Rect(48f, 24f, 320f, 568f),
+                new Rect(0f, 0f, 568f, 320f),
+                new Rect(40f, 12f, 844f, 366f)
+            })
+            {
+                float radius = Mathf.Min(Mathf.Min(area.width, area.height) * .115f,
+                    Mathf.Min(area.width * .14f, area.height * .18f)) * GetLayoutScale(1.4f);
+                foreach (float x in new[] { .15f, .85f })
+                {
+                    Vector2 center = ClampJoystickCenter(
+                        new Vector2(area.xMin + area.width * x, area.yMin + area.height * .22f), area, radius);
+                    Rect joystick = new Rect(center.x - radius, center.y - radius, radius * 2f, radius * 2f);
+                    if (joystick.xMin < area.xMin || joystick.yMin < area.yMin ||
+                        joystick.xMax > area.xMax || joystick.yMax > area.yMax)
+                        throw new System.InvalidOperationException("Джойстик выходит за Safe Area при максимальном масштабе");
+                }
+            }
         }
         private Vector2 Home => SafePoint(rightHanded ? .85f : .15f, .22f);
         private Rect JumpRect => SafeRect(rightHanded ? .14f : .86f, .24f);
@@ -284,7 +314,7 @@ namespace IslandSurvival.Player
         private void OnGUI()
         {
             if (GamePause.Paused || !active || (inventory && inventory.IsOpen)) return;
-            Vector2 center=moveId>=0?origin:Home;
+            Vector2 center=ClampJoystickCenter(moveId>=0?origin:Home,SafeArea,Radius);
             Draw(new Rect(center.x-Radius,center.y-Radius,Radius*2,Radius*2),"",false);
             Vector2 knob=center+movement*Radius*.65f;
             Draw(new Rect(knob.x-Radius*.35f,knob.y-Radius*.35f,Radius*.7f,Radius*.7f),"",moveId>=0);
