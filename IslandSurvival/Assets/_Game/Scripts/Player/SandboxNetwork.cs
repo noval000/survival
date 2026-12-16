@@ -3,7 +3,10 @@ using Unity.Netcode;
 using Unity.Netcode.Transports.UTP;
 using Unity.Collections;
 using System.Collections.Generic;
+using System.Text;
 using UnityEngine.SceneManagement;
+using UnityEngine.Networking;
+using IslandSurvival.UI;
 
 namespace IslandSurvival.Player
 {
@@ -38,6 +41,15 @@ namespace IslandSurvival.Player
         public static int RequestedMode { get; set; }
         public static string RequestedAddress { get; set; } = "192.168.0.121";
         public static bool RequireSecureGameTransport { get; set; }
+        public static string RequestedAdmissionTicket { get; set; }
+        private const string AdmissionTicketServerEnvironmentVariable = "ISLAND39_REQUIRE_GAME_TICKET";
+        private const string AdmissionApiEnvironmentVariable = "ISLAND39_API_BASE_URL";
+        private const string AdmissionServerKeyEnvironmentVariable = "ISLAND39_GAME_SERVER_SHARED_SECRET";
+        private const int MaxAdmissionPayloadBytes = 128;
+        private const int AdmissionRequestTimeoutSeconds = 8;
+        private bool ticketRefreshPending;
+        private string admissionApiBase;
+        private string admissionServerKey;
         private string address;
         private float next;
         private readonly Dictionary<ulong,GameObject> peers=new();
@@ -76,7 +88,7 @@ namespace IslandSurvival.Player
         }
         private void TickReconnect()
         {
-            if(RequestedMode!=2||clientStartupFailure!=null||!net||net.IsConnectedClient||net.IsListening||net.ShutdownInProgress||Time.unscaledTime<retryConnectionAt)return;
+            if(RequestedMode!=2||clientStartupFailure!=null||ticketRefreshPending||!net||net.IsConnectedClient||net.IsListening||net.ShutdownInProgress||Time.unscaledTime<retryConnectionAt)return;
             retryConnectionAt=Time.unscaledTime+5f;
             ResetClientSync();
             net.OnClientDisconnectCallback-=PeerDisconnected;
@@ -251,7 +263,8 @@ namespace IslandSurvival.Player
             if(!net)return;
             if(RequestedMode==2&&(id==net.LocalClientId||!net.IsConnectedClient))
             {
-                clientStartupDeadline=Time.unscaledTime+ClientStartupTimeout;
+                if (clientStartupDeadline <= 0f) clientStartupDeadline = Time.unscaledTime + ClientStartupTimeout;
+                if (RequireSecureGameTransport) RequestedAdmissionTicket = null;
                 ResetClientSync();retryConnectionAt=Time.unscaledTime+5f;
                 foreach(var key in new List<ulong>(peers.Keys))RemovePeer(key);
                 return;
@@ -1364,7 +1377,11 @@ namespace IslandSurvival.Player
         private void ClientJoined(ulong id)
         {
             if(!net.IsServer && id==net.LocalClientId)
-                clientStartupDeadline=Time.unscaledTime+ClientStartupTimeout;
+            {
+                RequestedAdmissionTicket = null;
+                if (RequireSecureGameTransport && net.NetworkConfig != null)
+                    net.NetworkConfig.ConnectionData = System.Array.Empty<byte>();
+            }
             if (net.IsServer && id != net.LocalClientId && CanProcessHostMessages &&
                 ReserveInitialSync(id, Time.unscaledTimeAsDouble))
                 SendInitialState(id, AllInitialState);
@@ -2967,6 +2984,21 @@ namespace IslandSurvival.Player
             var transport=root.AddComponent<UnityTransport>();
             net=root.AddComponent<NetworkManager>();
             net.NetworkConfig=new NetworkConfig { NetworkTransport=transport, EnableSceneManagement=false };
+            if (host && string.Equals(System.Environment.GetEnvironmentVariable(AdmissionTicketServerEnvironmentVariable), "1", System.StringComparison.Ordinal))
+            {
+                bool configurationReady = TryLoadAdmissionServerConfiguration(out string configurationError);
+                string securityError = null;
+                bool transportReady = configurationReady && NetworkTransportSecurity.TryConfigureServer(transport, out securityError);
+                if (!configurationReady || !transportReady)
+                {
+                    hostLoadFailure = configurationError ?? "не удалось настроить защищённый игровой транспорт";
+                    Debug.LogError("Island 39: серверный допуск не включён: " + hostLoadFailure);
+                    return;
+                }
+                net.NetworkConfig.ConnectionApproval = true;
+                net.NetworkConfig.ClientConnectionBufferTimeout = AdmissionRequestTimeoutSeconds + 4;
+                net.ConnectionApprovalCallback = ApproveGameConnection;
+            }
             retryConnectionAt=Time.unscaledTime+5f;
             Connect(host);
         }
@@ -2974,11 +3006,19 @@ namespace IslandSurvival.Player
         {
             var transport=net.GetComponent<UnityTransport>();
             transport.SetConnectionData(address,7777,"0.0.0.0");
-            if (!host && RequireSecureGameTransport &&
-                !NetworkTransportSecurity.TryConfigureClient(transport, out string securityError))
+            if (!host && RequireSecureGameTransport)
             {
-                clientStartupFailure = securityError;
-                return;
+                if (!NetworkTransportSecurity.TryConfigureClient(transport, out string securityError))
+                {
+                    clientStartupFailure = securityError;
+                    return;
+                }
+                if (!IsValidAdmissionTicket(RequestedAdmissionTicket))
+                {
+                    if (!ticketRefreshPending) StartCoroutine(RefreshAdmissionTicket());
+                    return;
+                }
+                net.NetworkConfig.ConnectionData = Encoding.UTF8.GetBytes(RequestedAdmissionTicket);
             }
             if(!host && clientStartupDeadline<=0f)
                 clientStartupDeadline=Time.unscaledTime+ClientStartupTimeout;
@@ -3039,6 +3079,186 @@ namespace IslandSurvival.Player
                 net.OnClientConnectedCallback+=ClientJoined;
                 registered=true;
             }
+        }
+
+        [System.Serializable]
+        private sealed class AdmissionTicketResponse { public string ticket, world_id; public int expires_in; }
+
+        private System.Collections.IEnumerator RefreshAdmissionTicket()
+        {
+            ticketRefreshPending = true;
+            if (!LocalSession.Active || !TryNormalizeAdmissionApi(LocalSession.Url, out string apiBase))
+            {
+                ticketRefreshPending = false;
+                LocalSession.Clear();
+                clientStartupFailure = "Сессия недоступна. Вернитесь в меню и войдите снова.";
+                yield break;
+            }
+
+            using (var request = new UnityWebRequest(apiBase + "/v2/game-ticket", "POST"))
+            {
+                request.uploadHandler = new UploadHandlerRaw(Encoding.UTF8.GetBytes("{}"));
+                request.downloadHandler = new DownloadHandlerBuffer();
+                request.timeout = AdmissionRequestTimeoutSeconds;
+                request.redirectLimit = 0;
+                request.SetRequestHeader("Content-Type", "application/json");
+                request.SetRequestHeader("Authorization", "Bearer " + LocalSession.Token);
+                yield return request.SendWebRequest();
+
+                AdmissionTicketResponse result = null;
+                if (request.result == UnityWebRequest.Result.Success)
+                {
+                    try { result = JsonUtility.FromJson<AdmissionTicketResponse>(request.downloadHandler.text); }
+                    catch (System.Exception exception)
+                    {
+                        Debug.LogWarning("Не удалось прочитать ответ допуска при повторном подключении: " + exception.GetType().Name);
+                    }
+                }
+                bool valid = request.result == UnityWebRequest.Result.Success && result != null &&
+                    result.world_id == "Island 39" && result.expires_in > 0 && result.expires_in <= 45 &&
+                    IsValidAdmissionTicket(result.ticket);
+                ticketRefreshPending = false;
+                if (!valid)
+                {
+                    if (request.responseCode == 401) LocalSession.Clear();
+                    clientStartupFailure = request.responseCode == 401
+                        ? "Сессия истекла. Вернитесь в меню и войдите снова."
+                        : "Не удалось получить новый допуск. Проверьте сеть и повторите подключение.";
+                    yield break;
+                }
+
+                RequestedAdmissionTicket = result.ticket;
+            }
+            Connect(false);
+        }
+
+        internal static bool IsValidAdmissionTicket(string ticket)
+        {
+            if (string.IsNullOrEmpty(ticket) || ticket.Length < 40 || ticket.Length > 128) return false;
+            for (int i = 0; i < ticket.Length; i++)
+            {
+                char value = ticket[i];
+                if (!((value >= 'a' && value <= 'z') || (value >= 'A' && value <= 'Z') ||
+                      (value >= '0' && value <= '9') || value == '_' || value == '-')) return false;
+            }
+            return true;
+        }
+
+        private bool TryLoadAdmissionServerConfiguration(out string error)
+        {
+            error = null;
+            string configuredUrl = System.Environment.GetEnvironmentVariable(AdmissionApiEnvironmentVariable);
+            string secret = System.Environment.GetEnvironmentVariable(AdmissionServerKeyEnvironmentVariable);
+            if (!TryNormalizeAdmissionApi(configuredUrl, out admissionApiBase) ||
+                string.IsNullOrEmpty(secret) || secret.Length < 32)
+            {
+                error = "не заданы безопасный HTTPS API URL и ключ игрового сервера (минимум 32 символа)";
+                return false;
+            }
+            admissionServerKey = secret;
+            return true;
+        }
+
+        private static bool TryNormalizeAdmissionApi(string value, out string normalized)
+        {
+            normalized = null;
+            if (!System.Uri.TryCreate(value?.Trim(), System.UriKind.Absolute, out var uri) ||
+                !string.Equals(uri.Scheme, System.Uri.UriSchemeHttps, System.StringComparison.OrdinalIgnoreCase) ||
+                string.IsNullOrEmpty(uri.Host) || !string.IsNullOrEmpty(uri.UserInfo) ||
+                !string.IsNullOrEmpty(uri.Query) || !string.IsNullOrEmpty(uri.Fragment)) return false;
+            normalized = uri.GetLeftPart(System.UriPartial.Path).TrimEnd('/');
+            return !string.IsNullOrEmpty(normalized);
+        }
+
+#if UNITY_EDITOR
+        internal static void CheckAdmissionTicketValidation()
+        {
+            string validTicket = new string('a', 43);
+            if (!IsValidAdmissionTicket(validTicket) ||
+                IsValidAdmissionTicket(new string('a', 39)) ||
+                IsValidAdmissionTicket(new string('a', 129)) ||
+                IsValidAdmissionTicket(new string('a', 40) + ".") ||
+                IsValidAdmissionTicket(new string('я', 40)) ||
+                !TryNormalizeAdmissionApi("https://api.example.test/base/", out string normalized) ||
+                normalized != "https://api.example.test/base" ||
+                TryNormalizeAdmissionApi("http://api.example.test", out _) ||
+                TryNormalizeAdmissionApi("https://user:pass@api.example.test", out _) ||
+                TryNormalizeAdmissionApi("https://api.example.test?token=x", out _) ||
+                TryNormalizeAdmissionApi("https://api.example.test/#fragment", out _))
+                throw new System.InvalidOperationException("Проверка безопасного допуска к игровому серверу");
+        }
+#endif
+
+        [System.Serializable]
+        private sealed class TicketConsumeRequest { public string ticket; }
+
+        [System.Serializable]
+        private sealed class TicketConsumeResponse { public string player_id, world_id; }
+
+        private void ApproveGameConnection(NetworkManager.ConnectionApprovalRequest request,
+            NetworkManager.ConnectionApprovalResponse response)
+        {
+            response.Pending = true;
+            if (request.Payload.Length <= 0 || request.Payload.Length > MaxAdmissionPayloadBytes)
+            {
+                FinishGameApproval(response, false, "Не удалось подтвердить допуск к острову.");
+                return;
+            }
+
+            var payload = new byte[request.Payload.Length];
+            request.Payload.CopyTo(payload);
+            string ticket = Encoding.UTF8.GetString(payload);
+            System.Array.Clear(payload, 0, payload.Length);
+            if (!IsValidAdmissionTicket(ticket))
+            {
+                FinishGameApproval(response, false, "Допуск к острову недействителен или истёк.");
+                return;
+            }
+            StartCoroutine(ConsumeGameTicket(ticket, response));
+        }
+
+        private System.Collections.IEnumerator ConsumeGameTicket(string ticket,
+            NetworkManager.ConnectionApprovalResponse response)
+        {
+            var body = new TicketConsumeRequest { ticket = ticket };
+            string json = JsonUtility.ToJson(body);
+            using (var request = new UnityWebRequest(admissionApiBase + "/internal/v2/game-ticket/consume", "POST"))
+            {
+                request.uploadHandler = new UploadHandlerRaw(Encoding.UTF8.GetBytes(json));
+                request.downloadHandler = new DownloadHandlerBuffer();
+                request.timeout = AdmissionRequestTimeoutSeconds;
+                request.redirectLimit = 0;
+                request.SetRequestHeader("Content-Type", "application/json");
+                request.SetRequestHeader("X-Game-Server-Key", admissionServerKey);
+                yield return request.SendWebRequest();
+
+                TicketConsumeResponse result = null;
+                if (request.result == UnityWebRequest.Result.Success)
+                {
+                    try { result = JsonUtility.FromJson<TicketConsumeResponse>(request.downloadHandler.text); }
+                    catch (System.Exception exception)
+                    {
+                        Debug.LogWarning("Не удалось прочитать ответ проверки игрового допуска: " + exception.GetType().Name);
+                    }
+                }
+                bool approved = request.result == UnityWebRequest.Result.Success && result != null &&
+                    System.Guid.TryParse(result.player_id, out _) && result.world_id == "Island 39";
+                if (!approved && request.result == UnityWebRequest.Result.ConnectionError)
+                    Debug.LogWarning("API проверки игрового допуска недоступен: " + request.error);
+                FinishGameApproval(response, approved, approved ? null :
+                    request.responseCode == 401 ? "Сессия или допуск истекли. Войдите снова." :
+                    "Сервер не подтвердил допуск к острову. Повторите вход.");
+            }
+        }
+
+        private static void FinishGameApproval(NetworkManager.ConnectionApprovalResponse response,
+            bool approved, string reason)
+        {
+            if (response == null) return;
+            response.Approved = approved;
+            response.CreatePlayerObject = approved;
+            response.Reason = approved ? string.Empty : reason;
+            response.Pending = false;
         }
         // sandbox.pose uses an uncompressed ulong followed by eight floats.
         private const int PoseBytes = sizeof(ulong) + 8 * sizeof(float);

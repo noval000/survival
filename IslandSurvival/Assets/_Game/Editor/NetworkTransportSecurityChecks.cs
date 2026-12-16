@@ -9,7 +9,8 @@ namespace IslandSurvival.Editor
         private static void Check()
         {
             NetworkTransportSecurity.CheckPemValidation();
-            EditorUtility.DisplayDialog("Проверка транспорта", "Проверка формата PEM прошла. Для защищённого клиента добавьте публичный CA как Resources/Island39ServerCA.txt; закрытый ключ в сборку клиента не добавляется.", "ОК");
+            SandboxNetwork.CheckAdmissionTicketValidation();
+            EditorUtility.DisplayDialog("Проверка транспорта", "Проверены формат PEM, правила допуска и безопасный HTTPS-адрес API. Для клиента добавьте публичный CA как Resources/Island39ServerCA.txt; закрытый ключ хранится только на сервере.", "ОК");
         }
     }
 }

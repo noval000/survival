@@ -88,6 +88,7 @@ namespace IslandSurvival.UI
         private bool authBusy;
         [System.Serializable] private class Credentials {public string username,password;}
         [System.Serializable] private class SessionResponse {public string player_id,token;}
+        [System.Serializable] private class GameTicketResponse {public string ticket,world_id; public int expires_in;}
         private InputField Field(string hint,float y,bool secret=false,Transform parent=null)
         {
             var image=Panel(parent?parent:auth.transform,hint,new Vector2(.08f,y),new Vector2(.92f,y+.095f),new Color(.23f,.27f,.29f));
@@ -361,12 +362,54 @@ namespace IslandSurvival.UI
                 }
                 else if(req.responseCode==401)LocalSession.Clear();
             }
-            authBusy=false;
             if(!authorized)
             {
+                authBusy=false;
                 serverStatus.text=LocalSession.Active?"Сессию проверить не удалось. Повторите попытку.":"Сессия истекла. Войдите снова.";
                 yield break;
             }
+            if (!LocalSession.Active)
+            {
+                authBusy=false;
+                serverStatus.text="Сессия завершена. Войдите снова.";
+                yield break;
+            }
+            serverStatus.text="Получение одноразового допуска…";
+            using (var ticketRequest = new UnityWebRequest(apiBase+"/v2/game-ticket", "POST"))
+            {
+                ticketRequest.uploadHandler = new UploadHandlerRaw(Encoding.UTF8.GetBytes("{}"));
+                ticketRequest.downloadHandler = new DownloadHandlerBuffer();
+                ticketRequest.timeout = 10;
+                ticketRequest.redirectLimit = 0;
+                ticketRequest.SetRequestHeader("Content-Type", "application/json");
+                ticketRequest.SetRequestHeader("Authorization", "Bearer "+LocalSession.Token);
+                yield return ticketRequest.SendWebRequest();
+                if (ticketRequest.result != UnityWebRequest.Result.Success)
+                {
+                    if (ticketRequest.responseCode == 401) LocalSession.Clear();
+                    authBusy=false;
+                    serverStatus.text = ticketRequest.responseCode == 401
+                        ? "Сессия истекла. Войдите снова."
+                        : AuthenticationError(ticketRequest);
+                    yield break;
+                }
+
+                GameTicketResponse ticket = null;
+                try { ticket = JsonUtility.FromJson<GameTicketResponse>(ticketRequest.downloadHandler.text); }
+                catch (System.Exception exception)
+                {
+                    Debug.LogWarning("Не удалось прочитать ответ допуска к игре: " + exception.GetType().Name);
+                }
+                if (ticket == null || ticket.world_id != "Island 39" || ticket.expires_in < 1 ||
+                    ticket.expires_in > 45 || !IslandSurvival.Player.SandboxNetwork.IsValidAdmissionTicket(ticket.ticket))
+                {
+                    authBusy=false;
+                    serverStatus.text = "Сервер авторизации вернул некорректный допуск. Повторите попытку.";
+                    yield break;
+                }
+                IslandSurvival.Player.SandboxNetwork.RequestedAdmissionTicket = ticket.ticket;
+            }
+            authBusy=false;
             servers.SetActive(false);
             LaunchIsland(2,gameHost,true);
         }

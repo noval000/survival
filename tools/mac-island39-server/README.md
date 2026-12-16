@@ -15,13 +15,17 @@ These per-user launchd files are deployment scaffolding for the future Unity Ded
    ISLAND39_SERVER_PORT="7777"
    # Set to 1 only after dedicated bootstrap and scene validation are complete.
    ISLAND39_DEDICATED_SERVER_READY="0"
-   # Configure certificate/key paths only after server UTP security is wired.
+   # Keep ticket approval disabled until the API TLS proxy and certificates work.
+   ISLAND39_REQUIRE_GAME_TICKET="0"
+   ISLAND39_API_BASE_URL=""
+   # Must match the API's GAME_SERVER_SHARED_SECRET; never put this in a plist or mobile build.
+   ISLAND39_GAME_SERVER_SHARED_SECRET=""
    ISLAND39_SERVER_CERTIFICATE_FILE=""
    ISLAND39_SERVER_PRIVATE_KEY_FILE=""
    ```
 
    Keep this file owned by the Mac account and private: `mkdir -p "$HOME/Library/Application Support/IslandSurvival" && chmod 700 "$HOME/Library/Application Support/IslandSurvival"`; after creating it, run `chmod 600 "$HOME/Library/Application Support/IslandSurvival/server.env"`. Never put private-key contents or the API server secret in a mobile build, plist, or log. The current Unity checkout does not yet consume all of these values; the `DATA_DIR` path must not point at the legacy profile directory.
-4. Once the dedicated bootstrap and config consumers are implemented and verified, set `ISLAND39_DEDICATED_SERVER_READY="1"`, then run `./launch-agent.sh install` from the copied directory. `launchd` will start the process at login, restart it after an exit, retain logs under `~/Library/Logs/IslandSurvival/`, and `caffeinate` will prevent system sleep while it runs.
+4. Do not set `ISLAND39_DEDICATED_SERVER_READY="1"` yet: the dedicated bootstrap is not implemented. After it is implemented and the scene/build are verified, set it and install launchd. For ticket approval, use the public HTTPS API base URL, a strong server secret matching the API configuration, and external certificate/key files; set `ISLAND39_REQUIRE_GAME_TICKET="1"` only after that setup is checked. These admission settings currently support the existing host code path, not a headless Dedicated Server. `launchd` will start the process at login, restart it after an exit, retain logs under `~/Library/Logs/IslandSurvival/`, and `caffeinate` will prevent system sleep while it runs.
 
 ## Operations
 
