@@ -1,0 +1,100 @@
+"""Regression tests for the dependency-free GLB validator."""
+from __future__ import annotations
+
+import json
+import struct
+import tempfile
+import unittest
+from pathlib import Path
+
+from tools.validate_game_models import BIN_CHUNK, GLB_MAGIC, JSON_CHUNK, read_glb, triangle_count
+
+
+def make_glb(document: dict, binary: bytes = b"\x00\x00\x01\x00\x02\x00") -> bytes:
+    """Build a minimal GLB, padding chunks to the alignment required by v2."""
+    json_bytes = json.dumps(document, separators=(",", ":")).encode("utf-8")
+    json_bytes += b" " * (-len(json_bytes) % 4)
+    binary += b"\x00" * (-len(binary) % 4)
+    chunks = struct.pack("<II", len(json_bytes), JSON_CHUNK) + json_bytes
+    if binary:
+        chunks += struct.pack("<II", len(binary), BIN_CHUNK) + binary
+    return struct.pack("<III", GLB_MAGIC, 2, 12 + len(chunks)) + chunks
+
+
+def triangle_document(**primitive_changes: object) -> dict:
+    primitive = {
+        "attributes": {"POSITION": 1},
+        "indices": 0,
+        "mode": 4,
+    }
+    primitive.update(primitive_changes)
+    return {
+        "asset": {"version": "2.0"},
+        "buffers": [{"byteLength": 6}],
+        "bufferViews": [{"buffer": 0, "byteLength": 6}],
+        "accessors": [
+            {"bufferView": 0, "count": 3, "componentType": 5123},
+            {"count": 3},
+        ],
+        "meshes": [{"primitives": [primitive]}],
+    }
+
+
+class GameModelValidationTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.path = Path(self.temp_dir.name) / "fixture.glb"
+
+    def tearDown(self) -> None:
+        self.temp_dir.cleanup()
+
+    def write(self, data: bytes) -> None:
+        self.path.write_bytes(data)
+
+    def test_reads_embedded_triangle_mesh(self) -> None:
+        self.write(make_glb(triangle_document()))
+
+        document, binary = read_glb(self.path)
+
+        self.assertEqual(triangle_count(self.path, document, binary), 1)
+
+    def test_rejects_wrong_magic(self) -> None:
+        valid = make_glb(triangle_document())
+        self.write(struct.pack("<I", 0) + valid[4:])
+
+        with self.assertRaisesRegex(ValueError, "invalid GLB magic"):
+            read_glb(self.path)
+
+    def test_rejects_external_buffer(self) -> None:
+        document = triangle_document()
+        document["buffers"][0]["uri"] = "mesh.bin"
+        self.write(make_glb(document))
+
+        with self.assertRaisesRegex(ValueError, "buffer 0 is external"):
+            read_glb(self.path)
+
+    def test_rejects_out_of_range_vertex_index(self) -> None:
+        self.write(make_glb(triangle_document(), b"\x00\x00\x01\x00\x03\x00"))
+        document, binary = read_glb(self.path)
+
+        with self.assertRaisesRegex(ValueError, "out-of-range vertex index"):
+            triangle_count(self.path, document, binary)
+
+    def test_rejects_non_triangle_primitive(self) -> None:
+        self.write(make_glb(triangle_document(mode=1)))
+        document, binary = read_glb(self.path)
+
+        with self.assertRaisesRegex(ValueError, "not TRIANGLES mode"):
+            triangle_count(self.path, document, binary)
+
+    def test_rejects_buffer_view_outside_declared_buffer(self) -> None:
+        document = triangle_document()
+        document["bufferViews"][0]["byteOffset"] = 4
+        self.write(make_glb(document))
+
+        with self.assertRaisesRegex(ValueError, "bufferView 0 exceeds its buffer"):
+            read_glb(self.path)
+
+
+if __name__ == "__main__":
+    unittest.main()

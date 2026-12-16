@@ -53,7 +53,11 @@ REQUIRED_META = [
 
 
 def fail(path: Path, message: str) -> None:
-    raise ValueError(f"{path.relative_to(ROOT)}: {message}")
+    try:
+        label = path.relative_to(ROOT)
+    except ValueError:
+        label = path
+    raise ValueError(f"{label}: {message}")
 
 
 def read_glb(path: Path) -> tuple[dict, bytes]:
