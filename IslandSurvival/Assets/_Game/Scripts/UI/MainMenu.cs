@@ -18,6 +18,7 @@ namespace IslandSurvival.UI
         private GameObject home, settings, lan, servers;
         private GameObject loadingPanel;
         private InputField lanAddress;
+        private Button connectToIslandButton;
         private Font font;
         private Rect lastSafe;
         private Vector2Int lastScreenSize;
@@ -255,7 +256,8 @@ namespace IslandSurvival.UI
             var status=Panel(servers.transform,"Status",new Vector2(.06f,.42f),new Vector2(.94f,.53f),Color.clear);
             Label(status.transform,"Проверяем состояние игрового сервера…",26);serverStatus=status.GetComponentInChildren<Text>();
             Label(Panel(servers.transform,"Hint",new Vector2(.06f,.31f),new Vector2(.94f,.41f),Color.clear).transform,"Состояние подтверждается игровым сервером",22);
-            ButtonAt(servers.transform,"ПОДКЛЮЧИТЬСЯ",.20f,gold,ConnectToIsland);
+            connectToIslandButton=ButtonAt(servers.transform,"ПОДКЛЮЧИТЬСЯ",.20f,gold,ConnectToIsland);
+            connectToIslandButton.interactable=false;
             ButtonAt(servers.transform,"ОБНОВИТЬ СПИСОК",.10f,ink,RefreshServerList);
             ButtonAt(servers.transform,"НАЗАД",0f,ink,()=>{if(!authBusy){servers.SetActive(false);home.SetActive(true);}});
             servers.SetActive(false);
@@ -277,6 +279,7 @@ namespace IslandSurvival.UI
             if(authBusy || !LocalSession.Active) yield break;
             island39Online=false;
             island39Host=null;
+            if(connectToIslandButton)connectToIslandButton.interactable=false;
             if(serverDetails)serverDetails.text="Проверяем адрес игрового сервера…";
             if(!TryNormalizeSecureApiBase(LocalSession.Url,out string apiBase,out string urlError))
             {
@@ -356,6 +359,8 @@ namespace IslandSurvival.UI
                 }
             }
             authBusy=false;
+            if(connectToIslandButton)
+                connectToIslandButton.interactable=CanConnectToIsland(island39Online,false,island39Port);
         }
         private void RefreshServerList()
         {
@@ -766,12 +771,15 @@ namespace IslandSurvival.UI
                     {world_id="Island 39",host="bad..local",port=7777},out _,out _) ||
                 TryReadGameServerEndpoint(new GameServerStatusResponse
                     {world_id="Island 39",host="island39.local",port=0},out _,out _) ||
+                CanConnectToIsland(false,false,7777) || CanConnectToIsland(true,true,7777) ||
+                CanConnectToIsland(true,false,0) || !CanConnectToIsland(true,false,7777) ||
                 FormatGameServerDetails(7777)!="Игровой порт UDP: 7777" ||
                 FormatGameServerDetails(24000)!="Игровой порт UDP: 24000" ||
                 FormatGameServerDetails(0)!="Игровой порт не указан")
                 throw new System.InvalidOperationException("Проверка адреса и порта сервера Island 39 из каталога");
         }
 #endif
+        internal static bool CanConnectToIsland(bool online,bool busy,ushort port) => online && !busy && port != 0;
         internal static string FormatGameServerDetails(ushort port) => port == 0
             ? "Игровой порт не указан"
             : "Игровой порт UDP: " + port.ToString(System.Globalization.CultureInfo.InvariantCulture);
@@ -873,7 +881,7 @@ namespace IslandSurvival.UI
             var r=g.GetComponent<RectTransform>();r.anchorMin=Vector2.zero;r.anchorMax=Vector2.one;r.offsetMin=r.offsetMax=Vector2.zero;
             var t=g.GetComponent<Text>();t.font=font;t.text=value;t.fontSize=size;t.alignment=TextAnchor.MiddleCenter;t.color=new Color(.96f,.94f,.89f);t.raycastTarget=false;
         }
-        private void ButtonAt(Transform parent,string title,float y,Color color,UnityEngine.Events.UnityAction action)
+        private Button ButtonAt(Transform parent,string title,float y,Color color,UnityEngine.Events.UnityAction action)
         {
             bool portrait = Screen.height > Screen.width;
             bool homeButton = parent == (home ? home.transform : null);
@@ -882,6 +890,7 @@ namespace IslandSurvival.UI
             var button=image.gameObject.AddComponent<Button>();button.targetGraphic=image;
             Label(image.transform,action==null?title+" • Скоро":title,40);
             button.interactable=action!=null;if(action!=null)button.onClick.AddListener(action);
+            return button;
         }
     }
 }

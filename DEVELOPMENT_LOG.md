@@ -136,6 +136,17 @@
 
 # Журнал разработки Island Survival
 
+## 2026-12-16 — Состояние подключения к серверу в меню (P0.3)
+
+- [x] Прочитаны `AGENTS.md`, `ROADMAP.md`, `DEVELOPMENT_LOG.md`; подтверждены ветка `feature/unity-migration`, HEAD `5821df8` и отсутствие чужих незакоммиченных изменений до этой итерации. Прослежены реальные пути `MainMenu.ValidateServerSession` → `/v2/game-server/island-39/status`, включение кнопки подключения, повторная проверка `/v2/session` и получение одноразового билета; контракт API проверен в `persistence/app.py` и `game_server_status.py`.
+- [x] Кнопка «ПОДКЛЮЧИТЬСЯ» на карточке «Наш остров — Island 39» теперь недоступна при загрузке, ошибке проверки, offline, невалидном адресе/порте и недоступной сессии. Она включается только после свежего успешного status-ответа, который сообщает online и допустимый UDP-порт. Перед фактическим входом существующая логика всё равно проверяет сессию и затем запрашивает билет; бесплатный LAN-путь не менялся.
+- [x] В существующий Editor-check конфигурации сервера добавлены проверки состояний кнопки: offline, busy, нулевой порт и разрешённый online endpoint. `python3 -m unittest discover -s tests -v` — 87 passed, 1 skipped (`test_game_admission_api`: отсутствуют требования Persistence API). Статически сверены все места вызова `ButtonAt`, статусный маршрут/формат API и подключение `CheckGameHostConfiguration`; `git diff --check` выполнен.
+- [ ] Unity/C# compilation, Editor-check, API/PostgreSQL/TLS runtime, Dedicated Player и устройства недоступны на VPS; поведение кнопки на экранах iOS/Android не проверялось в Unity. Проверка Python API suite использовала тесты с fake DB, это не интеграция с работающим API.
+
+Ограничения и проблемы. Прямой P0 остаётся открытым. Режим `RequestedMode == 1` зависит от `PlayerInventory.HostProfileReady` и запускает `StartHost()`; Unity не использует CAS snapshots и heartbeat из отдельного server-owned процесса. В checkout только `SampleScene`, нет исходной сцены `Island 39`, реальных Mac saves/profile stations и CA Resource. Миграция без read-only аудита сцены/снимков и отдельной проверенной резервной копии не реализуется и не включается. `.priority-task-done`, commit и push не создавались.
+
+Точное следующее действие пользователя на Mac: из исходного Unity `6000.3.29f1` открыть существующую сцену `Island 39`, добавить её в Build Settings и выполнить `Island Survival > Validate Mac Dedicated Server Scene`; передать полный Console report. Затем остановить игру и выполнить read-only `python3 ./audit-legacy-saves.py "$HOME/Library/Application Support/DefaultCompany/IslandSurvival"` из `tools/mac-island39-server`; передать только metadata/schema-validation/revision/count для `buildings-Island 39.json`, `resources-Island 39.json`, `drops-Island 39.json`, `.bak` и legacy-профиля станций; подтвердить проверенный отдельный backup и наличие публичного API CA Resource. Оригиналы не изменять. После входных данных продолжить только P0.1: отделить server-owned загрузку/сохранение четырёх состояний и реализовать безопасную миграцию.
+
 ## 2026-12-16 — Структурный аудит legacy saves перед P0.1 миграцией
 
 - [x] Прочитаны `AGENTS.md`, `ROADMAP.md`, `DEVELOPMENT_LOG.md`; проверены ветка `feature/unity-migration`, HEAD `51a36bd` и исходно чистое дерево. Продолжена только прямая задача P0.
