@@ -12,6 +12,8 @@ from fastapi import FastAPI, Header, HTTPException, Depends, Response, Request
 from pydantic import BaseModel, Field
 from admission import (GAME_TICKET_TTL_SECONDS, GAME_WORLD_ID, create_ticket,
                        hash_ticket, is_server_key_valid)
+from game_admission import issue_game_ticket as store_game_ticket
+from game_admission import consume_game_ticket as take_game_ticket
 from https_proxy import TrustedHttpsProxyMiddleware
 from world_snapshots import (InvalidWorldSnapshotScope, WorldSnapshotConflict,
                              WorldSnapshotNotFound, load_server_world as read_server_world,
@@ -183,22 +185,9 @@ def issue_game_ticket(request: Request,
     ticket, digest = create_ticket()
     session_digest = hash_ticket(authorization[7:])
     with connect() as db:
-        db.execute("DELETE FROM game_admission_tickets WHERE expires_at <= now()")
-        # Recheck the session in the same transaction that creates its ticket.
-        row = db.execute(
-            """SELECT account_id FROM sessions
-               WHERE token_hash=%s AND account_id=%s AND expires_at>now()
-               FOR SHARE""",
-            (session_digest, owner),
-        ).fetchone()
-        if row is None:
+        account_id = store_game_ticket(db, digest, session_digest, owner, GAME_WORLD_ID)
+        if account_id is None:
             raise HTTPException(401, "Invalid session")
-        db.execute(
-            """INSERT INTO game_admission_tickets
-               (ticket_hash,account_id,session_hash,world_id,expires_at)
-               VALUES (%s,%s,%s,%s,now() + interval '45 seconds')""",
-            (digest, row[0], session_digest, GAME_WORLD_ID),
-        )
     return {"ticket": ticket, "world_id": GAME_WORLD_ID, "expires_in": GAME_TICKET_TTL_SECONDS}
 
 @app.post("/internal/v2/game-ticket/consume")
@@ -212,15 +201,7 @@ def consume_game_ticket(request: Request, body: TicketConsume,
         raise HTTPException(401, "Unauthorized")
     digest = hash_ticket(body.ticket)
     with connect() as db:
-        row = db.execute(
-            """DELETE FROM game_admission_tickets
-               WHERE ticket_hash=%s AND world_id=%s AND expires_at>now()
-                 AND EXISTS (SELECT 1 FROM sessions s
-                             WHERE s.token_hash=game_admission_tickets.session_hash
-                               AND s.expires_at>now())
-               RETURNING account_id, world_id""",
-            (digest, GAME_WORLD_ID),
-        ).fetchone()
+        row = take_game_ticket(db, digest, GAME_WORLD_ID)
     if row is None:
         raise HTTPException(401, "Invalid or expired ticket")
     return {"player_id": str(row[0]), "world_id": row[1]}
