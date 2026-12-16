@@ -15,10 +15,12 @@ namespace IslandSurvival.Player
         private bool swinging;
         private PlayerInventory inventory;
         private ResourcePersistence resourcePersistence;
-        // FindTarget runs every frame. Reuse bounded query buffers instead of allocating
-        // RaycastAll/SphereCastAll result arrays on mobile devices.
-        private readonly RaycastHit[] rayHits = new RaycastHit[32];
-        private readonly RaycastHit[] sphereHits = new RaycastHit[32];
+        // FindTarget runs every frame. Reuse query buffers and grow them only when a
+        // dense scene fills one, avoiding truncated hit sets without routine allocations.
+        private const int InitialHitBufferSize = 32;
+        private const int MaximumHitBufferSize = 256;
+        private RaycastHit[] rayHits = new RaycastHit[InitialHitBufferSize];
+        private RaycastHit[] sphereHits = new RaycastHit[InitialHitBufferSize];
         private void Awake() { view = GetComponentInChildren<Camera>(); inventory = GetComponent<PlayerInventory>(); toolView = GetComponent<ToolView>(); if (!toolView) toolView = gameObject.AddComponent<ToolView>(); if (!GetComponent<HouseBuilder>()) gameObject.AddComponent<HouseBuilder>(); if(!GetComponent<DropPersistence>())gameObject.AddComponent<DropPersistence>(); resourcePersistence=GetComponent<ResourcePersistence>(); if(!resourcePersistence)resourcePersistence=gameObject.AddComponent<ResourcePersistence>(); if(!GetComponent<IslandAtmosphere>())gameObject.AddComponent<IslandAtmosphere>(); if(!GetComponent<IslandGrass>())gameObject.AddComponent<IslandGrass>(); }
         private bool CanGather => inventory && inventory.LocalWorldReady &&
             resourcePersistence && resourcePersistence.Ready;
@@ -40,7 +42,7 @@ namespace IslandSurvival.Player
         {
             if (!view) return null;
             var ray = new Ray(view.transform.position, view.transform.forward);
-            int hitCount = Physics.RaycastNonAlloc(ray, rayHits, 4.5f, ~0, QueryTriggerInteraction.Ignore);
+            if (!TryRaycast(ray, ref rayHits, 4.5f, ~0, out int hitCount)) return null;
             SortHits(rayHits, hitCount);
             float limit=4.5f;
             for (int i = 0; i < hitCount; i++)
@@ -52,8 +54,7 @@ namespace IslandSurvival.Player
                 limit=hit.distance;
                 break;
             }
-            int candidateCount = Physics.SphereCastNonAlloc(ray, .25f, sphereHits, limit, ~0,
-                QueryTriggerInteraction.Ignore);
+            if (!TrySphereCast(ray, .25f, ref sphereHits, limit, ~0, out int candidateCount)) return null;
             SortHits(sphereHits, candidateCount);
             for (int i = 0; i < candidateCount; i++)
             {
@@ -64,6 +65,30 @@ namespace IslandSurvival.Player
                 if(!(hit.collider is TerrainCollider))break;
             }
             return null;
+        }
+        private static bool TryRaycast(Ray ray, ref RaycastHit[] hits, float distance, int layerMask,
+            out int hitCount)
+        {
+            while (true)
+            {
+                hitCount = Physics.RaycastNonAlloc(ray, hits, distance, layerMask,
+                    QueryTriggerInteraction.Ignore);
+                if (hitCount < hits.Length) return true;
+                if (hits.Length >= MaximumHitBufferSize) return false;
+                System.Array.Resize(ref hits, Mathf.Min(hits.Length * 2, MaximumHitBufferSize));
+            }
+        }
+        private static bool TrySphereCast(Ray ray, float radius, ref RaycastHit[] hits, float distance,
+            int layerMask, out int hitCount)
+        {
+            while (true)
+            {
+                hitCount = Physics.SphereCastNonAlloc(ray, radius, hits, distance, layerMask,
+                    QueryTriggerInteraction.Ignore);
+                if (hitCount < hits.Length) return true;
+                if (hits.Length >= MaximumHitBufferSize) return false;
+                System.Array.Resize(ref hits, Mathf.Min(hits.Length * 2, MaximumHitBufferSize));
+            }
         }
         private static void SortHits(RaycastHit[] hits, int count)
         {
@@ -105,6 +130,78 @@ namespace IslandSurvival.Player
             {
                 Object.DestroyImmediate(near);
                 Object.DestroyImmediate(far);
+            }
+        }
+        internal static void CheckHitBufferGrowth()
+        {
+            const int colliderCount = InitialHitBufferSize + 8;
+            var origin = new Vector3(12000f, 12000f, 12000f);
+            var objects = new GameObject[colliderCount];
+            var hits = new RaycastHit[InitialHitBufferSize];
+            var sphereHits = new RaycastHit[InitialHitBufferSize];
+            try
+            {
+                for (int i = 0; i < colliderCount; i++)
+                {
+                    objects[i] = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                    objects[i].transform.position = origin + Vector3.forward * (1.5f + i * .08f);
+                    objects[i].transform.localScale = Vector3.one * .04f;
+                }
+                Physics.SyncTransforms();
+                bool complete = TryRaycast(new Ray(origin, Vector3.forward), ref hits, 5f, ~0,
+                    out int count);
+                SortHits(hits, count);
+                if (!complete || count != colliderCount || hits.Length <= InitialHitBufferSize ||
+                    hits[0].collider != objects[0].GetComponent<Collider>())
+                    throw new System.InvalidOperationException("Запрос добычи не расширяет буфер при плотном расположении коллайдеров");
+                for (int i = 1; i < count; i++)
+                    if (hits[i - 1].distance > hits[i].distance)
+                        throw new System.InvalidOperationException("Расширенный буфер добычи не отсортирован по расстоянию");
+
+                bool sphereComplete = TrySphereCast(new Ray(origin, Vector3.forward), .25f,
+                    ref sphereHits, 5f, ~0, out int sphereCount);
+                SortHits(sphereHits, sphereCount);
+                if (!sphereComplete || sphereCount != colliderCount ||
+                    sphereHits.Length <= InitialHitBufferSize ||
+                    sphereHits[0].collider != objects[0].GetComponent<Collider>())
+                    throw new System.InvalidOperationException("Запрос добычи не расширяет буфер SphereCast при плотном расположении коллайдеров");
+            }
+            finally
+            {
+                for (int i = 0; i < objects.Length; i++)
+                    if (objects[i]) Object.DestroyImmediate(objects[i]);
+            }
+        }
+        internal static void CheckMaximumHitBufferBoundary()
+        {
+            var origin = new Vector3(14000f, 14000f, 14000f);
+            var objects = new GameObject[MaximumHitBufferSize + 1];
+            var hits = new RaycastHit[InitialHitBufferSize];
+            try
+            {
+                for (int i = 0; i < objects.Length; i++)
+                {
+                    objects[i] = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                    objects[i].transform.position = origin + Vector3.forward * (1.5f + i * .008f);
+                    objects[i].transform.localScale = Vector3.one * .004f;
+                }
+                Physics.SyncTransforms();
+                bool complete = TryRaycast(new Ray(origin, Vector3.forward), ref hits, 5f, ~0,
+                    out int count);
+                if (complete || count != MaximumHitBufferSize || hits.Length != MaximumHitBufferSize)
+                    throw new System.InvalidOperationException("Переполненный максимальный буфер добычи не блокирует неоднозначный результат");
+
+                var sphereHits = new RaycastHit[InitialHitBufferSize];
+                bool sphereComplete = TrySphereCast(new Ray(origin, Vector3.forward), .25f,
+                    ref sphereHits, 5f, ~0, out int sphereCount);
+                if (sphereComplete || sphereCount != MaximumHitBufferSize ||
+                    sphereHits.Length != MaximumHitBufferSize)
+                    throw new System.InvalidOperationException("Переполненный максимальный буфер SphereCast не блокирует неоднозначный результат");
+            }
+            finally
+            {
+                for (int i = 0; i < objects.Length; i++)
+                    if (objects[i]) Object.DestroyImmediate(objects[i]);
             }
         }
 #endif
