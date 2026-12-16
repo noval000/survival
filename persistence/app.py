@@ -12,6 +12,7 @@ from fastapi import FastAPI, Header, HTTPException, Depends, Response, Request
 from pydantic import BaseModel, Field
 from admission import (GAME_TICKET_TTL_SECONDS, GAME_WORLD_ID, create_ticket,
                        hash_ticket, is_server_key_valid)
+from https_proxy import TrustedHttpsProxyMiddleware
 
 def connect():
     return psycopg.connect(os.environ["DATABASE_URL"])
@@ -60,6 +61,10 @@ async def lifespan(app):
     yield
 
 app = FastAPI(lifespan=lifespan)
+app.add_middleware(
+    TrustedHttpsProxyMiddleware,
+    trusted_proxy_cidrs=os.environ.get("TRUSTED_HTTPS_PROXY_IPS", ""),
+)
 
 def authorize(x_dev_token: Annotated[str, Header()] = ""):
     if not secrets.compare_digest(x_dev_token, os.environ["DEV_TOKEN"]):

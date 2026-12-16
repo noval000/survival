@@ -18,6 +18,7 @@ services:
       DATABASE_URL: postgresql://survival:local-dev-only@db:5432/survival
       DEV_TOKEN: local-survival-test
       GAME_SERVER_SHARED_SECRET: ${GAME_SERVER_SHARED_SECRET:-}
+      TRUSTED_HTTPS_PROXY_IPS: ${TRUSTED_HTTPS_PROXY_IPS:-}
     ports:
       - "${SURVIVAL_BIND_IP:-127.0.0.1}:8010:8010"
     depends_on:
