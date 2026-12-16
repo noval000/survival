@@ -63,6 +63,13 @@ namespace IslandSurvival.Player
         private const float HostStartupTimeout = 45f;
         private float clientStartupDeadline;
         private string clientStartupFailure;
+        private void FailSessionStartup(bool host, string reason)
+        {
+            if (string.IsNullOrWhiteSpace(reason))
+                reason = "Не удалось запустить сетевую игру. Повторите попытку.";
+            if (host) hostLoadFailure = reason;
+            else clientStartupFailure = reason;
+        }
         internal static bool IsClientStartupExpired(float now,float deadline) => deadline>0f && now>=deadline;
         internal static bool IsHostStartupExpired(float now,float startedAt) => now-startedAt>=HostStartupTimeout;
         private void ResetClientSync()
@@ -2956,6 +2963,18 @@ namespace IslandSurvival.Player
             var network = root.AddComponent<SandboxNetwork>();
             try
             {
+                network.FailSessionStartup(true, "Ошибка сервера");
+                if (network.hostLoadFailure != "Ошибка сервера" || network.clientStartupFailure != null)
+                    throw new System.InvalidOperationException("Ошибка отображения отказа запуска сервера");
+                network.hostLoadFailure = null;
+                network.FailSessionStartup(false, "Ошибка подключения");
+                if (network.clientStartupFailure != "Ошибка подключения" || network.hostLoadFailure != null)
+                    throw new System.InvalidOperationException("Ошибка отображения отказа подключения");
+                network.clientStartupFailure = null;
+                network.FailSessionStartup(false, " ");
+                if (network.clientStartupFailure != "Не удалось запустить сетевую игру. Повторите попытку.")
+                    throw new System.InvalidOperationException("Пустая ошибка запуска оставила интерфейс без причины");
+                network.clientStartupFailure = null;
                 if (checkNetworkMessages)
                 {
                     network.CheckPickupMessages();
@@ -3016,15 +3035,20 @@ namespace IslandSurvival.Player
         {
             address=RequestedAddress;
             pickupEndpoint = address + "/" + gameObject.scene.name;
-            if(NetworkManager.Singleton){Debug.LogError("LAN: NetworkManager уже существует");return;}
+            if(NetworkManager.Singleton)
+            {
+                FailSessionStartup(host, "в сцене уже запущен NetworkManager; перезапустите остров и проверьте его компоненты");
+                Debug.LogError("LAN: " + (host ? hostLoadFailure : clientStartupFailure));
+                return;
+            }
             bool validPort = host
                 ? TryResolveGamePort(System.Environment.GetEnvironmentVariable(GamePortEnvironmentVariable),
                     System.Environment.GetCommandLineArgs(), out gamePort)
                 : TryResolveGamePort(RequestedGamePort.ToString(System.Globalization.CultureInfo.InvariantCulture), null, out gamePort);
             if (!validPort)
             {
-                hostLoadFailure = "неверно задан игровой UDP-порт; используйте значение от 1 до 65535";
-                Debug.LogError("Island 39: " + hostLoadFailure);
+                FailSessionStartup(host, "неверно задан игровой UDP-порт; используйте значение от 1 до 65535");
+                Debug.LogError("Island 39: " + (host ? hostLoadFailure : clientStartupFailure));
                 return;
             }
             var root=new GameObject("Sandbox LAN");
@@ -3038,7 +3062,7 @@ namespace IslandSurvival.Player
                 bool transportReady = configurationReady && NetworkTransportSecurity.TryConfigureServer(transport, out securityError);
                 if (!configurationReady || !transportReady)
                 {
-                    hostLoadFailure = configurationError ?? "не удалось настроить защищённый игровой транспорт";
+                    FailSessionStartup(true, configurationError ?? "не удалось настроить защищённый игровой транспорт");
                     Debug.LogError("Island 39: серверный допуск не включён: " + hostLoadFailure);
                     return;
                 }
@@ -3120,7 +3144,16 @@ namespace IslandSurvival.Player
             }
             if(!host && clientStartupDeadline<=0f)
                 clientStartupDeadline=Time.unscaledTime+ClientStartupTimeout;
-            if(host?net.StartHost():net.StartClient())
+            bool started = host ? net.StartHost() : net.StartClient();
+            if (!started)
+            {
+                FailSessionStartup(host, host
+                    ? "не удалось запустить игровой сервер; проверьте порт и компоненты сцены"
+                    : "не удалось начать подключение к игровому серверу; проверьте сеть и повторите попытку");
+                Debug.LogError("LAN: " + (host ? hostLoadFailure : clientStartupFailure));
+                return;
+            }
+            if(started)
             {
                 void Register(string name, System.Action<ulong, FastBufferReader> receive)
                 {
