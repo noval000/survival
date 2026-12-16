@@ -27,8 +27,10 @@ class MacServerWrapperTests(unittest.TestCase):
         values.update(overrides)
         lines = [f'{key}="{value}"' for key, value in values.items() if value is not None]
         env_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        env_file.chmod(0o600)
         (temp / "certificate.pem").write_text("certificate", encoding="utf-8")
         (temp / "private-key.pem").write_text("private-key", encoding="utf-8")
+        (temp / "private-key.pem").chmod(0o600)
         return env_file
 
     def run_wrapper(self, overrides):
@@ -65,12 +67,62 @@ class MacServerWrapperTests(unittest.TestCase):
             self.assertFalse((temp / "Library" / "LaunchAgents").exists())
             self.assertNotIn("s" * 40, result.stdout + result.stderr)
 
+    def test_launch_agent_rejects_insecure_environment_file_before_loading(self):
+        with tempfile.TemporaryDirectory(prefix="island39-launch-agent-permissions-") as temp_dir:
+            temp = Path(temp_dir)
+            env_file = self.write_config(temp, {})
+            env_file.chmod(0o644)
+            env = os.environ.copy()
+            env["HOME"] = str(temp)
+            env["ISLAND39_SERVER_ENV_FILE"] = str(env_file)
+            result = subprocess.run(
+                ["bash", str(INSTALL_SCRIPT), "install"], env=env,
+                text=True, capture_output=True, check=False,
+            )
+            self.assertEqual(result.returncode, 78)
+            self.assertIn("chmod 600", result.stderr)
+            self.assertFalse((temp / "Library" / "LaunchAgents").exists())
+            self.assertNotIn("s" * 40, result.stdout + result.stderr)
+
     def test_refuses_when_ticket_admission_is_disabled_or_unset(self):
         for value in ("0", None):
             with self.subTest(value=value):
                 result = self.run_wrapper({"ISLAND39_REQUIRE_GAME_TICKET": value})
                 self.assertEqual(result.returncode, 78)
                 self.assertIn("ticket admission must be explicitly enabled", result.stderr)
+
+    def test_refuses_environment_file_with_group_or_other_permissions_before_loading(self):
+        with tempfile.TemporaryDirectory(prefix="island39-wrapper-permissions-") as temp_dir:
+            temp = Path(temp_dir)
+            env_file = self.write_config(temp, {})
+            env_file.chmod(0o644)
+            env = os.environ.copy()
+            env["HOME"] = str(temp)
+            env["ISLAND39_SERVER_ENV_FILE"] = str(env_file)
+            result = subprocess.run(
+                ["bash", str(RUN_SCRIPT), "--validate"], env=env,
+                text=True, capture_output=True, check=False,
+            )
+            self.assertEqual(result.returncode, 78)
+            self.assertIn("chmod 600", result.stderr)
+            self.assertNotIn("s" * 40, result.stdout + result.stderr)
+
+    def test_refuses_private_key_with_group_or_other_permissions(self):
+        with tempfile.TemporaryDirectory(prefix="island39-wrapper-key-permissions-") as temp_dir:
+            temp = Path(temp_dir)
+            env_file = self.write_config(temp, {})
+            (temp / "private-key.pem").chmod(0o640)
+            env = os.environ.copy()
+            env["HOME"] = str(temp)
+            env["ISLAND39_SERVER_ENV_FILE"] = str(env_file)
+            result = subprocess.run(
+                ["bash", str(RUN_SCRIPT), "--validate"], env=env,
+                text=True, capture_output=True, check=False,
+            )
+            self.assertEqual(result.returncode, 78)
+            self.assertIn("private key", result.stderr)
+            self.assertIn("chmod 600", result.stderr)
+            self.assertNotIn("s" * 40, result.stdout + result.stderr)
 
     def test_refuses_incomplete_or_insecure_admission_configuration(self):
         cases = (

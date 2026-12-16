@@ -1,3 +1,15 @@
+# 2026-12-16 — Защита deployment-секретов P0.1
+
+- [x] Прочитаны `AGENTS.md`, `ROADMAP.md`, `DEVELOPMENT_LOG.md`, `PRIORITY_MAC_SERVER.md`; проверены ветка `feature/unity-migration`, HEAD `f49d325`, чистое исходное дерево до работы и актуальные Mac wrappers/тесты.
+- [x] В `run.sh` и ветке `install` скрипта `launch-agent.sh` добавлена проверка `server.env` до его `source`: только обычный файл, не symlink, владелец — текущий пользователь, нет прав группы/остальных. Перед запуском те же требования проверяются для закрытого UTP-ключа. Проверка не выводит содержимое/значения секретов. Mac README уточнён.
+- [x] Добавлены тесты отказа для небезопасных прав на `server.env` и private key, включая ранний отказ `launch-agent install`; позитивный wrapper fixture создаёт защищённые файлы. Wrapper suite: 12 passed. Полная доступная `python3 -m unittest discover -s tests -v`: 80 passed, 1 skipped (`test_game_admission_api`, отсутствуют требования Persistence API). `py_compile` для нового checker и изменённого теста, `bash -n` обоих wrappers и `git diff --check` завершились успешно.
+- [ ] Не запускались Unity/C# compilation, API/PostgreSQL, Mac launchd, Dedicated Player, TLS handshake или устройства. Тесты `launchctl` используют fake executable и не являются проверкой macOS.
+- [ ] `.priority-task-done`, commit и push не создавались.
+
+Ограничения и проблемы. Это безопасное улучшение подготовки запуска, но оно не реализует Unity `StartServer`, загрузку/сохранение server-owned снимков, heartbeat или резервируемую миграцию legacy saves. В checkout нет исходной сцены `Island 39`, локальных Mac ассетов и подтверждённых снимков/профиля станций; CA в `Assets/Resources/Island39ServerCA.txt` отсутствует. Ошибочно или небезопасно включать Dedicated запуск без этих входов. Изменения Mac файлов и оригинальных saves не выполнялись.
+
+Следующее действие пользователя на Mac — открыть оригинальный Unity `6000.3.29f1` проект, оставить `~/Library/Application Support/DefaultCompany/IslandSurvival/` и `.bak` без изменений, выполнить `Island Survival > Validate Mac Dedicated Server Scene` и `tools/mac-island39-server/audit-legacy-saves.py`; передать полный scene/component audit и метаданные/ревизии snapshots и legacy profile stations, не сами секреты. После получения продолжить P0.1: разработать проверяемую резервируемую миграцию по подтверждённым schemas, затем подключить отдельный Dedicated lifecycle, CAS snapshots/heartbeat и повторные сценарии.
+
 # 2026-12-16 — TLS-доверие для Persistence API в P0.2
 
 - [x] Прочитаны `AGENTS.md`, `ROADMAP.md`, `DEVELOPMENT_LOG.md`, `PRIORITY_MAC_SERVER.md`; проверены ветка `feature/unity-migration`, актуальные исходники и рабочее дерево. Изучены все места отправки `UnityWebRequest` в меню, `PlayerInventory.Database`, `HouseBuilder`, `ResourcePersistence`, `DropPersistence` и `SandboxNetwork`.

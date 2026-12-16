@@ -16,6 +16,10 @@ case "${1:-}" in
       echo "Create and secure $config_file before installing launchd." >&2
       exit 78
     fi
+    if ! python3 "$script_dir/check-private-file.py" "$config_file"; then
+      echo "Secure the server environment file before installation; use chmod 600." >&2
+      exit 78
+    fi
     set +x
     # shellcheck disable=SC1090
     source "$config_file"

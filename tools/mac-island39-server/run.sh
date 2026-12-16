@@ -16,6 +16,12 @@ if [[ ! -f "$config_file" ]]; then
   exit 78
 fi
 
+script_dir="$(cd -- "$(dirname -- "$0")" && pwd)"
+if ! python3 "$script_dir/check-private-file.py" "$config_file"; then
+  echo "Secure the server environment file before loading it; use chmod 600." >&2
+  exit 78
+fi
+
 # This file is a trusted, owner-managed shell config. Never enable xtrace here:
 # it could print the server secret or private-key paths.
 set +x
@@ -44,6 +50,10 @@ fi
 if [[ -z "$certificate_file" || ! -r "$certificate_file" ||
       -z "$private_key_file" || ! -r "$private_key_file" ]]; then
   echo "Readable external game server certificate and private key files are required." >&2
+  exit 78
+fi
+if ! python3 "$script_dir/check-private-file.py" "$private_key_file"; then
+  echo "Secure the external game server private key; use chmod 600." >&2
   exit 78
 fi
 
