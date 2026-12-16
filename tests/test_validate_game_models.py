@@ -7,7 +7,14 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from tools.validate_game_models import BIN_CHUNK, GLB_MAGIC, JSON_CHUNK, read_glb, triangle_count
+from tools.validate_game_models import (
+    BIN_CHUNK,
+    GLB_MAGIC,
+    JSON_CHUNK,
+    read_glb,
+    triangle_count,
+    validate_meta_guids,
+)
 
 
 def make_glb(document: dict, binary: bytes = b"\x00\x00\x01\x00\x02\x00") -> bytes:
@@ -94,6 +101,27 @@ class GameModelValidationTests(unittest.TestCase):
 
         with self.assertRaisesRegex(ValueError, "bufferView 0 exceeds its buffer"):
             read_glb(self.path)
+
+    def test_validates_unique_meta_guids_case_insensitively(self) -> None:
+        first = self.path
+        second = Path(self.temp_dir.name) / "other.asset.meta"
+        first.write_text("fileFormatVersion: 2\nguid: " + "a" * 32 + "\n", encoding="utf-8")
+        second.write_text("fileFormatVersion: 2\nguid: " + "A" * 32 + "\n", encoding="utf-8")
+
+        with self.assertRaisesRegex(ValueError, "GUID duplicates"):
+            validate_meta_guids([first, second])
+
+    def test_rejects_malformed_meta_guid(self) -> None:
+        self.path.write_text("fileFormatVersion: 2\nguid: not-a-guid\n", encoding="utf-8")
+
+        with self.assertRaisesRegex(ValueError, "32-character hexadecimal GUID"):
+            validate_meta_guids([self.path])
+
+    def test_rejects_multiple_meta_guid_fields(self) -> None:
+        self.path.write_text("guid: " + "a" * 32 + "\nguid: " + "b" * 32 + "\n", encoding="utf-8")
+
+        with self.assertRaisesRegex(ValueError, "exactly one"):
+            validate_meta_guids([self.path])
 
 
 if __name__ == "__main__":

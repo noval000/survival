@@ -165,6 +165,26 @@ def triangle_count(path: Path, document: dict, binary: bytes) -> int:
     return total
 
 
+def read_meta_guid(path: Path) -> str:
+    """Read and validate the single Unity asset GUID declared by a sidecar."""
+    lines = path.read_text(encoding="utf-8").splitlines()
+    guids = [line[6:].strip().lower() for line in lines if line.startswith("guid: ")]
+    if len(guids) != 1 or len(guids[0]) != 32 or any(ch not in "0123456789abcdef" for ch in guids[0]):
+        raise ValueError("expected exactly one 32-character hexadecimal GUID")
+    return guids[0]
+
+
+def validate_meta_guids(paths: list[Path]) -> dict[str, str]:
+    """Validate GUID syntax and uniqueness across a set of Unity sidecars."""
+    seen: dict[str, str] = {}
+    for path in sorted(paths, key=lambda item: str(item)):
+        guid = read_meta_guid(path)
+        if guid in seen:
+            raise ValueError(f"GUID duplicates {seen[guid]}")
+        seen[guid] = str(path)
+    return seen
+
+
 def main() -> int:
     errors = 0
     blocked = 0
@@ -192,27 +212,21 @@ def main() -> int:
             else:
                 print(f"OK {label} LOD order: {counts}")
 
-    seen_guids: dict[str, str] = {}
     for asset in REQUIRED_META:
         asset_path = ROOT / "IslandSurvival" / asset
         meta_path = Path(str(asset_path) + ".meta")
         if not meta_path.is_file():
             blocked += 1
             print(f"BLOCKED Unity import metadata missing: {meta_path.relative_to(ROOT)}", file=sys.stderr)
-            continue
-        try:
-            lines = meta_path.read_text(encoding="utf-8").splitlines()
-            guids = [line[6:].strip().lower() for line in lines if line.startswith("guid: ")]
-            if len(guids) != 1 or len(guids[0]) != 32 or any(ch not in "0123456789abcdef" for ch in guids[0]):
-                raise ValueError("expected exactly one 32-character hexadecimal GUID")
-            guid = guids[0]
-            if guid in seen_guids:
-                raise ValueError(f"GUID duplicates {seen_guids[guid]}")
-            seen_guids[guid] = str(meta_path.relative_to(ROOT))
-            print(f"OK Unity metadata: {meta_path.relative_to(ROOT)}")
-        except (OSError, ValueError) as error:
-            errors += 1
-            print(f"ERROR {meta_path.relative_to(ROOT)}: {error}", file=sys.stderr)
+        else:
+            print(f"OK Unity metadata present: {meta_path.relative_to(ROOT)}")
+    all_meta_paths = list((ROOT / "IslandSurvival/Assets").rglob("*.meta"))
+    try:
+        validated_meta = validate_meta_guids(all_meta_paths)
+        print(f"Validated {len(validated_meta)} Unity .meta GUIDs for format and uniqueness across Assets")
+    except (OSError, UnicodeError, ValueError) as error:
+        errors += 1
+        print(f"ERROR Unity metadata: {error}", file=sys.stderr)
     if errors:
         print(f"Model validation failed: {errors} error(s)", file=sys.stderr)
         return 1
