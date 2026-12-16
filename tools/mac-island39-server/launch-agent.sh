@@ -20,6 +20,8 @@ case "${1:-}" in
       echo "Secure the server environment file before installation; use chmod 600." >&2
       exit 78
     fi
+    # A caller may invoke this script with `bash -x` while diagnosing launchd.
+    # Disable tracing before loading any deployment secrets from server.env.
     set +x
     # shellcheck disable=SC1090
     source "$config_file"

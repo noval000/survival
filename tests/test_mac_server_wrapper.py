@@ -67,6 +67,26 @@ class MacServerWrapperTests(unittest.TestCase):
             self.assertFalse((temp / "Library" / "LaunchAgents").exists())
             self.assertNotIn("s" * 40, result.stdout + result.stderr)
 
+    def test_launch_agent_does_not_trace_deployment_secret_when_invoked_with_xtrace(self):
+        sentinel = "launch-agent-secret-sentinel-6ce98b"
+        with tempfile.TemporaryDirectory(prefix="island39-launch-agent-xtrace-") as temp_dir:
+            temp = Path(temp_dir)
+            env_file = self.write_config(temp, {
+                "ISLAND39_GAME_SERVER_SHARED_SECRET": sentinel,
+                "ISLAND39_SERVER_CERTIFICATE_FILE": str(temp / "missing-certificate.pem"),
+            })
+            env = os.environ.copy()
+            env["HOME"] = str(temp)
+            env["ISLAND39_SERVER_ENV_FILE"] = str(env_file)
+            result = subprocess.run(
+                ["bash", "-x", str(INSTALL_SCRIPT), "install"],
+                env=env, text=True, capture_output=True, check=False,
+            )
+            self.assertEqual(result.returncode, 78)
+            self.assertIn("certificate", result.stderr)
+            self.assertNotIn(sentinel, result.stdout + result.stderr)
+            self.assertFalse((temp / "Library" / "LaunchAgents").exists())
+
     def test_launch_agent_rejects_insecure_environment_file_before_loading(self):
         with tempfile.TemporaryDirectory(prefix="island39-launch-agent-permissions-") as temp_dir:
             temp = Path(temp_dir)
