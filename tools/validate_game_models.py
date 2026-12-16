@@ -312,6 +312,34 @@ def validate_document_references(path: Path, document: dict) -> None:
                 finite_number(owner, "occlusionTexture strength", info["strength"], 0, 1)
 
 
+def validate_embedded_image_signatures(path: Path, document: dict, binary: bytes) -> None:
+    """Check that embedded image bytes agree with their declared glTF MIME type."""
+    views = document.get("bufferViews", [])
+    for image_index, image in enumerate(document.get("images", [])):
+        view_index = image.get("bufferView")
+        if not isinstance(view_index, int) or isinstance(view_index, bool) or not 0 <= view_index < len(views):
+            fail(path, f"image {image_index} has no valid bufferView")
+        view = views[view_index]
+        if not isinstance(view, dict):
+            fail(path, f"image {image_index} bufferView is invalid")
+        start = view.get("byteOffset", 0)
+        length = view.get("byteLength")
+        if (not isinstance(start, int) or isinstance(start, bool) or start < 0 or
+            not isinstance(length, int) or isinstance(length, bool) or length < 0 or
+            start + length > len(binary)):
+            fail(path, f"image {image_index} exceeds embedded binary data")
+        payload = binary[start:start + length]
+        mime_type = image.get("mimeType")
+        if mime_type == "image/png":
+            matches = len(payload) >= 24 and payload.startswith(b"\x89PNG\r\n\x1a\n") and payload[12:16] == b"IHDR"
+        elif mime_type == "image/jpeg":
+            matches = len(payload) >= 4 and payload.startswith(b"\xff\xd8\xff")
+        else:
+            fail(path, f"image {image_index} has unsupported or missing MIME type")
+        if not matches:
+            fail(path, f"image {image_index} bytes do not match {mime_type}")
+
+
 
 def triangle_count(path: Path, document: dict, binary: bytes) -> int:
     accessors = document.get("accessors", [])
@@ -456,6 +484,7 @@ def main() -> int:
                 fail(path, "required model is missing")
             document, binary = read_glb(path)
             validate_document_references(path, document)
+            validate_embedded_image_signatures(path, document, binary)
             triangles = triangle_count(path, document, binary)
             validated[relative] = triangles
             if triangles > budget:

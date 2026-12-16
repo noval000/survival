@@ -13,6 +13,7 @@ from tools.validate_game_models import (
     JSON_CHUNK,
     read_glb,
     triangle_count,
+    validate_embedded_image_signatures,
     validate_document_references,
     validate_meta_guids,
 )
@@ -131,6 +132,41 @@ class GameModelValidationTests(unittest.TestCase):
 
         with self.assertRaisesRegex(ValueError, "unsupported or missing MIME type"):
             validate_document_references(self.path, document)
+
+    def test_accepts_embedded_png_signature(self) -> None:
+        document = {
+            "images": [{"mimeType": "image/png", "bufferView": 0}],
+            "bufferViews": [{"byteLength": 24}],
+        }
+        png_header = b"\x89PNG\r\n\x1a\n" + b"\x00\x00\x00\x0dIHDR" + b"\x00" * 8
+
+        validate_embedded_image_signatures(self.path, document, png_header)
+
+    def test_accepts_embedded_jpeg_signature(self) -> None:
+        document = {
+            "images": [{"mimeType": "image/jpeg", "bufferView": 0}],
+            "bufferViews": [{"byteLength": 4}],
+        }
+
+        validate_embedded_image_signatures(self.path, document, b"\xff\xd8\xff\xe0")
+
+    def test_rejects_mime_that_does_not_match_embedded_image(self) -> None:
+        document = {
+            "images": [{"mimeType": "image/png", "bufferView": 0}],
+            "bufferViews": [{"byteLength": 8}],
+        }
+
+        with self.assertRaisesRegex(ValueError, "bytes do not match image/png"):
+            validate_embedded_image_signatures(self.path, document, b"not-a-png")
+
+    def test_rejects_image_view_outside_embedded_binary(self) -> None:
+        document = {
+            "images": [{"mimeType": "image/jpeg", "bufferView": 0}],
+            "bufferViews": [{"byteOffset": 4, "byteLength": 4}],
+        }
+
+        with self.assertRaisesRegex(ValueError, "exceeds embedded binary data"):
+            validate_embedded_image_signatures(self.path, document, b"\xff\xd8\xff")
 
     def test_reads_embedded_triangle_mesh(self) -> None:
         self.write(make_glb(triangle_document()))
