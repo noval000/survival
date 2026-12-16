@@ -39,6 +39,7 @@ public static class PickupTransactionChecks
         finally { Object.DestroyImmediate(combatVitalsRoot); }
         MobileControls.CheckMobileInputValidation();
         MobileControls.CheckSafeAreaLayout();
+        SandboxNetwork.CheckStartupFailureActionsLayout();
         IslandSurvival.UI.MainMenu.CheckResponsiveLayout();
         IslandSurvival.UI.MainMenu.CheckSecureApiUrlParsing();
         IslandSurvival.UI.MainMenu.CheckGameHostConfiguration();

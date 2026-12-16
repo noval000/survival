@@ -1501,6 +1501,39 @@ namespace IslandSurvival.Player
             !builder || !builder.Ready ? "постройки" :
             !resources || !resources.Ready ? "ресурсы" : null;
 
+        internal static void LayoutStartupFailureActions(Rect panel, Rect safeArea,
+            out Rect retry, out Rect menu)
+        {
+            retry = MobileControls.FitRectToArea(
+                new Rect(panel.x + 12f, panel.yMax - 58f, panel.width * .48f - 18f, 46f), safeArea);
+            menu = MobileControls.FitRectToArea(
+                new Rect(panel.x + panel.width * .52f + 6f, panel.yMax - 58f,
+                    panel.width * .48f - 18f, 46f), safeArea);
+        }
+
+#if UNITY_EDITOR
+        internal static void CheckStartupFailureActionsLayout()
+        {
+            foreach (var safeArea in new[]
+            {
+                new Rect(0f, 0f, 320f, 568f),
+                new Rect(48f, 24f, 320f, 568f),
+                new Rect(0f, 0f, 568f, 320f),
+                new Rect(40f, 12f, 844f, 366f)
+            })
+            {
+                var panel = MobileControls.FitRectToArea(new Rect(safeArea.center.x - safeArea.width * .42f,
+                    safeArea.center.y - 115f, safeArea.width * .84f, 230f), safeArea);
+                LayoutStartupFailureActions(panel, safeArea, out var retry, out var menu);
+                if (retry.Overlaps(menu) || retry.xMin < safeArea.xMin || retry.yMin < safeArea.yMin ||
+                    retry.xMax > safeArea.xMax || retry.yMax > safeArea.yMax ||
+                    menu.xMin < safeArea.xMin || menu.yMin < safeArea.yMin ||
+                    menu.xMax > safeArea.xMax || menu.yMax > safeArea.yMax)
+                    throw new System.InvalidOperationException("Кнопки ошибки запуска выходят за Safe Area или перекрываются");
+            }
+        }
+#endif
+
         internal static string ReadHostFile(string path)
         {
             try { return System.IO.File.ReadAllText(path); }
@@ -3517,8 +3550,19 @@ namespace IslandSurvival.Player
             }
             if (hostLoadFailure != null)
             {
-                GUI.Box(MobileControls.FitRectToArea(new Rect(Screen.width*.1f, safe.yMin+8, Screen.width*.8f, 60),safe),
-                    "LAN: сервер недоступен.\nПроверьте данные острова — " + hostLoadFailure + ".");
+                var panel = MobileControls.FitRectToArea(
+                    new Rect(Screen.width * .08f, safe.center.y - 115f, Screen.width * .84f, 230f), safe);
+                GUI.Box(panel, "LAN: сервер недоступен.\nПроверьте данные острова — " + hostLoadFailure + ".");
+                LayoutStartupFailureActions(panel, safe, out var retry, out var menu);
+                if (GUI.Button(retry, "Повторить"))
+                    SceneManager.LoadScene(gameObject.scene.name, LoadSceneMode.Single);
+                if (GUI.Button(menu, "В меню"))
+                {
+                    RequestedMode = 0;
+                    RequireSecureGameTransport = false;
+                    RequestedAdmissionTicket = null;
+                    SceneManager.LoadScene(0, LoadSceneMode.Single);
+                }
                 return;
             }
             if(!net)return;
