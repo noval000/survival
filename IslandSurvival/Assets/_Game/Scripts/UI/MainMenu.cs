@@ -15,9 +15,12 @@ namespace IslandSurvival.UI
         public string islandScene;
         private RectTransform safe;
         private GameObject home, settings, lan;
+        private GameObject loadingPanel;
         private InputField lanAddress;
         private Font font;
         private Rect lastSafe;
+        private Text homeStatus, loadingStatus;
+        private bool launchBusy;
         private readonly Color ink = new Color(.09f,.11f,.12f,.94f);
         private readonly Color gold = new Color(.65f,.38f,.15f);
         private void Start()
@@ -52,6 +55,12 @@ namespace IslandSurvival.UI
             BuildAuth();
             var note=Panel(home.transform,"Note",new Vector2(.04f,.035f),new Vector2(.35f,.10f),ink);
             Label(note.transform,"Локальная игра • Альфа",28);
+            var status=Panel(home.transform,"Launch status",new Vector2(.04f,.105f),new Vector2(.35f,.15f),Color.clear);
+            Label(status.transform,"",22);homeStatus=status.GetComponentInChildren<Text>();
+            loadingPanel=Panel(safe,"Loading",Vector2.zero,Vector2.one,new Color(.07f,.09f,.10f,.96f)).gameObject;
+            Label(Panel(loadingPanel.transform,"Loading status",new Vector2(.1f,.42f),new Vector2(.9f,.58f),Color.clear).transform,"Загрузка острова…",38);
+            loadingStatus=loadingPanel.GetComponentInChildren<Text>();
+            loadingPanel.SetActive(false);
             settings=Panel(safe,"Settings",new Vector2(.25f,.18f),new Vector2(.75f,.82f),ink).gameObject;
             Label(Panel(settings.transform,"Title",new Vector2(.05f,.77f),new Vector2(.95f,.97f),Color.clear).transform,"НАСТРОЙКИ",48);
             Label(Panel(settings.transform,"Volume label",new Vector2(.05f,.58f),new Vector2(.95f,.75f),Color.clear).transform,"Общая громкость",36);
@@ -97,10 +106,74 @@ namespace IslandSurvival.UI
         }
         private void LaunchIsland(int mode)
         {
-            if(!Application.CanStreamedLevelBeLoaded(islandScene)){Debug.LogError("Island scene is not in build");return;}
-            if(mode!=0){string host=lanAddress.text.Trim();if(!System.Net.IPAddress.TryParse(host,out var ip)||ip.AddressFamily!=System.Net.Sockets.AddressFamily.InterNetwork){lanAddress.text="192.168.0.121";return;} IslandSurvival.Player.SandboxNetwork.RequestedAddress=host;PlayerPrefs.SetString("lan.address",host);PlayerPrefs.Save();}
-            IslandSurvival.Player.SandboxNetwork.RequestedMode=mode;
-            SceneManager.LoadScene(islandScene);
+            if (launchBusy) return;
+            string scene = string.IsNullOrWhiteSpace(islandScene) ? string.Empty : islandScene.Trim();
+            if (string.IsNullOrEmpty(scene) || !Application.CanStreamedLevelBeLoaded(scene))
+            {
+                if (homeStatus) homeStatus.text = "Остров не добавлен в список сцен сборки";
+                Debug.LogError("Island scene is missing or is not included in the build: " + scene);
+                return;
+            }
+            if (mode < 0 || mode > 2)
+            {
+                if (homeStatus) homeStatus.text = "Не удалось определить режим игры";
+                Debug.LogError("Unsupported game mode: " + mode);
+                return;
+            }
+
+            string host = null;
+            if (mode != 0)
+            {
+                host = lanAddress.text.Trim();
+                if (!System.Net.IPAddress.TryParse(host, out var ip) || ip.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork)
+                {
+                    lanAddress.text = "192.168.0.121";
+                    if (homeStatus) homeStatus.text = "Введите корректный IPv4-адрес сервера";
+                    return;
+                }
+            }
+            StartCoroutine(LoadIsland(scene, mode, host));
+        }
+
+        private IEnumerator LoadIsland(string scene, int mode, string host)
+        {
+            launchBusy = true;
+            if (homeStatus) homeStatus.text = "";
+            AsyncOperation operation;
+            try
+            {
+                operation = SceneManager.LoadSceneAsync(scene, LoadSceneMode.Single);
+            }
+            catch (System.Exception exception)
+            {
+                launchBusy = false;
+                if (homeStatus) homeStatus.text = "Не удалось начать загрузку острова";
+                Debug.LogException(exception);
+                yield break;
+            }
+
+            if (operation == null)
+            {
+                launchBusy = false;
+                if (homeStatus) homeStatus.text = "Не удалось начать загрузку острова";
+                Debug.LogError("Unity did not create an island scene load operation: " + scene);
+                yield break;
+            }
+
+            // Commit the requested profile only after Unity accepted the scene load.
+            IslandSurvival.Player.SandboxNetwork.RequestedMode = mode;
+            if (mode != 0)
+            {
+                IslandSurvival.Player.SandboxNetwork.RequestedAddress = host;
+                PlayerPrefs.SetString("lan.address", host);
+                PlayerPrefs.Save();
+            }
+            loadingPanel.SetActive(true);
+            while (!operation.isDone)
+            {
+                if (loadingStatus) loadingStatus.text = "Загрузка острова… " + Mathf.Clamp(Mathf.RoundToInt(operation.progress / .9f * 100f), 0, 100) + "%";
+                yield return null;
+            }
         }
         private void BuildLan()
         {
