@@ -22,6 +22,14 @@ namespace IslandSurvival.Editor
             EditorUtility.DisplayDialog("Проверка авторизации", "HTTPS адреса API принимаются, HTTP и URL с учётными данными/параметрами отклоняются.", "ОК");
         }
 
+        [MenuItem("Island Survival/Проверить каталог Island 39")]
+        public static void CheckIsland39ServerCatalog()
+        {
+            MainMenu.CheckGameHostConfiguration();
+            EditorUtility.DisplayDialog("Проверка списка серверов",
+                "Проверены имя мира, адрес и UDP-порт из ответа каталога, а также подпись настраиваемого порта.", "ОК");
+        }
+
         [MenuItem("Island Survival/Generate Main Menu")]
         public static void Generate()
         {

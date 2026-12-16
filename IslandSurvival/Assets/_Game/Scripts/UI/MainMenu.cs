@@ -21,7 +21,7 @@ namespace IslandSurvival.UI
         private Font font;
         private Rect lastSafe;
         private Vector2Int lastScreenSize;
-        private Text homeStatus, loadingStatus;
+        private Text homeStatus, loadingStatus, serverDetails;
         private bool launchBusy;
         private readonly Color ink = new Color(.09f,.11f,.12f,.94f);
         private readonly Color gold = new Color(.65f,.38f,.15f);
@@ -250,7 +250,8 @@ namespace IslandSurvival.UI
             servers=Panel(safe,"Servers",new Vector2(.16f,.08f),new Vector2(.84f,.92f),ink).gameObject;
             Label(Panel(servers.transform,"Title",new Vector2(.05f,.84f),new Vector2(.95f,.98f),Color.clear).transform,"СЕТЕВАЯ ИГРА",46);
             Label(Panel(servers.transform,"Island name",new Vector2(.06f,.66f),new Vector2(.94f,.82f),Color.clear).transform,"НАШ ОСТРОВ — ISLAND 39",38);
-            Label(Panel(servers.transform,"Island details",new Vector2(.08f,.54f),new Vector2(.92f,.65f),Color.clear).transform,"Mac • игровой порт UDP 7777",26);
+            var details=Panel(servers.transform,"Island details",new Vector2(.08f,.54f),new Vector2(.92f,.65f),Color.clear);
+            Label(details.transform,"Проверяем адрес игрового сервера…",26);serverDetails=details.GetComponentInChildren<Text>();
             var status=Panel(servers.transform,"Status",new Vector2(.06f,.42f),new Vector2(.94f,.53f),Color.clear);
             Label(status.transform,"Проверяем состояние игрового сервера…",26);serverStatus=status.GetComponentInChildren<Text>();
             Label(Panel(servers.transform,"Hint",new Vector2(.06f,.31f),new Vector2(.94f,.41f),Color.clear).transform,"Состояние подтверждается игровым сервером",22);
@@ -276,6 +277,7 @@ namespace IslandSurvival.UI
             if(authBusy || !LocalSession.Active) yield break;
             island39Online=false;
             island39Host=null;
+            if(serverDetails)serverDetails.text="Проверяем адрес игрового сервера…";
             if(!TryNormalizeSecureApiBase(LocalSession.Url,out string apiBase,out string urlError))
             {
                 LocalSession.Clear();
@@ -314,6 +316,7 @@ namespace IslandSurvival.UI
                                     island39Host=advertisedHost;
                                     island39Port=advertisedPort;
                                     island39Online=gameStatus.online;
+                                    serverDetails.text=FormatGameServerDetails(advertisedPort);
                                     serverStatus.text=gameStatus.online
                                         ? "Игровой сервер онлайн • игроков: "+Mathf.Clamp(gameStatus.players,0,64)
                                         : "Наш остров офлайн";
@@ -321,11 +324,15 @@ namespace IslandSurvival.UI
                                 else
                                 {
                                     island39Host=null;
+                                    serverDetails.text="Адрес игрового сервера не подтверждён";
                                     serverStatus.text="Не удалось прочитать состояние игрового сервера. Обновите список.";
                                 }
                             }
                             else
+                            {
+                                serverDetails.text="Адрес игрового сервера недоступен";
                                 serverStatus.text="Состояние игрового сервера недоступно. Обновите список или попробуйте подключиться.";
+                            }
                         }
                         servers.SetActive(true);
                     }
@@ -758,10 +765,17 @@ namespace IslandSurvival.UI
                 TryReadGameServerEndpoint(new GameServerStatusResponse
                     {world_id="Island 39",host="bad..local",port=7777},out _,out _) ||
                 TryReadGameServerEndpoint(new GameServerStatusResponse
-                    {world_id="Island 39",host="island39.local",port=0},out _,out _))
+                    {world_id="Island 39",host="island39.local",port=0},out _,out _) ||
+                FormatGameServerDetails(7777)!="Игровой порт UDP: 7777" ||
+                FormatGameServerDetails(24000)!="Игровой порт UDP: 24000" ||
+                FormatGameServerDetails(0)!="Игровой порт не указан")
                 throw new System.InvalidOperationException("Проверка адреса и порта сервера Island 39 из каталога");
         }
 #endif
+        internal static string FormatGameServerDetails(ushort port) => port == 0
+            ? "Игровой порт не указан"
+            : "Игровой порт UDP: " + port.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
         internal static float CanvasMatch(int width, int height) => width > 0 && height > 0 && width < height ? 0f : 1f;
 
         internal static bool IsInsideHorizontalBounds(float childMin, float childMax, float parentMin, float parentMax) =>
