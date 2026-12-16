@@ -46,6 +46,21 @@ def validate_server_world_payload(world_id, kind, payload):
     if not isinstance(records, list) or any(not isinstance(record, dict) for record in records):
         raise InvalidWorldSnapshotPayload()
 
+    # These IDs are the reconciliation keys used by the Unity world loaders.
+    # Duplicate resources are rejected by ResourcePersistence, while duplicate
+    # drops can collapse during reconciliation and lose an item. Fail before
+    # either snapshot reaches PostgreSQL (including the legacy migration path).
+    if kind in ("resources", "drops"):
+        seen_ids = set()
+        for record in records:
+            record_id = record.get("id")
+            if not isinstance(record_id, str) or not record_id:
+                raise InvalidWorldSnapshotPayload()
+            identity = record_id.casefold() if kind == "drops" else record_id
+            if identity in seen_ids:
+                raise InvalidWorldSnapshotPayload()
+            seen_ids.add(identity)
+
     # These serializers include a scene identifier. Buildings and stations do
     # not, so their scope is enforced by the endpoint's fixed world ID instead.
     if kind in ("resources", "drops") and payload.get("scene") != GAME_WORLD_ID:

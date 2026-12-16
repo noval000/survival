@@ -48,6 +48,7 @@ def _validate_document(name: str, document) -> dict:
             require(isinstance(nodes, list), "nodes must be an array")
             if isinstance(nodes, list):
                 counts["nodes"] = len(nodes)
+                seen_ids = set()
                 for item in nodes:
                     if not isinstance(item, dict):
                         errors.append("nodes must contain objects")
@@ -55,7 +56,12 @@ def _validate_document(name: str, document) -> dict:
                     if not isinstance(item.get("id"), str) or not item["id"]:
                         errors.append("node id is missing")
                         break
-                    if type(item.get("remaining")) is not int or type(item.get("respawnAt")) is not int:
+                    if item["id"] in seen_ids:
+                        errors.append("node ids must be unique")
+                        break
+                    seen_ids.add(item["id"])
+                    if type(item.get("remaining")) is not int or item["remaining"] < 0 or \
+                            type(item.get("respawnAt")) is not int or item["respawnAt"] < 0:
                         errors.append("node counters are invalid")
                         break
     elif name.startswith("drops-"):
@@ -67,6 +73,7 @@ def _validate_document(name: str, document) -> dict:
             if isinstance(drops, list):
                 counts["drops"] = len(drops)
                 required = ("id", "kind", "count", "durability", "expiresAt", "position", "rotation")
+                seen_ids = set()
                 for item in drops:
                     if not isinstance(item, dict):
                         errors.append("drops must contain objects")
@@ -79,6 +86,11 @@ def _validate_document(name: str, document) -> dict:
                             type(item["expiresAt"]) is not int:
                         errors.append("drop record has invalid field types")
                         break
+                    normalized_id = item["id"].casefold() if isinstance(item["id"], str) else ""
+                    if not normalized_id or normalized_id in seen_ids:
+                        errors.append("drop ids must be present and unique")
+                        break
+                    seen_ids.add(normalized_id)
                     if not isinstance(item["position"], dict) or not isinstance(item["rotation"], dict):
                         errors.append("drop transform is invalid")
                         break

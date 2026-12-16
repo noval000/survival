@@ -157,8 +157,12 @@ class ServerWorldSnapshotTests(unittest.TestCase):
             ("buildings", 0, {"version": 1.0, "pieces": []}),
             ("resources", 0, {"scene": "SampleScene", "nodes": []}),
             ("resources", 0, {"scene": "Island 39", "nodes": [None]}),
+            ("resources", 0, {"scene": "Island 39", "nodes": [
+                {"id": "oak-1"}, {"id": "oak-1"}]}),
             ("resources", 0, {"scene": "Island 39", "nodes": [], "invalid": float("nan")}),
             ("drops", 0, {"scene": "Island 39", "drops": {}}),
+            ("drops", 0, {"scene": "Island 39", "drops": [
+                {"id": "drop-1"}, {"id": "DROP-1"}]}),
             ("stations", 0, {"stations": [{}] * 501}),
         )
         for kind, revision, payload in invalid:
@@ -234,8 +238,12 @@ class ServerWorldSnapshotTests(unittest.TestCase):
             {key: value for key, value in payloads.items() if key != "stations"},
             {**payloads, "player": {"items": []}},
             {**payloads, "resources": {"scene": "SampleScene", "nodes": []}},
+            {**payloads, "resources": {"scene": "Island 39", "nodes": [
+                {"id": "oak-1"}, {"id": "oak-1"}]}},
             {**payloads, "buildings": {"version": 2, "pieces": []}},
             {**payloads, "drops": {"scene": "Island 39", "drops": []}},
+            {**payloads, "drops": {"scene": "Island 39", "drops": [
+                {"id": "drop-1"}, {"id": "DROP-1"}]}},
         ):
             with self.subTest(invalid=invalid), self.assertRaises(InvalidWorldSnapshotPayload):
                 migrate_legacy_server_world(lambda: self.fail("invalid migration opened a database connection"),
