@@ -2520,6 +2520,32 @@ namespace IslandSurvival.Player
                 }
             return Mathf.Max(0, amount) - left;
         }
+#if UNITY_EDITOR
+        internal System.Func<bool> harvestSaveOverride;
+#endif
+        internal bool TryCommitLocalHarvest(ResourceKind kind, int amount)
+        {
+            if (SandboxNetwork.RequestedMode != 0 || !LocalWorldReady || amount <= 0 || FreeFor(kind) < amount)
+                return false;
+
+            var oldKinds = (ResourceKind[])kinds.Clone();
+            var oldCounts = (int[])counts.Clone();
+            var oldDurability = (int[])durability.Clone();
+            if (Add(kind, amount) != amount)
+            {
+                oldKinds.CopyTo(kinds, 0); oldCounts.CopyTo(counts, 0); oldDurability.CopyTo(durability, 0);
+                return false;
+            }
+#if UNITY_EDITOR
+            bool saved = harvestSaveOverride != null ? harvestSaveOverride() : SaveNow();
+#else
+            bool saved = SaveNow();
+#endif
+            if (saved) return true;
+
+            oldKinds.CopyTo(kinds, 0); oldCounts.CopyTo(counts, 0); oldDurability.CopyTo(durability, 0);
+            return false;
+        }
         public void Toggle() { expanded = !expanded; craftOpen = false; researchOpen=false; if (!expanded) activeStorage = null; moveFrom = -1; if (!Application.isMobilePlatform) { Cursor.lockState = expanded ? CursorLockMode.None : CursorLockMode.Locked; Cursor.visible = expanded; } }
         private bool ConsumableSelected=>Equipped==ResourceKind.RaidGrenade||Equipped==ResourceKind.RaidCharge||Equipped==ResourceKind.SleepingBag||Equipped==ResourceKind.Berries||Equipped==ResourceKind.CookedBerries||Equipped==ResourceKind.DrinkingWater||Equipped==ResourceKind.Bandage;
         private Rect ConsumeRect=>ScreenRect(new Rect(Screen.width*.68f,Screen.height*.68f,Cell*2,Cell));

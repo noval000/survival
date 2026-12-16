@@ -45,6 +45,7 @@ public static class PickupTransactionChecks
         {
             var resources = resourceCommitRoot.AddComponent<ResourcePersistence>();
             resources.CheckGuestResourceChanges();
+            resources.CheckLocalHarvestCommit(resourceCommitRoot.AddComponent<PlayerInventory>());
             string resourceRecoveryDirectory = System.IO.Path.Combine(System.IO.Path.GetTempPath(), System.Guid.NewGuid().ToString("N"));
             resources.CheckLocalBackupRecovery(resourceRecoveryDirectory);
             resources.CheckRespawnSave();
