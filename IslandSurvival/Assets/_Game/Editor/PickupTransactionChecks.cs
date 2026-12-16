@@ -68,6 +68,10 @@ public static class PickupTransactionChecks
         var mapRoot = new GameObject("Проверка карты одиночной игры");
         try { mapRoot.AddComponent<PlayerInventory>().CheckSoloMapSave(); }
         finally { Object.DestroyImmediate(mapRoot); }
+        var soloProfileRoot = new GameObject("Проверка локального профиля одиночной игры");
+        soloProfileRoot.SetActive(false);
+        try { soloProfileRoot.AddComponent<PlayerInventory>().CheckSoloProfileIsolation(); }
+        finally { Object.DestroyImmediate(soloProfileRoot); }
         PlayerInventory.CheckProfileWorldValidation();
         string migrationDirectory = System.IO.Path.Combine(System.IO.Path.GetTempPath(), System.Guid.NewGuid().ToString("N"));
         var migrationRoot = new GameObject("Проверка миграции профиля между сценами");

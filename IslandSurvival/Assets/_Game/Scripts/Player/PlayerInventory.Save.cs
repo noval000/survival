@@ -1023,6 +1023,51 @@ namespace IslandSurvival.Player
         }
 
 #if UNITY_EDITOR
+        internal void CheckSoloProfileIsolation()
+        {
+            int previousMode = SandboxNetwork.RequestedMode;
+            bool previousUseDatabase = useDatabase;
+            string previousUrl = databaseUrl, previousPlayer = databasePlayer, previousWorld = databaseWorld;
+            string previousUrlSession = IslandSurvival.UI.LocalSession.Url;
+            string previousPlayerSession = IslandSurvival.UI.LocalSession.PlayerId;
+            string previousToken = IslandSurvival.UI.LocalSession.Token;
+            const string testPlayer = "9f8c7844-c4fa-4b9b-aada-75fba1dc6021";
+            try
+            {
+                IslandSurvival.UI.LocalSession.Set("http://127.0.0.1:8010", testPlayer, "editor-only-token");
+                SandboxNetwork.RequestedMode = 0;
+                useDatabase = true;
+                databaseWorld = "sandbox-01";
+                ConfigureProfileStorage();
+                string path = SavePath;
+                if (useDatabase || !TrackProfile || databasePlayer != testPlayer ||
+                    !path.Contains("player-" + testPlayer + "-") || Path.GetFileName(path).StartsWith("sandbox-"))
+                    throw new InvalidOperationException("Одиночный режим использует сетевую базу или профиль LAN");
+
+                SandboxNetwork.RequestedMode = 1;
+                ConfigureProfileStorage();
+                if (!useDatabase || !TrackProfile || !Path.GetFileName(SavePath).StartsWith("sandbox-player-" + testPlayer + "-"))
+                    throw new InvalidOperationException("Авторизованный LAN-профиль потерял отдельное сетевое хранилище");
+
+                SandboxNetwork.RequestedMode = 0;
+                IslandSurvival.UI.LocalSession.Clear();
+                useDatabase = true; // Inspector configuration must not enable dev-database access in solo.
+                ConfigureProfileStorage();
+                if (useDatabase || !Path.GetFileName(SavePath).StartsWith("player-"))
+                    throw new InvalidOperationException("Одиночный режим без авторизации не изолирован от базы");
+            }
+            finally
+            {
+                if (string.IsNullOrEmpty(previousToken)) IslandSurvival.UI.LocalSession.Clear();
+                else IslandSurvival.UI.LocalSession.Set(previousUrlSession, previousPlayerSession, previousToken);
+                SandboxNetwork.RequestedMode = previousMode;
+                useDatabase = previousUseDatabase;
+                databaseUrl = previousUrl;
+                databasePlayer = previousPlayer;
+                databaseWorld = previousWorld;
+            }
+        }
+
         internal static void CheckProfileWorldValidation()
         {
             SaveData Valid() => new SaveData
@@ -1272,9 +1317,7 @@ namespace IslandSurvival.Player
 
         private void InitializeSave()
         {
-            if(Authenticated){databasePlayer=IslandSurvival.UI.LocalSession.PlayerId;databaseUrl=IslandSurvival.UI.LocalSession.Url;useDatabase=SandboxNetwork.RequestedMode!=0;}
-            else if(SandboxNetwork.RequestedMode!=0)useDatabase=false;
-            if(SandboxNetwork.RequestedMode!=0)databaseWorld="sandbox-01";
+            ConfigureProfileStorage();
             // Doors share the profile journal in solo play and LAN. Replay before either load.
             pendingProfile = SavePath;
             if (!FlushHostPickup())
@@ -1284,6 +1327,17 @@ namespace IslandSurvival.Player
             }
             if (useDatabase) StartCoroutine(LoadDatabase());
             else InitializeLocalSave();
+        }
+
+        private void ConfigureProfileStorage()
+        {
+            if (Authenticated)
+            {
+                databasePlayer = IslandSurvival.UI.LocalSession.PlayerId;
+                databaseUrl = IslandSurvival.UI.LocalSession.Url;
+            }
+            useDatabase = Authenticated && SandboxNetwork.RequestedMode != 0;
+            if (SandboxNetwork.RequestedMode != 0) databaseWorld = "sandbox-01";
         }
 
         private void TickSave()
