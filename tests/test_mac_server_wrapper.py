@@ -85,6 +85,25 @@ class MacServerWrapperTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 78)
                 self.assertNotIn("s" * 40, result.stdout + result.stderr)
 
+    def test_refuses_server_data_directory_overlapping_legacy_profile(self):
+        legacy = "$HOME/Library/Application Support/DefaultCompany/IslandSurvival"
+        cases = (
+            legacy,
+            legacy + "/DedicatedServer",
+            "$HOME/Library/Application Support/DefaultCompany",
+        )
+        for data_dir in cases:
+            with self.subTest(data_dir=data_dir):
+                result = self.run_wrapper({"ISLAND39_DATA_DIR": data_dir})
+                self.assertEqual(result.returncode, 78)
+                self.assertIn("does not overlap", result.stderr)
+
+    def test_allows_sibling_server_data_directory(self):
+        result = self.run_wrapper({
+            "ISLAND39_DATA_DIR": "$HOME/Library/Application Support/IslandSurvival/Island39Server"
+        })
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_valid_configuration_preflight_does_not_start_or_log_secrets(self):
         result = self.run_wrapper({})
         self.assertEqual(result.returncode, 0, result.stderr)

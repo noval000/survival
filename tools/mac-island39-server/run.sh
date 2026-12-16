@@ -58,11 +58,23 @@ if [[ -z "${ISLAND39_DATA_DIR:-}" || "$ISLAND39_DATA_DIR" != /* ]] ||
 from pathlib import Path
 import sys
 
-if Path(sys.argv[1]).resolve() == Path(sys.argv[2]).resolve():
+server = Path(sys.argv[1]).resolve()
+legacy = Path(sys.argv[2]).resolve()
+try:
+    server.relative_to(legacy)
+    overlaps = True
+except ValueError:
+    try:
+        legacy.relative_to(server)
+        overlaps = True
+    except ValueError:
+        overlaps = False
+
+if overlaps:
     raise SystemExit(1)
 PY
 then
-  echo "Set ISLAND39_DATA_DIR to an absolute, separate server data directory; the legacy profile directory is protected." >&2
+  echo "Set ISLAND39_DATA_DIR to an absolute directory that does not overlap the protected legacy profile directory." >&2
   exit 78
 fi
 
