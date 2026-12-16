@@ -697,6 +697,7 @@ namespace IslandSurvival.Player
             bool missing = false, invalidProfile = false;
             using (var request = UnityWebRequest.Get(DatabaseEndpoint))
             {
+                IslandSurvival.UI.LocalSession.PreventRedirects(request);
                 request.timeout = 5;
                 if(Authenticated)request.SetRequestHeader("Authorization","Bearer "+IslandSurvival.UI.LocalSession.Token);
                 else request.SetRequestHeader("X-Dev-Token", databaseToken);
@@ -774,6 +775,7 @@ namespace IslandSurvival.Player
             }
             using (var request = new UnityWebRequest(DatabaseEndpoint, "PUT"))
             {
+                IslandSurvival.UI.LocalSession.PreventRedirects(request);
                 request.uploadHandler = new UploadHandlerRaw(Encoding.UTF8.GetBytes(body));
                 request.downloadHandler = new DownloadHandlerBuffer();
                 request.SetRequestHeader("Content-Type", "application/json");
@@ -815,6 +817,7 @@ namespace IslandSurvival.Player
         {
             using (var request = UnityWebRequest.Get(DatabaseEndpoint))
             {
+                IslandSurvival.UI.LocalSession.PreventRedirects(request);
                 request.timeout = 5;
                 request.SetRequestHeader("Authorization", "Bearer " + IslandSurvival.UI.LocalSession.Token);
                 yield return request.SendWebRequest();

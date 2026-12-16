@@ -55,6 +55,7 @@ namespace IslandSurvival.Player
             {
                 using(var req=UnityWebRequest.Get(Endpoint))
                 {
+                    LocalSession.PreventRedirects(req);
                     req.timeout=8;req.SetRequestHeader("Authorization","Bearer "+LocalSession.Token);
                     yield return req.SendWebRequest();
                     if(req.result==UnityWebRequest.Result.Success)
@@ -1202,6 +1203,7 @@ namespace IslandSurvival.Player
             busy=true;
             using(var req=new UnityWebRequest(Endpoint,"PUT"))
             {
+                LocalSession.PreventRedirects(req);
                 req.uploadHandler=new UploadHandlerRaw(Encoding.UTF8.GetBytes(JsonUtility.ToJson(new Snapshot{revision=revision,payload=JsonUtility.FromJson<State>(json)})));
                 req.downloadHandler=new DownloadHandlerBuffer();req.timeout=8;
                 req.SetRequestHeader("Content-Type","application/json");req.SetRequestHeader("Authorization","Bearer "+LocalSession.Token);

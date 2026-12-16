@@ -3097,10 +3097,10 @@ namespace IslandSurvival.Player
 
             using (var request = new UnityWebRequest(apiBase + "/v2/game-ticket", "POST"))
             {
+                LocalSession.PreventRedirects(request);
                 request.uploadHandler = new UploadHandlerRaw(Encoding.UTF8.GetBytes("{}"));
                 request.downloadHandler = new DownloadHandlerBuffer();
                 request.timeout = AdmissionRequestTimeoutSeconds;
-                request.redirectLimit = 0;
                 request.SetRequestHeader("Content-Type", "application/json");
                 request.SetRequestHeader("Authorization", "Bearer " + LocalSession.Token);
                 yield return request.SendWebRequest();

@@ -837,6 +837,7 @@ namespace IslandSurvival.Player
             remoteBusy=true;
             using(var req=UnityWebRequest.Get(RemoteEndpoint))
             {
+                IslandSurvival.UI.LocalSession.PreventRedirects(req);
                 req.timeout=8;req.SetRequestHeader("Authorization","Bearer "+IslandSurvival.UI.LocalSession.Token);
                 yield return req.SendWebRequest();
                 if(req.result==UnityWebRequest.Result.Success)
@@ -860,6 +861,7 @@ namespace IslandSurvival.Player
             remoteBusy=true;
             using(var req=new UnityWebRequest(RemoteEndpoint,"PUT"))
             {
+                IslandSurvival.UI.LocalSession.PreventRedirects(req);
                 req.uploadHandler=new UploadHandlerRaw(Encoding.UTF8.GetBytes(JsonUtility.ToJson(new BuildingSnapshot { revision=remoteRevision, payload=JsonUtility.FromJson<BuildingSave>(json) })));
                 req.downloadHandler=new DownloadHandlerBuffer();req.timeout=8;
                 req.SetRequestHeader("Content-Type","application/json");req.SetRequestHeader("Authorization","Bearer "+IslandSurvival.UI.LocalSession.Token);

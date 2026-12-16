@@ -267,6 +267,7 @@ namespace IslandSurvival.UI
             serverStatus.text="Проверка учётной записи…";
             using(var req=UnityWebRequest.Get(apiBase+"/v2/session"))
             {
+                LocalSession.PreventRedirects(req);
                 req.timeout=10;
                 req.SetRequestHeader("Authorization","Bearer "+LocalSession.Token);
                 yield return req.SendWebRequest();
@@ -348,6 +349,7 @@ namespace IslandSurvival.UI
             bool authorized=false;
             using(var req=UnityWebRequest.Get(apiBase+"/v2/session"))
             {
+                LocalSession.PreventRedirects(req);
                 req.timeout=10;
                 req.SetRequestHeader("Authorization","Bearer "+LocalSession.Token);
                 yield return req.SendWebRequest();
@@ -377,10 +379,10 @@ namespace IslandSurvival.UI
             serverStatus.text="Получение одноразового допуска…";
             using (var ticketRequest = new UnityWebRequest(apiBase+"/v2/game-ticket", "POST"))
             {
+                LocalSession.PreventRedirects(ticketRequest);
                 ticketRequest.uploadHandler = new UploadHandlerRaw(Encoding.UTF8.GetBytes("{}"));
                 ticketRequest.downloadHandler = new DownloadHandlerBuffer();
                 ticketRequest.timeout = 10;
-                ticketRequest.redirectLimit = 0;
                 ticketRequest.SetRequestHeader("Content-Type", "application/json");
                 ticketRequest.SetRequestHeader("Authorization", "Bearer "+LocalSession.Token);
                 yield return ticketRequest.SendWebRequest();
@@ -426,6 +428,7 @@ namespace IslandSurvival.UI
             authStatus.text="Проверка сессии…";
             using (var req=UnityWebRequest.Get(apiBase+"/v2/session"))
             {
+                LocalSession.PreventRedirects(req);
                 req.timeout=10;
                 req.SetRequestHeader("Authorization","Bearer "+LocalSession.Token);
                 yield return req.SendWebRequest();
@@ -468,6 +471,7 @@ namespace IslandSurvival.UI
             authStatus.text="Завершение сессии…";
             using (var req=new UnityWebRequest(apiBase+"/v2/session","DELETE"))
             {
+                LocalSession.PreventRedirects(req);
                 req.downloadHandler=new DownloadHandlerBuffer();
                 req.timeout=10;
                 req.SetRequestHeader("Authorization","Bearer "+LocalSession.Token);
@@ -496,6 +500,7 @@ namespace IslandSurvival.UI
             authBusy=true;authStatus.text="Подключение...";
             using(var req=new UnityWebRequest(url+(register?"/v2/register":"/v2/login"),"POST"))
             {
+                LocalSession.PreventRedirects(req);
                 req.uploadHandler=new UploadHandlerRaw(Encoding.UTF8.GetBytes(JsonUtility.ToJson(new Credentials{username=username.text.Trim(),password=password.text})));
                 req.downloadHandler=new DownloadHandlerBuffer();req.SetRequestHeader("Content-Type","application/json");req.timeout=10;
                 yield return req.SendWebRequest();
@@ -631,6 +636,13 @@ namespace IslandSurvival.UI
 #if UNITY_EDITOR
         internal static void CheckSecureApiUrlParsing()
         {
+            using (var request = UnityWebRequest.Get("https://api.example.test/v2/session"))
+            {
+                LocalSession.PreventRedirects(request);
+                if (request.redirectLimit != 0)
+                    throw new System.InvalidOperationException("Запрос API не должен следовать перенаправлениям");
+            }
+
             if(!TryNormalizeSecureApiBase("https://api.example.test:8443/persistence/",out var accepted,out _) ||
                accepted!="https://api.example.test:8443/persistence" ||
                TryNormalizeSecureApiBase("http://api.example.test",out _,out _) ||
