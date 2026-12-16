@@ -43,9 +43,11 @@ namespace IslandSurvival.Player
         private bool registered;
         private float retryConnectionAt;
         private const float ClientStartupTimeout = 45f;
+        private const float HostStartupTimeout = 45f;
         private float clientStartupDeadline;
         private string clientStartupFailure;
         internal static bool IsClientStartupExpired(float now,float deadline) => deadline>0f && now>=deadline;
+        internal static bool IsHostStartupExpired(float now,float startedAt) => now-startedAt>=HostStartupTimeout;
         private void ResetClientSync()
         {
             ResetBoxIdentity();
@@ -1499,6 +1501,7 @@ namespace IslandSurvival.Player
             if (mode == 0) yield break;
             if (mode == 1)
             {
+                float startupStartedAt = Time.unscaledTime;
                 // Let local loaders enter Start before checking their state.
                 yield return null;
                 if (!isActiveAndEnabled || RequestedMode != mode) yield break;
@@ -1511,6 +1514,11 @@ namespace IslandSurvival.Player
                        (builder && builder.isActiveAndEnabled && builder.Startup.Waiting) ||
                        (resources && resources.isActiveAndEnabled && resources.Startup.Waiting))
                 {
+                    if (IsHostStartupExpired(Time.unscaledTime, startupStartedAt))
+                    {
+                        hostLoadFailure = "истекло время ожидания загрузки профиля и снимков мира";
+                        yield break;
+                    }
                     yield return null;
                     if (!isActiveAndEnabled || RequestedMode != mode) yield break;
                 }
@@ -2885,6 +2893,9 @@ namespace IslandSurvival.Player
             if(IsClientStartupExpired(10f,0f)||IsClientStartupExpired(9.99f,10f)||
                 !IsClientStartupExpired(10f,10f)||!IsClientStartupExpired(11f,10f))
                 throw new System.InvalidOperationException("Ошибка срока подключения клиента LAN");
+            if (IsHostStartupExpired(54.99f, 10f) || !IsHostStartupExpired(55f, 10f) ||
+                !IsHostStartupExpired(56f, 10f))
+                throw new System.InvalidOperationException("Ошибка срока запуска LAN-хоста");
             bool ready = failure == null;
             int previous = RequestedMode;
             var network = root.AddComponent<SandboxNetwork>();
