@@ -222,7 +222,7 @@ class ServerWorldSnapshotTests(unittest.TestCase):
             for kind, payload in payloads.items()
         }
         changed = dict(payloads)
-        changed["drops"] = {"scene": "Island 39", "drops": []}
+        changed["drops"] = {"scene": "Island 39", "drops": [{"id": "drop-2"}]}
         before = dict(self.database.rows)
         with self.assertRaises(WorldSnapshotConflict):
             self.migrate(changed)
@@ -234,10 +234,22 @@ class ServerWorldSnapshotTests(unittest.TestCase):
             {key: value for key, value in payloads.items() if key != "stations"},
             {**payloads, "player": {"items": []}},
             {**payloads, "resources": {"scene": "SampleScene", "nodes": []}},
+            {**payloads, "buildings": {"version": 2, "pieces": []}},
+            {**payloads, "drops": {"scene": "Island 39", "drops": []}},
         ):
             with self.subTest(invalid=invalid), self.assertRaises(InvalidWorldSnapshotPayload):
                 migrate_legacy_server_world(lambda: self.fail("invalid migration opened a database connection"),
                                            lambda value: value, "Island 39", invalid)
+
+    def test_legacy_migration_allows_empty_changed_resource_nodes(self):
+        payloads = self.migration_payloads()
+        payloads["resources"] = {"scene": "Island 39", "nodes": []}
+
+        self.assertEqual(self.migrate(payloads), {"created": True})
+        self.assertEqual(self.load("resources"), {
+            "revision": 1,
+            "payload": {"scene": "Island 39", "nodes": []},
+        })
 
 
 if __name__ == "__main__":

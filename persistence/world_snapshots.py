@@ -125,6 +125,13 @@ def migrate_legacy_server_world(connect, jsonb, world_id, snapshots):
     for kind in MIGRATABLE_SHARED_WORLD_KINDS:
         validate_server_world_payload(world_id, kind, snapshots[kind])
 
+    # Island 39 is a populated legacy world. An empty buildings or drops
+    # export must never initialize the server-owned world: resources may
+    # legitimately have no changed nodes, so that collection remains allowed
+    # to be empty.
+    if not snapshots["buildings"].get("pieces") or not snapshots["drops"].get("drops"):
+        raise InvalidWorldSnapshotPayload()
+
     with connect() as db:
         rows = db.execute(
             """SELECT kind, revision, payload FROM game_snapshots
