@@ -15,6 +15,16 @@ MODEL_ROOT = ROOT / "IslandSurvival/Assets/_Game/Models"
 GLB_MAGIC = 0x46546C67
 JSON_CHUNK = 0x4E4F534A
 BIN_CHUNK = 0x004E4942
+COMPONENT_SIZES = {5120: 1, 5121: 1, 5122: 2, 5123: 2, 5125: 4, 5126: 4}
+TYPE_COMPONENTS = {
+    "SCALAR": 1,
+    "VEC2": 2,
+    "VEC3": 3,
+    "VEC4": 4,
+    "MAT2": 4,
+    "MAT3": 9,
+    "MAT4": 16,
+}
 
 # These mirror the authored mobile LOD budgets in the asset generation scripts.
 EXPECTED = {
@@ -120,41 +130,80 @@ def read_glb(path: Path) -> tuple[dict, bytes]:
 def triangle_count(path: Path, document: dict, binary: bytes) -> int:
     accessors = document.get("accessors", [])
     views = document.get("bufferViews", [])
+
+    def accessor_layout(accessor_index: int, label: str) -> tuple[dict, dict, int, int, int]:
+        if not isinstance(accessor_index, int) or isinstance(accessor_index, bool) or not 0 <= accessor_index < len(accessors):
+            fail(path, f"{label} references a missing accessor")
+        accessor = accessors[accessor_index]
+        if not isinstance(accessor, dict):
+            fail(path, f"accessor {accessor_index} is not an object")
+        component_size = COMPONENT_SIZES.get(accessor.get("componentType"))
+        component_count = TYPE_COMPONENTS.get(accessor.get("type"))
+        count = accessor.get("count")
+        if component_size is None or component_count is None:
+            fail(path, f"accessor {accessor_index} has an invalid componentType or type")
+        if not isinstance(count, int) or isinstance(count, bool) or count <= 0:
+            fail(path, f"accessor {accessor_index} has an invalid count")
+        view_index = accessor.get("bufferView")
+        if not isinstance(view_index, int) or isinstance(view_index, bool) or not 0 <= view_index < len(views):
+            fail(path, f"accessor {accessor_index} has no valid bufferView")
+        view = views[view_index]
+        if not isinstance(view, dict):
+            fail(path, f"bufferView {view_index} is not an object")
+        byte_offset = accessor.get("byteOffset", 0)
+        view_offset = view.get("byteOffset", 0)
+        view_length = view.get("byteLength")
+        if (not isinstance(byte_offset, int) or isinstance(byte_offset, bool) or byte_offset < 0 or
+            not isinstance(view_offset, int) or isinstance(view_offset, bool) or view_offset < 0 or
+            not isinstance(view_length, int) or isinstance(view_length, bool) or view_length < 0):
+            fail(path, f"accessor {accessor_index} has invalid byte offsets or bufferView length")
+        element_size = component_size * component_count
+        stride = view.get("byteStride", element_size)
+        if (not isinstance(stride, int) or isinstance(stride, bool) or stride < element_size or
+            stride > 252 or stride % 4 != 0 and "byteStride" in view):
+            fail(path, f"bufferView {view_index} has an invalid byteStride")
+        if byte_offset % component_size or (view_offset + byte_offset) % component_size:
+            fail(path, f"accessor {accessor_index} is not aligned to its component size")
+        required = byte_offset + (count - 1) * stride + element_size
+        if required > view_length:
+            fail(path, f"accessor {accessor_index} exceeds bufferView {view_index}")
+        if view.get("buffer", 0) != 0:
+            fail(path, f"accessor {accessor_index} does not use the embedded GLB buffer")
+        if view_offset + required > len(binary):
+            fail(path, f"accessor {accessor_index} exceeds embedded binary data")
+        return accessor, view, view_offset + byte_offset, count, stride
+
     total = 0
     for mesh_index, mesh in enumerate(document.get("meshes", [])):
         for primitive_index, primitive in enumerate(mesh.get("primitives", [])):
             mode = primitive.get("mode", 4)
             if mode != 4:
                 fail(path, f"mesh {mesh_index} primitive {primitive_index} is not TRIANGLES mode")
+            attributes = primitive.get("attributes", {})
+            if not isinstance(attributes, dict):
+                fail(path, f"mesh {mesh_index} primitive {primitive_index} has invalid attributes")
+            for semantic, attribute_index in attributes.items():
+                accessor_layout(attribute_index, f"mesh {mesh_index} attribute {semantic}")
             accessor_index = primitive.get("indices")
             if accessor_index is None:
-                accessor_index = primitive.get("attributes", {}).get("POSITION")
+                accessor_index = attributes.get("POSITION")
                 if accessor_index is None:
                     fail(path, f"mesh {mesh_index} primitive {primitive_index} has no position data")
-                count = accessors[accessor_index].get("count", 0)
+                _, _, _, count, _ = accessor_layout(accessor_index, f"mesh {mesh_index} POSITION")
             else:
-                if not 0 <= accessor_index < len(accessors):
-                    fail(path, f"mesh {mesh_index} primitive {primitive_index} references a missing index accessor")
-                accessor = accessors[accessor_index]
-                view_index = accessor.get("bufferView")
-                if view_index is None or not 0 <= view_index < len(views):
-                    fail(path, f"index accessor {accessor_index} has no valid bufferView")
-                view = views[view_index]
-                count = accessor.get("count", 0)
+                accessor, view, start, count, stride = accessor_layout(accessor_index, f"mesh {mesh_index} indices")
                 component_type = accessor.get("componentType")
                 byte_width = {5121: 1, 5123: 2, 5125: 4}.get(component_type)
-                if byte_width is None:
-                    fail(path, f"index accessor {accessor_index} has invalid componentType")
-                start = view.get("byteOffset", 0) + accessor.get("byteOffset", 0)
-                end = start + count * byte_width
-                if end > len(binary):
-                    fail(path, f"index accessor {accessor_index} exceeds embedded binary data")
+                if byte_width is None or accessor.get("type") != "SCALAR":
+                    fail(path, f"index accessor {accessor_index} must use an unsigned scalar componentType")
+                if stride != byte_width:
+                    fail(path, f"index accessor {accessor_index} cannot use interleaved byteStride")
                 fmt = {5121: "B", 5123: "H", 5125: "I"}[component_type]
                 indices = struct.unpack_from("<" + fmt * count, binary, start) if count else ()
-                position_index = primitive.get("attributes", {}).get("POSITION")
-                if position_index is None or not 0 <= position_index < len(accessors):
+                position_index = attributes.get("POSITION")
+                if position_index is None:
                     fail(path, f"mesh {mesh_index} primitive {primitive_index} has invalid POSITION accessor")
-                vertex_count = accessors[position_index].get("count", 0)
+                _, _, _, vertex_count, _ = accessor_layout(position_index, f"mesh {mesh_index} POSITION")
                 if any(index >= vertex_count for index in indices):
                     fail(path, f"mesh {mesh_index} primitive {primitive_index} has out-of-range vertex index")
             if not isinstance(count, int) or count < 3 or count % 3:

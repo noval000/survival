@@ -17,7 +17,7 @@ from tools.validate_game_models import (
 )
 
 
-def make_glb(document: dict, binary: bytes = b"\x00\x00\x01\x00\x02\x00") -> bytes:
+def make_glb(document: dict, binary: bytes = b"\x00\x00\x01\x00\x02\x00\x00\x00" + b"\x00" * 36) -> bytes:
     """Build a minimal GLB, padding chunks to the alignment required by v2."""
     json_bytes = json.dumps(document, separators=(",", ":")).encode("utf-8")
     json_bytes += b" " * (-len(json_bytes) % 4)
@@ -37,11 +37,14 @@ def triangle_document(**primitive_changes: object) -> dict:
     primitive.update(primitive_changes)
     return {
         "asset": {"version": "2.0"},
-        "buffers": [{"byteLength": 6}],
-        "bufferViews": [{"buffer": 0, "byteLength": 6}],
+        "buffers": [{"byteLength": 44}],
+        "bufferViews": [
+            {"buffer": 0, "byteLength": 6},
+            {"buffer": 0, "byteOffset": 8, "byteLength": 36},
+        ],
         "accessors": [
-            {"bufferView": 0, "count": 3, "componentType": 5123},
-            {"count": 3},
+            {"bufferView": 0, "count": 3, "componentType": 5123, "type": "SCALAR"},
+            {"bufferView": 1, "count": 3, "componentType": 5126, "type": "VEC3"},
         ],
         "meshes": [{"primitives": [primitive]}],
     }
@@ -81,7 +84,7 @@ class GameModelValidationTests(unittest.TestCase):
             read_glb(self.path)
 
     def test_rejects_out_of_range_vertex_index(self) -> None:
-        self.write(make_glb(triangle_document(), b"\x00\x00\x01\x00\x03\x00"))
+        self.write(make_glb(triangle_document(), b"\x00\x00\x01\x00\x03\x00\x00\x00" + b"\x00" * 36))
         document, binary = read_glb(self.path)
 
         with self.assertRaisesRegex(ValueError, "out-of-range vertex index"):
@@ -96,11 +99,38 @@ class GameModelValidationTests(unittest.TestCase):
 
     def test_rejects_buffer_view_outside_declared_buffer(self) -> None:
         document = triangle_document()
-        document["bufferViews"][0]["byteOffset"] = 4
+        document["bufferViews"][0]["byteOffset"] = 40
         self.write(make_glb(document))
 
         with self.assertRaisesRegex(ValueError, "bufferView 0 exceeds its buffer"):
             read_glb(self.path)
+
+    def test_rejects_accessor_outside_its_buffer_view(self) -> None:
+        document = triangle_document()
+        document["accessors"][1]["count"] = 4
+        self.write(make_glb(document))
+        parsed, binary = read_glb(self.path)
+
+        with self.assertRaisesRegex(ValueError, "accessor 1 exceeds bufferView 1"):
+            triangle_count(self.path, parsed, binary)
+
+    def test_rejects_misaligned_accessor(self) -> None:
+        document = triangle_document()
+        document["accessors"][1]["byteOffset"] = 2
+        self.write(make_glb(document))
+        parsed, binary = read_glb(self.path)
+
+        with self.assertRaisesRegex(ValueError, "not aligned to its component size"):
+            triangle_count(self.path, parsed, binary)
+
+    def test_rejects_invalid_attribute_accessor(self) -> None:
+        document = triangle_document()
+        document["meshes"][0]["primitives"][0]["attributes"]["NORMAL"] = 8
+        self.write(make_glb(document))
+        parsed, binary = read_glb(self.path)
+
+        with self.assertRaisesRegex(ValueError, "attribute NORMAL references a missing accessor"):
+            triangle_count(self.path, parsed, binary)
 
     def test_validates_unique_meta_guids_case_insensitively(self) -> None:
         first = self.path
