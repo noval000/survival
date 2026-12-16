@@ -136,6 +136,19 @@
 
 # Журнал разработки Island Survival
 
+## 2026-12-16 — Структурный аудит legacy saves перед P0.1 миграцией
+
+- [x] Прочитаны `AGENTS.md`, `ROADMAP.md`, `DEVELOPMENT_LOG.md`; проверены ветка `feature/unity-migration`, HEAD `51a36bd` и исходно чистое дерево. Продолжена только прямая задача P0.
+- [x] По Unity сериализаторам `HouseBuilder.BuildingSave`, `ResourcePersistence.State`, `DropPersistence.State/HostState` и `PlayerInventory.SaveData` расширен read-only `audit-legacy-saves.py`: проверяются ожидаемые корневые типы, версии, scene ID, массивы, основные типы записей, размеры списка станций и ревизия профиля; отчёт показывает только статус/ошибки формата, ревизию и количества, не содержимое игровых записей. Проверка проходит и по `.bak`. Документация описывает ограничения структурной проверки.
+- [x] Добавлены тесты валидных структур всех snapshot типов/профиля, неправильной сцены, неполной записи drop, наличия `.bak`, отсутствия утечки значений и неизменности тестовых исходников.
+- [x] Проверки: `python3 -m unittest discover -s tests -v` — 87 passed, 1 skipped (`test_game_admission_api`: не установлены зависимости Persistence API); `python3 -m py_compile persistence/*.py tests/*.py tools/mac-island39-server/audit-legacy-saves.py`, `bash -n tools/mac-island39-server/*.sh` и `git diff --check` прошли. Тесты работали на временных fixtures; фактические Mac saves не доступны.
+- [ ] Не выполнены Unity/C# compilation, Editor scene audit, API/PostgreSQL/TLS integration, Dedicated Player/build, Mac `launchd`, миграция и двухустройственная проверка. Checkout содержит только `SampleScene`; исходная `Island 39`, legacy saves/profile stations и CA Resource недоступны на VPS.
+- [ ] P0 остаётся открытым, `.priority-task-done` не создан: текущий Unity lifecycle всё ещё ждёт профиль и вызывает `StartHost`; CAS snapshots/heartbeat не подключены к Dedicated server-owned процессу, миграция и отдельный серверный build не реализованы. Коммит и push не выполнялись.
+
+Ограничения. Новый audit проверяет структуру формата и не является полной семантической проверкой Unity-сериализатора или конкретного содержимого сцены. Перед миграцией требуются проверка исходной сцены, просмотр audit-метаданных, подтверждение независимой проверенной резервной копии и ручная/Editor-проверка исходных файлов; ни один оригинал не открывался на VPS и не изменён.
+
+Точное следующее действие пользователя на Mac: из исходного Unity `6000.3.29f1` открыть существующую сцену `Island 39`, добавить её в Build Settings, выполнить `Island Survival > Validate Mac Dedicated Server Scene` и передать полный Console report. Затем остановить игру и выполнить read-only `python3 ./audit-legacy-saves.py "$HOME/Library/Application Support/DefaultCompany/IslandSurvival"` из `tools/mac-island39-server`; передать только metadata/schema-validation/revision/count для трёх world snapshot, `.bak` и legacy station profile, подтвердить проверенный отдельный backup и публичный API CA. Оригиналы не изменять. После поступления отчётов продолжить только P0.1: server-owned four-snapshot lifecycle, миграция и Dedicated build.
+
 ## 2026-12-16 — Fail-closed admission для Mac launch wrapper (P0.1/P0.2)
 
 - [x] Повторно прочитаны `AGENTS.md`, `ROADMAP.md`, `DEVELOPMENT_LOG.md` и `PRIORITY_MAC_SERVER.md`; подтверждены ветка `feature/unity-migration` и чистое исходное дерево до работы. Изучены `SandboxNetwork.OpenSession/Connect/ApproveGameConnection`, `HostWorldStartup`, загрузка четырёх сериализаторов, `PersistencePaths`, preflight сцены и `tools/mac-island39-server/run.sh`.

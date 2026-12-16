@@ -4,7 +4,7 @@ These per-user launchd files are deployment scaffolding for the future Unity Ded
 
 ## Prepare on the Mac
 
-Before any migration work, stop the game and run the read-only legacy save audit. It reports file names, byte sizes, SHA-256 hashes, JSON validity/schema keys and collection counts for the three world snapshots, `.bak` files, and candidate player profiles. It never writes to the save directory and does not print inventory values. Symlinks are reported without following them. A hash is an identity check, not proof that a file is the correct or complete Island 39 state.
+Before any migration work, stop the game and run the read-only legacy save audit. It reports file names, byte sizes, SHA-256 hashes, JSON validity, structural checks against the current Unity buildings/resources/drops/profile formats, scene/profile revisions, collection counts, and `.bak` availability. Structural checks do not replace Unity's full semantic validation or confirm that a file belongs to the intended scene. The audit never writes to the save directory and does not print inventory values or record contents. Symlinks are reported without following them. A hash is an identity check, not proof that a file is the correct or complete Island 39 state.
 
 ```sh
 python3 ./audit-legacy-saves.py

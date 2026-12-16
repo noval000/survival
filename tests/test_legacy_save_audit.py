@@ -23,9 +23,9 @@ class LegacySaveAuditTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="island39-audit-") as temp_dir:
             directory = Path(temp_dir)
             buildings = directory / "buildings-Island 39.json"
-            original = b'{"version":1,"buildings":[{"private":"do not print"}]}'
+            original = b'{"version":2,"pieces":[{"private":"do not print"}]}'
             buildings.write_bytes(original)
-            (directory / "buildings-Island 39.json.bak").write_bytes(b'{"version":1,"buildings":[]}')
+            (directory / "buildings-Island 39.json.bak").write_bytes(b'{"version":2,"pieces":[]}')
             profile = directory / "sandbox-player-42-Island 39-v1.json"
             profile_contents = b'{"version":1,"stations":[{"inventory":"private"}],"inventory":[1]}'
             profile.write_bytes(profile_contents)
@@ -35,8 +35,9 @@ class LegacySaveAuditTests(unittest.TestCase):
             report = json.loads(result.stdout)
             building = report["world_snapshots"][0]
             self.assertEqual(building["snapshot"]["sha256"], hashlib.sha256(original).hexdigest())
+            self.assertTrue(building["snapshot"]["schema_validation"]["valid"])
             self.assertTrue(building["backup"]["present"])
-            self.assertEqual(building["snapshot"]["top_level_counts"]["buildings"], 1)
+            self.assertEqual(building["snapshot"]["schema_validation"]["counts"]["pieces"], 1)
             self.assertEqual(report["profile_candidates"][0]["snapshot"]["top_level_counts"]["stations"], 1)
             self.assertTrue(report["profile_candidates"][0]["backup"]["present"] is False)
             self.assertNotIn("do not print", result.stdout)
@@ -44,6 +45,55 @@ class LegacySaveAuditTests(unittest.TestCase):
             self.assertNotIn('"private"', result.stdout)
             self.assertEqual(buildings.read_bytes(), original)
             self.assertEqual(profile.read_bytes(), profile_contents)
+
+    def test_validates_world_and_profile_shapes_without_exposing_save_values(self):
+        with tempfile.TemporaryDirectory(prefix="island39-audit-schema-") as temp_dir:
+            directory = Path(temp_dir)
+            (directory / "buildings-Island 39.json").write_text(
+                '{"version":2,"pieces":[]}', encoding="utf-8")
+            (directory / "resources-Island 39.json").write_text(
+                '{"scene":"Island 39","nodes":[{"id":"resource-secret","remaining":0,"respawnAt":42}]}',
+                encoding="utf-8")
+            (directory / "drops-Island 39.json").write_text(
+                '{"scene":"Island 39","drops":[{"id":"drop-secret","kind":1,"count":2,'
+                '"durability":0,"expiresAt":0,"position":{"x":1,"y":2,"z":3},'
+                '"rotation":{"x":0,"y":0,"z":0,"w":1}}]}', encoding="utf-8")
+            (directory / "player-42-Island 39-v1.json").write_text(
+                '{"version":1,"profileRevision":7,"kinds":' + json.dumps([0] * 30) +
+                ',"counts":' + json.dumps([0] * 30) + ',"durability":' + json.dumps([0] * 30) +
+                ',"stations":[{"private":"station-secret"}]}', encoding="utf-8")
+
+            result = self.run_audit(directory)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            report = json.loads(result.stdout)
+            schemas = [entry["snapshot"]["schema_validation"] for entry in report["world_snapshots"]]
+            self.assertTrue(all(schema["valid"] for schema in schemas))
+            profile = report["profile_candidates"][0]["snapshot"]["schema_validation"]
+            self.assertTrue(profile["valid"])
+            self.assertEqual(profile["profileRevision"], 7)
+            self.assertEqual(profile["counts"], {"inventory_slots": 30, "stations": 1})
+            self.assertNotIn("resource-secret", result.stdout)
+            self.assertNotIn("drop-secret", result.stdout)
+            self.assertNotIn("station-secret", result.stdout)
+
+    def test_marks_wrong_scene_and_incomplete_schema_as_invalid(self):
+        with tempfile.TemporaryDirectory(prefix="island39-audit-invalid-") as temp_dir:
+            directory = Path(temp_dir)
+            (directory / "resources-Island 39.json").write_text(
+                '{"scene":"Other Island","nodes":[]}', encoding="utf-8")
+            (directory / "drops-Island 39.json").write_text(
+                '{"scene":"Island 39","drops":[{"id":"private"}]}', encoding="utf-8")
+
+            result = self.run_audit(directory)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            report = json.loads(result.stdout)
+            resources = report["world_snapshots"][1]["snapshot"]["schema_validation"]
+            drops = report["world_snapshots"][2]["snapshot"]["schema_validation"]
+            self.assertFalse(resources["valid"])
+            self.assertIn("scene must be Island 39", resources["errors"])
+            self.assertFalse(drops["valid"])
+            self.assertIn("drop record is incomplete", drops["errors"])
+            self.assertNotIn('"id":"private"', result.stdout)
 
     def test_marks_invalid_json_and_does_not_follow_symlink(self):
         with tempfile.TemporaryDirectory(prefix="island39-audit-") as temp_dir:

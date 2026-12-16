@@ -17,6 +17,98 @@ WORLD_FILES = (
 )
 
 
+def _validate_document(name: str, document) -> dict:
+    """Check only the stable shape needed before migration; never emit save values."""
+    errors = []
+    counts = {}
+    revision = None
+
+    def require(condition: bool, message: str) -> None:
+        if not condition:
+            errors.append(message)
+
+    if name.startswith("buildings-"):
+        require(isinstance(document, dict), "root must be an object")
+        if isinstance(document, dict):
+            require(document.get("version") == 2, "version must be 2")
+            pieces = document.get("pieces")
+            require(isinstance(pieces, list), "pieces must be an array")
+            if isinstance(pieces, list):
+                counts["pieces"] = len(pieces)
+                require(all(isinstance(item, dict) for item in pieces), "pieces must contain objects")
+    elif name.startswith("resources-"):
+        require(isinstance(document, dict), "root must be an object")
+        if isinstance(document, dict):
+            require(document.get("scene") == "Island 39", "scene must be Island 39")
+            nodes = document.get("nodes")
+            require(isinstance(nodes, list), "nodes must be an array")
+            if isinstance(nodes, list):
+                counts["nodes"] = len(nodes)
+                for item in nodes:
+                    if not isinstance(item, dict):
+                        errors.append("nodes must contain objects")
+                        break
+                    if not isinstance(item.get("id"), str) or not item["id"]:
+                        errors.append("node id is missing")
+                        break
+                    if type(item.get("remaining")) is not int or type(item.get("respawnAt")) is not int:
+                        errors.append("node counters are invalid")
+                        break
+    elif name.startswith("drops-"):
+        require(isinstance(document, dict), "root must be an object")
+        if isinstance(document, dict):
+            require(document.get("scene") == "Island 39", "scene must be Island 39")
+            drops = document.get("drops")
+            require(isinstance(drops, list), "drops must be an array")
+            if isinstance(drops, list):
+                counts["drops"] = len(drops)
+                required = ("id", "kind", "count", "durability", "expiresAt", "position", "rotation")
+                for item in drops:
+                    if not isinstance(item, dict):
+                        errors.append("drops must contain objects")
+                        break
+                    if any(field not in item for field in required):
+                        errors.append("drop record is incomplete")
+                        break
+                    if not isinstance(item["id"], str) or type(item["kind"]) is not int or \
+                            type(item["count"]) is not int or type(item["durability"]) is not int or \
+                            type(item["expiresAt"]) is not int:
+                        errors.append("drop record has invalid field types")
+                        break
+                    if not isinstance(item["position"], dict) or not isinstance(item["rotation"], dict):
+                        errors.append("drop transform is invalid")
+                        break
+            for key in ("retired", "pickups"):
+                if key in document:
+                    require(isinstance(document[key], list), f"{key} must be an array")
+                    if isinstance(document[key], list):
+                        counts[key] = len(document[key])
+    elif name.startswith(("player", "sandbox-player")):
+        require(isinstance(document, dict), "root must be an object")
+        if isinstance(document, dict):
+            require(document.get("version") == 1, "version must be 1")
+            for key in ("kinds", "counts", "durability"):
+                require(isinstance(document.get(key), list), f"{key} must be an array")
+            inventory = (document.get("kinds"), document.get("counts"), document.get("durability"))
+            if all(isinstance(value, list) for value in inventory):
+                require(len({len(value) for value in inventory}) == 1, "inventory arrays have different lengths")
+                counts["inventory_slots"] = len(inventory[0])
+            stations = document.get("stations")
+            if stations is not None:
+                require(isinstance(stations, list), "stations must be an array")
+                if isinstance(stations, list):
+                    counts["stations"] = len(stations)
+                    require(len(stations) <= 500, "stations exceeds the Unity limit")
+                    require(all(isinstance(item, dict) for item in stations), "stations must contain objects")
+            revision = document.get("profileRevision")
+            require(type(revision) is int and revision >= 0, "profileRevision is invalid")
+    else:
+        return {"checked": False}
+
+    return {"checked": True, "valid": not errors, "errors": errors,
+            "counts": counts, **({"profileRevision": revision} if revision is not None else {})}
+
+
 def _file_metadata(path: Path) -> dict:
     try:
         before = path.lstat()
@@ -52,6 +144,9 @@ def _file_metadata(path: Path) -> dict:
         document = json.loads(contents.decode("utf-8"))
         result["json"] = "valid"
         result["root_type"] = type(document).__name__
+        validation = _validate_document(path.name.removesuffix(".bak"), document)
+        if validation.get("checked"):
+            result["schema_validation"] = validation
         if isinstance(document, dict):
             result["top_level_keys"] = sorted(str(key) for key in document.keys())
             for key in ("version", "revision", "profileRevision", "world_id", "worldId"):
