@@ -68,6 +68,18 @@
 
 # Журнал разработки Island Survival
 
+## 2026-12-16 — Передача конфигурации Dedicated Server в Unity
+
+- [x] Прочитаны `AGENTS.md`, `ROADMAP.md`, `DEVELOPMENT_LOG.md` и полное задание `PRIORITY_MAC_SERVER.md`; подтверждены `feature/unity-migration`, чистое исходное рабочее дерево и последние коммиты. Продолжена только P0.
+- [x] Прослежены `tools/mac-island39-server/run.sh`, `launch-agent.sh`, `SandboxNetwork.OpenSession/Connect`, UTP и параметры `ISLAND39_DATA_DIR`/admission. Исправлен разрыв передачи: shell assignments из `server.env` теперь явно экспортируются Unity-процессу. Запуск закрывается при пустом/относительном/совпадающем с legacy-каталогом пути данных или невалидном UDP-порте.
+- [x] UDP-порт `ISLAND39_SERVER_PORT` по умолчанию 7777 читается C#-кодом; поддержан Unity аргумент `-island39ServerPort`, конфликт конфигурации отклоняется. `UnityTransport.SetConnectionData` теперь использует проверенный порт. В существующее Editor-меню проверки транспорта добавлены проверки default/configured/argument/max порта и отказов.
+- [x] `bash -n tools/mac-island39-server/run.sh` и `bash -n tools/mac-island39-server/launch-agent.sh` прошли. Четыре запуска с временным env-файлом подтвердили отказ с кодом 78 для относительного пути, legacy-каталога напрямую и через `..`, а также порта 70000. `python3 -m unittest discover -s tests` прошёл: все 55 тестов. `py_compile` backend-модулей и тестов, а также `git diff --check` прошли.
+- [ ] Unity Editor/Player, `dotnet`, `csc`, `mcs`, Mac `launchctl` и устройства недоступны; C#-компиляция и Editor-проверка порта не запускались. Не выполнялись Dedicated Server build, UTP bind, API/TLS, миграция, persistence runtime или Mac acceptance.
+
+Ограничения и проблемы. Это исправляет передачу параметров и порт в существующем lifecycle, но игровой код всё ещё запускает `StartHost()` после загрузки профиля; отдельного `StartServer()` и server-owned snapshots нет. Оригинальная сцена и legacy saves Mac в checkout отсутствуют. Исходные saves не читались и не менялись. `.priority-task-done` не создавался, поскольку доступные части P0 и интеграция остаются незавершёнными.
+
+Следующая задача P0 — на исходном Mac-проекте выполнить `Island Survival > Validate Mac Dedicated Server Scene` и предоставить состав компонентов исходной сцены; параллельно в коде отделить server-owned загрузку/сохранение построек, ресурсов, drops и станций от `PlayerInventory`/профиля, затем подключить CAS snapshots и только после этого реализовывать `StartServer()`. Не ставить `ISLAND39_DEDICATED_SERVER_READY=1`.
+
 ## 2026-12-16 — Проверка сессии аккаунта для P0
 
 - [x] Прочитаны `AGENTS.md`, `ROADMAP.md`, `DEVELOPMENT_LOG.md`, `PRIORITY_MAC_SERVER.md`, Unity README, актуальная ветка и история Git. Подтверждена ветка `feature/unity-migration`, рабочая копия перед изменением была чистой.

@@ -24,7 +24,7 @@ These per-user launchd files are deployment scaffolding for the future Unity Ded
    ISLAND39_SERVER_PRIVATE_KEY_FILE=""
    ```
 
-   Keep this file owned by the Mac account and private: `mkdir -p "$HOME/Library/Application Support/IslandSurvival" && chmod 700 "$HOME/Library/Application Support/IslandSurvival"`; after creating it, run `chmod 600 "$HOME/Library/Application Support/IslandSurvival/server.env"`. Never put private-key contents or the API server secret in a mobile build, plist, or log. The current Unity checkout does not yet consume all of these values; the `DATA_DIR` path must not point at the legacy profile directory.
+   Keep this file owned by the Mac account and private: `mkdir -p "$HOME/Library/Application Support/IslandSurvival" && chmod 700 "$HOME/Library/Application Support/IslandSurvival"`; after creating it, run `chmod 600 "$HOME/Library/Application Support/IslandSurvival/server.env"`. Never put private-key contents or the API server secret in a mobile build, plist, or log. `run.sh` exports the configured data directory, UDP port, API/admission settings and certificate paths to the Unity process. The port is validated and passed both as `ISLAND39_SERVER_PORT` and `-island39ServerPort`; Unity rejects conflicting values. The `DATA_DIR` path must not point at the legacy profile directory.
 4. Do not set `ISLAND39_DEDICATED_SERVER_READY="1"` yet: the dedicated bootstrap is not implemented. After it is implemented and the scene/build are verified, set it and install launchd. For ticket approval, use the public HTTPS API base URL, a strong server secret matching the API configuration, and external certificate/key files; set `ISLAND39_REQUIRE_GAME_TICKET="1"` only after that setup is checked. These admission settings currently support the existing host code path, not a headless Dedicated Server. `launchd` will start the process at login, restart it after an exit, retain logs under `~/Library/Logs/IslandSurvival/`, and `caffeinate` will prevent system sleep while it runs.
 
 ## Operations
@@ -38,7 +38,7 @@ These per-user launchd files are deployment scaffolding for the future Unity Ded
 
 `stop` unloads the per-user agent. `uninstall` unloads it and removes only its generated plist. Neither script touches Unity project files or save data. To inspect application logs, read `~/Library/Logs/IslandSurvival/dedicated-server.log`; stdout/stderr from launchd are kept in adjacent files. Rotate logs during maintenance while the process is stopped.
 
-The scripts have only had shell syntax checks in the VPS environment. `launchctl`, `plutil`, `caffeinate`, the Mac Unity build, port binding, persistence, crash restart, and sleep behavior still require the user's Mac acceptance run.
+VPS checks cover shell syntax and fail-closed configuration cases only. `launchctl`, `plutil`, `caffeinate`, Unity environment inheritance in a Mac player, the Mac Unity build, port binding, persistence, crash restart, and sleep behavior still require the user's Mac acceptance run.
 
 ## Two-device acceptance after the bootstrap is ready
 

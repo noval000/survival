@@ -24,6 +24,36 @@ if [[ -z "${ISLAND39_SERVER_EXECUTABLE:-}" || ! -x "$ISLAND39_SERVER_EXECUTABLE"
   exit 78
 fi
 
+legacy_data_dir="$HOME/Library/Application Support/DefaultCompany/IslandSurvival"
+if [[ -z "${ISLAND39_DATA_DIR:-}" || "$ISLAND39_DATA_DIR" != /* ]] ||
+   ! python3 - "$ISLAND39_DATA_DIR" "$legacy_data_dir" <<'PY'
+from pathlib import Path
+import sys
+
+if Path(sys.argv[1]).resolve() == Path(sys.argv[2]).resolve():
+    raise SystemExit(1)
+PY
+then
+  echo "Set ISLAND39_DATA_DIR to an absolute, separate server data directory; the legacy profile directory is protected." >&2
+  exit 78
+fi
+
+server_port="${ISLAND39_SERVER_PORT:-7777}"
+if [[ ! "$server_port" =~ ^[0-9]{1,5}$ ]] || (( server_port < 1 || server_port > 65535 )); then
+  echo "ISLAND39_SERVER_PORT must be an integer from 1 to 65535." >&2
+  exit 78
+fi
+
+# The config file uses ordinary assignments. Export only the settings consumed
+# by the Unity process; without this, sourcing server.env does not pass them on.
+export ISLAND39_DATA_DIR="${ISLAND39_DATA_DIR:-}"
+export ISLAND39_SERVER_PORT="$server_port"
+export ISLAND39_REQUIRE_GAME_TICKET="${ISLAND39_REQUIRE_GAME_TICKET:-0}"
+export ISLAND39_API_BASE_URL="${ISLAND39_API_BASE_URL:-}"
+export ISLAND39_GAME_SERVER_SHARED_SECRET="${ISLAND39_GAME_SERVER_SHARED_SECRET:-}"
+export ISLAND39_SERVER_CERTIFICATE_FILE="${ISLAND39_SERVER_CERTIFICATE_FILE:-}"
+export ISLAND39_SERVER_PRIVATE_KEY_FILE="${ISLAND39_SERVER_PRIVATE_KEY_FILE:-}"
+
 log_dir="${ISLAND39_SERVER_LOG_DIR:-$HOME/Library/Logs/IslandSurvival}"
 mkdir -p "$log_dir"
 log_file="$log_dir/dedicated-server.log"
@@ -32,4 +62,5 @@ log_file="$log_dir/dedicated-server.log"
 # Unity owns gameplay arguments and configuration; this wrapper only requests
 # batch/headless mode and sends Unity output to a stable per-user log file.
 exec /usr/bin/caffeinate -ims "$ISLAND39_SERVER_EXECUTABLE" \
-  -batchmode -nographics -logFile "$log_file"
+  -batchmode -nographics -logFile "$log_file" \
+  -island39ServerPort "$server_port"

@@ -45,12 +45,15 @@ namespace IslandSurvival.Player
         private const string AdmissionTicketServerEnvironmentVariable = "ISLAND39_REQUIRE_GAME_TICKET";
         private const string AdmissionApiEnvironmentVariable = "ISLAND39_API_BASE_URL";
         private const string AdmissionServerKeyEnvironmentVariable = "ISLAND39_GAME_SERVER_SHARED_SECRET";
+        private const string GamePortEnvironmentVariable = "ISLAND39_SERVER_PORT";
+        private const ushort DefaultGamePort = 7777;
         private const int MaxAdmissionPayloadBytes = 128;
         private const int AdmissionRequestTimeoutSeconds = 8;
         private bool ticketRefreshPending;
         private string admissionApiBase;
         private string admissionServerKey;
         private string address;
+        private ushort gamePort = DefaultGamePort;
         private float next;
         private readonly Dictionary<ulong,GameObject> peers=new();
         private bool registered;
@@ -2980,6 +2983,13 @@ namespace IslandSurvival.Player
             address=RequestedAddress;
             pickupEndpoint = address + "/" + gameObject.scene.name;
             if(NetworkManager.Singleton){Debug.LogError("LAN: NetworkManager уже существует");return;}
+            if (!TryResolveGamePort(System.Environment.GetEnvironmentVariable(GamePortEnvironmentVariable),
+                    System.Environment.GetCommandLineArgs(), out gamePort))
+            {
+                hostLoadFailure = "неверно задан игровой UDP-порт; используйте значение от 1 до 65535";
+                Debug.LogError("Island 39: " + hostLoadFailure);
+                return;
+            }
             var root=new GameObject("Sandbox LAN");
             var transport=root.AddComponent<UnityTransport>();
             net=root.AddComponent<NetworkManager>();
@@ -3002,10 +3012,61 @@ namespace IslandSurvival.Player
             retryConnectionAt=Time.unscaledTime+5f;
             Connect(host);
         }
+
+        internal static bool TryResolveGamePort(string configured, string[] arguments, out ushort port)
+        {
+            port = DefaultGamePort;
+            string value = configured;
+            string argumentValue = null;
+            if (arguments != null)
+            {
+                for (int i = 0; i < arguments.Length; i++)
+                {
+                    if (!string.Equals(arguments[i], "-island39ServerPort", System.StringComparison.Ordinal))
+                        continue;
+                    if (i + 1 >= arguments.Length || argumentValue != null) return false;
+                    argumentValue = arguments[++i];
+                }
+            }
+
+            if (argumentValue != null)
+            {
+                if (!string.IsNullOrEmpty(value) && value != argumentValue) return false;
+                value = argumentValue;
+            }
+
+            if (string.IsNullOrEmpty(value)) return true;
+            if (value.Length > 5) return false;
+            int parsed = 0;
+            for (int i = 0; i < value.Length; i++)
+            {
+                char digit = value[i];
+                if (digit < '0' || digit > '9') return false;
+                parsed = parsed * 10 + digit - '0';
+            }
+            if (parsed < 1 || parsed > ushort.MaxValue) return false;
+            port = (ushort)parsed;
+            return true;
+        }
+
+#if UNITY_EDITOR
+        internal static void CheckGamePortConfiguration()
+        {
+            if (!TryResolveGamePort(null, null, out var defaultPort) || defaultPort != 7777 ||
+                !TryResolveGamePort("12345", null, out var configuredPort) || configuredPort != 12345 ||
+                !TryResolveGamePort(null, new[] { "-batchmode", "-island39ServerPort", "65535" }, out var argumentPort) || argumentPort != 65535 ||
+                TryResolveGamePort("7000", new[] { "-island39ServerPort", "7001" }, out _) ||
+                TryResolveGamePort(null, new[] { "-island39ServerPort" }, out _) ||
+                TryResolveGamePort("0", null, out _) || TryResolveGamePort("65536", null, out _) ||
+                TryResolveGamePort("7x77", null, out _) || TryResolveGamePort("777777", null, out _))
+                throw new System.InvalidOperationException("Проверка настройки игрового UDP-порта");
+        }
+#endif
+
         private void Connect(bool host)
         {
             var transport=net.GetComponent<UnityTransport>();
-            transport.SetConnectionData(address,7777,"0.0.0.0");
+            transport.SetConnectionData(address,gamePort,"0.0.0.0");
             if (!host && RequireSecureGameTransport)
             {
                 if (!NetworkTransportSecurity.TryConfigureClient(transport, out string securityError))
