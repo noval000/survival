@@ -111,22 +111,26 @@ namespace IslandSurvival.Editor
                 if (openedForValidation)
                     loaded = EditorSceneManager.OpenScene(path, OpenSceneMode.Additive);
                 GameObject[] roots = loaded.GetRootGameObjects();
-                GameObject networkObject = null;
+                var networkObjects = new System.Collections.Generic.List<GameObject>();
                 foreach (var root in roots)
                 {
-                    var network = root.GetComponentInChildren<SandboxNetwork>(true);
-                    if (network)
-                    {
-                        networkObject = network.gameObject;
-                        break;
-                    }
+                    foreach (var network in root.GetComponentsInChildren<SandboxNetwork>(true))
+                        if (network) networkObjects.Add(network.gameObject);
                 }
 
-                if (!networkObject)
+                if (networkObjects.Count == 0)
                 {
                     error = "В Island 39 не найден SandboxNetwork. Сцена не соответствует текущему LAN lifecycle.";
                     return false;
                 }
+                if (networkObjects.Count != 1)
+                {
+                    error = "В Island 39 найдено несколько компонентов SandboxNetwork (" + networkObjects.Count +
+                            "). Оставьте один сетевой координатор: каждый экземпляр создаёт собственный NetworkManager.";
+                    return false;
+                }
+
+                GameObject networkObject = networkObjects[0];
 
                 var missing = new System.Collections.Generic.List<string>();
                 if (!networkObject.GetComponent<PlayerInventory>()) missing.Add(nameof(PlayerInventory));
@@ -160,6 +164,7 @@ namespace IslandSurvival.Editor
             var report = new StringBuilder();
             report.AppendLine("Scene: " + scenePath);
             report.AppendLine("SandboxNetwork: " + HierarchyPath(networkObject.transform));
+            report.AppendLine("SandboxNetwork instances: 1");
             report.Append("Components on SandboxNetwork object: ");
             var components = networkObject.GetComponents<Component>();
             for (int i = 0; i < components.Length; i++)
