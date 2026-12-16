@@ -3,6 +3,7 @@ using Unity.Netcode;
 using Unity.Netcode.Transports.UTP;
 using Unity.Collections;
 using System.Collections.Generic;
+using UnityEngine.SceneManagement;
 
 namespace IslandSurvival.Player
 {
@@ -41,6 +42,10 @@ namespace IslandSurvival.Player
         private readonly Dictionary<ulong,GameObject> peers=new();
         private bool registered;
         private float retryConnectionAt;
+        private const float ClientStartupTimeout = 45f;
+        private float clientStartupDeadline;
+        private string clientStartupFailure;
+        internal static bool IsClientStartupExpired(float now,float deadline) => deadline>0f && now>=deadline;
         private void ResetClientSync()
         {
             ResetBoxIdentity();
@@ -68,7 +73,7 @@ namespace IslandSurvival.Player
         }
         private void TickReconnect()
         {
-            if(RequestedMode!=2||!net||net.IsConnectedClient||net.IsListening||net.ShutdownInProgress||Time.unscaledTime<retryConnectionAt)return;
+            if(RequestedMode!=2||clientStartupFailure!=null||!net||net.IsConnectedClient||net.IsListening||net.ShutdownInProgress||Time.unscaledTime<retryConnectionAt)return;
             retryConnectionAt=Time.unscaledTime+5f;
             ResetClientSync();
             net.OnClientDisconnectCallback-=PeerDisconnected;
@@ -243,6 +248,7 @@ namespace IslandSurvival.Player
             if(!net)return;
             if(RequestedMode==2&&(id==net.LocalClientId||!net.IsConnectedClient))
             {
+                clientStartupDeadline=Time.unscaledTime+ClientStartupTimeout;
                 ResetClientSync();retryConnectionAt=Time.unscaledTime+5f;
                 foreach(var key in new List<ulong>(peers.Keys))RemovePeer(key);
                 return;
@@ -1354,6 +1360,8 @@ namespace IslandSurvival.Player
         }
         private void ClientJoined(ulong id)
         {
+            if(!net.IsServer && id==net.LocalClientId)
+                clientStartupDeadline=Time.unscaledTime+ClientStartupTimeout;
             if (net.IsServer && id != net.LocalClientId && CanProcessHostMessages &&
                 ReserveInitialSync(id, Time.unscaledTimeAsDouble))
                 SendInitialState(id, AllInitialState);
@@ -2874,6 +2882,9 @@ namespace IslandSurvival.Player
             PlayerInventory inventory = null, System.Action finishLoad = null, System.Action invalidate = null,
             bool checkNetworkMessages = false)
         {
+            if(IsClientStartupExpired(10f,0f)||IsClientStartupExpired(9.99f,10f)||
+                !IsClientStartupExpired(10f,10f)||!IsClientStartupExpired(11f,10f))
+                throw new System.InvalidOperationException("Ошибка срока подключения клиента LAN");
             bool ready = failure == null;
             int previous = RequestedMode;
             var network = root.AddComponent<SandboxNetwork>();
@@ -2951,6 +2962,8 @@ namespace IslandSurvival.Player
         {
             var transport=net.GetComponent<UnityTransport>();
             transport.SetConnectionData(address,7777,"0.0.0.0");
+            if(!host && clientStartupDeadline<=0f)
+                clientStartupDeadline=Time.unscaledTime+ClientStartupTimeout;
             if(host?net.StartHost():net.StartClient())
             {
                 void Register(string name, System.Action<ulong, FastBufferReader> receive)
@@ -3124,6 +3137,14 @@ namespace IslandSurvival.Player
         private void Update()
         {
             RevealMap();
+            if(RequestedMode==2 && clientStartupFailure==null && clientStartupDeadline>0f)
+            {
+                if(InitialSyncReady)clientStartupDeadline=0f;
+                else if(IsClientStartupExpired(Time.unscaledTime,clientStartupDeadline))
+                    clientStartupFailure=net && net.IsConnectedClient
+                        ? "Сервер подключён, но не прислал полный снимок острова. Проверьте сервер и повторите подключение."
+                        : "Игровой сервер не отвечает. Проверьте его состояние и повторите подключение.";
+            }
             if (registered && net && net.IsServer && !CanProcessHostMessages)
             {
                 hostLoadFailure = HostLoadFailure;
@@ -3172,6 +3193,25 @@ namespace IslandSurvival.Player
         {
             if (RequestedMode == 0) return;
             var safe=MobileControls.ToGuiSafeArea(Screen.safeArea.width>0f?Screen.safeArea:new Rect(0f,0f,Screen.width,Screen.height),Screen.height);
+            if(clientStartupFailure!=null)
+            {
+                var panel=MobileControls.FitRectToArea(new Rect(Screen.width*.08f,safe.center.y-115,Screen.width*.84f,230),safe);
+                GUI.Box(panel,"Сетевая игра недоступна\n\n"+clientStartupFailure);
+                var retry=MobileControls.FitRectToArea(new Rect(panel.x+12,panel.yMax-58,panel.width*.48f-18,46),safe);
+                var menu=MobileControls.FitRectToArea(new Rect(panel.x+panel.width*.52f+6,panel.yMax-58,panel.width*.48f-18,46),safe);
+                if(GUI.Button(retry,"Повторить"))
+                {
+                    clientStartupFailure=null;
+                    clientStartupDeadline=0f;
+                    SceneManager.LoadScene(gameObject.scene.name,LoadSceneMode.Single);
+                }
+                if(GUI.Button(menu,"В меню"))
+                {
+                    RequestedMode=0;
+                    SceneManager.LoadScene(0,LoadSceneMode.Single);
+                }
+                return;
+            }
             if (hostLoadFailure != null)
             {
                 GUI.Box(MobileControls.FitRectToArea(new Rect(Screen.width*.1f, safe.yMin+8, Screen.width*.8f, 60),safe),

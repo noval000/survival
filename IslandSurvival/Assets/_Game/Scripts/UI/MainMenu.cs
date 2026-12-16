@@ -14,7 +14,7 @@ namespace IslandSurvival.UI
         public Sprite background, logo;
         public string islandScene;
         private RectTransform safe;
-        private GameObject home, settings, lan;
+        private GameObject home, settings, lan, servers;
         private GameObject loadingPanel;
         private InputField lanAddress;
         private Font font;
@@ -44,14 +44,16 @@ namespace IslandSurvival.UI
             safe.GetComponent<Image>().raycastTarget=false;
             home=Panel(safe,"Home",Vector2.zero,Vector2.one,Color.clear).gameObject;
             home.GetComponent<Image>().raycastTarget=false;
-            var brand=Panel(home.transform,"Logo",new Vector2(.035f,.64f),new Vector2(.32f,.96f),Color.white);
+            var brand=Panel(home.transform,"Logo",new Vector2(.035f,.80f),new Vector2(.32f,.98f),Color.white);
             brand.sprite=logo; brand.preserveAspect=true; brand.color=logo?Color.white:Color.clear;
             if(!logo) Label(brand.transform,"ISLAND SURVIVAL",64);
-            ButtonAt(home.transform,"ИГРАТЬ",.50f,gold,()=>LaunchIsland(0));
-            ButtonAt(home.transform,"ПЕСОЧНИЦА / LAN",.38f,ink,()=>{home.SetActive(false);lan.SetActive(true);});
+            ButtonAt(home.transform,"ОДИНОЧНАЯ ИГРА",.70f,gold,()=>LaunchIsland(0));
+            ButtonAt(home.transform,"СЕТЕВАЯ ИГРА",.58f,ink,OpenNetworkServers);
+            ButtonAt(home.transform,"ПЕСОЧНИЦА / LAN",.46f,ink,()=>{home.SetActive(false);lan.SetActive(true);});
             BuildLan();
-            ButtonAt(home.transform,"НАСТРОЙКИ",.26f,ink,()=>ShowSettings(true));
-            ButtonAt(home.transform,"ПРОФИЛЬ",.14f,ink,OpenAuth);
+            BuildServers();
+            ButtonAt(home.transform,"НАСТРОЙКИ",.34f,ink,()=>ShowSettings(true));
+            ButtonAt(home.transform,"ПРОФИЛЬ",.22f,ink,OpenAuth);
             BuildAuth();
             var note=Panel(home.transform,"Note",new Vector2(.04f,.035f),new Vector2(.35f,.10f),ink);
             Label(note.transform,"Локальная игра • Альфа",28);
@@ -79,6 +81,7 @@ namespace IslandSurvival.UI
             UpdateSafe();
         }
         private GameObject auth;
+        private Text serverStatus;
         private InputField address,username,password;
         private Text authStatus;
         private bool authBusy;
@@ -104,7 +107,7 @@ namespace IslandSurvival.UI
             var image=Panel(auth.transform,title,new Vector2(x,y),new Vector2(x+width,y+.10f),gold);
             Label(image.transform,title,32);image.gameObject.AddComponent<Button>().onClick.AddListener(action);
         }
-        private void LaunchIsland(int mode)
+        private void LaunchIsland(int mode,string configuredAddress=null,bool requireSession=false)
         {
             if (launchBusy) return;
             string scene = string.IsNullOrWhiteSpace(islandScene) ? string.Empty : islandScene.Trim();
@@ -122,13 +125,27 @@ namespace IslandSurvival.UI
             }
 
             string host = null;
-            if (mode != 0)
+            if (mode == 1)
             {
                 host = lanAddress.text.Trim();
                 if (!System.Net.IPAddress.TryParse(host, out var ip) || ip.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork)
                 {
                     lanAddress.text = "192.168.0.121";
                     if (homeStatus) homeStatus.text = "Введите корректный IPv4-адрес сервера";
+                    return;
+                }
+            }
+            else if(mode==2)
+            {
+                if(requireSession && !LocalSession.Active)
+                {
+                    if(homeStatus)homeStatus.text="Для сетевой игры сначала войдите в учётную запись";
+                    return;
+                }
+                host=configuredAddress;
+                if(!System.Net.IPAddress.TryParse(host,out var ip)||ip.AddressFamily!=System.Net.Sockets.AddressFamily.InterNetwork)
+                {
+                    if(homeStatus)homeStatus.text="Адрес игрового сервера настроен неверно";
                     return;
                 }
             }
@@ -182,7 +199,7 @@ namespace IslandSurvival.UI
             Label(Panel(lan.transform,"Hint",new Vector2(.05f,.69f),new Vector2(.95f,.81f),Color.clear).transform,"IP MacBook • порт 7777",30);
             lanAddress=Field("IP сервера",.56f,false,lan.transform);lanAddress.text=PlayerPrefs.GetString("lan.address","192.168.0.121");
             ButtonAt(lan.transform,"Создать LAN",.40f,gold,()=>LaunchIsland(1));
-            ButtonAt(lan.transform,"Подключиться",.27f,gold,()=>LaunchIsland(2));
+            ButtonAt(lan.transform,"Подключиться",.27f,gold,()=>LaunchIsland(2,lanAddress.text.Trim()));
             ButtonAt(lan.transform,"Назад",.10f,ink,()=>{lan.SetActive(false);home.SetActive(true);});
             lan.SetActive(false);
         }
@@ -206,6 +223,125 @@ namespace IslandSurvival.UI
             auth.SetActive(true);
             if (LocalSession.Active) StartCoroutine(ValidateSession());
             else authStatus.text="Войдите или зарегистрируйтесь для сетевой игры";
+        }
+        private void BuildServers()
+        {
+            servers=Panel(safe,"Servers",new Vector2(.16f,.08f),new Vector2(.84f,.92f),ink).gameObject;
+            Label(Panel(servers.transform,"Title",new Vector2(.05f,.84f),new Vector2(.95f,.98f),Color.clear).transform,"СЕТЕВАЯ ИГРА",46);
+            Label(Panel(servers.transform,"Island name",new Vector2(.06f,.66f),new Vector2(.94f,.82f),Color.clear).transform,"НАШ ОСТРОВ — ISLAND 39",38);
+            Label(Panel(servers.transform,"Island details",new Vector2(.08f,.54f),new Vector2(.92f,.65f),Color.clear).transform,"Mac • игровой порт UDP 7777",26);
+            var status=Panel(servers.transform,"Status",new Vector2(.06f,.42f),new Vector2(.94f,.53f),Color.clear);
+            Label(status.transform,"Состояние игры не проверено",26);serverStatus=status.GetComponentInChildren<Text>();
+            Label(Panel(servers.transform,"Hint",new Vector2(.06f,.31f),new Vector2(.94f,.41f),Color.clear).transform,"Подключение проверит доступность игрового сервера",22);
+            ButtonAt(servers.transform,"ПОДКЛЮЧИТЬСЯ",.20f,gold,ConnectToIsland);
+            ButtonAt(servers.transform,"ПРОВЕРИТЬ СЕССИЮ",.10f,ink,RefreshServerList);
+            ButtonAt(servers.transform,"НАЗАД",0f,ink,()=>{if(!authBusy){servers.SetActive(false);home.SetActive(true);}});
+            servers.SetActive(false);
+        }
+        private void OpenNetworkServers()
+        {
+            home.SetActive(false);
+            servers.SetActive(false);
+            if(!LocalSession.Active)
+            {
+                auth.SetActive(true);
+                authStatus.text="Для сетевой игры войдите или зарегистрируйтесь";
+                return;
+            }
+            StartCoroutine(ValidateServerSession());
+        }
+        private IEnumerator ValidateServerSession()
+        {
+            if(authBusy || !LocalSession.Active) yield break;
+            authBusy=true;
+            serverStatus.text="Проверка учётной записи…";
+            using(var req=UnityWebRequest.Get(LocalSession.Url.TrimEnd('/')+"/v2/session"))
+            {
+                req.timeout=10;
+                req.SetRequestHeader("Authorization","Bearer "+LocalSession.Token);
+                yield return req.SendWebRequest();
+                if(req.result==UnityWebRequest.Result.Success)
+                {
+                    SessionResponse session=null;
+                    try{session=JsonUtility.FromJson<SessionResponse>(req.downloadHandler.text);}
+                    catch(System.Exception exception){Debug.LogWarning("Не удалось прочитать ответ проверки сессии: "+exception.GetType().Name);}
+                    if(session!=null && session.player_id==LocalSession.PlayerId)
+                    {
+                        serverStatus.text="Учётная запись подтверждена. Игровой сервер проверяется при подключении.";
+                        servers.SetActive(true);
+                    }
+                    else
+                    {
+                        LocalSession.Clear();
+                        auth.SetActive(true);
+                        authStatus.text="Ответ сервера некорректен. Войдите снова.";
+                    }
+                }
+                else if(req.responseCode==401)
+                {
+                    LocalSession.Clear();
+                    auth.SetActive(true);
+                    authStatus.text="Сессия истекла. Войдите снова.";
+                }
+                else
+                {
+                    auth.SetActive(true);
+                    authStatus.text="Не удалось проверить сессию. Проверьте сеть и повторите.";
+                }
+            }
+            authBusy=false;
+        }
+        private void RefreshServerList()
+        {
+            if(!LocalSession.Active)
+            {
+                servers.SetActive(false);auth.SetActive(true);
+                authStatus.text="Для сетевой игры войдите или зарегистрируйтесь";
+                return;
+            }
+            StartCoroutine(ValidateServerSession());
+        }
+        private void ConnectToIsland()
+        {
+            if(authBusy)return;
+            if(!LocalSession.Active)
+            {
+                servers.SetActive(false);auth.SetActive(true);
+                authStatus.text="Сначала войдите в учётную запись";
+                return;
+            }
+            StartCoroutine(AuthorizeAndConnect());
+        }
+        private IEnumerator AuthorizeAndConnect()
+        {
+            if(authBusy)yield break;
+            authBusy=true;
+            serverStatus.text="Проверка учётной записи…";
+            bool authorized=false;
+            using(var req=UnityWebRequest.Get(LocalSession.Url.TrimEnd('/')+"/v2/session"))
+            {
+                req.timeout=10;
+                req.SetRequestHeader("Authorization","Bearer "+LocalSession.Token);
+                yield return req.SendWebRequest();
+                if(req.result==UnityWebRequest.Result.Success)
+                {
+                    try
+                    {
+                        var session=JsonUtility.FromJson<SessionResponse>(req.downloadHandler.text);
+                        authorized=session!=null && session.player_id==LocalSession.PlayerId;
+                    }
+                    catch(System.Exception exception){Debug.LogWarning("Не удалось прочитать ответ проверки сессии: "+exception.GetType().Name);}
+                }
+                else if(req.responseCode==401)LocalSession.Clear();
+            }
+            authBusy=false;
+            if(!authorized)
+            {
+                serverStatus.text=LocalSession.Active?"Сессию проверить не удалось. Повторите попытку.":"Сессия истекла. Войдите снова.";
+                yield break;
+            }
+            servers.SetActive(false);
+            LaunchIsland(2,PlayerPrefs.GetString("server.game.address","192.168.0.121"),true);
         }
         private IEnumerator ValidateSession()
         {
@@ -287,7 +423,7 @@ namespace IslandSurvival.UI
                     if(session!=null&&System.Guid.TryParse(session.player_id,out _)&&!string.IsNullOrEmpty(session.token))
                     {
                         LocalSession.Set(url,session.player_id,session.token);PlayerPrefs.SetString("server.url",url);PlayerPrefs.Save();
-                        password.text="";authStatus.text="Вход выполнен. Нажмите Назад, затем Играть.";
+                        password.text="";authStatus.text="Вход выполнен. Нажмите Назад, затем Сетевая игра.";
                     }
                     else authStatus.text="Некорректный ответ сервера";
                 }
