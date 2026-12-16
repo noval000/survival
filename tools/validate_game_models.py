@@ -87,6 +87,8 @@ def read_glb(path: Path) -> tuple[dict, bytes]:
             fail(path, "truncated chunk header")
         length, chunk_type = struct.unpack_from("<II", data, offset)
         offset += 8
+        if length % 4:
+            fail(path, "chunk length is not aligned to four bytes")
         end = offset + length
         if end > len(data):
             fail(path, "chunk extends beyond file")
@@ -97,6 +99,8 @@ def read_glb(path: Path) -> tuple[dict, bytes]:
             json_chunk = payload
         elif chunk_type == BIN_CHUNK:
             binary_chunks.append(payload)
+            if len(binary_chunks) > 1:
+                fail(path, "GLB must not contain more than one BIN chunk")
         offset = end
     if offset != len(data) or json_chunk is None:
         fail(path, "missing JSON chunk or invalid chunk alignment")
@@ -104,26 +108,40 @@ def read_glb(path: Path) -> tuple[dict, bytes]:
         document = json.loads(json_chunk.decode("utf-8").rstrip(" \t\r\n\0"))
     except (UnicodeDecodeError, json.JSONDecodeError) as error:
         fail(path, f"invalid JSON chunk ({error})")
-    if document.get("asset", {}).get("version") != "2.0":
+    if not isinstance(document, dict):
+        fail(path, "JSON chunk root must be an object")
+    asset = document.get("asset")
+    if not isinstance(asset, dict) or asset.get("version") != "2.0":
         fail(path, "glTF asset version is not 2.0")
     buffers = document.get("buffers", [])
+    if not isinstance(buffers, list) or any(not isinstance(buffer, dict) for buffer in buffers):
+        fail(path, "buffers must be an array of objects")
     if len(buffers) != len(binary_chunks):
         fail(path, "embedded buffer count does not match BIN chunks")
     for index, (buffer, chunk) in enumerate(zip(buffers, binary_chunks)):
-        if buffer.get("uri"):
+        if "uri" in buffer:
             fail(path, f"buffer {index} is external; game assets must be self-contained GLB")
-        if not isinstance(buffer.get("byteLength"), int) or buffer["byteLength"] > len(chunk) or len(chunk) - buffer["byteLength"] > 3:
+        byte_length = buffer.get("byteLength")
+        if (not isinstance(byte_length, int) or isinstance(byte_length, bool) or byte_length < 0 or
+            byte_length > len(chunk) or len(chunk) - byte_length > 3):
             fail(path, f"buffer {index} byteLength does not fit its BIN chunk")
-    for index, view in enumerate(document.get("bufferViews", [])):
+    buffer_views = document.get("bufferViews", [])
+    if not isinstance(buffer_views, list) or any(not isinstance(view, dict) for view in buffer_views):
+        fail(path, "bufferViews must be an array of objects")
+    for index, view in enumerate(buffer_views):
         buffer_index = view.get("buffer", 0)
-        if buffer_index < 0 or buffer_index >= len(buffers):
+        if not isinstance(buffer_index, int) or isinstance(buffer_index, bool) or buffer_index < 0 or buffer_index >= len(buffers):
             fail(path, f"bufferView {index} references a missing buffer")
         start, length = view.get("byteOffset", 0), view.get("byteLength")
         if not isinstance(start, int) or not isinstance(length, int) or start < 0 or length < 0 or start + length > buffers[buffer_index]["byteLength"]:
             fail(path, f"bufferView {index} exceeds its buffer")
-    for index, image in enumerate(document.get("images", [])):
+    images = document.get("images", [])
+    if not isinstance(images, list) or any(not isinstance(image, dict) for image in images):
+        fail(path, "images must be an array of objects")
+    for index, image in enumerate(images):
         view_index = image.get("bufferView")
-        if view_index is None or view_index < 0 or view_index >= len(document.get("bufferViews", [])):
+        if (not isinstance(view_index, int) or isinstance(view_index, bool) or
+            view_index < 0 or view_index >= len(buffer_views)):
             fail(path, f"image {index} is not embedded through a valid bufferView")
     return document, binary_chunks[0] if binary_chunks else b""
 

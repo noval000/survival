@@ -121,6 +121,39 @@ class GameModelValidationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "buffer 0 is external"):
             read_glb(self.path)
 
+    def test_rejects_non_object_json_root(self) -> None:
+        self.write(make_glb([]))  # type: ignore[arg-type]
+
+        with self.assertRaisesRegex(ValueError, "JSON chunk root must be an object"):
+            read_glb(self.path)
+
+    def test_rejects_non_object_buffer_entries(self) -> None:
+        document = triangle_document()
+        document["buffers"] = [None]
+        self.write(make_glb(document))
+
+        with self.assertRaisesRegex(ValueError, "buffers must be an array of objects"):
+            read_glb(self.path)
+
+    def test_rejects_duplicate_binary_chunks(self) -> None:
+        valid = make_glb(triangle_document())
+        duplicate_chunk = valid[-112:]
+        self.write(valid + duplicate_chunk)
+        data = bytearray(self.path.read_bytes())
+        struct.pack_into("<I", data, 8, len(data))
+        self.path.write_bytes(data)
+
+        with self.assertRaisesRegex(ValueError, "more than one BIN chunk"):
+            read_glb(self.path)
+
+    def test_rejects_unaligned_chunk_length(self) -> None:
+        json_bytes = b"{} "
+        chunk = struct.pack("<II", len(json_bytes), JSON_CHUNK) + json_bytes
+        self.write(struct.pack("<III", GLB_MAGIC, 2, 12 + len(chunk)) + chunk)
+
+        with self.assertRaisesRegex(ValueError, "chunk length is not aligned"):
+            read_glb(self.path)
+
     def test_rejects_out_of_range_vertex_index(self) -> None:
         self.write(make_glb(triangle_document(), b"\x00\x00\x01\x00\x03\x00\x00\x00" + b"\x00" * 96))
         document, binary = read_glb(self.path)
