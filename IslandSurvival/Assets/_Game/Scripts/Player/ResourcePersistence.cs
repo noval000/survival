@@ -21,6 +21,9 @@ namespace IslandSurvival.Player
         private long revision;
         private float next;
         private string lastLocal,lastRemote;
+        private const int InitialRespawnOverlapCapacity = 32;
+        private const int MaximumRespawnOverlapCapacity = 256;
+        private Collider[] respawnOverlapHits = new Collider[InitialRespawnOverlapCapacity];
 #if UNITY_EDITOR
         internal Func<bool> resourceSaveOverride;
 #endif
@@ -128,6 +131,32 @@ namespace IslandSurvival.Player
         {
             var inventory = GetComponent<PlayerInventory>();
             return inventory && inventory.HasClaimNear(position, ClaimRespawnRadius);
+        }
+
+        private bool HasBlockingRespawnCollider(Vector3 position)
+        {
+            var center = position + Vector3.up;
+            var halfExtents = Vector3.one * 3f;
+            while (true)
+            {
+                int count = Physics.OverlapBoxNonAlloc(center, halfExtents, respawnOverlapHits,
+                    Quaternion.identity, ~0, QueryTriggerInteraction.UseGlobal);
+                if (count == respawnOverlapHits.Length)
+                {
+                    if (respawnOverlapHits.Length >= MaximumRespawnOverlapCapacity) return true;
+                    int nextCapacity = Mathf.Min(respawnOverlapHits.Length * 2, MaximumRespawnOverlapCapacity);
+                    Array.Resize(ref respawnOverlapHits, nextCapacity);
+                    continue;
+                }
+
+                for (int i = 0; i < count; i++)
+                {
+                    var hit = respawnOverlapHits[i];
+                    if (hit is TerrainCollider || (hit && hit.GetComponentInParent<ResourceNode>())) continue;
+                    if (hit) return true;
+                }
+                return false;
+            }
         }
 
         private void RestoreResources(State state)
@@ -441,13 +470,7 @@ namespace IslandSurvival.Player
                 if(!node||node.Remaining!=0||!CanRespawn(node.RespawnAt,now,false))continue;
                 var p=node.transform.position;
                 if(HasNearbyPlayer(p)||HasNearbyClaim(p))continue;
-                var bounds=new Bounds(p+Vector3.up,Vector3.one*3);
-                bool blocked=false;
-                foreach(var hit in Physics.OverlapBox(bounds.center,bounds.extents))
-                {
-                    if(hit is TerrainCollider||hit.GetComponentInParent<ResourceNode>())continue;
-                    blocked=true;break;
-                }
+                bool blocked = HasBlockingRespawnCollider(p);
                 if(CanRespawn(node.RespawnAt,now,blocked))
                 {
                     if(respawns==null)respawns=new List<KeyValuePair<ResourceNode,long>>();
@@ -515,6 +538,27 @@ namespace IslandSurvival.Player
                     throw new InvalidOperationException("Повторное сохранение изменило уже возрождённый узел");
             }
             finally{nodes.Remove("respawn-check");initial.Remove("respawn-check");DestroyImmediate(root);}
+        }
+
+        internal void CheckRespawnOverlapBuffer()
+        {
+            var blockers = new GameObject[40];
+            try
+            {
+                for (int i = 0; i < blockers.Length; i++)
+                {
+                    blockers[i] = new GameObject("Проверка препятствия возрождения");
+                    blockers[i].transform.position = new Vector3((i % 5) * .1f, 1f, (i / 5) * .1f);
+                    blockers[i].AddComponent<BoxCollider>();
+                }
+                Physics.SyncTransforms();
+                if (!HasBlockingRespawnCollider(Vector3.zero) || respawnOverlapHits.Length < blockers.Length)
+                    throw new InvalidOperationException("Плотная область не расширила буфер поиска препятствий");
+            }
+            finally
+            {
+                foreach (var blocker in blockers) if (blocker) DestroyImmediate(blocker);
+            }
         }
 #endif
         private IEnumerator Push(string json)

@@ -46,6 +46,7 @@ public static class PickupTransactionChecks
             var resources = resourceCommitRoot.AddComponent<ResourcePersistence>();
             resources.CheckGuestResourceChanges();
             resources.CheckRespawnSave();
+            resources.CheckRespawnOverlapBuffer();
         }
         finally { Object.DestroyImmediate(resourceCommitRoot); }
         CheckRaidDistanceCalculation();
