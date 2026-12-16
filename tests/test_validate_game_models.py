@@ -99,6 +99,39 @@ class GameModelValidationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "references an invalid image"):
             validate_document_references(self.path, document)
 
+    def test_rejects_non_finite_material_factor(self) -> None:
+        document = {"materials": [{"pbrMetallicRoughness": {"metallicFactor": float("nan")}}]}
+
+        with self.assertRaisesRegex(ValueError, "metallicFactor must be a finite number"):
+            validate_document_references(self.path, document)
+
+    def test_rejects_out_of_range_material_factor(self) -> None:
+        document = {"materials": [{"pbrMetallicRoughness": {"roughnessFactor": 1.1}}]}
+
+        with self.assertRaisesRegex(ValueError, "roughnessFactor is outside its supported range"):
+            validate_document_references(self.path, document)
+
+    def test_rejects_invalid_sampler_enum(self) -> None:
+        document = {"samplers": [{"magFilter": True}]}
+
+        with self.assertRaisesRegex(ValueError, "sampler 0 has invalid magFilter"):
+            validate_document_references(self.path, document)
+
+    def test_rejects_invalid_texture_coordinate_set(self) -> None:
+        document = {
+            "textures": [{}],
+            "materials": [{"pbrMetallicRoughness": {"baseColorTexture": {"index": 0, "texCoord": -1}}}],
+        }
+
+        with self.assertRaisesRegex(ValueError, "has invalid texCoord"):
+            validate_document_references(self.path, document)
+
+    def test_rejects_unsupported_embedded_image_mime_type(self) -> None:
+        document = {"images": [{"mimeType": "image/webp"}]}
+
+        with self.assertRaisesRegex(ValueError, "unsupported or missing MIME type"):
+            validate_document_references(self.path, document)
+
     def test_reads_embedded_triangle_mesh(self) -> None:
         self.write(make_glb(triangle_document()))
 

@@ -239,23 +239,78 @@ def validate_document_references(path: Path, document: dict) -> None:
         if "sampler" in texture:
             reference(f"texture {texture_index}", texture["sampler"], samplers, "sampler")
 
-    texture_fields = ("baseColorTexture", "metallicRoughnessTexture")
+    for sampler_index, sampler in enumerate(samplers):
+        enums = {
+            "magFilter": {9728, 9729},
+            "minFilter": {9728, 9729, 9984, 9985, 9986, 9987},
+            "wrapS": {33071, 33648, 10497},
+            "wrapT": {33071, 33648, 10497},
+        }
+        for field, allowed in enums.items():
+            if field in sampler and (type(sampler[field]) is not int or sampler[field] not in allowed):
+                fail(path, f"sampler {sampler_index} has invalid {field}")
+
+    for image_index, image in enumerate(images):
+        mime_type = image.get("mimeType")
+        if mime_type not in {"image/png", "image/jpeg"}:
+            fail(path, f"image {image_index} has unsupported or missing MIME type")
+
+    def finite_number(owner: str, field: str, value: object, minimum: float | None = None,
+                      maximum: float | None = None) -> None:
+        if (not isinstance(value, (int, float)) or isinstance(value, bool) or
+            isinstance(value, float) and not math.isfinite(value)):
+            fail(path, f"{owner} {field} must be a finite number")
+        if minimum is not None and value < minimum or maximum is not None and value > maximum:
+            fail(path, f"{owner} {field} is outside its supported range")
+
+    def factor(owner: str, field: str, value: object, count: int,
+               minimum: float | None = None, maximum: float | None = None) -> None:
+        if not isinstance(value, list) or len(value) != count:
+            fail(path, f"{owner} {field} must contain {count} numbers")
+        for component in value:
+            finite_number(owner, field, component, minimum, maximum)
+
+    def texture_info(owner: str, field: str, value: object) -> None:
+        if not isinstance(value, dict):
+            fail(path, f"{owner} {field} must be an object")
+        reference(f"{owner} {field}", value.get("index"), textures, "texture")
+        tex_coord = value.get("texCoord", 0)
+        if not isinstance(tex_coord, int) or isinstance(tex_coord, bool) or tex_coord < 0:
+            fail(path, f"{owner} {field} has invalid texCoord")
+
     for material_index, material in enumerate(materials):
+        owner = f"material {material_index}"
         pbr = material.get("pbrMetallicRoughness", {})
         if not isinstance(pbr, dict):
-            fail(path, f"material {material_index} pbrMetallicRoughness must be an object")
+            fail(path, f"{owner} pbrMetallicRoughness must be an object")
+        for field, count in (("baseColorFactor", 4),):
+            if field in pbr:
+                factor(owner, field, pbr[field], count, 0, 1)
+        for field in ("metallicFactor", "roughnessFactor"):
+            if field in pbr:
+                finite_number(owner, field, pbr[field], 0, 1)
+        if "emissiveFactor" in material:
+            factor(owner, "emissiveFactor", material["emissiveFactor"], 3, 0)
+        if "alphaMode" in material and material["alphaMode"] not in {"OPAQUE", "MASK", "BLEND"}:
+            fail(path, f"{owner} has invalid alphaMode")
+        if "alphaCutoff" in material:
+            finite_number(owner, "alphaCutoff", material["alphaCutoff"], 0)
+        if "doubleSided" in material and type(material["doubleSided"]) is not bool:
+            fail(path, f"{owner} doubleSided must be boolean")
+        texture_fields = ("baseColorTexture", "metallicRoughnessTexture")
         for field in texture_fields:
-            info = pbr.get(field)
-            if info is not None:
-                if not isinstance(info, dict):
-                    fail(path, f"material {material_index} {field} must be an object")
-                reference(f"material {material_index} {field}", info.get("index"), textures, "texture")
+            if field in pbr:
+                texture_info(owner, field, pbr[field])
         for field in ("normalTexture", "occlusionTexture", "emissiveTexture"):
-            info = material.get(field)
-            if info is not None:
-                if not isinstance(info, dict):
-                    fail(path, f"material {material_index} {field} must be an object")
-                reference(f"material {material_index} {field}", info.get("index"), textures, "texture")
+            if field not in material:
+                continue
+            info = material[field]
+            texture_info(owner, field, info)
+            if field == "normalTexture" and "scale" in info:
+                finite_number(owner, "normalTexture scale", info["scale"])
+            if field == "occlusionTexture" and "strength" in info:
+                finite_number(owner, "occlusionTexture strength", info["strength"], 0, 1)
+
 
 
 def triangle_count(path: Path, document: dict, binary: bytes) -> int:
