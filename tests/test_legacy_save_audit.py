@@ -76,6 +76,35 @@ class LegacySaveAuditTests(unittest.TestCase):
             self.assertNotIn("drop-secret", result.stdout)
             self.assertNotIn("station-secret", result.stdout)
 
+    def test_accepts_both_building_versions_supported_by_unity_loader(self):
+        with tempfile.TemporaryDirectory(prefix="island39-audit-building-versions-") as temp_dir:
+            directory = Path(temp_dir)
+            (directory / "buildings-Island 39.json").write_text(
+                '{"version":1,"pieces":[]}', encoding="utf-8")
+            (directory / "buildings-Island 39.json.bak").write_text(
+                '{"version":2,"pieces":[]}', encoding="utf-8")
+
+            result = self.run_audit(directory)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            report = json.loads(result.stdout)
+            snapshot = report["world_snapshots"][0]["snapshot"]["schema_validation"]
+            backup = report["world_snapshots"][0]["backup"]["schema_validation"]
+            self.assertTrue(snapshot["valid"])
+            self.assertTrue(backup["valid"])
+
+    def test_rejects_building_versions_not_supported_by_unity_loader(self):
+        with tempfile.TemporaryDirectory(prefix="island39-audit-building-version-") as temp_dir:
+            directory = Path(temp_dir)
+            (directory / "buildings-Island 39.json").write_text(
+                '{"version":3,"pieces":[]}', encoding="utf-8")
+
+            result = self.run_audit(directory)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            report = json.loads(result.stdout)
+            schema = report["world_snapshots"][0]["snapshot"]["schema_validation"]
+            self.assertFalse(schema["valid"])
+            self.assertIn("version must be 1 or 2", schema["errors"])
+
     def test_marks_wrong_scene_and_incomplete_schema_as_invalid(self):
         with tempfile.TemporaryDirectory(prefix="island39-audit-invalid-") as temp_dir:
             directory = Path(temp_dir)
