@@ -8,6 +8,21 @@ namespace IslandSurvival.Player
     {
         internal const string DataDirectoryEnvironmentVariable = "ISLAND39_DATA_DIR";
 
+        internal static string WorldSnapshotPath(string kind, string sceneName, bool sandbox, string profileId = null)
+            => WorldSnapshotPath(RootDirectory, kind, sceneName, sandbox, profileId);
+
+        internal static string WorldSnapshotPath(string root, string kind, string sceneName, bool sandbox,
+            string profileId = null)
+        {
+            if (string.IsNullOrWhiteSpace(root) || string.IsNullOrWhiteSpace(kind) ||
+                string.IsNullOrWhiteSpace(sceneName))
+                throw new ArgumentException("Каталог, тип снимка и имя сцены обязательны.");
+
+            string prefix = sandbox ? "sandbox-" : string.Empty;
+            string profile = string.IsNullOrWhiteSpace(profileId) ? string.Empty : profileId + "-";
+            return Path.Combine(root, prefix + kind + "-" + profile + sceneName + ".json");
+        }
+
         internal static string RootDirectory
         {
             get
@@ -76,6 +91,14 @@ namespace IslandSurvival.Player
                 TryResolveRoot("relative/island39", fallbackPath, out _, out _) ||
                 TryResolveRoot(volumeRoot, fallbackPath, out _, out _))
                 throw new InvalidOperationException("Проверка каталога данных Dedicated Server");
+
+            if (WorldSnapshotPath(fallbackPath, "resources", "Island 39", false) !=
+                    Path.Combine(fallbackPath, "resources-Island 39.json") ||
+                WorldSnapshotPath(fallbackPath, "drops", "Island 39", true) !=
+                    Path.Combine(fallbackPath, "sandbox-drops-Island 39.json") ||
+                WorldSnapshotPath(fallbackPath, "buildings", "Island 39", true, "player-7") !=
+                    Path.Combine(fallbackPath, "sandbox-buildings-player-7-Island 39.json"))
+                throw new InvalidOperationException("Проверка изоляции снимков мира");
         }
 #endif
     }

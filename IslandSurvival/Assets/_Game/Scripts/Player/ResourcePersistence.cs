@@ -39,7 +39,8 @@ namespace IslandSurvival.Player
 #endif
         internal readonly HostWorldStartup Startup = new();
         private string hostResourcePath;
-        private string PathName => hostResourcePath ?? Path.Combine(Application.persistentDataPath,(SandboxNetwork.RequestedMode!=0?"sandbox-":"")+"resources-"+(LocalSession.Active?LocalSession.PlayerId+"-":"")+gameObject.scene.name+".json");
+        private string PathName => hostResourcePath ?? PersistencePaths.WorldSnapshotPath("resources",
+            gameObject.scene.name, SandboxNetwork.RequestedMode != 0, LocalSession.Active ? LocalSession.PlayerId : null);
         private string Endpoint=>LocalSession.Url+"/v2/saves/test-island/resources";
         public bool Ready=>ready;
         internal bool NodesInitialized => nodesInitialized;

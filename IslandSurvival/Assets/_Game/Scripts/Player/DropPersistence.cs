@@ -24,7 +24,8 @@ namespace IslandSurvival.Player
         private long revision;
         private float next;
         private string lastLocal,lastRemote;
-        private string PathName=>Path.Combine(PersistencePaths.RootDirectory,(SandboxNetwork.RequestedMode!=0?"sandbox-":"")+"drops-"+(LocalSession.Active?LocalSession.PlayerId+"-":"")+gameObject.scene.name+".json");
+        private string PathName => PersistencePaths.WorldSnapshotPath("drops", gameObject.scene.name,
+            SandboxNetwork.RequestedMode != 0, LocalSession.Active ? LocalSession.PlayerId : null);
         private string Endpoint=>LocalSession.Url+"/v2/saves/test-island/drops";
         public bool Ready=>ready;
         internal bool WaitingForProfile { get; private set; }
