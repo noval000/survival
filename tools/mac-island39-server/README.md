@@ -24,6 +24,19 @@ These per-user launchd files are deployment scaffolding for the future Unity Ded
    ISLAND39_SERVER_PRIVATE_KEY_FILE="$HOME/Library/Application Support/IslandSurvival/game-server.key.pem"
    ```
 
+   Before filling the certificate paths, provision the local TLS identity into a new private directory. The script refuses to overwrite any generated file and creates a root CA plus a server certificate for `island39.local`:
+
+   ```sh
+   ./create-transport-certificates.sh "$HOME/Library/Application Support/IslandSurvival/transport-pki"
+   ca_resource="IslandSurvival/Assets/Resources/Island39ServerCA.txt"
+   test ! -e "$ca_resource" || { echo "Refusing to overwrite $ca_resource" >&2; exit 1; }
+   mkdir -p IslandSurvival/Assets/Resources
+   cp "$HOME/Library/Application Support/IslandSurvival/transport-pki/island39-root-ca.crt.pem" \
+      "$ca_resource"
+   ```
+
+   Set `ISLAND39_SERVER_CERTIFICATE_FILE` to `island39-server.crt.pem` and `ISLAND39_SERVER_PRIVATE_KEY_FILE` to `island39-server.key.pem` in the generated directory. The CA and server private keys are created with mode `600`; keep the root CA key offline after issuing the server certificate. Only the public CA certificate belongs in the mobile Unity project. Do not copy either key into `Assets`, commit it, or send it in logs. The public CA asset must be included in the iOS/Android build, and the server certificate must identify `island39.local`; clients reject any other CA/hostname. The script checks the generated chain and hostname with the Mac's OpenSSL before reporting success.
+
    Keep this file owned by the Mac account and private: `mkdir -p "$HOME/Library/Application Support/IslandSurvival" && chmod 700 "$HOME/Library/Application Support/IslandSurvival"`; after creating it, run `chmod 600 "$HOME/Library/Application Support/IslandSurvival/server.env"`. Never put private-key contents or the API server secret in a mobile build, plist, or log. `run.sh` exports the configured data directory, UDP port, API/admission settings and certificate paths to the Unity process. The port is validated and passed both as `ISLAND39_SERVER_PORT` and `-island39ServerPort`; Unity rejects conflicting values. `ISLAND39_DATA_DIR` must be a separate sibling tree, not the legacy profile directory, one of its children, or one of its parents. The preflight resolves existing symlinks before checking for overlap and fails before launchd writes or starts a job.
 4. Do not set `ISLAND39_DEDICATED_SERVER_READY="1"` yet: the dedicated bootstrap is not implemented. After it is implemented and the scene/build are verified, set it and install launchd. `run.sh` refuses startup unless ticket admission is explicitly `1`, the API URL starts with HTTPS, the server secret is at least 32 characters, and the external certificate and private key are readable. The API secret and private key stay out of the plist, mobile build, and logs. These admission settings currently support the existing host code path, not a headless Dedicated Server. `launchd` will start the process at login, restart it after an exit, retain logs under `~/Library/Logs/IslandSurvival/`, and `caffeinate` will prevent system sleep while it runs.
 
