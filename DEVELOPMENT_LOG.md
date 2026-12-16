@@ -68,6 +68,19 @@
 
 # Журнал разработки Island Survival
 
+## 2026-12-16 — Повторная ревизия P0: граница Unity lifecycle и Mac-сцены
+
+- [x] Прочитаны `AGENTS.md`, `ROADMAP.md`, `DEVELOPMENT_LOG.md`, `PRIORITY_MAC_SERVER.md`; подтверждены `feature/unity-migration`, актуальные коммиты и чистое исходное рабочее дерево. Изучены `SandboxNetwork`, `PlayerInventory.Save/Database`, `HouseBuilder`, `ResourcePersistence`, `DropPersistence`, `PersistencePaths`, меню авторизации/серверов, preflight сцены, server snapshot API и launchd-обёртки.
+- [x] Подтверждено по исходникам, что `RequestedMode == 1` всё ещё ждёт `PlayerInventory.HostProfileReady`, использует профиль для загрузки станций и запускает `StartHost()`. Серверные endpoints `GET/PUT /internal/v2/world/{world_id}/{kind}` и CAS контракт существуют в Persistence API, но Unity к ним не подключён. Не включал `StartServer()` поверх текущих загрузчиков: это обошло бы проверку профиля без безопасного server-owned источника станций/снимков.
+- [x] Проверена сцена в checkout: существует только `IslandSurvival/Assets/Scenes/SampleScene.unity`; Build Settings включают только её. Реальная `Island 39` и legacy saves Mac недоступны в VPS checkout. Не создавал сцену-заглушку и не касался оригинальных сохранений.
+- [x] `python3 -m unittest discover -s tests -v`: 56 тестов завершились `OK`, один ASGI test module пропущен, потому что отсутствуют FastAPI/Pydantic/psycopg/httpx зависимости; PostgreSQL/API integration не запускались. Исполненные тесты включают dependency-free CAS snapshot, ticket storage, HTTPS proxy и GLB validator.
+- [x] `bash -n tools/mac-island39-server/run.sh`, `bash -n tools/mac-island39-server/launch-agent.sh` и `git diff --check` прошли. `Unity`, `UnityEditor`, `dotnet`, `csc`, `mcs` не найдены.
+- [ ] Не выполнены Unity C# compile/editor checks, dedicated build, API/PostgreSQL/TLS integration, migration, Mac `launchctl`, UDP bind или проверки на устройствах. `.priority-task-done` не создан: реализация P0 не завершена.
+
+Ограничения и проблемы. Без исходной сцены нельзя проверить реальную структуру runtime-объекта, исключение камеры/UI/игрока для headless server или соответствие world ID scene. Без локальных файлов и проверки ревизий нельзя безопасно переносить существующие buildings/resources/drops и станции; файлы Mac не были доступны и не читались. ASGI маршрутные тесты пропущены из-за отсутствующих зависимостей. Скрипты запуска остаются fail-closed deployment scaffolding.
+
+Следующая задача P0 — на исходном Mac-проекте запустить `Island Survival > Validate Mac Dedicated Server Scene`, подтвердить `Island 39` в Build Settings и предоставить scene/component report без изменения оригиналов saves и `.bak`. После получения сцены и структуры компонентов реализовать отдельный `StartServer()` lifecycle с server-owned загрузкой четырёх состояний/CAS, затем безопасную резервируемую миграцию legacy snapshots и профильных станций. До этого не выставлять `ISLAND39_DEDICATED_SERVER_READY=1`; коммит и push не выполнять.
+
 ## 2026-12-16 — Передача конфигурации Dedicated Server в Unity
 
 - [x] Прочитаны `AGENTS.md`, `ROADMAP.md`, `DEVELOPMENT_LOG.md` и полное задание `PRIORITY_MAC_SERVER.md`; подтверждены `feature/unity-migration`, чистое исходное рабочее дерево и последние коммиты. Продолжена только P0.
