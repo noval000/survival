@@ -7,7 +7,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "persistence"))
 
 from admission import GAME_WORLD_ID
 from game_server_status import (InvalidGameServerStatusScope, MAX_PLAYERS,
-                                STATUS_TTL_SECONDS, read_status, record_heartbeat)
+                                STATUS_TTL_SECONDS, configured_endpoint,
+                                configured_endpoint_from_environment, read_status,
+                                record_heartbeat)
 
 
 class _Result:
@@ -48,10 +50,12 @@ class GameServerStatusTests(unittest.TestCase):
     def test_missing_and_stale_heartbeats_report_offline_without_player_count(self):
         self.assertEqual(read_status(self.connect, GAME_WORLD_ID), {
             "world_id": GAME_WORLD_ID, "online": False, "players": None,
+            "host": "island39.local", "port": 7777,
         })
         self.database.row = (2, False)
         self.assertEqual(read_status(self.connect, GAME_WORLD_ID), {
             "world_id": GAME_WORLD_ID, "online": False, "players": None,
+            "host": "island39.local", "port": 7777,
         })
         self.assertEqual(self.database.queries[-1][1], (STATUS_TTL_SECONDS, GAME_WORLD_ID))
 
@@ -59,6 +63,7 @@ class GameServerStatusTests(unittest.TestCase):
         record_heartbeat(self.connect, GAME_WORLD_ID, 2)
         self.assertEqual(read_status(self.connect, GAME_WORLD_ID), {
             "world_id": GAME_WORLD_ID, "online": True, "players": 2,
+            "host": "island39.local", "port": 7777,
         })
         self.assertIn("now()", self.database.queries[0][0])
 
@@ -70,6 +75,28 @@ class GameServerStatusTests(unittest.TestCase):
         with self.assertRaises(InvalidGameServerStatusScope):
             read_status(self.connect, "another-world")
         self.assertEqual(self.database.queries, [])
+
+    def test_gameplay_endpoint_is_validated_and_returned_for_online_and_offline(self):
+        endpoint = configured_endpoint("island39.local", 7788)
+        self.assertEqual(read_status(self.connect, GAME_WORLD_ID, endpoint)["host"], "island39.local")
+        self.assertEqual(read_status(self.connect, GAME_WORLD_ID, endpoint)["port"], 7788)
+        for host, port in (("bad..local", 7777), ("https://host", 7777), ("-bad.local", 7777),
+                           ("999.999.999.999", 7777),
+                           ("island39.local", 0), ("island39.local", 65536),
+                           ("island39.local", True)):
+            with self.subTest(host=host, port=port), self.assertRaises(InvalidGameServerStatusScope):
+                configured_endpoint(host, port)
+
+    def test_endpoint_environment_defaults_and_rejects_malformed_port(self):
+        self.assertEqual(configured_endpoint_from_environment({}), {
+            "host": "island39.local", "port": 7777,
+        })
+        self.assertEqual(configured_endpoint_from_environment({
+            "ISLAND39_GAME_HOST": "island39.local", "ISLAND39_GAME_PORT": "7788",
+        }), {"host": "island39.local", "port": 7788})
+        for port in ("", "0", "65536", "7777;bad", "٧٧٧٧"):
+            with self.subTest(port=port), self.assertRaises(InvalidGameServerStatusScope):
+                configured_endpoint_from_environment({"ISLAND39_GAME_PORT": port})
 
 
 if __name__ == "__main__":

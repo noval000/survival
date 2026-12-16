@@ -40,6 +40,7 @@ namespace IslandSurvival.Player
         internal bool IsAdmittedHost => net && net.IsServer && InitialSyncReady && CanProcessHostMessages;
         public static int RequestedMode { get; set; }
         public static string RequestedAddress { get; set; } = "192.168.0.121";
+        public static ushort RequestedGamePort { get; set; } = DefaultGamePort;
         public static bool RequireSecureGameTransport { get; set; }
         public static string RequestedAdmissionTicket { get; set; }
         private const string AdmissionTicketServerEnvironmentVariable = "ISLAND39_REQUIRE_GAME_TICKET";
@@ -2983,8 +2984,11 @@ namespace IslandSurvival.Player
             address=RequestedAddress;
             pickupEndpoint = address + "/" + gameObject.scene.name;
             if(NetworkManager.Singleton){Debug.LogError("LAN: NetworkManager уже существует");return;}
-            if (!TryResolveGamePort(System.Environment.GetEnvironmentVariable(GamePortEnvironmentVariable),
-                    System.Environment.GetCommandLineArgs(), out gamePort))
+            bool validPort = host
+                ? TryResolveGamePort(System.Environment.GetEnvironmentVariable(GamePortEnvironmentVariable),
+                    System.Environment.GetCommandLineArgs(), out gamePort)
+                : TryResolveGamePort(RequestedGamePort.ToString(System.Globalization.CultureInfo.InvariantCulture), null, out gamePort);
+            if (!validPort)
             {
                 hostLoadFailure = "неверно задан игровой UDP-порт; используйте значение от 1 до 65535";
                 Debug.LogError("Island 39: " + hostLoadFailure);

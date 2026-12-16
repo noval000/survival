@@ -1,9 +1,14 @@
 """Short-lived public status for the authoritative Island 39 game process."""
 
+import ipaddress
+import os
+
 from admission import GAME_WORLD_ID
 
 STATUS_TTL_SECONDS = 20
 MAX_PLAYERS = 64
+DEFAULT_GAME_HOST = "island39.local"
+DEFAULT_GAME_PORT = 7777
 
 
 class InvalidGameServerStatusScope(Exception):
@@ -24,7 +29,7 @@ def record_heartbeat(connect, world_id, player_count):
         )
 
 
-def read_status(connect, world_id):
+def read_status(connect, world_id, endpoint=None):
     if world_id != GAME_WORLD_ID:
         raise InvalidGameServerStatusScope()
 
@@ -35,6 +40,35 @@ def read_status(connect, world_id):
             (STATUS_TTL_SECONDS, GAME_WORLD_ID),
         ).fetchone()
 
+    endpoint = configured_endpoint() if endpoint is None else configured_endpoint(endpoint["host"], endpoint["port"])
     if row is None or not row[1]:
-        return {"world_id": GAME_WORLD_ID, "online": False, "players": None}
-    return {"world_id": GAME_WORLD_ID, "online": True, "players": row[0]}
+        return {"world_id": GAME_WORLD_ID, "online": False, "players": None, **endpoint}
+    return {"world_id": GAME_WORLD_ID, "online": True, "players": row[0], **endpoint}
+
+
+def configured_endpoint(host=DEFAULT_GAME_HOST, port=DEFAULT_GAME_PORT):
+    """Validate the public gameplay endpoint advertised to authenticated clients."""
+    if not isinstance(host, str) or not host or len(host) > 253:
+        raise InvalidGameServerStatusScope()
+    labels = host.rstrip(".").split(".")
+    if any(not label or len(label) > 63 or label[0] == "-" or label[-1] == "-" or
+           any(not (character.isascii() and (character.isalnum() or character == "-"))
+               for character in label) for label in labels):
+        raise InvalidGameServerStatusScope()
+    if all(character.isdigit() or character == "." for character in host):
+        try:
+            ipaddress.ip_address(host)
+        except ValueError:
+            raise InvalidGameServerStatusScope() from None
+    if not isinstance(port, int) or isinstance(port, bool) or not 1 <= port <= 65535:
+        raise InvalidGameServerStatusScope()
+    return {"host": host.rstrip("."), "port": port}
+
+
+def configured_endpoint_from_environment(environ=None):
+    values = os.environ if environ is None else environ
+    host = values.get("ISLAND39_GAME_HOST", DEFAULT_GAME_HOST)
+    raw_port = values.get("ISLAND39_GAME_PORT", str(DEFAULT_GAME_PORT))
+    if not isinstance(raw_port, str) or not raw_port.isascii() or not raw_port.isdecimal():
+        raise InvalidGameServerStatusScope()
+    return configured_endpoint(host, int(raw_port))

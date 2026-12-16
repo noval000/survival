@@ -86,10 +86,26 @@ namespace IslandSurvival.UI
         private InputField address,username,password;
         private Text authStatus;
         private bool authBusy;
+        private bool island39Online;
+        private string island39Host;
+        private ushort island39Port = 7777;
         [System.Serializable] private class Credentials {public string username,password;}
         [System.Serializable] private class SessionResponse {public string player_id,token;}
         [System.Serializable] private class GameTicketResponse {public string ticket,world_id; public int expires_in;}
-        [System.Serializable] private class GameServerStatusResponse {public string world_id; public bool online; public int players;}
+        [System.Serializable] private class GameServerStatusResponse {public string world_id,host; public bool online; public int players,port;}
+        private static bool TryReadGameServerEndpoint(GameServerStatusResponse response, out string host, out ushort port)
+        {
+            host=null;
+            port=0;
+            if(response==null || response.world_id!="Island 39" || response.port<=0 || response.port>ushort.MaxValue ||
+                !TryNormalizeGameHost(response.host,out host,out _))
+            {
+                host=null;
+                return false;
+            }
+            port=(ushort)response.port;
+            return true;
+        }
         private InputField Field(string hint,float y,bool secret=false,Transform parent=null)
         {
             var image=Panel(parent?parent:auth.transform,hint,new Vector2(.08f,y),new Vector2(.92f,y+.095f),new Color(.23f,.27f,.29f));
@@ -257,6 +273,8 @@ namespace IslandSurvival.UI
         private IEnumerator ValidateServerSession()
         {
             if(authBusy || !LocalSession.Active) yield break;
+            island39Online=false;
+            island39Host=null;
             if(!TryNormalizeSecureApiBase(LocalSession.Url,out string apiBase,out string urlError))
             {
                 LocalSession.Clear();
@@ -290,12 +308,20 @@ namespace IslandSurvival.UI
                                 GameServerStatusResponse gameStatus=null;
                                 try { gameStatus=JsonUtility.FromJson<GameServerStatusResponse>(statusRequest.downloadHandler.text); }
                                 catch (System.Exception exception) { Debug.LogWarning("Не удалось прочитать состояние игрового сервера: "+exception.GetType().Name); }
-                                if (gameStatus!=null && gameStatus.world_id=="Island 39")
+                                if (TryReadGameServerEndpoint(gameStatus, out string advertisedHost, out ushort advertisedPort))
+                                {
+                                    island39Host=advertisedHost;
+                                    island39Port=advertisedPort;
+                                    island39Online=gameStatus.online;
                                     serverStatus.text=gameStatus.online
                                         ? "Игровой сервер онлайн • игроков: "+Mathf.Clamp(gameStatus.players,0,64)
                                         : "Наш остров офлайн";
+                                }
                                 else
+                                {
+                                    island39Host=null;
                                     serverStatus.text="Не удалось прочитать состояние игрового сервера. Обновите список.";
+                                }
                             }
                             else
                                 serverStatus.text="Состояние игрового сервера недоступно. Обновите список или попробуйте подключиться.";
@@ -342,19 +368,22 @@ namespace IslandSurvival.UI
                 authStatus.text="Сначала войдите в учётную запись";
                 return;
             }
-            if (!TryNormalizeGameHost(PlayerPrefs.GetString("server.game.address", IslandSurvival.Player.NetworkTransportSecurity.ServerCommonName),
-                    out _, out string hostError))
+            if (!island39Online)
             {
-                serverStatus.text = hostError;
+                serverStatus.text = "Наш остров офлайн. Обновите список позже.";
                 return;
             }
-            StartCoroutine(AuthorizeAndConnect());
+            if (!TryNormalizeGameHost(island39Host, out string host, out string hostError) || island39Port == 0)
+            {
+                serverStatus.text=hostError;
+                return;
+            }
+            StartCoroutine(AuthorizeAndConnect(host, island39Port));
         }
-        private IEnumerator AuthorizeAndConnect()
+        private IEnumerator AuthorizeAndConnect(string gameHost, ushort gamePort)
         {
             if(authBusy)yield break;
-            string configuredHost = PlayerPrefs.GetString("server.game.address", IslandSurvival.Player.NetworkTransportSecurity.ServerCommonName);
-            if (!TryNormalizeGameHost(configuredHost, out string gameHost, out string hostError))
+            if (!TryNormalizeGameHost(gameHost, out gameHost, out string hostError))
             {
                 serverStatus.text = hostError;
                 yield break;
@@ -397,6 +426,31 @@ namespace IslandSurvival.UI
                 serverStatus.text="Сессия завершена. Войдите снова.";
                 yield break;
             }
+            serverStatus.text="Проверка доступности острова…";
+            using (var statusRequest=UnityWebRequest.Get(apiBase+"/v2/game-server/island-39/status"))
+            {
+                LocalSession.PreventRedirects(statusRequest);
+                statusRequest.timeout=8;
+                yield return statusRequest.SendWebRequest();
+                GameServerStatusResponse live=null;
+                if(statusRequest.result==UnityWebRequest.Result.Success)
+                {
+                    try{live=JsonUtility.FromJson<GameServerStatusResponse>(statusRequest.downloadHandler.text);}
+                    catch(System.Exception exception){Debug.LogWarning("Не удалось прочитать состояние игрового сервера: "+exception.GetType().Name);}
+                }
+                if(!TryReadGameServerEndpoint(live,out gameHost,out ushort livePort) || !live.online)
+                {
+                    authBusy=false;
+                    island39Online=false;
+                    serverStatus.text=live!=null && !live.online
+                        ? "Наш остров офлайн. Обновите список позже."
+                        : "Не удалось подтвердить адрес игрового сервера. Обновите список.";
+                    yield break;
+                }
+                gamePort=livePort;
+                island39Host=gameHost;
+                island39Port=gamePort;
+            }
             serverStatus.text="Получение одноразового допуска…";
             using (var ticketRequest = new UnityWebRequest(apiBase+"/v2/game-ticket", "POST"))
             {
@@ -434,6 +488,7 @@ namespace IslandSurvival.UI
             }
             authBusy=false;
             servers.SetActive(false);
+            IslandSurvival.Player.SandboxNetwork.RequestedGamePort=gamePort;
             LaunchIsland(2,gameHost,true);
         }
         private IEnumerator ValidateSession()
@@ -690,6 +745,18 @@ namespace IslandSurvival.UI
                 TryNormalizeGameHost("999.999.999.999", out _, out _) ||
                 TryNormalizeGameHost("bad..local", out _, out _))
                 throw new System.InvalidOperationException("Проверка адреса игрового сервера");
+
+            if(!TryReadGameServerEndpoint(new GameServerStatusResponse
+                {world_id="Island 39",host="island39.local",port=7777,online=true},out string advertisedHost,out ushort advertisedPort) ||
+                advertisedHost!="island39.local" || advertisedPort!=7777 ||
+                TryReadGameServerEndpoint(null,out _,out _) ||
+                TryReadGameServerEndpoint(new GameServerStatusResponse
+                    {world_id="Other",host="island39.local",port=7777},out _,out _) ||
+                TryReadGameServerEndpoint(new GameServerStatusResponse
+                    {world_id="Island 39",host="bad..local",port=7777},out _,out _) ||
+                TryReadGameServerEndpoint(new GameServerStatusResponse
+                    {world_id="Island 39",host="island39.local",port=0},out _,out _))
+                throw new System.InvalidOperationException("Проверка адреса и порта сервера Island 39 из каталога");
         }
 #endif
         internal static float CanvasMatch(int width, int height) => width > 0 && height > 0 && width < height ? 0f : 1f;

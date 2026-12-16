@@ -202,7 +202,31 @@ class GameAdmissionApiTests(unittest.TestCase):
 
         status, public = self.request("GET", "/v2/game-server/island-39/status")
         self.assertEqual(status, 200)
-        self.assertEqual(public, {"world_id": GAME_WORLD_ID, "online": True, "players": 2})
+        self.assertEqual(public, {"world_id": GAME_WORLD_ID, "online": True, "players": 2,
+                                  "host": "island39.local", "port": 7777})
+
+
+    def test_public_game_endpoint_rejects_invalid_server_configuration(self):
+        original_host = os.environ.get("ISLAND39_GAME_HOST")
+        original_port = os.environ.get("ISLAND39_GAME_PORT")
+        try:
+            os.environ["ISLAND39_GAME_HOST"] = "bad..local"
+            os.environ["ISLAND39_GAME_PORT"] = "7777"
+            status, _ = self.request("GET", "/v2/game-server/island-39/status")
+            self.assertEqual(status, 503)
+            os.environ["ISLAND39_GAME_HOST"] = "island39.local"
+            os.environ["ISLAND39_GAME_PORT"] = "7777;invalid"
+            status, _ = self.request("GET", "/v2/game-server/island-39/status")
+            self.assertEqual(status, 503)
+        finally:
+            if original_host is None:
+                os.environ.pop("ISLAND39_GAME_HOST", None)
+            else:
+                os.environ["ISLAND39_GAME_HOST"] = original_host
+            if original_port is None:
+                os.environ.pop("ISLAND39_GAME_PORT", None)
+            else:
+                os.environ["ISLAND39_GAME_PORT"] = original_port
 
 
 if __name__ == "__main__":

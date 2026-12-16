@@ -18,7 +18,9 @@ from https_proxy import TrustedHttpsProxyMiddleware
 from world_snapshots import (InvalidWorldSnapshotScope, WorldSnapshotConflict,
                              WorldSnapshotNotFound, load_server_world as read_server_world,
                              save_server_world as write_server_world)
-from game_server_status import (InvalidGameServerStatusScope, read_status as read_game_server_status,
+from game_server_status import (InvalidGameServerStatusScope,
+                                configured_endpoint_from_environment,
+                                read_status as read_game_server_status,
                                 record_heartbeat as record_game_server_heartbeat)
 
 def connect():
@@ -245,9 +247,10 @@ def game_server_status(response: Response):
     """Report only a fresh heartbeat from the Island 39 gameplay process."""
     response.headers["Cache-Control"] = "no-store"
     try:
-        return read_game_server_status(connect, "Island 39")
+        endpoint = configured_endpoint_from_environment()
+        return read_game_server_status(connect, "Island 39", endpoint)
     except InvalidGameServerStatusScope:
-        raise HTTPException(404, "Game server not found")
+        raise HTTPException(503, "Game server endpoint is not configured")
 
 @app.put("/internal/v2/game-server/island-39/heartbeat")
 def game_server_heartbeat(request: Request, body: GameServerHeartbeat,
