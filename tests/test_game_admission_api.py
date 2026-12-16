@@ -47,6 +47,7 @@ class _AdmissionDatabase:
     def __init__(self):
         self.sessions = {}
         self.tickets = {}
+        self.game_status = None
 
     def __enter__(self):
         return self
@@ -76,6 +77,14 @@ class _AdmissionDatabase:
                 return _Result()
             del self.tickets[digest]
             return _Result((ticket["account"], ticket["world"]))
+        if normalized.startswith("INSERT INTO game_server_status"):
+            world_id, player_count = parameters
+            self.game_status = {"world_id": world_id, "player_count": player_count}
+            return _Result()
+        if normalized.startswith("SELECT player_count, last_seen >"):
+            if self.game_status is None:
+                return _Result()
+            return _Result((self.game_status["player_count"], True))
         raise AssertionError("Unexpected admission SQL: " + normalized)
 
 
@@ -169,6 +178,31 @@ class GameAdmissionApiTests(unittest.TestCase):
         status, _ = self.request("POST", "/internal/v2/game-ticket/consume", body,
                                  headers=[(b"x-game-server-key", self.server_key.encode())])
         self.assertEqual(status, 401)
+
+    def test_gameplay_heartbeat_requires_server_key_and_https(self):
+        status, _ = self.request("PUT", "/internal/v2/game-server/island-39/heartbeat",
+                                 {"player_count": 2}, scheme="http", headers=[
+                                     (b"x-game-server-key", self.server_key.encode())])
+        self.assertEqual(status, 426)
+
+        status, _ = self.request("PUT", "/internal/v2/game-server/island-39/heartbeat",
+                                 {"player_count": 2}, headers=[(b"x-game-server-key", b"wrong")])
+        self.assertEqual(status, 401)
+
+        status, _ = self.request("PUT", "/internal/v2/game-server/island-39/heartbeat",
+                                 {"player_count": 65}, headers=[
+                                     (b"x-game-server-key", self.server_key.encode())])
+        self.assertEqual(status, 422)
+
+        status, accepted = self.request("PUT", "/internal/v2/game-server/island-39/heartbeat",
+                                        {"player_count": 2}, headers=[
+                                            (b"x-game-server-key", self.server_key.encode())])
+        self.assertEqual(status, 200)
+        self.assertEqual(accepted, {"accepted": True, "world_id": GAME_WORLD_ID})
+
+        status, public = self.request("GET", "/v2/game-server/island-39/status")
+        self.assertEqual(status, 200)
+        self.assertEqual(public, {"world_id": GAME_WORLD_ID, "online": True, "players": 2})
 
 
 if __name__ == "__main__":

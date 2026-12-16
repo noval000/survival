@@ -18,6 +18,8 @@ from https_proxy import TrustedHttpsProxyMiddleware
 from world_snapshots import (InvalidWorldSnapshotScope, WorldSnapshotConflict,
                              WorldSnapshotNotFound, load_server_world as read_server_world,
                              save_server_world as write_server_world)
+from game_server_status import (InvalidGameServerStatusScope, read_status as read_game_server_status,
+                                record_heartbeat as record_game_server_heartbeat)
 
 def connect():
     return psycopg.connect(os.environ["DATABASE_URL"])
@@ -63,6 +65,13 @@ async def lifespan(app):
         """)
         db.execute("CREATE INDEX IF NOT EXISTS game_admission_tickets_expiry_idx ON game_admission_tickets(expires_at)")
         db.execute("DELETE FROM game_admission_tickets WHERE expires_at <= now()")
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS game_server_status (
+                world_id text PRIMARY KEY CHECK (world_id = 'Island 39'),
+                player_count integer NOT NULL CHECK (player_count BETWEEN 0 AND 64),
+                last_seen timestamptz NOT NULL
+            )
+        """)
     yield
 
 app = FastAPI(lifespan=lifespan)
@@ -129,6 +138,9 @@ class PasswordChange(BaseModel):
 
 class TicketConsume(BaseModel):
     ticket: str = Field(min_length=40, max_length=128)
+
+class GameServerHeartbeat(BaseModel):
+    player_count: int = Field(ge=0, le=64)
 
 
 def authorize_game_server(x_game_server_key: Annotated[str, Header()] = ""):
@@ -227,6 +239,27 @@ def save_server_world(world_id: str, kind: SharedWorldKind, body: Snapshot,
         raise HTTPException(404, "World not found")
     except WorldSnapshotConflict:
         raise HTTPException(409, "Revision conflict")
+
+@app.get("/v2/game-server/island-39/status")
+def game_server_status(response: Response):
+    """Report only a fresh heartbeat from the Island 39 gameplay process."""
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        return read_game_server_status(connect, "Island 39")
+    except InvalidGameServerStatusScope:
+        raise HTTPException(404, "Game server not found")
+
+@app.put("/internal/v2/game-server/island-39/heartbeat")
+def game_server_heartbeat(request: Request, body: GameServerHeartbeat,
+                          _server=Depends(authorize_game_server)):
+    """Refresh public status using the private game-server credential."""
+    if request.url.scheme != "https":
+        raise HTTPException(426, "HTTPS required")
+    try:
+        record_game_server_heartbeat(connect, "Island 39", body.player_count)
+    except InvalidGameServerStatusScope:
+        raise HTTPException(422, "Invalid game server status")
+    return {"accepted": True, "world_id": "Island 39"}
 
 @app.get("/v2/session")
 def inspect_session(owner: str = Depends(authenticated)):

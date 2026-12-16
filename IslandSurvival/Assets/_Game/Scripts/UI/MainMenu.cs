@@ -89,6 +89,7 @@ namespace IslandSurvival.UI
         [System.Serializable] private class Credentials {public string username,password;}
         [System.Serializable] private class SessionResponse {public string player_id,token;}
         [System.Serializable] private class GameTicketResponse {public string ticket,world_id; public int expires_in;}
+        [System.Serializable] private class GameServerStatusResponse {public string world_id; public bool online; public int players;}
         private InputField Field(string hint,float y,bool secret=false,Transform parent=null)
         {
             var image=Panel(parent?parent:auth.transform,hint,new Vector2(.08f,y),new Vector2(.92f,y+.095f),new Color(.23f,.27f,.29f));
@@ -234,10 +235,10 @@ namespace IslandSurvival.UI
             Label(Panel(servers.transform,"Island name",new Vector2(.06f,.66f),new Vector2(.94f,.82f),Color.clear).transform,"НАШ ОСТРОВ — ISLAND 39",38);
             Label(Panel(servers.transform,"Island details",new Vector2(.08f,.54f),new Vector2(.92f,.65f),Color.clear).transform,"Mac • игровой порт UDP 7777",26);
             var status=Panel(servers.transform,"Status",new Vector2(.06f,.42f),new Vector2(.94f,.53f),Color.clear);
-            Label(status.transform,"Состояние игры не проверено",26);serverStatus=status.GetComponentInChildren<Text>();
-            Label(Panel(servers.transform,"Hint",new Vector2(.06f,.31f),new Vector2(.94f,.41f),Color.clear).transform,"Подключение проверит доступность игрового сервера",22);
+            Label(status.transform,"Проверяем состояние игрового сервера…",26);serverStatus=status.GetComponentInChildren<Text>();
+            Label(Panel(servers.transform,"Hint",new Vector2(.06f,.31f),new Vector2(.94f,.41f),Color.clear).transform,"Состояние подтверждается игровым сервером",22);
             ButtonAt(servers.transform,"ПОДКЛЮЧИТЬСЯ",.20f,gold,ConnectToIsland);
-            ButtonAt(servers.transform,"ПРОВЕРИТЬ СЕССИЮ",.10f,ink,RefreshServerList);
+            ButtonAt(servers.transform,"ОБНОВИТЬ СПИСОК",.10f,ink,RefreshServerList);
             ButtonAt(servers.transform,"НАЗАД",0f,ink,()=>{if(!authBusy){servers.SetActive(false);home.SetActive(true);}});
             servers.SetActive(false);
         }
@@ -278,7 +279,27 @@ namespace IslandSurvival.UI
                     catch(System.Exception exception){Debug.LogWarning("Не удалось прочитать ответ проверки сессии: "+exception.GetType().Name);}
                     if(session!=null && session.player_id==LocalSession.PlayerId)
                     {
-                        serverStatus.text="Учётная запись подтверждена. Игровой сервер проверяется при подключении.";
+                        serverStatus.text="Проверка игрового сервера…";
+                        using (var statusRequest = UnityWebRequest.Get(apiBase+"/v2/game-server/island-39/status"))
+                        {
+                            LocalSession.PreventRedirects(statusRequest);
+                            statusRequest.timeout=8;
+                            yield return statusRequest.SendWebRequest();
+                            if (statusRequest.result==UnityWebRequest.Result.Success)
+                            {
+                                GameServerStatusResponse gameStatus=null;
+                                try { gameStatus=JsonUtility.FromJson<GameServerStatusResponse>(statusRequest.downloadHandler.text); }
+                                catch (System.Exception exception) { Debug.LogWarning("Не удалось прочитать состояние игрового сервера: "+exception.GetType().Name); }
+                                if (gameStatus!=null && gameStatus.world_id=="Island 39")
+                                    serverStatus.text=gameStatus.online
+                                        ? "Игровой сервер онлайн • игроков: "+Mathf.Clamp(gameStatus.players,0,64)
+                                        : "Наш остров офлайн";
+                                else
+                                    serverStatus.text="Не удалось прочитать состояние игрового сервера. Обновите список.";
+                            }
+                            else
+                                serverStatus.text="Состояние игрового сервера недоступно. Обновите список или попробуйте подключиться.";
+                        }
                         servers.SetActive(true);
                     }
                     else

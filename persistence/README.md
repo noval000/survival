@@ -16,6 +16,12 @@ This client/approval path is wired to the existing host lifecycle only. The sepa
 
 The API change does not make `/health` a gameplay health check and does not report UDP server status. It also does not start, build, or configure the Unity dedicated server.
 
+## Gameplay server status
+
+The authenticated server list reads `GET /v2/game-server/island-39/status`. This endpoint reports `online: true` and a player count only while a private game-process heartbeat is fresh. The Dedicated Server must call `PUT /internal/v2/game-server/island-39/heartbeat` over HTTPS every 5 seconds with `X-Game-Server-Key` and `{"player_count": N}`. The count is bounded to 0–64 and the public status expires after 20 seconds without a heartbeat. The endpoint uses the same server secret as admission and shared-world snapshots. `/health` remains a Persistence API/database check.
+
+The Unity Dedicated Server does not yet send this heartbeat because its `StartServer()` lifecycle is not implemented. Until that is wired and run, the client correctly displays the island as offline. A successful status request means only that the gameplay process recently reported itself; actual UDP connection and secure admission still need their own checks.
+
 ## Dedicated server shared-world snapshots
 
 The private game server can read and write the four shared `Island 39` snapshots through `GET`/`PUT /internal/v2/world/Island%2039/{kind}`, where `{kind}` is `buildings`, `stations`, `resources`, or `drops`. These records use a server-only owner key and are isolated from the per-account `/v2/saves/{world}/{kind}` records. Requests require HTTPS and `X-Game-Server-Key` matching `GAME_SERVER_SHARED_SECRET`; never place this secret in a mobile build or logs.
