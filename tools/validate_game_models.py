@@ -5,6 +5,7 @@ Run from any directory with: python3 tools/validate_game_models.py
 from __future__ import annotations
 
 import json
+import math
 import struct
 import sys
 from pathlib import Path
@@ -182,8 +183,37 @@ def triangle_count(path: Path, document: dict, binary: bytes) -> int:
             attributes = primitive.get("attributes", {})
             if not isinstance(attributes, dict):
                 fail(path, f"mesh {mesh_index} primitive {primitive_index} has invalid attributes")
+            required_attributes = {
+                "POSITION": (5126, "VEC3"),
+                "NORMAL": (5126, "VEC3"),
+                "TEXCOORD_0": (5126, "VEC2"),
+            }
+            position_index = attributes.get("POSITION")
+            if position_index is None:
+                fail(path, f"mesh {mesh_index} primitive {primitive_index} has no POSITION attribute")
+            _, _, _, vertex_count, _ = accessor_layout(
+                position_index, f"mesh {mesh_index} attribute POSITION"
+            )
+            for semantic, (component_type, accessor_type) in required_attributes.items():
+                attribute_index = attributes.get(semantic)
+                if attribute_index is None:
+                    fail(path, f"mesh {mesh_index} primitive {primitive_index} is missing {semantic}")
+                accessor, _, start, count, stride = accessor_layout(
+                    attribute_index, f"mesh {mesh_index} attribute {semantic}"
+                )
+                if accessor.get("componentType") != component_type or accessor.get("type") != accessor_type:
+                    fail(path, f"mesh {mesh_index} {semantic} must use FLOAT {accessor_type}")
+                if count != vertex_count:
+                    fail(path, f"mesh {mesh_index} {semantic} count does not match POSITION")
+                component_count = TYPE_COMPONENTS[accessor_type]
+                component_format = "<" + "f" * component_count
+                for element in range(count):
+                    values = struct.unpack_from(component_format, binary, start + element * stride)
+                    if not all(math.isfinite(value) for value in values):
+                        fail(path, f"mesh {mesh_index} {semantic} contains a non-finite value")
             for semantic, attribute_index in attributes.items():
-                accessor_layout(attribute_index, f"mesh {mesh_index} attribute {semantic}")
+                if semantic not in required_attributes:
+                    accessor_layout(attribute_index, f"mesh {mesh_index} attribute {semantic}")
             accessor_index = primitive.get("indices")
             if accessor_index is None:
                 accessor_index = attributes.get("POSITION")
@@ -200,10 +230,6 @@ def triangle_count(path: Path, document: dict, binary: bytes) -> int:
                     fail(path, f"index accessor {accessor_index} cannot use interleaved byteStride")
                 fmt = {5121: "B", 5123: "H", 5125: "I"}[component_type]
                 indices = struct.unpack_from("<" + fmt * count, binary, start) if count else ()
-                position_index = attributes.get("POSITION")
-                if position_index is None:
-                    fail(path, f"mesh {mesh_index} primitive {primitive_index} has invalid POSITION accessor")
-                _, _, _, vertex_count, _ = accessor_layout(position_index, f"mesh {mesh_index} POSITION")
                 if any(index >= vertex_count for index in indices):
                     fail(path, f"mesh {mesh_index} primitive {primitive_index} has out-of-range vertex index")
             if not isinstance(count, int) or count < 3 or count % 3:

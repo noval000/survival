@@ -17,7 +17,7 @@ from tools.validate_game_models import (
 )
 
 
-def make_glb(document: dict, binary: bytes = b"\x00\x00\x01\x00\x02\x00\x00\x00" + b"\x00" * 36) -> bytes:
+def make_glb(document: dict, binary: bytes = b"\x00\x00\x01\x00\x02\x00\x00\x00" + b"\x00" * 96) -> bytes:
     """Build a minimal GLB, padding chunks to the alignment required by v2."""
     json_bytes = json.dumps(document, separators=(",", ":")).encode("utf-8")
     json_bytes += b" " * (-len(json_bytes) % 4)
@@ -30,21 +30,25 @@ def make_glb(document: dict, binary: bytes = b"\x00\x00\x01\x00\x02\x00\x00\x00"
 
 def triangle_document(**primitive_changes: object) -> dict:
     primitive = {
-        "attributes": {"POSITION": 1},
+        "attributes": {"POSITION": 1, "NORMAL": 2, "TEXCOORD_0": 3},
         "indices": 0,
         "mode": 4,
     }
     primitive.update(primitive_changes)
     return {
         "asset": {"version": "2.0"},
-        "buffers": [{"byteLength": 44}],
+        "buffers": [{"byteLength": 104}],
         "bufferViews": [
             {"buffer": 0, "byteLength": 6},
             {"buffer": 0, "byteOffset": 8, "byteLength": 36},
+            {"buffer": 0, "byteOffset": 44, "byteLength": 36},
+            {"buffer": 0, "byteOffset": 80, "byteLength": 24},
         ],
         "accessors": [
             {"bufferView": 0, "count": 3, "componentType": 5123, "type": "SCALAR"},
             {"bufferView": 1, "count": 3, "componentType": 5126, "type": "VEC3"},
+            {"bufferView": 2, "count": 3, "componentType": 5126, "type": "VEC3"},
+            {"bufferView": 3, "count": 3, "componentType": 5126, "type": "VEC2"},
         ],
         "meshes": [{"primitives": [primitive]}],
     }
@@ -84,7 +88,7 @@ class GameModelValidationTests(unittest.TestCase):
             read_glb(self.path)
 
     def test_rejects_out_of_range_vertex_index(self) -> None:
-        self.write(make_glb(triangle_document(), b"\x00\x00\x01\x00\x03\x00\x00\x00" + b"\x00" * 36))
+        self.write(make_glb(triangle_document(), b"\x00\x00\x01\x00\x03\x00\x00\x00" + b"\x00" * 96))
         document, binary = read_glb(self.path)
 
         with self.assertRaisesRegex(ValueError, "out-of-range vertex index"):
@@ -99,7 +103,7 @@ class GameModelValidationTests(unittest.TestCase):
 
     def test_rejects_buffer_view_outside_declared_buffer(self) -> None:
         document = triangle_document()
-        document["bufferViews"][0]["byteOffset"] = 40
+        document["bufferViews"][0]["byteOffset"] = 100
         self.write(make_glb(document))
 
         with self.assertRaisesRegex(ValueError, "bufferView 0 exceeds its buffer"):
@@ -130,6 +134,33 @@ class GameModelValidationTests(unittest.TestCase):
         parsed, binary = read_glb(self.path)
 
         with self.assertRaisesRegex(ValueError, "attribute NORMAL references a missing accessor"):
+            triangle_count(self.path, parsed, binary)
+
+    def test_rejects_missing_mobile_mesh_attribute(self) -> None:
+        document = triangle_document()
+        del document["meshes"][0]["primitives"][0]["attributes"]["NORMAL"]
+        self.write(make_glb(document))
+        parsed, binary = read_glb(self.path)
+
+        with self.assertRaisesRegex(ValueError, "is missing NORMAL"):
+            triangle_count(self.path, parsed, binary)
+
+    def test_rejects_attribute_count_mismatch(self) -> None:
+        document = triangle_document()
+        document["accessors"][2]["count"] = 2
+        self.write(make_glb(document))
+        parsed, binary = read_glb(self.path)
+
+        with self.assertRaisesRegex(ValueError, "NORMAL count does not match POSITION"):
+            triangle_count(self.path, parsed, binary)
+
+    def test_rejects_non_finite_vertex_attribute(self) -> None:
+        binary = bytearray(b"\x00\x00\x01\x00\x02\x00\x00\x00" + b"\x00" * 96)
+        struct.pack_into("<f", binary, 8, float("nan"))
+        self.write(make_glb(triangle_document(), bytes(binary)))
+        parsed, binary = read_glb(self.path)
+
+        with self.assertRaisesRegex(ValueError, "POSITION contains a non-finite value"):
             triangle_count(self.path, parsed, binary)
 
     def test_validates_unique_meta_guids_case_insensitively(self) -> None:
