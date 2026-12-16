@@ -20,11 +20,30 @@ services:
       GAME_SERVER_SHARED_SECRET: ${GAME_SERVER_SHARED_SECRET:-}
       ISLAND39_GAME_HOST: ${ISLAND39_GAME_HOST:-island39.local}
       ISLAND39_GAME_PORT: ${ISLAND39_GAME_PORT:-7777}
-      TRUSTED_HTTPS_PROXY_IPS: ${TRUSTED_HTTPS_PROXY_IPS:-}
-    ports:
-      - "${SURVIVAL_BIND_IP:-127.0.0.1}:8010:8010"
+      TRUSTED_HTTPS_PROXY_IPS: 172.30.39.3/32
+    networks:
+      api_internal:
+        ipv4_address: 172.30.39.2
     depends_on:
       db:
         condition: service_healthy
+  https:
+    image: nginx:stable-alpine
+    ports:
+      - "${SURVIVAL_BIND_IP:-0.0.0.0}:8010:8443"
+    volumes:
+      - ./nginx-island39.conf:/etc/nginx/conf.d/default.conf:ro
+      - "${ISLAND39_SERVER_CERTIFICATE_FILE:?Set path to island39-server.crt.pem}:/etc/nginx/tls/server.crt:ro"
+      - "${ISLAND39_SERVER_PRIVATE_KEY_FILE:?Set path to island39-server.key.pem}:/etc/nginx/tls/server.key:ro"
+    networks:
+      api_internal:
+        ipv4_address: 172.30.39.3
+    depends_on:
+      - api
+networks:
+  api_internal:
+    ipam:
+      config:
+        - subnet: 172.30.39.0/24
 volumes:
   survival_data:

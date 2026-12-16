@@ -4,6 +4,16 @@ These per-user launchd files are deployment scaffolding for the future Unity Ded
 
 ## Prepare on the Mac
 
+Before any migration work, stop the game and run the read-only legacy save audit. It reports file names, byte sizes, SHA-256 hashes, JSON validity/schema keys and collection counts for the three world snapshots, `.bak` files, and candidate player profiles. It never writes to the save directory and does not print inventory values. Symlinks are reported without following them. A hash is an identity check, not proof that a file is the correct or complete Island 39 state.
+
+```sh
+python3 ./audit-legacy-saves.py
+# Or specify the exact save directory explicitly:
+python3 ./audit-legacy-saves.py "$HOME/Library/Application Support/DefaultCompany/IslandSurvival"
+```
+
+Save the output locally for review and share only the metadata needed to identify the legacy world and station profile. Do not copy, rename, edit, or migrate original files or backups during this audit. If any file says `stable_during_read: false`, stop the game and repeat it.
+
 1. Build the actual Dedicated Server player from the original Unity project after `Island Survival > Validate Mac Dedicated Server Scene` succeeds. Do not substitute `SampleScene` or copy/overwrite the legacy save directory.
 2. Copy this directory to a stable user-owned location, for example `~/IslandSurvival/tools/mac-island39-server/`.
 3. Create `~/Library/Application Support/IslandSurvival/server.env` with the following values, using absolute paths:

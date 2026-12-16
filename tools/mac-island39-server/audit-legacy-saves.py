@@ -1,0 +1,124 @@
+#!/usr/bin/env python3
+"""Read-only metadata audit for the legacy Island 39 save directory."""
+
+import argparse
+import hashlib
+import json
+import os
+import stat
+import sys
+from pathlib import Path
+
+
+WORLD_FILES = (
+    "buildings-Island 39.json",
+    "resources-Island 39.json",
+    "drops-Island 39.json",
+)
+
+
+def _file_metadata(path: Path) -> dict:
+    try:
+        before = path.lstat()
+    except FileNotFoundError:
+        return {"name": path.name, "present": False}
+
+    if not stat.S_ISREG(before.st_mode):
+        return {"name": path.name, "present": True, "type": "symlink" if stat.S_ISLNK(before.st_mode) else "non-regular"}
+
+    try:
+        descriptor = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+        with os.fdopen(descriptor, "rb") as source:
+            contents = source.read()
+            opened = os.fstat(source.fileno())
+        after = path.lstat()
+    except OSError as error:
+        return {"name": path.name, "present": True, "error": type(error).__name__}
+
+    signature = lambda info: (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns)
+    stable = signature(before) == signature(opened) == signature(after)
+    result = {
+        "name": path.name,
+        "present": True,
+        "bytes": before.st_size,
+        "sha256": hashlib.sha256(contents).hexdigest(),
+        "stable_during_read": stable,
+    }
+    if not stable:
+        result["error"] = "file changed while being read; stop the game and repeat audit"
+        return result
+
+    try:
+        document = json.loads(contents.decode("utf-8"))
+        result["json"] = "valid"
+        result["root_type"] = type(document).__name__
+        if isinstance(document, dict):
+            result["top_level_keys"] = sorted(str(key) for key in document.keys())
+            for key in ("version", "revision", "profileRevision", "world_id", "worldId"):
+                value = document.get(key)
+                if isinstance(value, (str, int, float, bool)) or value is None:
+                    if key.lower() in ("world_id", "worldid"):
+                        continue
+                    result[key] = value
+            result["top_level_counts"] = {
+                str(key): len(value)
+                for key, value in document.items()
+                if isinstance(value, (list, dict))
+            }
+        elif isinstance(document, list):
+            result["item_count"] = len(document)
+        else:
+            result["json"] = "valid, unexpected root"
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        result["json"] = "invalid"
+    except OSError as error:
+        result["json"] = "unreadable"
+        result["json_error"] = type(error).__name__
+    return result
+
+
+def audit(directory: Path) -> dict:
+    if not directory.is_dir():
+        raise ValueError("save directory does not exist or is not a directory")
+
+    worlds = []
+    for name in WORLD_FILES:
+        worlds.append({"snapshot": _file_metadata(directory / name), "backup": _file_metadata(directory / (name + ".bak"))})
+
+    profiles = []
+    for path in sorted(directory.glob("player*.json")) + sorted(directory.glob("sandbox-player*.json")):
+        if path.name in WORLD_FILES or path.name.endswith(".bak"):
+            continue
+        profile = _file_metadata(path)
+        if profile.get("present"):
+            profiles.append({"snapshot": profile, "backup": _file_metadata(Path(str(path) + ".bak"))})
+
+    return {
+        "audit": "Island 39 legacy save metadata; read-only",
+        "directory": str(directory),
+        "world_snapshots": worlds,
+        "profile_candidates": profiles,
+        "note": "Profile files may contain private inventory data; only metadata, schema keys and collection counts are emitted.",
+    }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "directory",
+        nargs="?",
+        default=str(Path.home() / "Library/Application Support/DefaultCompany/IslandSurvival"),
+        help="legacy save directory (default: Unity macOS Application Support path)",
+    )
+    args = parser.parse_args()
+    try:
+        result = audit(Path(args.directory).expanduser())
+    except ValueError as error:
+        print(f"audit failed: {error}", file=sys.stderr)
+        return 2
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
