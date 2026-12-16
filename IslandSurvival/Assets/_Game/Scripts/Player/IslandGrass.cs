@@ -29,6 +29,7 @@ namespace IslandSurvival.Player
         private int pendingCount,pendingCursor;
         private Mesh mesh;
         private Material material;
+        private Matrix4x4[] oversizedDrawBatch;
         private Terrain terrain;
         private Vector2Int last=new Vector2Int(int.MinValue,int.MinValue);
         private void Start()
@@ -88,16 +89,25 @@ namespace IslandSurvival.Player
                 }
             }
             foreach(var patch in patches.Values)
+            {
+                if(patch.count<=0)continue;
+                // Current quality levels keep each tile below Unity's 1023
+                // instance limit, so draw from the resident buffer directly.
+                if(patch.count<=MaxInstancesPerBatch)
+                {
+                    Graphics.DrawMeshInstanced(mesh,0,material,patch.matrices,patch.count,null,ShadowCastingMode.Off,false);
+                    continue;
+                }
+                // Keep a bounded fallback for future larger tiles. Its scratch
+                // array is allocated once and reused for all oversized draws.
+                if(oversizedDrawBatch==null)oversizedDrawBatch=new Matrix4x4[MaxInstancesPerBatch];
                 for(int start=0;start<patch.count;start+=MaxInstancesPerBatch)
                 {
                     int count=Mathf.Min(MaxInstancesPerBatch,patch.count-start);
-                    // Pass the resident patch buffer directly. Grass patches are
-                    // bounded below the instancing API's 1023 matrix limit, so
-                    // copying into a second per-frame buffer is unnecessary.
-                    var batch = new Matrix4x4[count];
-                    System.Array.Copy(patch.matrices, start, batch, 0, count);
-                    Graphics.DrawMeshInstanced(mesh, 0, material, batch, count, null, ShadowCastingMode.Off, false);
+                    System.Array.Copy(patch.matrices,start,oversizedDrawBatch,0,count);
+                    Graphics.DrawMeshInstanced(mesh,0,material,oversizedDrawBatch,count,null,ShadowCastingMode.Off,false);
                 }
+            }
         }
         private void AddPending(Vector2Int key,Vector2Int center)
         {
@@ -180,12 +190,15 @@ namespace IslandSurvival.Player
         internal static int SamplesForQualityCheck(int quality)=>SamplesForQuality(quality);
         internal static int BatchCountForCheck(int instances)=>instances<=0?0:(instances+MaxInstancesPerBatch-1)/MaxInstancesPerBatch;
         internal static int DrawCallsPerPatchForCheck(int instances)=>BatchCountForCheck(instances);
+        internal static bool CanDrawPatchDirectlyForCheck(int instances)=>instances>0&&instances<=MaxInstancesPerBatch;
         public static void CheckGrassStreaming()
         {
             if(RadiusForQuality(-1)!=3||RadiusForQuality(0)!=1||RadiusForQuality(1)!=3||RadiusForQuality(2)!=4||RadiusForQuality(3)!=3||
                 SamplesForQuality(0)!=100||SamplesForQuality(1)!=260||SamplesForQuality(2)!=340||
                 BatchCountForCheck(0)!=0||BatchCountForCheck(1)!=1||BatchCountForCheck(1023)!=1||BatchCountForCheck(1024)!=2||BatchCountForCheck(2047)!=3||
                 DrawCallsPerPatchForCheck(0)!=0||DrawCallsPerPatchForCheck(1)!=1||DrawCallsPerPatchForCheck(340)!=1||DrawCallsPerPatchForCheck(1023)!=1||DrawCallsPerPatchForCheck(1024)!=2||
+                !CanDrawPatchDirectlyForCheck(SamplesForQuality(0))||!CanDrawPatchDirectlyForCheck(SamplesForQuality(1))||
+                !CanDrawPatchDirectlyForCheck(SamplesForQuality(2))||!CanDrawPatchDirectlyForCheck(1023)||CanDrawPatchDirectlyForCheck(1024)||
                 TilesGeneratedPerFrameForCheck(0)!=0||TilesGeneratedPerFrameForCheck(1)!=1||TilesGeneratedPerFrameForCheck(25)!=2||
                 CompareByDistance(new Vector2Int(0,0),new Vector2Int(1,0),Vector2Int.zero)>=0||
                 CompareByDistance(new Vector2Int(1,0),new Vector2Int(0,1),Vector2Int.zero)>=0||
