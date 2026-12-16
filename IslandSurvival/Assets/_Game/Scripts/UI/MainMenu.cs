@@ -51,7 +51,7 @@ namespace IslandSurvival.UI
             ButtonAt(home.transform,"ПЕСОЧНИЦА / LAN",.38f,ink,()=>{home.SetActive(false);lan.SetActive(true);});
             BuildLan();
             ButtonAt(home.transform,"НАСТРОЙКИ",.26f,ink,()=>ShowSettings(true));
-            ButtonAt(home.transform,"ПРОФИЛЬ",.14f,ink,()=>{home.SetActive(false);auth.SetActive(true);});
+            ButtonAt(home.transform,"ПРОФИЛЬ",.14f,ink,OpenAuth);
             BuildAuth();
             var note=Panel(home.transform,"Note",new Vector2(.04f,.035f),new Vector2(.35f,.10f),ink);
             Label(note.transform,"Локальная игра • Альфа",28);
@@ -197,8 +197,73 @@ namespace IslandSurvival.UI
             var status=Panel(auth.transform,"Status",new Vector2(.05f,.16f),new Vector2(.95f,.29f),Color.clear);
             Label(status.transform,"",28);authStatus=status.GetComponentInChildren<Text>();
             AuthButton("Назад",.08f,.035f,.40f,()=>{if(!authBusy){auth.SetActive(false);home.SetActive(true);}});
-            AuthButton("Выйти",.52f,.035f,.40f,()=>{if(!authBusy){LocalSession.Clear();authStatus.text="Сессия завершена";}});
+            AuthButton("Завершить сессию",.52f,.035f,.40f,()=>StartCoroutine(Logout()));
             auth.SetActive(false);
+        }
+        private void OpenAuth()
+        {
+            home.SetActive(false);
+            auth.SetActive(true);
+            if (LocalSession.Active) StartCoroutine(ValidateSession());
+            else authStatus.text="Войдите или зарегистрируйтесь для сетевой игры";
+        }
+        private IEnumerator ValidateSession()
+        {
+            if (authBusy || !LocalSession.Active) yield break;
+            authBusy=true;
+            authStatus.text="Проверка сессии…";
+            using (var req=UnityWebRequest.Get(LocalSession.Url.TrimEnd('/')+"/v2/session"))
+            {
+                req.timeout=10;
+                req.SetRequestHeader("Authorization","Bearer "+LocalSession.Token);
+                yield return req.SendWebRequest();
+                if (req.result==UnityWebRequest.Result.Success)
+                {
+                    SessionResponse session=null;
+                    try { session=JsonUtility.FromJson<SessionResponse>(req.downloadHandler.text); }
+                    catch (System.Exception exception) { Debug.LogWarning("Не удалось прочитать ответ проверки сессии: "+exception.GetType().Name); }
+                    if (session!=null && session.player_id==LocalSession.PlayerId)
+                        authStatus.text="Сессия активна";
+                    else
+                    {
+                        LocalSession.Clear();
+                        authStatus.text="Сервер вернул некорректное состояние сессии. Войдите снова.";
+                    }
+                }
+                else if (req.responseCode==401)
+                {
+                    LocalSession.Clear();
+                    authStatus.text="Сессия истекла. Войдите снова.";
+                }
+                else authStatus.text="Не удалось проверить сессию. Проверьте сеть и повторите.";
+            }
+            authBusy=false;
+        }
+        private IEnumerator Logout()
+        {
+            if (authBusy) yield break;
+            if (!LocalSession.Active)
+            {
+                authStatus.text="Активной сессии нет";
+                yield break;
+            }
+            authBusy=true;
+            authStatus.text="Завершение сессии…";
+            using (var req=new UnityWebRequest(LocalSession.Url.TrimEnd('/')+"/v2/session","DELETE"))
+            {
+                req.downloadHandler=new DownloadHandlerBuffer();
+                req.timeout=10;
+                req.SetRequestHeader("Authorization","Bearer "+LocalSession.Token);
+                yield return req.SendWebRequest();
+                if (req.result==UnityWebRequest.Result.Success || req.responseCode==401)
+                {
+                    LocalSession.Clear();
+                    password.text="";
+                    authStatus.text="Сессия завершена";
+                }
+                else authStatus.text="Не удалось завершить сессию на сервере. Проверьте сеть и повторите.";
+            }
+            authBusy=false;
         }
         private IEnumerator Authenticate(bool register)
         {

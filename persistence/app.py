@@ -141,6 +141,11 @@ def authenticated(authorization: Annotated[str, Header()] = ""):
         raise HTTPException(401, "Invalid session")
     return str(row[0])
 
+@app.get("/v2/session")
+def inspect_session(owner: str = Depends(authenticated)):
+    """Confirm that a bearer session is still valid without exposing its token."""
+    return {"player_id": owner}
+
 @app.put("/v2/password", status_code=204)
 def change_password(body: PasswordChange, owner: str = Depends(authenticated)):
     """Change the account password and revoke every existing session."""
