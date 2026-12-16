@@ -94,7 +94,9 @@ namespace IslandSurvival.Player
                     // Pass the resident patch buffer directly. Grass patches are
                     // bounded below the instancing API's 1023 matrix limit, so
                     // copying into a second per-frame buffer is unnecessary.
-                    Graphics.DrawMeshInstanced(mesh,0,material,patch.matrices,start,count,null,ShadowCastingMode.Off,false);
+                    var batch = new Matrix4x4[count];
+                    System.Array.Copy(patch.matrices, start, batch, 0, count);
+                    Graphics.DrawMeshInstanced(mesh, 0, material, batch, count, null, ShadowCastingMode.Off, false);
                 }
         }
         private void AddPending(Vector2Int key,Vector2Int center)

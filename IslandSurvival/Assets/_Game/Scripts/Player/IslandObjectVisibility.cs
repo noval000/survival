@@ -57,7 +57,7 @@ namespace IslandSurvival.Player
                     root = root,
                     renderers = renderers,
                     lod = lod,
-                    bounds = lod ? lod.bounds : renderers[0].bounds,
+                    bounds = renderers[0].bounds,
                     authoredRendererState = authoredRendererState,
                     authoredLodState = !lod || lod.enabled
                 });

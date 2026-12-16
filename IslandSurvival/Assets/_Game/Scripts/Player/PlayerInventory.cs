@@ -28,7 +28,7 @@ namespace IslandSurvival.Player
         internal System.Func<bool> buildingSaveOverride;
         internal System.Func<bool> researchSaveOverride;
         internal System.Func<bool> mapSaveOverride;
-        internal System.Func<StationRecord[], bool> claimSaveOverride;
+        private System.Func<StationRecord[], bool> claimSaveOverride;
         internal System.Func<bool> upkeepSaveOverride;
         private bool SaveUpkeepState() => upkeepSaveOverride != null ? upkeepSaveOverride() : SaveNow();
         internal void CheckClaimUpkeepSave()
@@ -1436,6 +1436,7 @@ namespace IslandSurvival.Player
         {
             ClearStationGhost();
             if (stationGhostMaterial) Destroy(stationGhostMaterial);
+            if (soloMapTexture) Destroy(soloMapTexture);
         }
         private readonly HashSet<ResourceKind> learnedRecipes = new HashSet<ResourceKind>();
         private readonly List<GameObject> furnaces = new List<GameObject>();
@@ -1974,12 +1975,12 @@ namespace IslandSurvival.Player
             if(SandboxNetwork.RequestedMode!=0)
             {
                 if (!saveReady || recipe == null || FreeFor(kind) < 1) return false;
-                var oldKinds = (ResourceKind[])kinds.Clone();
-                var oldCounts = (int[])counts.Clone();
-                var oldWear = (int[])durability.Clone();
+                var previousKinds = (ResourceKind[])kinds.Clone();
+                var previousCounts = (int[])counts.Clone();
+                var previousWear = (int[])durability.Clone();
                 if (Add(kind, 1) != 1 || !PersistInventory())
                 {
-                    oldKinds.CopyTo(kinds, 0); oldCounts.CopyTo(counts, 0); oldWear.CopyTo(durability, 0);
+                    previousKinds.CopyTo(kinds, 0); previousCounts.CopyTo(counts, 0); previousWear.CopyTo(durability, 0);
                     return false;
                 }
                 return true;
@@ -2354,7 +2355,7 @@ namespace IslandSurvival.Player
             }
             finally
             {
-                deathSaveOverride=null;deathDropOverride=null;Array.Copy(oldKinds,kinds,Capacity);Array.Copy(oldCounts,counts,Capacity);Array.Copy(oldWear,durability,Capacity);
+                deathSaveOverride=null;deathDropOverride=null;System.Array.Copy(oldKinds,kinds,Capacity);System.Array.Copy(oldCounts,counts,Capacity);System.Array.Copy(oldWear,durability,Capacity);
                 jobs.Clear();foreach(var job in oldJobs)jobs.Enqueue(job);craftRemaining=oldRemaining;outputBlocked=oldBlocked;
                 hasDeathPosition=oldHasDeathPosition;deathPosition=oldDeathPosition;
                 saveReady=ready;SandboxNetwork.RequestedMode=mode;
@@ -2814,10 +2815,6 @@ namespace IslandSurvival.Player
                 }
                 if (soloMapOpen) DrawSoloMap();
             }
-        }
-        private void OnDestroy()
-        {
-            if (soloMapTexture) Destroy(soloMapTexture);
         }
         private void DrawSlot(int i, bool grid)
         {

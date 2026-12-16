@@ -12,6 +12,13 @@ namespace IslandSurvival.Player
         private float nextCraftProgressSave;
         private bool saveReady, preserveBackup, recoveryFailed;
         public bool SaveReady=>saveReady;
+#if UNITY_EDITOR
+        internal bool EditorSaveReady
+        {
+            get => saveReady;
+            set => saveReady = value;
+        }
+#endif
         internal bool HostProfileLoading => databaseBusy && !saveReady && !recoveryFailed && !profileConflict;
         internal bool HostProfileReady => SaveReady && !RecoveryBlocked && !recoveryFailed && !profileConflict;
 
@@ -529,7 +536,7 @@ namespace IslandSurvival.Player
         }
 
 #if UNITY_EDITOR
-        internal static bool CheckStationRemovalSnapshot(StationRecord[] records, GameObject removed)
+        private static bool CheckStationRemovalSnapshot(StationRecord[] records, GameObject removed)
         {
             if (records == null || removed == null) return false;
             string removedKey = StationKey(new StationRecord { kind = ResourceKind.ClaimCore, position = removed.transform.position });

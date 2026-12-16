@@ -383,11 +383,11 @@ namespace IslandSurvival.Player
             if (SandboxNetwork.RequestedMode != 0 || !CanEdit || !Startup.CanWrite) return null;
             var before = NetworkBuildings();
             if (!IsValidBuildingSnapshot(before)) return null;
-            var backup = CaptureBuildings();
+            var backup = before;
             TickClaimDecay(corePosition, woodMissing, stoneMissing, metalMissing, seconds);
             var after = NetworkBuildings();
-            if (!IsValidBuildingSnapshot(after)) { RestoreBuildings(backup); return null; }
-            RestoreBuildings(backup);
+            if (!IsValidBuildingSnapshot(after)) { RestoreClaimDecaySnapshot(backup); return null; }
+            RestoreClaimDecaySnapshot(backup);
             return after;
         }
         internal bool RollbackClaimDecaySnapshot(string snapshot)
