@@ -1,0 +1,170 @@
+"""Validate checked-in Unity GLB assets without Unity or third-party packages.
+
+Run from any directory with: python3 tools/validate_game_models.py
+"""
+from __future__ import annotations
+
+import json
+import struct
+import sys
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[1]
+MODEL_ROOT = ROOT / "IslandSurvival/Assets/_Game/Models"
+GLB_MAGIC = 0x46546C67
+JSON_CHUNK = 0x4E4F534A
+BIN_CHUNK = 0x004E4942
+
+# These mirror the authored mobile LOD budgets in the asset generation scripts.
+EXPECTED = {
+    "Resources/stone_rock_lod0.glb": 3000,
+    "Resources/stone_rock_lod1.glb": 800,
+    "Resources/stone_rock_lod2.glb": 200,
+    "Stations/research_table_lod0.glb": 4000,
+    "Stations/research_table_lod1.glb": 1200,
+    "Stations/research_table_lod2.glb": 300,
+    "Stations/weapon_forge_lod0.glb": 5000,
+    "Stations/weapon_forge_lod1.glb": 1500,
+    "Stations/weapon_forge_lod2.glb": 400,
+    "Vegetation/Pine/pine_mobile_lod0.glb": 5000,
+    "Vegetation/Pine/pine_mobile_lod1.glb": 1500,
+    "Vegetation/Pine/pine_mobile_lod2.glb": 300,
+    "Tools/stone_axe.glb": 4000,
+    "Tools/stone_pickaxe.glb": 4000,
+}
+
+
+def fail(path: Path, message: str) -> None:
+    raise ValueError(f"{path.relative_to(ROOT)}: {message}")
+
+
+def read_glb(path: Path) -> tuple[dict, bytes]:
+    data = path.read_bytes()
+    if len(data) < 20:
+        fail(path, "file is shorter than a GLB header and JSON chunk")
+    magic, version, declared_length = struct.unpack_from("<III", data)
+    if magic != GLB_MAGIC or version != 2 or declared_length != len(data):
+        fail(path, "invalid GLB magic, version, or declared file length")
+
+    offset = 12
+    json_chunk = None
+    binary_chunks: list[bytes] = []
+    while offset < len(data):
+        if offset + 8 > len(data):
+            fail(path, "truncated chunk header")
+        length, chunk_type = struct.unpack_from("<II", data, offset)
+        offset += 8
+        end = offset + length
+        if end > len(data):
+            fail(path, "chunk extends beyond file")
+        payload = data[offset:end]
+        if chunk_type == JSON_CHUNK:
+            if json_chunk is not None or offset != 20:
+                fail(path, "JSON chunk must be the first and only JSON chunk")
+            json_chunk = payload
+        elif chunk_type == BIN_CHUNK:
+            binary_chunks.append(payload)
+        offset = end
+    if offset != len(data) or json_chunk is None:
+        fail(path, "missing JSON chunk or invalid chunk alignment")
+    try:
+        document = json.loads(json_chunk.decode("utf-8").rstrip(" \t\r\n\0"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as error:
+        fail(path, f"invalid JSON chunk ({error})")
+    if document.get("asset", {}).get("version") != "2.0":
+        fail(path, "glTF asset version is not 2.0")
+    buffers = document.get("buffers", [])
+    if len(buffers) != len(binary_chunks):
+        fail(path, "embedded buffer count does not match BIN chunks")
+    for index, (buffer, chunk) in enumerate(zip(buffers, binary_chunks)):
+        if buffer.get("uri"):
+            fail(path, f"buffer {index} is external; game assets must be self-contained GLB")
+        if not isinstance(buffer.get("byteLength"), int) or buffer["byteLength"] > len(chunk) or len(chunk) - buffer["byteLength"] > 3:
+            fail(path, f"buffer {index} byteLength does not fit its BIN chunk")
+    for index, view in enumerate(document.get("bufferViews", [])):
+        buffer_index = view.get("buffer", 0)
+        if buffer_index < 0 or buffer_index >= len(buffers):
+            fail(path, f"bufferView {index} references a missing buffer")
+        start, length = view.get("byteOffset", 0), view.get("byteLength")
+        if not isinstance(start, int) or not isinstance(length, int) or start < 0 or length < 0 or start + length > buffers[buffer_index]["byteLength"]:
+            fail(path, f"bufferView {index} exceeds its buffer")
+    for index, image in enumerate(document.get("images", [])):
+        view_index = image.get("bufferView")
+        if view_index is None or view_index < 0 or view_index >= len(document.get("bufferViews", [])):
+            fail(path, f"image {index} is not embedded through a valid bufferView")
+    return document, binary_chunks[0] if binary_chunks else b""
+
+
+def triangle_count(path: Path, document: dict, binary: bytes) -> int:
+    accessors = document.get("accessors", [])
+    views = document.get("bufferViews", [])
+    total = 0
+    for mesh_index, mesh in enumerate(document.get("meshes", [])):
+        for primitive_index, primitive in enumerate(mesh.get("primitives", [])):
+            mode = primitive.get("mode", 4)
+            if mode != 4:
+                fail(path, f"mesh {mesh_index} primitive {primitive_index} is not TRIANGLES mode")
+            accessor_index = primitive.get("indices")
+            if accessor_index is None:
+                accessor_index = primitive.get("attributes", {}).get("POSITION")
+                if accessor_index is None:
+                    fail(path, f"mesh {mesh_index} primitive {primitive_index} has no position data")
+                count = accessors[accessor_index].get("count", 0)
+            else:
+                if not 0 <= accessor_index < len(accessors):
+                    fail(path, f"mesh {mesh_index} primitive {primitive_index} references a missing index accessor")
+                accessor = accessors[accessor_index]
+                view_index = accessor.get("bufferView")
+                if view_index is None or not 0 <= view_index < len(views):
+                    fail(path, f"index accessor {accessor_index} has no valid bufferView")
+                view = views[view_index]
+                count = accessor.get("count", 0)
+                component_type = accessor.get("componentType")
+                byte_width = {5121: 1, 5123: 2, 5125: 4}.get(component_type)
+                if byte_width is None:
+                    fail(path, f"index accessor {accessor_index} has invalid componentType")
+                start = view.get("byteOffset", 0) + accessor.get("byteOffset", 0)
+                end = start + count * byte_width
+                if end > len(binary):
+                    fail(path, f"index accessor {accessor_index} exceeds embedded binary data")
+                fmt = {5121: "B", 5123: "H", 5125: "I"}[component_type]
+                indices = struct.unpack_from("<" + fmt * count, binary, start) if count else ()
+                position_index = primitive.get("attributes", {}).get("POSITION")
+                if position_index is None or not 0 <= position_index < len(accessors):
+                    fail(path, f"mesh {mesh_index} primitive {primitive_index} has invalid POSITION accessor")
+                vertex_count = accessors[position_index].get("count", 0)
+                if any(index >= vertex_count for index in indices):
+                    fail(path, f"mesh {mesh_index} primitive {primitive_index} has out-of-range vertex index")
+            if not isinstance(count, int) or count < 3 or count % 3:
+                fail(path, f"mesh {mesh_index} primitive {primitive_index} has invalid triangle index count")
+            total += count // 3
+    if total == 0:
+        fail(path, "contains no triangles")
+    return total
+
+
+def main() -> int:
+    errors = 0
+    for relative, budget in EXPECTED.items():
+        path = MODEL_ROOT / relative
+        try:
+            if not path.is_file():
+                fail(path, "required model is missing")
+            document, binary = read_glb(path)
+            triangles = triangle_count(path, document, binary)
+            if triangles > budget:
+                fail(path, f"{triangles} triangles exceed mobile budget {budget}")
+            print(f"OK {relative}: {triangles}/{budget} triangles, {path.stat().st_size / 1048576:.2f} MiB")
+        except (OSError, ValueError, KeyError, TypeError, IndexError, struct.error) as error:
+            errors += 1
+            print(f"ERROR {error}", file=sys.stderr)
+    if errors:
+        print(f"Model validation failed: {errors} error(s)", file=sys.stderr)
+        return 1
+    print(f"Validated {len(EXPECTED)} game GLB assets; Unity import still requires the editor.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
