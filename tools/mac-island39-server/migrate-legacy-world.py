@@ -131,6 +131,27 @@ def _json(content: bytes, name: str) -> dict:
     return value
 
 
+def _validate_drop_rotation(rotation: dict) -> None:
+    if not isinstance(rotation, dict):
+        raise MigrationError("Снимок предметов содержит неверный поворот")
+    values = []
+    for axis in ("x", "y", "z", "w"):
+        value = rotation.get(axis)
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or \
+                abs(value) > 3.4028234663852886e38 or not math.isfinite(value):
+            raise MigrationError("Снимок предметов содержит недопустимый поворот")
+        try:
+            component = struct.unpack("<f", struct.pack("<f", float(value)))[0]
+        except OverflowError as error:
+            raise MigrationError("Снимок предметов содержит поворот вне диапазона Unity") from error
+        if not math.isfinite(component):
+            raise MigrationError("Снимок предметов содержит поворот вне диапазона Unity")
+        values.append(component)
+    magnitude_squared = sum(value * value for value in values)
+    if not math.isfinite(magnitude_squared) or not 0.25 <= magnitude_squared <= 4.0:
+        raise MigrationError("Снимок предметов содержит нулевой или недопустимый поворот")
+
+
 def _validate_snapshots(snapshots: dict) -> None:
     if set(snapshots) != {"buildings", "resources", "drops", "stations"}:
         raise MigrationError("Нужны ровно четыре снимка мира")
@@ -185,6 +206,7 @@ def _validate_snapshots(snapshots: dict) -> None:
             coordinates.append(coordinate)
         if sum(value * value for value in coordinates) > 3.4028234663852886e38:
             raise MigrationError("Снимок предметов содержит координаты вне диапазона Unity")
+        _validate_drop_rotation(item["rotation"])
         identity = item["id"].casefold()
         if identity in drop_ids:
             raise MigrationError("Снимок предметов содержит повторяющиеся идентификаторы")

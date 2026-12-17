@@ -484,11 +484,39 @@ namespace IslandSurvival.Player
 
         private static bool Valid(Entry entry) =>
             ValidStack(entry) && ValidId(entry.id) && entry.expiresAt > DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+
+        private static bool ValidNetworkRotation(Quaternion rotation)
+        {
+            if (float.IsNaN(rotation.x) || float.IsInfinity(rotation.x) ||
+                float.IsNaN(rotation.y) || float.IsInfinity(rotation.y) ||
+                float.IsNaN(rotation.z) || float.IsInfinity(rotation.z) ||
+                float.IsNaN(rotation.w) || float.IsInfinity(rotation.w)) return false;
+            float magnitudeSquared = rotation.x * rotation.x + rotation.y * rotation.y +
+                                     rotation.z * rotation.z + rotation.w * rotation.w;
+            return !float.IsNaN(magnitudeSquared) && !float.IsInfinity(magnitudeSquared) &&
+                   magnitudeSquared >= 0.25f && magnitudeSquared <= 4f;
+        }
+
+#if UNITY_EDITOR
+        internal static void CheckNetworkRotationValidation()
+        {
+            if (!ValidNetworkRotation(Quaternion.identity) ||
+                !ValidNetworkRotation(new Quaternion(0.5f, 0, 0, 0)) ||
+                !ValidNetworkRotation(new Quaternion(2, 0, 0, 0)) ||
+                ValidNetworkRotation(default) ||
+                ValidNetworkRotation(new Quaternion(float.NaN, 0, 0, 1)) ||
+                ValidNetworkRotation(new Quaternion(2.01f, 0, 0, 0)))
+                throw new InvalidOperationException("Проверка сетевого поворота выброшенного предмета");
+        }
+#endif
+
         public bool ApplyNetworkDrops(string json)
         {
             if(!ready)return false;
             var state=JsonUtility.FromJson<DropReply>(json);
             if(state?.drops==null||state.scene!=gameObject.scene.name||state.drops.Count>2000)return false;
+            foreach (var entry in state.drops)
+                if (entry == null || !ValidNetworkRotation(entry.rotation)) return false;
             var existing=new Dictionary<string,DroppedItem>(StringComparer.OrdinalIgnoreCase);
             foreach(var item in FindObjectsByType<DroppedItem>(FindObjectsSortMode.None))
                 if(item.gameObject.scene==gameObject.scene&&!string.IsNullOrEmpty(item.WorldId))existing[item.WorldId]=item;

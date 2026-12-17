@@ -24,7 +24,7 @@ def fixture_files(directory):
         json.dumps({"scene": "Island 39", "nodes": []}), encoding="utf-8")
     (directory / "drops-Island 39.json").write_text(json.dumps({
         "scene": "Island 39", "drops": [{"id": "00000000000000000000000000000001", "kind": 1, "count": 2,
-        "durability": 0, "expiresAt": 2000000000, "position": {"x": 1, "y": 0, "z": 1}, "rotation": {}}]}), encoding="utf-8")
+        "durability": 0, "expiresAt": 2000000000, "position": {"x": 1, "y": 0, "z": 1}, "rotation": {"x": 0, "y": 0, "z": 0, "w": 1}}]}), encoding="utf-8")
     (directory / "player-confirmed.json").write_text(json.dumps({
         "scene": "Island 39", "profileRevision": 8,
         "stations": [{"kind": 4, "position": {"x": 1, "y": 0, "z": 2}, "yaw": 0}]}), encoding="utf-8")
@@ -50,7 +50,7 @@ class MigrationToolTests(unittest.TestCase):
                                  entry["sha256"])
             self.assertEqual((saves / "drops-Island 39.json").read_bytes(),
                              json.dumps({"scene": "Island 39", "drops": [{"id": "00000000000000000000000000000001", "kind": 1,
-                             "count": 2, "durability": 0, "expiresAt": 2000000000, "position": {"x": 1, "y": 0, "z": 1}, "rotation": {}}]}).encode())
+                             "count": 2, "durability": 0, "expiresAt": 2000000000, "position": {"x": 1, "y": 0, "z": 1}, "rotation": {"x": 0, "y": 0, "z": 0, "w": 1}}]}).encode())
 
     def test_prepare_rejects_empty_populated_world_and_does_not_create_backup(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -159,6 +159,30 @@ class MigrationToolTests(unittest.TestCase):
                 MIGRATION.prepare(saves, saves / "player-confirmed.json", root / "backup")
             self.assertFalse((root / "backup").exists())
 
+    def test_prepare_rejects_invalid_drop_quaternions_before_backup(self):
+        invalid_rotations = (
+            {},
+            {"x": 0, "y": 0, "z": 0},
+            {"x": 0, "y": 0, "z": 0, "w": 0},
+            {"x": False, "y": 0, "z": 0, "w": 1},
+            {"x": 1e100, "y": 0, "z": 0, "w": 1},
+            {"x": 10 ** 1000, "y": 0, "z": 0, "w": 1},
+        )
+        for rotation in invalid_rotations:
+            with self.subTest(rotation=rotation), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                saves = root / "saves"
+                saves.mkdir()
+                fixture_files(saves)
+                drops_path = saves / "drops-Island 39.json"
+                drops = json.loads(drops_path.read_text(encoding="utf-8"))
+                drops["drops"][0]["rotation"] = rotation
+                drops_path.write_text(json.dumps(drops), encoding="utf-8")
+
+                with self.assertRaisesRegex(MIGRATION.MigrationError, "поворот"):
+                    MIGRATION.prepare(saves, saves / "player-confirmed.json", root / "backup")
+                self.assertFalse((root / "backup").exists())
+
     def test_prepare_rejects_unrepresentable_building_numbers(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
@@ -189,7 +213,7 @@ class MigrationToolTests(unittest.TestCase):
             self.assertEqual(json.loads((backup / "manifest.json").read_text()), manifest)
             (saves / "drops-Island 39.json").write_text(json.dumps({"scene": "Island 39", "drops": [
                 {"id": "00000000000000000000000000000002", "kind": 1, "count": 1, "durability": 0, "expiresAt": 2000000000,
-                 "position": {"x": 0, "y": 0, "z": 0}, "rotation": {}}]}))
+                 "position": {"x": 0, "y": 0, "z": 0}, "rotation": {"x": 0, "y": 0, "z": 0, "w": 1}}]}))
             with self.assertRaisesRegex(MIGRATION.MigrationError, "относится к другим источникам"):
                 MIGRATION.prepare(saves, saves / "player-confirmed.json", backup)
 

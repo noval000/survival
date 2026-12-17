@@ -187,9 +187,9 @@ class LegacySaveAuditTests(unittest.TestCase):
             {"id": "invalid-id", "kind": 1, "count": 1, "durability": 0, "expiresAt": 1,
              "position": {"x": 0, "y": 0, "z": 0}, "rotation": {"x": 0, "y": 0, "z": 0, "w": 1}},
             {"id": "0000000000000000000000000000000A", "kind": 22, "count": 1, "durability": 0,
-             "expiresAt": 1, "position": {"x": 0, "y": 0, "z": 0}, "rotation": {}},
+             "expiresAt": 1, "position": {"x": 0, "y": 0, "z": 0}, "rotation": {"x": 0, "y": 0, "z": 0, "w": 1}},
             {"id": "0000000000000000000000000000000A", "kind": 1, "count": 1001, "durability": 0,
-             "expiresAt": 1, "position": {"x": 0, "y": 0, "z": 0}, "rotation": {}},
+             "expiresAt": 1, "position": {"x": 0, "y": 0, "z": 0}, "rotation": {"x": 0, "y": 0, "z": 0, "w": 1}},
         )
         for record in invalid_records:
             with self.subTest(record=record), tempfile.TemporaryDirectory(prefix="island39-audit-invalid-drop-") as temp_dir:
@@ -214,6 +214,33 @@ class LegacySaveAuditTests(unittest.TestCase):
                 record = {"id": "0000000000000000000000000000000A", "kind": 1,
                           "count": 1, "durability": 0, "expiresAt": 2000000000,
                           "position": position, "rotation": rotation}
+                (directory / "drops-Island 39.json").write_text(
+                    json.dumps({"scene": "Island 39", "drops": [record]}), encoding="utf-8")
+
+                result = self.run_audit(directory)
+
+                self.assertEqual(result.returncode, 0, result.stderr)
+                schema = json.loads(result.stdout)["world_snapshots"][2]["snapshot"]["schema_validation"]
+                self.assertFalse(schema["valid"])
+                self.assertIn("drop transform is invalid", schema["errors"])
+                self.assertNotIn(record["id"], result.stdout)
+
+    def test_invalid_drop_quaternions_are_reported_without_printing_save_values(self):
+        invalid_rotations = (
+            {},
+            {"x": 0, "y": 0, "z": 0},
+            {"x": 0, "y": 0, "z": 0, "w": 0},
+            {"x": False, "y": 0, "z": 0, "w": 1},
+            {"x": 1e100, "y": 0, "z": 0, "w": 1},
+            {"x": 10 ** 1000, "y": 0, "z": 0, "w": 1},
+        )
+        for rotation in invalid_rotations:
+            with self.subTest(rotation=rotation), tempfile.TemporaryDirectory(
+                    prefix="island39-audit-invalid-rotation-") as temp_dir:
+                directory = Path(temp_dir)
+                record = {"id": "0000000000000000000000000000000A", "kind": 1,
+                          "count": 1, "durability": 0, "expiresAt": 2000000000,
+                          "position": {"x": 0, "y": 0, "z": 0}, "rotation": rotation}
                 (directory / "drops-Island 39.json").write_text(
                     json.dumps({"scene": "Island 39", "drops": [record]}), encoding="utf-8")
 

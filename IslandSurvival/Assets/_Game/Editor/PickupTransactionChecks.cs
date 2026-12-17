@@ -14,6 +14,7 @@ public static class PickupTransactionChecks
     public static void Run()
     {
         ItemCatalog.CheckDefinitions();
+        DropPersistence.CheckNetworkRotationValidation();
         CheckPlayerComponentSetup();
         SandboxNetwork.CheckClockSync();
         IslandAtmosphere.CheckWeatherCalculation();

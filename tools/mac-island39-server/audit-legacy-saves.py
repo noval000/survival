@@ -74,6 +74,26 @@ def _validate_stations(stations):
     return errors
 
 
+def _validate_drop_rotation(rotation):
+    if not isinstance(rotation, dict):
+        return False
+    components = []
+    for axis in ("x", "y", "z", "w"):
+        value = rotation.get(axis)
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or \
+                abs(value) > 3.4028234663852886e38 or not math.isfinite(value):
+            return False
+        try:
+            component = struct.unpack("<f", struct.pack("<f", float(value)))[0]
+        except OverflowError:
+            return False
+        if not math.isfinite(component):
+            return False
+        components.append(component)
+    magnitude_squared = sum(component * component for component in components)
+    return math.isfinite(magnitude_squared) and 0.25 <= magnitude_squared <= 4.0
+
+
 def _validate_document(name: str, document) -> dict:
     """Check only the stable shape needed before migration; never emit save values."""
     errors = []
@@ -155,7 +175,10 @@ def _validate_document(name: str, document) -> dict:
                         errors.append("drop type, stack size or expiry is invalid")
                         break
                     position = item["position"]
-                    if not isinstance(position, dict) or not isinstance(item["rotation"], dict):
+                    if not isinstance(position, dict):
+                        errors.append("drop transform is invalid")
+                        break
+                    if not _validate_drop_rotation(item["rotation"]):
                         errors.append("drop transform is invalid")
                         break
                     coordinates = []

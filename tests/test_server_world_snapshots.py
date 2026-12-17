@@ -207,6 +207,16 @@ class ServerWorldSnapshotTests(unittest.TestCase):
             ("drops", 1, {"scene": "Island 39", "drops": {}}),
             ("drops", 1, {"scene": "Island 39", "drops": [
                 self.drop_record(), self.drop_record("00000000000000000000000000000001")] }),
+            ("drops", 1, {"scene": "Island 39", "drops": [
+                self.drop_record(rotation={"x": 0, "y": 0, "z": 0})]}),
+            ("drops", 1, {"scene": "Island 39", "drops": [
+                self.drop_record(rotation={"x": 0, "y": 0, "z": 0, "w": 0})]}),
+            ("drops", 1, {"scene": "Island 39", "drops": [
+                self.drop_record(rotation={"x": False, "y": 0, "z": 0, "w": 1})]}),
+            ("drops", 1, {"scene": "Island 39", "drops": [
+                self.drop_record(rotation={"x": 1e100, "y": 0, "z": 0, "w": 1})]}),
+            ("drops", 1, {"scene": "Island 39", "drops": [
+                self.drop_record(rotation={"x": 10 ** 1000, "y": 0, "z": 0, "w": 1})]}),
             ("stations", 1, {"stations": [{}] * 501}),
             ("stations", 1, {"stations": [{"kind": 8, "position": {"x": 1, "y": 0, "z": 0}, "yaw": 0}]}),
             ("stations", 1, {**self.station_world([]), "boxPut1": 1}),

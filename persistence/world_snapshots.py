@@ -124,6 +124,28 @@ def _validate_drop(record):
     if sum(value * value for value in coordinates) > max_float:
         raise InvalidWorldSnapshotPayload()
 
+    rotation = record.get("rotation")
+    if not isinstance(rotation, dict):
+        raise InvalidWorldSnapshotPayload()
+    quaternion = []
+    for axis in ("x", "y", "z", "w"):
+        value = rotation.get(axis)
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or \
+                abs(value) > 3.4028234663852886e38 or not math.isfinite(value):
+            raise InvalidWorldSnapshotPayload()
+        try:
+            component = struct.unpack("<f", struct.pack("<f", float(value)))[0]
+        except OverflowError as exc:
+            raise InvalidWorldSnapshotPayload() from exc
+        if not math.isfinite(component):
+            raise InvalidWorldSnapshotPayload()
+        quaternion.append(component)
+    magnitude_squared = sum(component * component for component in quaternion)
+    # Unity rotations must be non-zero. Allow moderate legacy normalization
+    # drift, while rejecting default/missing and unrepresentable quaternions.
+    if not math.isfinite(magnitude_squared) or not 0.25 <= magnitude_squared <= 4.0:
+        raise InvalidWorldSnapshotPayload()
+
 
 def _validate_stations(records):
     """Match the station identity and transform checks used by PlayerInventory."""
