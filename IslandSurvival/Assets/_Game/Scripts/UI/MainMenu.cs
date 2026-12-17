@@ -23,6 +23,7 @@ namespace IslandSurvival.UI
         private Rect lastSafe;
         private Vector2Int lastScreenSize;
         private Text homeStatus, loadingStatus, serverDetails;
+        private Text lanHint;
         private bool launchBusy;
         private readonly Color ink = new Color(.09f,.11f,.12f,.94f);
         private readonly Color gold = new Color(.65f,.38f,.15f);
@@ -135,13 +136,14 @@ namespace IslandSurvival.UI
             string scene = string.IsNullOrWhiteSpace(islandScene) ? string.Empty : islandScene.Trim();
             if (string.IsNullOrEmpty(scene) || !Application.CanStreamedLevelBeLoaded(scene))
             {
-                if (homeStatus) homeStatus.text = "Остров не добавлен в список сцен сборки";
+                RecoverFromIslandLaunchFailure(mode, requireSession,
+                    "Остров не добавлен в список сцен сборки. Проверьте конфигурацию игры и повторите попытку.");
                 Debug.LogError("Island scene is missing or is not included in the build: " + scene);
                 return;
             }
             if (mode < 0 || mode > 2)
             {
-                if (homeStatus) homeStatus.text = "Не удалось определить режим игры";
+                RecoverFromIslandLaunchFailure(0, false, "Не удалось определить режим игры. Вернитесь в меню и повторите попытку.");
                 Debug.LogError("Unsupported game mode: " + mode);
                 return;
             }
@@ -153,7 +155,7 @@ namespace IslandSurvival.UI
                 if (!System.Net.IPAddress.TryParse(host, out var ip) || ip.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork)
                 {
                     lanAddress.text = "192.168.0.121";
-                    if (homeStatus) homeStatus.text = "Введите корректный IPv4-адрес сервера";
+                    if (lanHint) lanHint.text = "Введите корректный IPv4-адрес сервера";
                     return;
                 }
             }
@@ -161,17 +163,60 @@ namespace IslandSurvival.UI
             {
                 if(requireSession && !LocalSession.Active)
                 {
-                    if(homeStatus)homeStatus.text="Для сетевой игры сначала войдите в учётную запись";
+                    IslandSurvival.Player.SandboxNetwork.RequestedMode = 0;
+                    IslandSurvival.Player.SandboxNetwork.ClearPendingSecureJoin();
+                    ReturnToAuthentication("Для сетевой игры сначала войдите в учётную запись");
                     return;
                 }
                 host=configuredAddress;
                 if(!TryNormalizeLaunchHost(host, requireSession, out host, out string hostError))
                 {
-                    if(homeStatus)homeStatus.text=hostError;
+                    if (requireSession)
+                    {
+                        if (servers) servers.SetActive(true);
+                        if (serverStatus) serverStatus.text = hostError;
+                    }
+                    else if (lanHint) lanHint.text = hostError;
                     return;
                 }
             }
             StartCoroutine(LoadIsland(scene, mode, host, requireSession));
+        }
+
+        private void RecoverFromIslandLaunchFailure(int mode, bool requireSession, string message)
+        {
+            launchBusy = false;
+            IslandSurvival.Player.SandboxNetwork.RequestedMode = 0;
+            IslandSurvival.Player.SandboxNetwork.ClearPendingSecureJoin();
+            if (loadingPanel) loadingPanel.SetActive(false);
+
+            if (mode == 2 && requireSession)
+            {
+                if (home) home.SetActive(false);
+                if (lan) lan.SetActive(false);
+                if (auth) auth.SetActive(false);
+                if (servers) servers.SetActive(true);
+                if (serverStatus) serverStatus.text = message;
+                if (connectToIslandButton)
+                    connectToIslandButton.interactable = CanConnectToIsland(island39Online, false, island39Port);
+                return;
+            }
+
+            if (mode == 1 || mode == 2)
+            {
+                if (home) home.SetActive(false);
+                if (servers) servers.SetActive(false);
+                if (auth) auth.SetActive(false);
+                if (lan) lan.SetActive(true);
+                if (lanHint) lanHint.text = message;
+                return;
+            }
+
+            if (lan) lan.SetActive(false);
+            if (servers) servers.SetActive(false);
+            if (auth) auth.SetActive(false);
+            if (home) home.SetActive(true);
+            if (homeStatus) homeStatus.text = message;
         }
 
         private IEnumerator LoadIsland(string scene, int mode, string host, bool requireSession)
@@ -185,16 +230,16 @@ namespace IslandSurvival.UI
             }
             catch (System.Exception exception)
             {
-                launchBusy = false;
-                if (homeStatus) homeStatus.text = "Не удалось начать загрузку острова";
+                RecoverFromIslandLaunchFailure(mode, requireSession,
+                    "Не удалось начать загрузку острова. Повторите попытку.");
                 Debug.LogException(exception);
                 yield break;
             }
 
             if (operation == null)
             {
-                launchBusy = false;
-                if (homeStatus) homeStatus.text = "Не удалось начать загрузку острова";
+                RecoverFromIslandLaunchFailure(mode, requireSession,
+                    "Не удалось начать загрузку острова. Повторите попытку.");
                 Debug.LogError("Unity did not create an island scene load operation: " + scene);
                 yield break;
             }
@@ -219,7 +264,8 @@ namespace IslandSurvival.UI
         {
             lan=Panel(safe,"LAN",new Vector2(.20f,.08f),new Vector2(.80f,.92f),ink).gameObject;
             Label(Panel(lan.transform,"Title",new Vector2(.05f,.82f),new Vector2(.95f,.98f),Color.clear).transform,"ПЕСОЧНИЦА / LAN",48);
-            Label(Panel(lan.transform,"Hint",new Vector2(.05f,.69f),new Vector2(.95f,.81f),Color.clear).transform,"IP MacBook • порт 7777",30);
+            var hint=Panel(lan.transform,"Hint",new Vector2(.05f,.69f),new Vector2(.95f,.81f),Color.clear);
+            Label(hint.transform,"IP MacBook • порт 7777",30);lanHint=hint.GetComponentInChildren<Text>();
             lanAddress=Field("IP сервера",.56f,false,lan.transform);lanAddress.text=PlayerPrefs.GetString("lan.address","192.168.0.121");
             ButtonAt(lan.transform,"Создать LAN",.40f,gold,()=>LaunchIsland(1));
             ButtonAt(lan.transform,"Подключиться",.27f,gold,()=>LaunchIsland(2,lanAddress.text.Trim()));
