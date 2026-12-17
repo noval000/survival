@@ -96,31 +96,28 @@ def load_server_world(connect, world_id, kind):
 
 
 def save_server_world(connect, jsonb, world_id, kind, revision, payload):
-    """Create once at revision zero or update only the caller's current revision."""
+    """CAS-update an existing shared snapshot; bootstrap only via migration."""
+    validate_server_world_payload(world_id, kind, payload)
     # Unity's serializer uses Int64 and PostgreSQL stores revisions as BIGINT.
     # Keep the boundary explicit here too: direct callers must not be able to
     # trigger driver adaptation/overflow errors or a database increment past it.
     if type(revision) is not int or revision < 0 or revision > MAX_SNAPSHOT_REVISION:
         raise InvalidWorldSnapshotPayload()
+    # A revision-zero PUT used to create each kind independently. That bypassed
+    # the reviewed all-four migration and could leave Island 39 partially or
+    # accidentally initialized. The migration endpoint is the only bootstrap.
+    if revision == 0:
+        raise WorldSnapshotConflict()
     if revision == MAX_SNAPSHOT_REVISION:
         raise WorldSnapshotConflict()
 
-    validate_server_world_payload(world_id, kind, payload)
-
     with connect() as db:
-        if revision == 0:
-            row = db.execute(
-                """INSERT INTO game_snapshots(world_id,owner_id,kind,payload)
-                   VALUES (%s,%s,%s,%s) ON CONFLICT DO NOTHING RETURNING revision""",
-                (GAME_WORLD_ID, SERVER_WORLD_OWNER, kind, jsonb(payload)),
-            ).fetchone()
-        else:
-            row = db.execute(
-                """UPDATE game_snapshots SET payload=%s, revision=revision+1, updated_at=now()
-                   WHERE world_id=%s AND owner_id=%s AND kind=%s AND revision=%s
-                   RETURNING revision""",
-                (jsonb(payload), GAME_WORLD_ID, SERVER_WORLD_OWNER, kind, revision),
-            ).fetchone()
+        row = db.execute(
+            """UPDATE game_snapshots SET payload=%s, revision=revision+1, updated_at=now()
+               WHERE world_id=%s AND owner_id=%s AND kind=%s AND revision=%s
+               RETURNING revision""",
+            (jsonb(payload), GAME_WORLD_ID, SERVER_WORLD_OWNER, kind, revision),
+        ).fetchone()
     if row is None:
         raise WorldSnapshotConflict()
     return {"revision": row[0]}

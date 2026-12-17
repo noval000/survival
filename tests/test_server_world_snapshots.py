@@ -93,9 +93,9 @@ class ServerWorldSnapshotTests(unittest.TestCase):
                                            world, snapshots)
 
     def test_create_read_and_compare_and_swap_are_revisioned(self):
-        initial = {"scene": "Island 39", "nodes": [{"id": "oak", "remaining": 3}]}
-        created = self.save("resources", 0, initial)
-        self.assertEqual(created, {"revision": 1})
+        payloads = self.migration_payloads()
+        initial = payloads["resources"]
+        self.assertEqual(self.migrate(payloads), {"created": True})
         self.assertEqual(self.load("resources"), {"revision": 1, "payload": initial})
 
         changed = {"scene": "Island 39", "nodes": []}
@@ -104,19 +104,26 @@ class ServerWorldSnapshotTests(unittest.TestCase):
             self.save("resources", 1, initial)
         self.assertEqual(self.load("resources"), {"revision": 2, "payload": changed})
 
-    def test_initial_create_is_idempotent_and_does_not_replace_existing_world(self):
-        first = {"version": 2, "scene": "Island 39", "pieces": [{"id": "wall-1"}]}
-        second = {"version": 2, "scene": "Island 39", "pieces": []}
-        self.assertEqual(self.save("buildings", 0, first), {"revision": 1})
+    def test_revision_zero_put_cannot_bypass_atomic_legacy_migration(self):
+        payloads = self.migration_payloads()
+        for kind, payload in payloads.items():
+            with self.subTest(kind=kind), self.assertRaises(WorldSnapshotConflict):
+                self.save(kind, 0, payload)
+        self.assertEqual(self.database.rows, {})
+
+        self.assertEqual(self.migrate(payloads), {"created": True})
+        changed = dict(payloads["buildings"], pieces=[])
         with self.assertRaises(WorldSnapshotConflict):
-            self.save("buildings", 0, second)
-        self.assertEqual(self.load("buildings"), {"revision": 1, "payload": first})
+            self.save("buildings", 0, changed)
+        self.assertEqual(self.load("buildings"), {"revision": 1, "payload": payloads["buildings"]})
 
     def test_server_snapshots_are_separate_from_player_saves(self):
         player_payload = {"scene": "Island 39", "stations": [{"id": "personal"}]}
         server_payload = {"scene": "Island 39", "stations": [{"id": "shared"}]}
         self.database.rows[("Island 39", "player-1", "stations")] = (8, player_payload)
-        self.save("stations", 0, server_payload)
+        payloads = self.migration_payloads()
+        payloads["stations"] = server_payload
+        self.migrate(payloads)
 
         self.assertEqual(self.database.rows[("Island 39", "player-1", "stations")],
                          (8, player_payload))
@@ -131,9 +138,7 @@ class ServerWorldSnapshotTests(unittest.TestCase):
             "stations": {"scene": "Island 39", "stations": [{"id": "box-1"}]},
         }
 
-        for kind in kinds:
-            with self.subTest(kind=kind):
-                self.assertEqual(self.save(kind, 0, originals[kind]), {"revision": 1})
+        self.assertEqual(self.migrate(originals), {"created": True})
 
         changed = {"scene": "Island 39", "nodes": []}
         self.assertEqual(self.save("resources", 1, changed), {"revision": 2})
@@ -151,19 +156,19 @@ class ServerWorldSnapshotTests(unittest.TestCase):
 
     def test_invalid_or_wrong_scene_payloads_are_rejected_before_database_access(self):
         invalid = (
-            ("buildings", 0, {}),
-            ("buildings", 0, {"version": 3, "pieces": []}),
-            ("buildings", 0, {"version": True, "pieces": []}),
-            ("buildings", 0, {"version": 1.0, "pieces": []}),
-            ("resources", 0, {"scene": "SampleScene", "nodes": []}),
-            ("resources", 0, {"scene": "Island 39", "nodes": [None]}),
-            ("resources", 0, {"scene": "Island 39", "nodes": [
+            ("buildings", 1, {}),
+            ("buildings", 1, {"version": 3, "pieces": []}),
+            ("buildings", 1, {"version": True, "pieces": []}),
+            ("buildings", 1, {"version": 1.0, "pieces": []}),
+            ("resources", 1, {"scene": "SampleScene", "nodes": []}),
+            ("resources", 1, {"scene": "Island 39", "nodes": [None]}),
+            ("resources", 1, {"scene": "Island 39", "nodes": [
                 {"id": "oak-1"}, {"id": "oak-1"}]}),
-            ("resources", 0, {"scene": "Island 39", "nodes": [], "invalid": float("nan")}),
-            ("drops", 0, {"scene": "Island 39", "drops": {}}),
-            ("drops", 0, {"scene": "Island 39", "drops": [
+            ("resources", 1, {"scene": "Island 39", "nodes": [], "invalid": float("nan")}),
+            ("drops", 1, {"scene": "Island 39", "drops": {}}),
+            ("drops", 1, {"scene": "Island 39", "drops": [
                 {"id": "drop-1"}, {"id": "DROP-1"}]}),
-            ("stations", 0, {"stations": [{}] * 501}),
+            ("stations", 1, {"stations": [{}] * 501}),
         )
         for kind, revision, payload in invalid:
             with self.subTest(kind=kind, payload=payload), self.assertRaises(InvalidWorldSnapshotPayload):
