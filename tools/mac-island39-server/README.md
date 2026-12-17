@@ -14,6 +14,31 @@ python3 ./audit-legacy-saves.py "$HOME/Library/Application Support/DefaultCompan
 
 Save the output locally for review and share only the metadata needed to identify the legacy world and station profile. Do not copy, rename, edit, or migrate original files or backups during this audit. If any file says `stable_during_read: false`, stop the game and repeat it.
 
+## Stage and import the legacy Island 39 world
+
+Do not run this step until the original `Island 39` scene has passed the Unity scene preflight, you have explicitly identified the correct legacy profile containing that scene's stations, and you have made and checked a separate backup of the original save directory including available `.bak` files. The tool below reads the three world snapshots and the explicitly selected profile, validates their schemas/IDs/revisions and scene binding, then creates a new private backup of the four source files and verifies each copied SHA-256. It never writes to the original save directory. The private backup includes the selected player profile and therefore may contain inventory data.
+
+First run only a dry preparation (no API request). Choose a backup path that does not exist and is outside the original save directory:
+
+```sh
+python3 ./migrate-legacy-world.py \
+  --save-dir "$HOME/Library/Application Support/DefaultCompany/IslandSurvival" \
+  --profile "$HOME/Library/Application Support/DefaultCompany/IslandSurvival/player<confirmed-id>.json" \
+  --backup-dir "$HOME/Library/Application Support/IslandSurvival/legacy-import-2026-12-17"
+```
+
+Review the printed filenames and hashes against the read-only audit. The dry run must complete and the tool must report its checked backup. Keep the external backup of the complete original directory as well. The apply run may reuse that exact `--backup-dir` only when its private manifest and all source hashes still match; a changed source or backup stops the run. Only then, with the original project stopped and `Island 39` scene confirmed, set `ISLAND39_API_BASE_URL` to the actual HTTPS Persistence API URL and `ISLAND39_GAME_SERVER_SHARED_SECRET` in the current shell using the server-side secret. Never put the secret in a command argument or print it. Apply using the same paths and both explicit confirmations:
+
+```sh
+python3 ./migrate-legacy-world.py \
+  --save-dir "$HOME/Library/Application Support/DefaultCompany/IslandSurvival" \
+  --profile "$HOME/Library/Application Support/DefaultCompany/IslandSurvival/player<confirmed-id>.json" \
+  --backup-dir "$HOME/Library/Application Support/IslandSurvival/legacy-import-2026-12-17" \
+  --scene-validated --backup-confirmed --apply
+```
+
+The API call is HTTPS-only and uses the existing atomic four-snapshot endpoint. HTTP 409 is a stop condition: do not retry with edited data or clear server rows. Inspect server snapshot revisions/payloads through the operator's approved process. If the response is ambiguous, verify API state before trying again; the API accepts only an identical idempotent retry at initial revision. The script prints hashes and result only; it does not print inventory/station content, tokens, or the shared secret. Its flags record operator assertions and do not replace the actual scene review or external backup verification.
+
 1. Build the actual Dedicated Server player from the original Unity project after `Island Survival > Validate Mac Dedicated Server Scene` succeeds. Do not substitute `SampleScene` or copy/overwrite the legacy save directory.
 2. Copy this directory to a stable user-owned location, for example `~/IslandSurvival/tools/mac-island39-server/`.
 3. Create `~/Library/Application Support/IslandSurvival/server.env` with the following values, using absolute paths:

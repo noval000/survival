@@ -1,0 +1,112 @@
+"""Dependency-free checks for the guarded Island 39 legacy migration tool."""
+
+import importlib.util
+import io
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from urllib.error import HTTPError
+
+
+TOOL = Path(__file__).parents[1] / "tools/mac-island39-server/migrate-legacy-world.py"
+SPEC = importlib.util.spec_from_file_location("legacy_world_migration", TOOL)
+MIGRATION = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(MIGRATION)
+
+
+def fixture_files(directory):
+    (directory / "buildings-Island 39.json").write_text(
+        json.dumps({"version": 2, "pieces": [{"id": "building-1"}]}), encoding="utf-8")
+    (directory / "resources-Island 39.json").write_text(
+        json.dumps({"scene": "Island 39", "nodes": []}), encoding="utf-8")
+    (directory / "drops-Island 39.json").write_text(json.dumps({
+        "scene": "Island 39", "drops": [{"id": "drop-1", "kind": 1, "count": 2,
+        "durability": 0, "expiresAt": 0, "position": {}, "rotation": {}}]}), encoding="utf-8")
+    (directory / "player-confirmed.json").write_text(json.dumps({
+        "scene": "Island 39", "profileRevision": 8,
+        "stations": [{"kind": 2, "position": {}, "yaw": 0}]}), encoding="utf-8")
+
+
+class MigrationToolTests(unittest.TestCase):
+    def test_prepare_validates_stations_and_verifies_separate_backup(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            saves = root / "saves"
+            saves.mkdir()
+            fixture_files(saves)
+            backup = root / "verified-copy"
+            snapshots, manifest = MIGRATION.prepare(saves, saves / "player-confirmed.json", backup)
+            self.assertEqual(set(snapshots), {"buildings", "resources", "drops", "stations"})
+            self.assertEqual(len(snapshots["stations"]["stations"]), 1)
+            self.assertEqual(len(manifest["files"]), 4)
+            self.assertTrue((backup / "manifest.json").is_file())
+            for entry in manifest["files"]:
+                self.assertEqual(MIGRATION.hashlib.sha256((backup / entry["name"]).read_bytes()).hexdigest(),
+                                 entry["sha256"])
+            self.assertEqual((saves / "drops-Island 39.json").read_bytes(),
+                             json.dumps({"scene": "Island 39", "drops": [{"id": "drop-1", "kind": 1,
+                             "count": 2, "durability": 0, "expiresAt": 0, "position": {}, "rotation": {}}]}).encode())
+
+    def test_prepare_rejects_empty_populated_world_and_does_not_create_backup(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            saves = root / "saves"
+            saves.mkdir()
+            fixture_files(saves)
+            (saves / "drops-Island 39.json").write_text(json.dumps({"scene": "Island 39", "drops": []}))
+            with self.assertRaises(MIGRATION.MigrationError):
+                MIGRATION.prepare(saves, saves / "player-confirmed.json", root / "backup")
+            self.assertFalse((root / "backup").exists())
+
+    def test_prepare_reuses_only_an_identical_private_backup(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            saves = root / "saves"
+            saves.mkdir()
+            fixture_files(saves)
+            with self.assertRaises(MIGRATION.MigrationError):
+                MIGRATION.prepare(saves, saves / "player-confirmed.json", saves / "nested")
+            backup = root / "backup"
+            MIGRATION.prepare(saves, saves / "player-confirmed.json", backup)
+            snapshots, manifest = MIGRATION.prepare(saves, saves / "player-confirmed.json", backup)
+            self.assertEqual(len(snapshots), 4)
+            self.assertEqual(json.loads((backup / "manifest.json").read_text()), manifest)
+            (saves / "drops-Island 39.json").write_text(json.dumps({"scene": "Island 39", "drops": [
+                {"id": "different", "kind": 1, "count": 1, "durability": 0, "expiresAt": 0,
+                 "position": {}, "rotation": {}}]}))
+            with self.assertRaisesRegex(MIGRATION.MigrationError, "относится к другим источникам"):
+                MIGRATION.prepare(saves, saves / "player-confirmed.json", backup)
+
+    def test_prepare_refuses_symlinked_profile(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            saves = root / "saves"
+            saves.mkdir()
+            fixture_files(saves)
+            link = saves / "player-link.json"
+            link.symlink_to(saves / "player-confirmed.json")
+            with self.assertRaises(MIGRATION.MigrationError):
+                MIGRATION.prepare(saves, link, root / "backup")
+
+    def test_post_requires_https_and_reports_conflict_without_response_body(self):
+        with self.assertRaises(MIGRATION.MigrationError):
+            MIGRATION.post_migration("http://localhost:8010", "x" * 32, {})
+
+        def conflict(request, timeout):
+            self.assertEqual(request.get_method(), "POST")
+            self.assertIn("/migrate-legacy", request.full_url)
+            raise HTTPError(request.full_url, 409, "conflict", {}, io.BytesIO(b"sensitive"))
+
+        with self.assertRaisesRegex(MIGRATION.MigrationError, "требуется разбор оператором"):
+            MIGRATION.post_migration("https://api.example.test", "x" * 32, {}, opener=conflict)
+
+    def test_cli_apply_requires_scene_and_backup_confirmation(self):
+        from contextlib import redirect_stderr
+        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as result:
+            MIGRATION.main(["--profile", "profile.json", "--backup-dir", "backup", "--apply"])
+        self.assertEqual(result.exception.code, 2)
+
+
+if __name__ == "__main__":
+    unittest.main()
