@@ -53,6 +53,7 @@ namespace IslandSurvival.Player
         private bool ticketRefreshPending;
         private string admissionApiBase;
         private string admissionServerKey;
+        private Coroutine serverHeartbeatRoutine;
         private string address;
         private ushort gamePort = DefaultGamePort;
         private float next;
@@ -3136,6 +3137,89 @@ namespace IslandSurvival.Player
             Connect(host);
         }
 
+        [System.Serializable]
+        private sealed class GameServerHeartbeatRequest
+        {
+            public int player_count;
+        }
+
+        private const float ServerHeartbeatIntervalSeconds = 5f;
+
+        internal static bool TrySerializeGameServerHeartbeat(int playerCount, out byte[] payload)
+        {
+            payload = null;
+            if (playerCount < 0 || playerCount > 64) return false;
+            payload = Encoding.UTF8.GetBytes(JsonUtility.ToJson(
+                new GameServerHeartbeatRequest { player_count = playerCount }));
+            return true;
+        }
+
+        internal static void CheckGameServerHeartbeatSerialization()
+        {
+            foreach (int count in new[] { 0, 1, 64 })
+            {
+                if (!TrySerializeGameServerHeartbeat(count, out byte[] payload))
+                    throw new System.InvalidOperationException("Проверка диапазона heartbeat игрового сервера");
+                var parsed = JsonUtility.FromJson<GameServerHeartbeatRequest>(Encoding.UTF8.GetString(payload));
+                if (parsed == null || parsed.player_count != count)
+                    throw new System.InvalidOperationException("Проверка JSON heartbeat игрового сервера");
+            }
+            if (TrySerializeGameServerHeartbeat(-1, out _) || TrySerializeGameServerHeartbeat(65, out _))
+                throw new System.InvalidOperationException("Проверка границ heartbeat игрового сервера");
+        }
+
+        private void TickServerHeartbeat()
+        {
+            if (serverHeartbeatRoutine != null || !net || !net.IsServer || !net.IsListening ||
+                string.IsNullOrEmpty(admissionApiBase) || string.IsNullOrEmpty(admissionServerKey)) return;
+            serverHeartbeatRoutine = StartCoroutine(SendServerHeartbeats());
+        }
+
+        private System.Collections.IEnumerator SendServerHeartbeats()
+        {
+            string endpoint = admissionApiBase + "/internal/v2/game-server/island-39/heartbeat";
+            float nextHeartbeatAt = Time.realtimeSinceStartup;
+            while (net && net.IsServer && net.IsListening && !string.IsNullOrEmpty(admissionServerKey))
+            {
+                int playerCount = net.ConnectedClientsIds.Count;
+                if (!TrySerializeGameServerHeartbeat(playerCount, out byte[] payload))
+                {
+                    Debug.LogWarning("Island 39: heartbeat пропущен — число игроков вне диапазона API.");
+                }
+                else
+                {
+                    using (var request = new UnityWebRequest(endpoint, "PUT"))
+                    {
+                        LocalSession.TrustApiRequest(request);
+                        request.uploadHandler = new UploadHandlerRaw(payload);
+                        request.downloadHandler = new DownloadHandlerBuffer();
+                        request.timeout = AdmissionRequestTimeoutSeconds;
+                        request.SetRequestHeader("Content-Type", "application/json");
+                        request.SetRequestHeader("X-Game-Server-Key", admissionServerKey);
+                        yield return request.SendWebRequest();
+
+                        if (request.result != UnityWebRequest.Result.Success)
+                        {
+                            // Never include request headers, response bodies, or server secrets in diagnostics.
+                            Debug.LogWarning("Island 39: heartbeat не принят API (HTTP " +
+                                request.responseCode + ", " + request.result + "). Каталог покажет остров офлайн, " +
+                                "если heartbeat не восстановится.");
+                        }
+                    }
+                }
+
+                nextHeartbeatAt += ServerHeartbeatIntervalSeconds;
+                float delay = nextHeartbeatAt - Time.realtimeSinceStartup;
+                if (delay < 0f)
+                {
+                    nextHeartbeatAt = Time.realtimeSinceStartup;
+                    delay = 0f;
+                }
+                yield return new WaitForSecondsRealtime(delay);
+            }
+            serverHeartbeatRoutine = null;
+        }
+
         internal static bool TryResolveGamePort(string configured, string[] arguments, out ushort port)
         {
             port = DefaultGamePort;
@@ -3586,6 +3670,7 @@ namespace IslandSurvival.Player
                 net.Shutdown();
                 return;
             }
+            if (registered) TickServerHeartbeat();
             SmoothPeers();
             TickReconnect();
             TickDoorDemolition();
@@ -3676,6 +3761,8 @@ namespace IslandSurvival.Player
         }
         private void OnDestroy()
         {
+            if (serverHeartbeatRoutine != null) StopCoroutine(serverHeartbeatRoutine);
+            serverHeartbeatRoutine = null;
             if(mapTexture)Destroy(mapTexture);
             foreach(var avatar in peers.Values)if(avatar)Destroy(avatar);
             if(net){net.OnClientDisconnectCallback-=PeerDisconnected;net.OnClientConnectedCallback-=ClientJoined;net.Shutdown();Destroy(net.gameObject);}
