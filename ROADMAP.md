@@ -1,5 +1,15 @@
 # P0 — актуальный статус и журнал проверок
 
+## Проверка прямого приоритета пользователя (17.12.2026, HEAD `26d1158`)
+
+- [ ] P0 остаётся единственным приоритетом; `.priority-task-done` отсутствует. Ветка `feature/unity-migration`, исходное рабочее дерево было чистым.
+- [ ] Повторно прослежены Unity `SandboxNetwork` start/approval/initial-sync/reconnect/heartbeat, scene-bound `PlayerInventory`/`HouseBuilder`/resource/drop loaders, MainMenu auth/session/catalog/ticket, Persistence API status/admission/CAS/profile и Mac Dedicated tooling. Игровой путь Island 39 всё ещё проверяет scene-bound snapshots перед `Connect(true)` и вызывает `StartHost()`; playerless `StartServer()` и server-owned world/station/account-profile lifecycle не интегрированы. Отдельная подмена метода запуска не даст сохраняемый Dedicated мир.
+- [ ] В checkout есть только `SampleScene.unity`. Исходная Island 39/hierarchy, Editor scene/UTP CA results, read-only audit Mac snapshots и выбранного legacy station profile, а также подтверждение отдельной полной проверенной копии оригиналов отсутствуют. Не запускались миграция и первая запись общего мира.
+- [x] Доступные проверки: полный Python suite — 139 tests, `OK (skipped=1)`; `py_compile` Python исходников прошёл; `bash -n tools/mac-island39-server/*.sh` прошёл; `validate_game_models.py` проверил 14 GLB, LOD-порядок и 111 уникальных `.meta` GUID. Отдельная причина единственного пропуска подтверждена: отсутствует `fastapi`. `git diff --check` выполнен после обновления журналов.
+- [ ] На VPS недоступны Unity/UnityEditor, C# compiler, launchctl и plutil. Unity compile/runtime, Mac Editor/CA checks, HTTPS/PostgreSQL runtime, реальная миграция, Dedicated build/launchd/sleep и two-device acceptance не проводились.
+- **Следующий шаг на Mac в рамках P0.1:** остановить игру; открыть исходный Unity `6000.3.29f1` проект с существующей Island 39; оставить её единственной включённой сценой Dedicated Build Settings; выполнить `Island Survival > Validate Mac Dedicated Server Scene` и `Island Survival > Check UTP Certificate Configuration`; read-only выполнить `python3 ./audit-legacy-saves.py "$HOME/Library/Application Support/DefaultCompany/IslandSurvival"` из `tools/mac-island39-server`. Передать путь/hierarchy `SandboxNetwork`/`NetworkManager`/player prefab/Camera/Canvas, статус CA, только validity/schema/revision/count/backup metadata трёх shared snapshots и однозначно выбранного station profile, а также подтверждение отдельной полной проверенной копии оригиналов/`.bak`. Не менять источники и не запускать `--apply`; после этих входов реализовать server-owned lifecycle/CAS migration и продолжить только P0.
+- `.priority-task-done` не создавать: P0.1 и runtime/integration acceptance не завершены.
+
 ## Прямая задача пользователя P0 — доступная проверка текущего checkout (17.12.2026, HEAD `ad64a01`)
 
 - [ ] Единственный приоритет — P0; `.priority-task-done` отсутствует. Рабочее дерево до этой записи чистое, ветка `feature/unity-migration`.
