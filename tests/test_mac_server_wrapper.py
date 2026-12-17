@@ -621,6 +621,26 @@ class MacServerWrapperTests(unittest.TestCase):
             self.assertFalse(plist.exists())
             self.assertIn("bootout gui/", calls.read_text(encoding="utf-8"))
 
+    def test_launch_agent_uninstall_without_plist_does_not_unload_unknown_job(self):
+        with tempfile.TemporaryDirectory(prefix="island39-launch-uninstall-missing-") as temp_dir:
+            temp = Path(temp_dir)
+            self.write_config(temp, {})
+            bin_dir = temp / "bin"
+            bin_dir.mkdir()
+            calls = temp / "launchctl.log"
+            launchctl = bin_dir / "launchctl"
+            launchctl.write_text(f"#!/bin/bash\necho called >> '{calls}'\nexit 0\n", encoding="utf-8")
+            launchctl.chmod(0o755)
+            env = os.environ.copy()
+            env["HOME"] = str(temp)
+            env["PATH"] = str(bin_dir) + os.pathsep + env["PATH"]
+            result = subprocess.run(
+                ["bash", str(INSTALL_SCRIPT), "uninstall"], env=env,
+                text=True, capture_output=True, check=False,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertFalse(calls.exists())
+
 
 if __name__ == "__main__":
     unittest.main()

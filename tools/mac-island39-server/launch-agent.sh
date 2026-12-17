@@ -169,8 +169,12 @@ PY
     # Never remove an arbitrary file that happens to occupy our plist path.
     # Validate the object and its contents before unloading the service or
     # deleting anything; in particular, do not follow a symlink.
-    if [[ -e "$plist" || -L "$plist" ]]; then
-      if ! python3 - "$plist" "$script_dir/run.sh" <<'PY'
+    if [[ ! -e "$plist" && ! -L "$plist" ]]; then
+      # Without the owned plist, the loaded job cannot be tied to this
+      # installation. Do not unload a process based on its label alone.
+      exit 0
+    fi
+    if ! python3 - "$plist" "$script_dir/run.sh" <<'PY'
 import os
 import plistlib
 import stat
@@ -199,14 +203,11 @@ except (OSError, ValueError, plistlib.InvalidFileException, AttributeError, Type
     print("Refusing to uninstall: plist is not a valid Island Survival server agent.", file=sys.stderr)
     raise SystemExit(1)
 PY
-      then
-        exit 78
-      fi
+    then
+      exit 78
     fi
     launchctl bootout "$domain/$label" 2>/dev/null || true
-    if [[ -e "$plist" ]]; then
-      rm -- "$plist"
-    fi
+    rm -- "$plist"
     ;;
   *)
     echo "Usage: $0 {install|start|stop|status|uninstall}" >&2
