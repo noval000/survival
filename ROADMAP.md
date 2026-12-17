@@ -1,5 +1,13 @@
 # P0 — актуальный статус и журнал проверок
 
+## Актуальная проверка P0 (17.12.2026, HEAD `dc545f3`)
+
+P0 остаётся единственным активным приоритетом. Повторно изучены Unity startup/initial sync, `MainMenu` auth/catalog, Persistence API admission/status/snapshots и Mac build/deployment tooling. Доступный checkout содержит только `SampleScene.unity`; server-owned Dedicated `StartServer()` и связанный lifecycle общих снимков/станций/профилей не интегрированы. Без исходной сцены Island 39, её hierarchy/preflight, read-only аудита фактических Mac saves и выбранного station profile и подтверждённой отдельной копии данных безопасно реализовать и включить этот lifecycle нельзя. Новый подтверждённый автономно исправимый дефект в P0.2–P0.4 не найден. Unity/runtime/device проверок не было; `.priority-task-done` не создан.
+
+Проверки 17.12.2026: `timeout 120s python3 -m unittest discover -s tests -q` — 133 теста, `OK (skipped=1)`; пропущенный API-suite требует отсутствующую `fastapi`. Также прошли `py_compile` Python исходников/тестов/tooling, `bash -n tools/mac-island39-server/*.sh`, `python3 tools/validate_game_models.py` (14 GLB, LOD-порядок, 111 GUID) и `git diff --check`. Unity/UnityEditor, C# компиляторы, `launchctl` и `plutil` недоступны; Mac scene/CA/save audit, Dedicated build/launchd/sleep, API/PostgreSQL runtime и два устройства не проверялись.
+
+**Следующий шаг на Mac по P0.1:** остановить игру; в исходном Unity `6000.3.29f1` проекте открыть существующую Island 39, включить её единственной в Dedicated Build Settings, выполнить `Island Survival > Validate Mac Dedicated Server Scene` и `Island Survival > Check UTP Certificate Configuration`. Затем read-only из `tools/mac-island39-server` выполнить `python3 ./audit-legacy-saves.py "$HOME/Library/Application Support/DefaultCompany/IslandSurvival"`. Передать путь сцены/hierarchy audit и только CA status, validity/schema/revision/count/backup metadata трёх shared snapshots и однозначно выбранного station profile; подтвердить отдельную полную проверенную копию originals/`.bak`. Не менять источники и не запускать `--apply`. После этих входов продолжить P0.1; прочие блоки ROADMAP отложены.
+
 ## Прямая задача пользователя P0 — проверка доступной реализации (17.12.2026, HEAD `7a648fc`)
 
 Повторно изучены инструкции, состояние ветки/рабочего дерева и фактические цепочки Unity `SandboxNetwork` → `PlayerInventory`/загрузчики мира/станций, NGO start, `MainMenu` auth/catalog/ticket, Persistence API snapshots/CAS/profile/heartbeat, Editor preflight и Mac deployment tooling. P0 остаётся единственным активным приоритетом; другие игровые задачи отложены.
