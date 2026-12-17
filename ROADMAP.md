@@ -1,5 +1,16 @@
 # Island Survival — дорожная карта
 
+## Результат итерации прямого P0 — 17.12.2026 (HEAD `37321d9`)
+
+Повторно изучены инструкции, актуальные сетевые и persistence исходники, API, UI и последние изменения. На ветке `feature/unity-migration`; исходное рабочее дерево было чистым. Независимые P0.2–P0.4 механики, доступные в checkout, уже имеют реализацию и проверки. Нового конкретного исправления, безопасно подключаемого без Dedicated world bootstrap, не выявлено. Игровой код в этой итерации не менялся.
+
+P0 не завершён: официальный Unity путь всё ещё ждёт `PlayerInventory.HostProfileReady` и запускает `StartHost()`; Unity `StartServer()` и server-owned lifecycle четырёх shared snapshots, станций и account profiles отсутствуют. В checkout только `SampleScene.unity`. Исходная `Island 39`, результаты её Editor hierarchy/CA audit, read-only audit Mac snapshots/выбранного station profile и подтверждение отдельной полной проверенной копии отсутствуют. Переключение старта без этого lifecycle создаёт риск незагруженного/пустого мира. Оригинальные Mac saves и `.bak` не читались и не менялись. `.priority-task-done` не создан.
+
+Проверки этой итерации: `python3 -m unittest discover -s tests -q` — 121 тест пройден, 1 пропущен; `py_compile` Python исходников и `bash -n tools/mac-island39-server/*.sh` — успешно; `python3 tools/validate_game_models.py` — 14 GLB, четыре LOD-ряда и 111 GUID прошли статическую проверку; `git diff --check` — успешно. `Unity`, `UnityEditor`, `dotnet`, `csc`, `mcs` недоступны; Unity/C# compilation, Editor audit, API/PostgreSQL/TLS runtime, migration, Mac build/service/sleep и проверки двух устройств не выполнялись. Эти результаты не подтверждают Unity/device runtime.
+
+**Следующий точный шаг пользователя на Mac для P0.1:** остановить игру; открыть исходный Unity `6000.3.29f1` проект с существующей `Island 39`; оставить её единственной включённой сценой Build Settings; выполнить `Island Survival > Validate Mac Dedicated Server Scene` и `Island Survival > Check UTP Certificate Configuration`. Затем из `tools/mac-island39-server` выполнить read-only `python3 ./audit-legacy-saves.py "$HOME/Library/Application Support/DefaultCompany/IslandSurvival"`. Передать путь сцены и hierarchy audit, только публичный CA status, validity/schema/revision/count/backup metadata трёх shared snapshots и однозначно выбранного station profile, подтвердить отдельную полную проверенную копию originals/`.bak`. Не менять источники и не запускать `--apply`. После этих входов продолжить Dedicated lifecycle, затем Mac build/launchd/sleep и двухустройственную приёмку. Другие игровые блоки отложены.
+
+
 ## Актуальный прямой P0 — 17.12.2026 (HEAD `511a981`)
 
 Предыдущим коммитом исправлена конфигурация Persistence Compose: постоянные dev-пароли заменены обязательными `ISLAND39_POSTGRES_PASSWORD` и `ISLAND39_DEV_TOKEN`; добавлены README-инструкции и проверка fail-closed конфигурации. В этой итерации повторно прослежены фактические Unity startup/admission/initial-sync и persistence пути, API CAS/profile contracts, MainMenu/session/catalog, Dedicated preflight и Mac deployment tooling. Нового независимо подключаемого дефекта в P0.2–P0.4 не подтверждено.
