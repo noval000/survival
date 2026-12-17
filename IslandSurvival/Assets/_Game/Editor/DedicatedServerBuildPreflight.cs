@@ -17,6 +17,18 @@ namespace IslandSurvival.Editor
         [MenuItem("Island Survival/Validate Mac Dedicated Server Scene")]
         public static void ValidateConfiguredScene()
         {
+            try
+            {
+                CheckEnabledSceneSelectionContract();
+            }
+            catch (Exception exception)
+            {
+                Debug.LogError("Dedicated Server build selection self-check: " + exception.Message);
+                EditorUtility.DisplayDialog("Проверка Build Settings не пройдена",
+                    "Внутренняя проверка выбора сцен завершилась ошибкой. Подробности записаны в Console.", "ОК");
+                return;
+            }
+
             if (TryValidateBuildScenes(EditorBuildSettings.scenes, out string error))
             {
                 if (!TryValidateSceneComponents(EditorBuildSettings.scenes, out error, out string audit))
@@ -45,6 +57,8 @@ namespace IslandSurvival.Editor
                 error = "Build Settings не содержит сцен. Добавьте существующую сцену Island 39 на Mac; SampleScene не является заменой.";
                 return false;
             }
+
+            if (!TryValidateEnabledSceneSelection(scenes, out error)) return false;
 
             int matches = 0;
             foreach (var scene in scenes)
@@ -78,6 +92,56 @@ namespace IslandSurvival.Editor
             }
 
             return true;
+        }
+
+        private static bool TryValidateEnabledSceneSelection(EditorBuildSettingsScene[] scenes, out string error)
+        {
+            error = null;
+            int enabledCount = 0;
+            int enabledIslandCount = 0;
+            foreach (var scene in scenes)
+            {
+                if (!scene.enabled) continue;
+                enabledCount++;
+                if (string.Equals(Path.GetFileNameWithoutExtension(scene.path), RequiredSceneName,
+                        StringComparison.Ordinal))
+                {
+                    enabledIslandCount++;
+                    continue;
+                }
+
+                error = "В Build Settings включена дополнительная сцена " + scene.path +
+                        ". Для Dedicated-сборки оставьте только подтверждённую исходную сцену Island 39.";
+                return false;
+            }
+
+            if (enabledIslandCount != 1 || enabledCount != 1)
+            {
+                error = "Для Dedicated-сборки включите ровно одну сцену — подтверждённую Island 39 — и выключите остальные.";
+                return false;
+            }
+
+            return true;
+        }
+
+        private static void CheckEnabledSceneSelectionContract()
+        {
+            var valid = new[]
+            {
+                new EditorBuildSettingsScene("Assets/Scenes/Island 39.unity", true),
+                new EditorBuildSettingsScene("Assets/Scenes/SampleScene.unity", false)
+            };
+            if (!TryValidateEnabledSceneSelection(valid, out _))
+                throw new InvalidOperationException("Единственная включённая Island 39 должна приниматься.");
+
+            var extraEnabled = new[]
+            {
+                new EditorBuildSettingsScene("Assets/Scenes/Island 39.unity", true),
+                new EditorBuildSettingsScene("Assets/Scenes/SampleScene.unity", true)
+            };
+            if (TryValidateEnabledSceneSelection(extraEnabled, out string error) ||
+                string.IsNullOrEmpty(error) || !error.Contains("дополнительная сцена"))
+                throw new InvalidOperationException("Дополнительная включённая сцена должна блокировать Dedicated-сборку.");
         }
 
         internal static bool TryValidateSceneComponents(EditorBuildSettingsScene[] scenes, out string error) =>
