@@ -100,6 +100,7 @@ namespace IslandSurvival.UI
             host=null;
             port=0;
             if(response==null || response.world_id!="Island 39" || response.port<=0 || response.port>ushort.MaxValue ||
+                (response.online && (response.players<0 || response.players>64)) ||
                 !TryNormalizeGameHost(response.host,out host,out _))
             {
                 host=null;
@@ -778,11 +779,17 @@ namespace IslandSurvival.UI
             if(!TryReadGameServerEndpoint(new GameServerStatusResponse
                 {world_id="Island 39",host="island39.local",port=7777,online=true},out string advertisedHost,out ushort advertisedPort) ||
                 advertisedHost!="island39.local" || advertisedPort!=7777 ||
+                !TryReadGameServerEndpoint(new GameServerStatusResponse
+                    {world_id="Island 39",host="island39.local",port=7777,online=true,players=64},out _,out _) ||
                 TryReadGameServerEndpoint(null,out _,out _) ||
                 TryReadGameServerEndpoint(new GameServerStatusResponse
                     {world_id="Other",host="island39.local",port=7777},out _,out _) ||
                 TryReadGameServerEndpoint(new GameServerStatusResponse
                     {world_id="Island 39",host="bad..local",port=7777},out _,out _) ||
+                TryReadGameServerEndpoint(new GameServerStatusResponse
+                    {world_id="Island 39",host="island39.local",port=7777,online=true,players=-1},out _,out _) ||
+                TryReadGameServerEndpoint(new GameServerStatusResponse
+                    {world_id="Island 39",host="island39.local",port=7777,online=true,players=65},out _,out _) ||
                 TryReadGameServerEndpoint(new GameServerStatusResponse
                     {world_id="Island 39",host="island39.local",port=0},out _,out _) ||
                 CanConnectToIsland(false,false,7777) || CanConnectToIsland(true,true,7777) ||

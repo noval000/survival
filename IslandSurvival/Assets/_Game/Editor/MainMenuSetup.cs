@@ -27,7 +27,7 @@ namespace IslandSurvival.Editor
         {
             MainMenu.CheckGameHostConfiguration();
             EditorUtility.DisplayDialog("Проверка списка серверов",
-                "Проверены имя мира, адрес и UDP-порт из ответа каталога, а также подпись настраиваемого порта.", "ОК");
+                "Проверены имя мира, адрес, UDP-порт и диапазон числа игроков из ответа каталога, а также подпись настраиваемого порта.", "ОК");
         }
 
         [MenuItem("Island Survival/Generate Main Menu")]
