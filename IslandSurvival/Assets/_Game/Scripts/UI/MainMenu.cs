@@ -12,6 +12,14 @@ namespace IslandSurvival.UI
     public sealed class MainMenu : MonoBehaviour
     {
         private const string DefaultApiBaseUrl = "https://island39.local:8010";
+        private const string ServerListLoadingDetails = "Проверяем адрес игрового сервера…";
+        private const string ServerListLoadingStatus = "Проверяем учётную запись…";
+        private const string ServerListSessionError = "Не удалось проверить учётную запись из-за ошибки сети. Нажмите «Обновить список».";
+        internal struct ServerListLoadingState
+        {
+            internal bool ShowCatalog, ShowAuthentication, CanConnect;
+            internal string Details, Status;
+        }
         public Sprite background, logo;
         public string islandScene;
         private RectTransform safe;
@@ -384,18 +392,31 @@ namespace IslandSurvival.UI
                 authStatus.text="Для сетевой игры войдите или зарегистрируйтесь";
                 return;
             }
+            // Keep the destination screen visible while the session and gameplay
+            // server are checked. Otherwise the player sees an empty menu during
+            // two sequential requests (up to 18 seconds).
+            ShowServerListLoading();
             StartCoroutine(ValidateServerSession());
+        }
+        private void ShowServerListLoading()
+        {
+            ServerListLoadingState state=CreateServerListLoadingState();
+            island39Online=false;
+            island39Host=null;
+            if(connectToIslandButton)connectToIslandButton.interactable=state.CanConnect;
+            if(serverDetails)serverDetails.text=state.Details;
+            if(serverStatus)serverStatus.text=state.Status;
+            if(servers)servers.SetActive(state.ShowCatalog);
+            if(auth)auth.SetActive(state.ShowAuthentication);
         }
         private IEnumerator ValidateServerSession()
         {
             if(authBusy || !LocalSession.Active) yield break;
-            island39Online=false;
-            island39Host=null;
-            if(connectToIslandButton)connectToIslandButton.interactable=false;
-            if(serverDetails)serverDetails.text="Проверяем адрес игрового сервера…";
+            ShowServerListLoading();
             if(!TryNormalizeSecureApiBase(LocalSession.Url,out string apiBase,out string urlError))
             {
                 LocalSession.Clear();
+                servers.SetActive(false);
                 SetAccountSessionUi(false);
                 auth.SetActive(true);
                 authStatus.text=urlError;
@@ -455,6 +476,7 @@ namespace IslandSurvival.UI
                     else
                     {
                         LocalSession.Clear();
+                        servers.SetActive(false);
                         SetAccountSessionUi(false);
                         auth.SetActive(true);
                         authStatus.text="Ответ сервера некорректен. Войдите снова.";
@@ -463,15 +485,16 @@ namespace IslandSurvival.UI
                 else if(req.responseCode==401)
                 {
                     LocalSession.Clear();
+                    servers.SetActive(false);
                     SetAccountSessionUi(false);
                     auth.SetActive(true);
                     authStatus.text="Сессия истекла. Войдите снова.";
                 }
                 else
                 {
-                    auth.SetActive(true);
-                    SetAccountSessionUi(LocalSession.Active);
-                    authStatus.text="Не удалось проверить сессию. Проверьте сеть и повторите.";
+                    serverDetails.text="Адрес игрового сервера пока не подтверждён";
+                    serverStatus.text=ServerListSessionError;
+                    servers.SetActive(true);
                 }
             }
             authBusy=false;
@@ -935,6 +958,24 @@ namespace IslandSurvival.UI
         }
 #endif
         internal static bool CanConnectToIsland(bool online,bool busy,ushort port) => online && !busy && port != 0;
+        internal static ServerListLoadingState CreateServerListLoadingState() => new ServerListLoadingState
+        {
+            ShowCatalog=true,
+            ShowAuthentication=false,
+            CanConnect=false,
+            Details=ServerListLoadingDetails,
+            Status=ServerListLoadingStatus
+        };
+
+        internal static void CheckServerListLoadingState()
+        {
+            ServerListLoadingState state=CreateServerListLoadingState();
+            if(!state.ShowCatalog || state.ShowAuthentication || state.CanConnect ||
+               state.Details!="Проверяем адрес игрового сервера…" ||
+               state.Status!="Проверяем учётную запись…" ||
+               string.IsNullOrWhiteSpace(ServerListSessionError) || CanConnectToIsland(false,false,7777))
+                throw new System.InvalidOperationException("Проверка видимого ожидания списка серверов");
+        }
         internal static string FormatGameServerDetails(ushort port) => port == 0
             ? "Игровой порт не указан"
             : "Игровой порт UDP: " + port.ToString(System.Globalization.CultureInfo.InvariantCulture);
