@@ -1,3 +1,12 @@
+# Приоритет P0 — проверка доступной работы (17.12.2026, HEAD `bd3c273`)
+
+- [ ] P0 остаётся единственным приоритетом; `.priority-task-done` не создан.
+- [ ] P0.1 не завершён: реальный путь Island 39 в `SandboxNetwork` ожидает scene-bound `PlayerInventory`/загрузчики общего мира и запускает `StartHost()`. Server-only lifecycle с `StartServer()`, независимым от профиля хоста и четырьмя server-owned snapshot, в Unity-коде отсутствует. В checkout только `SampleScene.unity`; подменять ей сцену или подключать запись к неподтверждённым saves нельзя.
+- [x] Повторно прослежены P0.2–P0.4: регистрация/вход и проверка сессии, каталог по игровому heartbeat, одноразовый admission ticket с серверным consume, ожидание четырёх initial snapshot с ограниченными retry/timeout/error, русскоязычный Safe Area UI и мобильные зоны управления присутствуют. Это анализ исходников, не runtime/device acceptance; нового подтверждённого автономного дефекта не найдено.
+- [x] Доступные проверки: Python suite — 139 тестов, `OK (skipped=1)` за 69.778 с; `py_compile`, `bash -n tools/mac-island39-server/*.sh`, валидатор ассетов (14 GLB, LOD порядок, 111 уникальных `.meta` GUID) и `git diff --check` прошли.
+- [ ] API suite не выполнен: отсутствует `fastapi`. На VPS также отсутствуют Unity/UnityEditor, C# компиляторы и Mac `launchctl`/`plutil`; не проверялись C# compile, Unity Editor/runtime, PostgreSQL/HTTPS integration, Mac scene/CA/audit/migration/build/launchd/sleep и два устройства.
+- **Следующий шаг на Mac, P0.1:** остановить игру; открыть исходный Unity `6000.3.29f1` проект с существующей Island 39; оставить её единственной включённой сценой Dedicated Build Settings; выполнить `Island Survival > Validate Mac Dedicated Server Scene` и `Island Survival > Check UTP Certificate Configuration`; read-only выполнить из `tools/mac-island39-server`: `python3 ./audit-legacy-saves.py "$HOME/Library/Application Support/DefaultCompany/IslandSurvival"`. Передать путь сцены и hierarchy `SandboxNetwork`/`NetworkManager`/player prefab/Camera/Canvas, результат CA preflight, validity/schema/revision/count/backup metadata трёх shared snapshots и однозначно выбранного station profile, подтвердив отдельную полную проверенную копию оригиналов/`.bak`. Не редактировать originals и не запускать `--apply`.
+
 # P0 — актуальный статус и журнал проверок
 
 ## Текущая проверка P0 (17.12.2026, HEAD `632d5ef`)
