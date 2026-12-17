@@ -1,3 +1,19 @@
+# 2026-12-17 — Совместимость и проверка legacy-построек Island 39 (P0.1)
+
+- [x] Прочитаны `AGENTS.md`, актуальный статус `ROADMAP.md`, последние записи `DEVELOPMENT_LOG.md`, история и исходный код на чистой ветке `feature/unity-migration`. Прослежены `HouseBuilder.RestoreBuildings`/`CreateBuilding`/`IsValidBuildingSnapshot`, LAN `TryIndexBuildings`/initial sync, миграционный staging и shared-world API CAS/migration.
+- [x] Установлено, что Mac staging и API ранее принимали building snapshot version 1 как готовый shared snapshot, а Unity LAN validation/initial sync принимает только version 2. Такой импорт мог оставить клиентов без подтверждённого снимка построек и бесконечно задержать готовность. `migrate-legacy-world.py` теперь канонизирует только staged v1 payload в v2, используя legacy `HouseBuilder` defaults (tier 1, health 250, decay 0) и сохраняя `open`/`lockData`; исходники и их backup не меняются.
+- [x] Staging и API проверяют Unity record bounds, health/tier/decay, door/open и lock constraints, координаты с Float32-представлением и уникальность reconciliation key с тем же округлением позиции до 0.01, что `SandboxNetwork.BuildingKey`. API принимает только канонический v2 и не допускает такие записи ни в миграции, ни в CAS updates.
+- [x] Добавлены регрессии v1→v2 без изменения исходных байтов, сохранения двери/замка, дубликатов ключей после округления, нечисловых/переполненных координат и отказа API до открытия DB для некорректных building snapshots.
+- [x] Целевые проверки `python3 -m unittest tests.test_legacy_world_migration_tool tests.test_server_world_snapshots -v` — 24 passed. Полная `python3 -m unittest discover -s tests -v` — 105 passed, 1 skipped (`test_game_admission_api`: зависимости Persistence API не установлены).
+- [x] `python3 -m py_compile persistence/*.py tests/*.py tools/mac-island39-server/*.py`, `bash -n tools/mac-island39-server/*.sh` и `git diff --check` завершились с кодом 0. Это статические проверки Python/shell/patch, не Unity runtime.
+- [ ] Unity/C# compilation и Editor-check недоступны на VPS; API использовал fake DB, а не работающий PostgreSQL/HTTPS. Не проверялись исходная сцена, реальные Mac saves, миграция, Dedicated Player, launchd и мобильные устройства.
+
+P0 остаётся открытым: Unity режим 1 всё ещё ждёт профиль host player и запускает `StartHost`; Dedicated `StartServer`, server-owned CAS lifecycle со станциями, heartbeat и account-owned player lifecycle не реализованы. `.priority-task-done`, commit и push не создавались.
+
+Точное следующее действие на Mac: открыть исходный Unity `6000.3.29f1`, включить прежнюю `Island 39` в Build Settings, выполнить `Island Survival > Validate Mac Dedicated Server Scene` и `Island Survival > Check UTP Certificate Configuration`, передать Console reports и результат CA-проверки. Остановить игру и выполнить read-only `python3 ./audit-legacy-saves.py "$HOME/Library/Application Support/DefaultCompany/IslandSurvival"`; передать только schema/revision/count/backup metadata и подтвердить отдельный полный проверенный backup и правильный профиль со станциями. Оригиналы и `.bak` не менять. По подтверждённому отчёту продолжить исключительно P0.1: интеграция Dedicated server-owned load/save, auth-bound player lifecycle, heartbeat, build и launchd.
+
+---
+
 # 2026-12-17 — Безопасная подготовка и импорт legacy мира Island 39 (P0.1)
 
 - [x] Прочитаны `AGENTS.md`, `ROADMAP.md`, журнал и `git log`; подтверждены `feature/unity-migration`, `HEAD 987f6c9` и чистое исходное рабочее дерево. Изучены формат legacy snapshots и профильных станций, атомарный endpoint `migrate-legacy`, read-only audit и Mac launch wrappers.

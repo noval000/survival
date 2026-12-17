@@ -1,10 +1,13 @@
 """Database operations for the server-owned Island 39 world snapshots."""
 import json
+import math
+import struct
 
 from admission import GAME_WORLD_ID, SERVER_WORLD_OWNER, is_shared_world_scope
 
 MAX_WORLD_SNAPSHOT_BYTES = 120_000
 MAX_SHARED_STATIONS = 500
+MAX_SHARED_BUILDINGS = 2_000
 MAX_SNAPSHOT_REVISION = (1 << 63) - 1
 MIGRATABLE_SHARED_WORLD_KINDS = ("buildings", "drops", "resources", "stations")
 
@@ -65,9 +68,8 @@ def validate_server_world_payload(world_id, kind, payload):
     # not, so their scope is enforced by the endpoint's fixed world ID instead.
     if kind in ("resources", "drops") and payload.get("scene") != GAME_WORLD_ID:
         raise InvalidWorldSnapshotPayload()
-    if kind == "buildings" and (type(payload.get("version")) is not int or
-                                  payload.get("version") not in (1, 2)):
-        raise InvalidWorldSnapshotPayload()
+    if kind == "buildings":
+        _validate_buildings(payload, records)
     if kind == "stations" and len(records) > MAX_SHARED_STATIONS:
         raise InvalidWorldSnapshotPayload()
 
@@ -78,6 +80,61 @@ def validate_server_world_payload(world_id, kind, payload):
         raise InvalidWorldSnapshotPayload() from exc
     if len(encoded) > MAX_WORLD_SNAPSHOT_BYTES:
         raise InvalidWorldSnapshotPayload()
+
+
+def _validate_buildings(payload, records):
+    """Match the v2 shape and reconciliation key used by Unity's HouseBuilder."""
+    if type(payload.get("version")) is not int or payload["version"] != 2 or \
+            len(records) > MAX_SHARED_BUILDINGS:
+        raise InvalidWorldSnapshotPayload()
+
+    max_health = (50, 250, 500, 1000, 2000)
+    max_float = 3.4028234663852886e38
+    keys = set()
+    for record in records:
+        kind, rotation = record.get("kind"), record.get("rotation")
+        tier, health = record.get("tier"), record.get("health")
+        decay = record.get("decayFraction")
+        position = record.get("position")
+        is_number = lambda value: isinstance(value, (int, float)) and not isinstance(value, bool)
+        if type(kind) is not int or not 0 <= kind < 5 or type(rotation) is not int or not 0 <= rotation <= 3 or \
+                type(tier) is not int or not 0 <= tier < len(max_health) or \
+                type(health) is not int or not 1 <= health <= max_health[tier] or \
+                not is_number(decay) or not 0 <= decay < 1 or not math.isfinite(decay) or \
+                not isinstance(record.get("open"), bool) or (record["open"] and kind != 3) or \
+                not isinstance(position, dict):
+            raise InvalidWorldSnapshotPayload()
+
+        coordinates = []
+        for axis in ("x", "y", "z"):
+            value = position.get(axis)
+            if not is_number(value) or abs(value) > max_float or not math.isfinite(value):
+                raise InvalidWorldSnapshotPayload()
+            try:
+                unity_value = struct.unpack("<f", struct.pack("<f", float(value)))[0]
+            except OverflowError as exc:
+                raise InvalidWorldSnapshotPayload() from exc
+            if not math.isfinite(unity_value):
+                raise InvalidWorldSnapshotPayload()
+            coordinates.append(unity_value)
+        if sum(value * value for value in coordinates) > max_float:
+            raise InvalidWorldSnapshotPayload()
+        key = (kind, rotation, *(f"{value:.2f}" for value in coordinates))
+        if key in keys:
+            raise InvalidWorldSnapshotPayload()
+        keys.add(key)
+
+        lock_data = record.get("lockData")
+        if lock_data is not None:
+            if not isinstance(lock_data, dict):
+                raise InvalidWorldSnapshotPayload()
+            owner = lock_data.get("owner")
+            lock_tier = lock_data.get("tier", 1)
+            if owner is not None and not isinstance(owner, str):
+                raise InvalidWorldSnapshotPayload()
+            if owner and (kind != 3 or not owner.strip() or type(lock_tier) is not int or
+                          not 1 <= lock_tier <= 3):
+                raise InvalidWorldSnapshotPayload()
 
 
 def load_server_world(connect, world_id, kind):

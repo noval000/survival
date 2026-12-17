@@ -17,7 +17,9 @@ SPEC.loader.exec_module(MIGRATION)
 
 def fixture_files(directory):
     (directory / "buildings-Island 39.json").write_text(
-        json.dumps({"version": 2, "pieces": [{"id": "building-1"}]}), encoding="utf-8")
+        json.dumps({"version": 2, "pieces": [{"kind": 0, "rotation": 0, "tier": 1,
+            "health": 250, "decayFraction": 0, "position": {"x": 1, "y": 0, "z": 1},
+            "open": False}]}), encoding="utf-8")
     (directory / "resources-Island 39.json").write_text(
         json.dumps({"scene": "Island 39", "nodes": []}), encoding="utf-8")
     (directory / "drops-Island 39.json").write_text(json.dumps({
@@ -55,6 +57,60 @@ class MigrationToolTests(unittest.TestCase):
             saves.mkdir()
             fixture_files(saves)
             (saves / "drops-Island 39.json").write_text(json.dumps({"scene": "Island 39", "drops": []}))
+            with self.assertRaises(MIGRATION.MigrationError):
+                MIGRATION.prepare(saves, saves / "player-confirmed.json", root / "backup")
+            self.assertFalse((root / "backup").exists())
+
+    def test_prepare_normalizes_legacy_buildings_without_changing_original(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            saves = root / "saves"
+            saves.mkdir()
+            fixture_files(saves)
+            legacy = {"version": 1, "pieces": [{"kind": 3, "rotation": 1,
+                "position": {"x": 2, "y": 0, "z": 3}, "open": True,
+                "lockData": {"owner": "account", "tier": 2}}]}
+            source = saves / "buildings-Island 39.json"
+            source.write_text(json.dumps(legacy), encoding="utf-8")
+            original_bytes = source.read_bytes()
+
+            snapshots, _ = MIGRATION.prepare(saves, saves / "player-confirmed.json", root / "backup")
+
+            piece = snapshots["buildings"]["pieces"][0]
+            self.assertEqual(snapshots["buildings"]["version"], 2)
+            self.assertEqual((piece["tier"], piece["health"], piece["decayFraction"]), (1, 250, 0))
+            self.assertTrue(piece["open"])
+            self.assertEqual(piece["lockData"], legacy["pieces"][0]["lockData"])
+            self.assertEqual(source.read_bytes(), original_bytes)
+
+    def test_prepare_rejects_duplicate_unity_building_keys_before_backup(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            saves = root / "saves"
+            saves.mkdir()
+            fixture_files(saves)
+            piece = {"kind": 0, "rotation": 0, "tier": 1, "health": 250,
+                     "decayFraction": 0, "position": {"x": 1.001, "y": 0, "z": 1},
+                     "open": False}
+            (saves / "buildings-Island 39.json").write_text(
+                json.dumps({"version": 2, "pieces": [piece, {**piece,
+                    "position": {"x": 1.004, "y": 0, "z": 1}}]}), encoding="utf-8")
+
+            with self.assertRaisesRegex(MIGRATION.MigrationError, "совпадающие ключи"):
+                MIGRATION.prepare(saves, saves / "player-confirmed.json", root / "backup")
+            self.assertFalse((root / "backup").exists())
+
+    def test_prepare_rejects_unrepresentable_building_numbers(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            saves = root / "saves"
+            saves.mkdir()
+            fixture_files(saves)
+            (saves / "buildings-Island 39.json").write_text(json.dumps({
+                "version": 2, "pieces": [{"kind": 0, "rotation": 0, "tier": 1,
+                    "health": 250, "decayFraction": 0, "position": {"x": 10 ** 1000, "y": 0, "z": 0},
+                    "open": False}]}), encoding="utf-8")
+
             with self.assertRaises(MIGRATION.MigrationError):
                 MIGRATION.prepare(saves, saves / "player-confirmed.json", root / "backup")
             self.assertFalse((root / "backup").exists())

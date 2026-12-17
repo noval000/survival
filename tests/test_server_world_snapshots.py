@@ -80,9 +80,15 @@ class ServerWorldSnapshotTests(unittest.TestCase):
         return load_server_world(lambda: self.database, world, kind)
 
     @staticmethod
+    def building_piece(**overrides):
+        return {"kind": 0, "rotation": 0, "tier": 1, "health": 250,
+                "decayFraction": 0, "position": {"x": 1, "y": 0, "z": 1},
+                "open": False, **overrides}
+
+    @staticmethod
     def migration_payloads():
         return {
-            "buildings": {"version": 2, "pieces": [{"id": "house-1"}]},
+            "buildings": {"version": 2, "pieces": [ServerWorldSnapshotTests.building_piece()]},
             "drops": {"scene": "Island 39", "drops": [{"id": "drop-1"}]},
             "resources": {"scene": "Island 39", "nodes": [{"id": "oak-1"}]},
             "stations": {"stations": [{"id": "box-1"}]},
@@ -103,6 +109,23 @@ class ServerWorldSnapshotTests(unittest.TestCase):
         with self.assertRaises(WorldSnapshotConflict):
             self.save("resources", 1, initial)
         self.assertEqual(self.load("resources"), {"revision": 2, "payload": changed})
+
+    def test_building_snapshots_require_v2_records_and_unique_unity_keys(self):
+        valid = self.building_piece()
+        invalid = (
+            {"version": 1, "pieces": [valid]},
+            {"version": 2, "pieces": [{**valid, "position": {"x": float("nan"), "y": 0, "z": 0}}]},
+            {"version": 2, "pieces": [{**valid, "position": {"x": 10 ** 1000, "y": 0, "z": 0}}]},
+            {"version": 2, "pieces": [{**valid, "decayFraction": 10 ** 1000}]},
+            {"version": 2, "pieces": [{**valid, "open": True}]},
+            {"version": 2, "pieces": [{**valid, "health": 251}]},
+            {"version": 2, "pieces": [valid, {**valid,
+                "position": {"x": 1.004, "y": 0, "z": 1}}]},
+        )
+        for payload in invalid:
+            with self.subTest(payload=payload), self.assertRaises(InvalidWorldSnapshotPayload):
+                self.save("buildings", 1, payload)
+        self.assertEqual(self.database.rows, {})
 
     def test_revision_zero_put_cannot_bypass_atomic_legacy_migration(self):
         payloads = self.migration_payloads()
@@ -132,7 +155,7 @@ class ServerWorldSnapshotTests(unittest.TestCase):
     def test_all_four_shared_snapshots_have_independent_cas_revisions(self):
         kinds = ("buildings", "resources", "drops", "stations")
         originals = {
-            "buildings": {"version": 2, "scene": "Island 39", "pieces": [{"id": "house-1"}]},
+            "buildings": {"version": 2, "scene": "Island 39", "pieces": [self.building_piece()]},
             "resources": {"scene": "Island 39", "nodes": [{"id": "oak-1"}]},
             "drops": {"scene": "Island 39", "drops": [{"id": "drop-1"}]},
             "stations": {"scene": "Island 39", "stations": [{"id": "box-1"}]},

@@ -6,9 +6,11 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import os
 import shutil
 import stat
+import struct
 import sys
 import urllib.error
 import urllib.parse
@@ -26,6 +28,78 @@ WORLD_SOURCES = {
 
 class MigrationError(Exception):
     pass
+
+
+def _normalize_buildings(payload: dict) -> dict:
+    """Convert the supported legacy v1 defaults into the v2 LAN snapshot shape."""
+    version = payload.get("version")
+    pieces = payload.get("pieces")
+    if type(version) is not int or version not in (1, 2) or not isinstance(pieces, list) or \
+            len(pieces) > 2000:
+        raise MigrationError("Снимок построек имеет неверную версию, размер или схему")
+
+    occupied = set()
+    max_health = (50, 250, 500, 1000, 2000)
+    max_float = 3.4028234663852886e38
+    for piece in pieces:
+        if not isinstance(piece, dict):
+            raise MigrationError("Снимок построек содержит неверную запись")
+        # HouseBuilder.CreateBuilding(record, legacy: true) ignores legacy v1
+        # tier/health/decay values and creates tier 1 at 250 health.
+        if version == 1:
+            piece["tier"], piece["health"], piece["decayFraction"] = 1, 250, 0
+        else:
+            piece.setdefault("tier", 1)
+            piece.setdefault("health", 250)
+            piece.setdefault("decayFraction", 0)
+        piece.setdefault("open", False)
+
+        kind, rotation = piece.get("kind"), piece.get("rotation")
+        tier, health = piece.get("tier"), piece.get("health")
+        decay = piece.get("decayFraction")
+        position = piece.get("position")
+        if type(kind) is not int or not 0 <= kind < 5 or type(rotation) is not int or not 0 <= rotation <= 3 or \
+                type(tier) is not int or not 0 <= tier < len(max_health) or \
+                type(health) is not int or not 1 <= health <= max_health[tier] or \
+                isinstance(decay, bool) or not isinstance(decay, (int, float)) or \
+                not 0 <= decay < 1 or not math.isfinite(decay) or not isinstance(piece.get("open"), bool) or \
+                (piece["open"] and kind != 3) or not isinstance(position, dict):
+            raise MigrationError("Снимок построек содержит недопустимые параметры записи")
+        coordinates = []
+        for axis in ("x", "y", "z"):
+            value = position.get(axis)
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or \
+                    abs(value) > max_float or not math.isfinite(value):
+                raise MigrationError("Снимок построек содержит недопустимые координаты")
+            try:
+                unity_value = struct.unpack("<f", struct.pack("<f", float(value)))[0]
+            except OverflowError as error:
+                raise MigrationError("Снимок построек содержит координаты вне диапазона Unity") from error
+            if not math.isfinite(unity_value):
+                raise MigrationError("Снимок построек содержит координаты вне диапазона Unity")
+            coordinates.append(unity_value)
+        if sum(value * value for value in coordinates) > max_float:
+            raise MigrationError("Снимок построек содержит координаты вне диапазона Unity")
+        key = (kind, rotation, *(f"{value:.2f}" for value in coordinates))
+        if key in occupied:
+            raise MigrationError("Снимок построек содержит совпадающие ключи LAN-построек")
+        occupied.add(key)
+
+        lock_data = piece.get("lockData")
+        if lock_data is not None:
+            if not isinstance(lock_data, dict):
+                raise MigrationError("Снимок построек содержит неверную блокировку двери")
+            owner = lock_data.get("owner")
+            if owner is not None and not isinstance(owner, str):
+                raise MigrationError("Снимок построек содержит неверного владельца двери")
+            if owner and (kind != 3 or not owner.strip() or type(lock_data.get("tier", 1)) is not int or
+                          not 1 <= lock_data.get("tier", 1) <= 3):
+                raise MigrationError("Снимок построек содержит недопустимую блокировку двери")
+
+    # The server's network validator and clients' initial-sync receiver accept
+    # only v2. Keep the legacy source unchanged; normalize only the staged JSON.
+    payload["version"] = 2
+    return payload
 
 
 def _read_regular(path: Path, limit: int = MAX_SNAPSHOT_BYTES) -> tuple[bytes, dict]:
@@ -59,10 +133,9 @@ def _validate_snapshots(snapshots: dict) -> None:
     if set(snapshots) != {"buildings", "resources", "drops", "stations"}:
         raise MigrationError("Нужны ровно четыре снимка мира")
     buildings = snapshots["buildings"]
-    if type(buildings.get("version")) is not int or buildings["version"] not in (1, 2) or \
-            not isinstance(buildings.get("pieces"), list) or not buildings["pieces"] or \
-            any(not isinstance(item, dict) for item in buildings["pieces"]):
-        raise MigrationError("Снимок построек отсутствует, пуст или имеет неверную схему")
+    _normalize_buildings(buildings)
+    if not buildings["pieces"]:
+        raise MigrationError("Снимок построек отсутствует или пуст")
     resources = snapshots["resources"]
     nodes = resources.get("nodes")
     if resources.get("scene") != "Island 39" or not isinstance(nodes, list):
