@@ -186,6 +186,30 @@ class LegacySaveAuditTests(unittest.TestCase):
                 drops = json.loads(result.stdout)["world_snapshots"][2]["snapshot"]["schema_validation"]
                 self.assertFalse(drops["valid"])
 
+    def test_malformed_drop_transforms_are_reported_without_crashing_audit(self):
+        invalid_transforms = (
+            (None, {"x": 0, "y": 0, "z": 0, "w": 1}),
+            ([], {"x": 0, "y": 0, "z": 0, "w": 1}),
+            ({"x": 0, "y": 0, "z": 0}, None),
+        )
+        for position, rotation in invalid_transforms:
+            with self.subTest(position=position, rotation=rotation), tempfile.TemporaryDirectory(
+                    prefix="island39-audit-invalid-transform-") as temp_dir:
+                directory = Path(temp_dir)
+                record = {"id": "0000000000000000000000000000000A", "kind": 1,
+                          "count": 1, "durability": 0, "expiresAt": 2000000000,
+                          "position": position, "rotation": rotation}
+                (directory / "drops-Island 39.json").write_text(
+                    json.dumps({"scene": "Island 39", "drops": [record]}), encoding="utf-8")
+
+                result = self.run_audit(directory)
+
+                self.assertEqual(result.returncode, 0, result.stderr)
+                schema = json.loads(result.stdout)["world_snapshots"][2]["snapshot"]["schema_validation"]
+                self.assertFalse(schema["valid"])
+                self.assertIn("drop transform is invalid", schema["errors"])
+                self.assertNotIn(record["id"], result.stdout)
+
     def test_marks_invalid_json_and_does_not_follow_symlink(self):
         with tempfile.TemporaryDirectory(prefix="island39-audit-") as temp_dir:
             directory = Path(temp_dir) / "saves"

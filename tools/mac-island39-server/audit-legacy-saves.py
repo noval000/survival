@@ -101,6 +101,9 @@ def _validate_document(name: str, document) -> dict:
                         errors.append("drop type, stack size or expiry is invalid")
                         break
                     position = item["position"]
+                    if not isinstance(position, dict) or not isinstance(item["rotation"], dict):
+                        errors.append("drop transform is invalid")
+                        break
                     coordinates = []
                     for axis in ("x", "y", "z"):
                         value = position.get(axis)
@@ -127,9 +130,6 @@ def _validate_document(name: str, document) -> dict:
                         errors.append("drop ids must be present and unique")
                         break
                     seen_ids.add(normalized_id)
-                    if not isinstance(item["position"], dict) or not isinstance(item["rotation"], dict):
-                        errors.append("drop transform is invalid")
-                        break
             for key in ("retired", "pickups"):
                 if key in document:
                     require(isinstance(document[key], list), f"{key} must be an array")

@@ -1,5 +1,15 @@
 # Island Survival — дорожная карта
 
+## Текущая проверка P0 — 17.12.2026, HEAD `ea0971d` + локальная правка
+
+В `tools/mac-island39-server/audit-legacy-saves.py` исправлен fail-closed аудит legacy drops: до обхода координат теперь проверяется, что `position` и `rotation` являются объектами. Ранее, например, `position: null` или массив приводили к необработанному исключению и прерыванию полного read-only аудита вместо отчёта о невалидной записи. Добавлен регрессионный тест для null/array позиции и null rotation. Оригинальные saves не использовались и не менялись.
+
+P0 остаётся открытым. P0.1 Dedicated lifecycle/CAS bootstrap не подключён: режим 1 по-прежнему использует профиль хоста и `StartHost()`. По-прежнему нужны Mac scene/иерархический аудит `Island 39`, отчёт legacy snapshot и выбранного station profile, CA status и подтверждение отдельной полной проверенной копии. P0.2–P0.4 были статически просмотрены; эта правка закрывает только отказоустойчивость локального аудита P0.1. `.priority-task-done` не создавать.
+
+**Проверки:** `python3 -m unittest tests.test_legacy_save_audit -v` — 11 passed; полная `python3 -m unittest discover -s tests -v` — 113 passed, 1 skipped (зависимости Persistence API отсутствуют); `py_compile` Python модулей, `bash -n tools/mac-island39-server/*.sh`, `python3 tools/validate_game_models.py` (14 GLB, 4 ряда LOD, 111 GUID) и `git diff --check` завершились успешно. Unity/C# compilation, Editor/Mac/API/PostgreSQL runtime и устройства не проверялись.
+
+**Следующий шаг на Mac в рамках P0.1:** остановить игру; открыть исходный Unity `6000.3.29f1` проект с существующей `Island 39`, оставить её единственной в Build Settings, выполнить `Island Survival > Validate Mac Dedicated Server Scene` и `Island Survival > Check UTP Certificate Configuration`. Передать путь сцены, Console-аудит `SandboxNetwork`/`NetworkManager`/player prefab/Camera/Canvas и только CA status. Запустить read-only `python3 ./audit-legacy-saves.py "$HOME/Library/Application Support/DefaultCompany/IslandSurvival"`; передать только validity/schema/revision/count/backup metadata трёх shared snapshots и однозначно выбранного station profile и подтвердить отдельную полную проверенную копию. Не менять originals/`.bak` и не передавать inventory/секреты/ключи. После получения входов подключить Dedicated server-owned bootstrap/CAS и account profile lifecycle; затем Mac build/launchd и two-device acceptance.
+
 ## Перепроверка прямого приоритета P0 — 17.12.2026, HEAD `0a0379f`
 
 Ветка `feature/unity-migration`, исходное рабочее дерево чистое. Прослежены текущие методы `SandboxNetwork.StartSession/OpenSession/Connect`, четыре initial-sync snapshot, локальные загрузчики построек/ресурсов/drops/станций и API heartbeat/admission; P0.1 по-прежнему не имеет Dedicated `StartServer()` и server-owned CAS bootstrap. Клиентский sync timeout есть, но он не заменяет серверную загрузку и сохранение состояния. P0.2–P0.4 повторно проверены: нового независимого дефекта в доступном коде не найдено.
