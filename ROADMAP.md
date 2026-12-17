@@ -1,5 +1,13 @@
 # P0 — актуальный статус и журнал проверок
 
+## Актуальная итерация (17.12.2026)
+
+- [ ] P0 остаётся единственным приоритетом. Исправлен безопасный uninstall Mac LaunchAgent: `launch-agent.sh uninstall` проверяет, что plist принадлежит текущему пользователю, является обычным файлом и содержит ожидаемые label/runner; неизвестные файлы и symlink сохраняются, `launchctl` до проверки не вызывается.
+- [x] Добавлены регрессионные проверки для чужого plist, symlink и штатного удаления. `python3 -m unittest tests.test_mac_server_wrapper -q` — 25 tests, OK. Полный `timeout 180s python3 -m unittest discover -s tests -q` — 138 tests, `OK (skipped=1)`; пропущен API suite из-за отсутствующего `fastapi`. Также прошли Python `py_compile`, `python3 tools/validate_game_models.py` (14 GLB, LOD и 111 уникальных GUID), `bash -n tools/mac-island39-server/*.sh` и `git diff --check`.
+- [ ] P0.1 остаётся незавершённым: в checkout только `SampleScene.unity`; в Unity lifecycle нет playerless Dedicated `StartServer()` и server-owned world/station/account-profile lifecycle. Отсутствуют оригинальная Island 39, hierarchy audit и Mac save/CA/backup inputs. Непроверенный bootstrap или импорт может выбрать пустой мир либо изменить не те данные.
+- [ ] Unity compile/runtime, Dedicated Mac build/launchd, реальные Mac saves/API/PostgreSQL и два устройства не проверены. `.priority-task-done` не создан.
+- **Следующий шаг на Mac, P0.1:** остановить игру; открыть исходный Unity `6000.3.29f1` проект и подтвердить Island 39; оставить её единственной включённой сценой Dedicated Build Settings; выполнить `Island Survival > Validate Mac Dedicated Server Scene` и `Island Survival > Check UTP Certificate Configuration`; read-only выполнить `python3 ./audit-legacy-saves.py "$HOME/Library/Application Support/DefaultCompany/IslandSurvival"` из `tools/mac-island39-server`. Передать путь/hierarchy `SandboxNetwork`/`NetworkManager`/player prefab/Camera/Canvas, CA status, только validity/schema/revision/count/backup metadata snapshots и выбранного station profile, и подтверждение отдельной полной проверенной копии originals/`.bak`. Не менять источники и не запускать `--apply`.
+
 ## Прямая задача пользователя P0 — проверка доступной работы (17.12.2026, HEAD `6e2b54e`)
 
 - [ ] P0 остаётся единственным активным приоритетом. Повторно проверены ветка, рабочее дерево, цепочки Unity `SandboxNetwork`/`MainMenu`, server status/admission и Mac deployment/migration tooling. В checkout есть только `IslandSurvival/Assets/Scenes/SampleScene.unity`; текущий HEAD менял только этот журнал и `DEVELOPMENT_LOG.md`.

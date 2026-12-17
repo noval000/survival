@@ -166,8 +166,47 @@ PY
     launchctl print "$domain/$label"
     ;;
   uninstall)
+    # Never remove an arbitrary file that happens to occupy our plist path.
+    # Validate the object and its contents before unloading the service or
+    # deleting anything; in particular, do not follow a symlink.
+    if [[ -e "$plist" || -L "$plist" ]]; then
+      if ! python3 - "$plist" "$script_dir/run.sh" <<'PY'
+import os
+import plistlib
+import stat
+import sys
+
+path, runner = sys.argv[1:]
+try:
+    info = os.lstat(path)
+    if stat.S_ISLNK(info.st_mode) or not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid():
+        raise ValueError()
+    descriptor = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+    try:
+        opened = os.fstat(descriptor)
+        if not stat.S_ISREG(opened.st_mode) or (opened.st_dev, opened.st_ino) != (info.st_dev, info.st_ino):
+            raise ValueError()
+        with os.fdopen(descriptor, "rb") as stream:
+            descriptor = -1
+            data = plistlib.load(stream)
+    finally:
+        if descriptor >= 0:
+            os.close(descriptor)
+    if data.get("Label") != "com.noval000.islandsurvival.server" or \
+            data.get("ProgramArguments") != ["/bin/bash", runner]:
+        raise ValueError()
+except (OSError, ValueError, plistlib.InvalidFileException, AttributeError, TypeError):
+    print("Refusing to uninstall: plist is not a valid Island Survival server agent.", file=sys.stderr)
+    raise SystemExit(1)
+PY
+      then
+        exit 78
+      fi
+    fi
     launchctl bootout "$domain/$label" 2>/dev/null || true
-    rm -f "$plist"
+    if [[ -e "$plist" ]]; then
+      rm -- "$plist"
+    fi
     ;;
   *)
     echo "Usage: $0 {install|start|stop|status|uninstall}" >&2

@@ -535,6 +535,92 @@ class MacServerWrapperTests(unittest.TestCase):
             self.assertIn("LaunchAgent plist", result.stderr)
             self.assertFalse(calls.exists())
 
+    def test_launch_agent_uninstall_refuses_foreign_plist_without_calling_launchctl(self):
+        with tempfile.TemporaryDirectory(prefix="island39-launch-uninstall-foreign-") as temp_dir:
+            temp = Path(temp_dir)
+            env_file = self.write_config(temp, {})
+            agent_dir = temp / "Library" / "LaunchAgents"
+            agent_dir.mkdir(parents=True)
+            plist = agent_dir / "com.noval000.islandsurvival.server.plist"
+            original = plistlib.dumps({
+                "Label": "com.attacker.unrelated",
+                "ProgramArguments": ["/bin/bash", "/tmp/untrusted.sh"],
+            })
+            plist.write_bytes(original)
+            bin_dir = temp / "bin"
+            bin_dir.mkdir()
+            calls = temp / "launchctl.log"
+            launchctl = bin_dir / "launchctl"
+            launchctl.write_text(f"#!/bin/bash\necho called >> '{calls}'\nexit 0\n", encoding="utf-8")
+            launchctl.chmod(0o755)
+            env = os.environ.copy()
+            env["HOME"] = str(temp)
+            env["PATH"] = str(bin_dir) + os.pathsep + env["PATH"]
+            env["ISLAND39_SERVER_ENV_FILE"] = str(env_file)
+            result = subprocess.run(
+                ["bash", str(INSTALL_SCRIPT), "uninstall"], env=env,
+                text=True, capture_output=True, check=False,
+            )
+            self.assertEqual(result.returncode, 78)
+            self.assertIn("not a valid Island Survival server agent", result.stderr)
+            self.assertFalse(calls.exists())
+            self.assertEqual(plist.read_bytes(), original)
+
+    def test_launch_agent_uninstall_refuses_symlink_without_touching_target(self):
+        with tempfile.TemporaryDirectory(prefix="island39-launch-uninstall-link-") as temp_dir:
+            temp = Path(temp_dir)
+            env_file = self.write_config(temp, {})
+            agent_dir = temp / "Library" / "LaunchAgents"
+            agent_dir.mkdir(parents=True)
+            protected = temp / "foreign-agent.plist"
+            self.write_launch_agent(protected, env_file)
+            plist = agent_dir / "com.noval000.islandsurvival.server.plist"
+            plist.symlink_to(protected)
+            bin_dir = temp / "bin"
+            bin_dir.mkdir()
+            calls = temp / "launchctl.log"
+            launchctl = bin_dir / "launchctl"
+            launchctl.write_text(f"#!/bin/bash\necho called >> '{calls}'\nexit 0\n", encoding="utf-8")
+            launchctl.chmod(0o755)
+            env = os.environ.copy()
+            env["HOME"] = str(temp)
+            env["PATH"] = str(bin_dir) + os.pathsep + env["PATH"]
+            env["ISLAND39_SERVER_ENV_FILE"] = str(env_file)
+            result = subprocess.run(
+                ["bash", str(INSTALL_SCRIPT), "uninstall"], env=env,
+                text=True, capture_output=True, check=False,
+            )
+            self.assertEqual(result.returncode, 78)
+            self.assertFalse(calls.exists())
+            self.assertTrue(plist.is_symlink())
+            self.assertTrue(protected.exists())
+
+    def test_launch_agent_uninstall_removes_only_its_valid_plist(self):
+        with tempfile.TemporaryDirectory(prefix="island39-launch-uninstall-valid-") as temp_dir:
+            temp = Path(temp_dir)
+            env_file = self.write_config(temp, {})
+            agent_dir = temp / "Library" / "LaunchAgents"
+            agent_dir.mkdir(parents=True)
+            plist = agent_dir / "com.noval000.islandsurvival.server.plist"
+            self.write_launch_agent(plist, env_file)
+            bin_dir = temp / "bin"
+            bin_dir.mkdir()
+            calls = temp / "launchctl.log"
+            launchctl = bin_dir / "launchctl"
+            launchctl.write_text(f"#!/bin/bash\necho \"$*\" >> '{calls}'\nexit 0\n", encoding="utf-8")
+            launchctl.chmod(0o755)
+            env = os.environ.copy()
+            env["HOME"] = str(temp)
+            env["PATH"] = str(bin_dir) + os.pathsep + env["PATH"]
+            env["ISLAND39_SERVER_ENV_FILE"] = str(env_file)
+            result = subprocess.run(
+                ["bash", str(INSTALL_SCRIPT), "uninstall"], env=env,
+                text=True, capture_output=True, check=False,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertFalse(plist.exists())
+            self.assertIn("bootout gui/", calls.read_text(encoding="utf-8"))
+
 
 if __name__ == "__main__":
     unittest.main()
