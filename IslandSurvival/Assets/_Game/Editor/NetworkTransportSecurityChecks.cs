@@ -18,6 +18,7 @@ namespace IslandSurvival.Editor
             }
             SandboxNetwork.CheckAdmissionTicketValidation();
             SandboxNetwork.CheckAuthenticatedPlayerBinding();
+            SandboxNetwork.CheckGameApprovalPlayerObjectPolicy();
             SandboxNetwork.CheckGamePortConfiguration();
             SandboxNetwork.CheckGameServerHeartbeatSerialization();
             EditorUtility.DisplayDialog("Проверка транспорта", "Проверены публичный CA X.509, его срок действия и право подписи сертификатов, правила допуска, привязка аккаунта к сетевому клиенту, HTTPS-адрес API, настройка игрового UDP-порта и формат heartbeat. Закрытый ключ хранится только на сервере.", "ОК");

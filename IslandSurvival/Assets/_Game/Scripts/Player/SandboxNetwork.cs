@@ -3620,10 +3620,23 @@ namespace IslandSurvival.Player
         {
             if (response == null) return;
             response.Approved = approved;
-            response.CreatePlayerObject = approved;
+            // Gameplay avatars are represented by the authenticated pose stream and
+            // local visuals created in Receive. NGO player objects require a prefab
+            // and would make admission depend on scene/player-host configuration.
+            response.CreatePlayerObject = ShouldCreateNgoPlayerObject();
             response.Reason = approved ? string.Empty : reason;
             response.Pending = false;
         }
+
+        internal static bool ShouldCreateNgoPlayerObject() => false;
+
+#if UNITY_EDITOR
+        internal static void CheckGameApprovalPlayerObjectPolicy()
+        {
+            if (ShouldCreateNgoPlayerObject())
+                throw new System.InvalidOperationException("Допуск не должен создавать NGO PlayerObject: аватары строятся из авторизованных поз");
+        }
+#endif
         // sandbox.pose uses an uncompressed ulong followed by eight floats.
         private const int PoseBytes = sizeof(ulong) + 8 * sizeof(float);
         private const float PoseInterval = .1f;
