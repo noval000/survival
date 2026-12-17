@@ -237,6 +237,31 @@ class MacServerWrapperTests(unittest.TestCase):
             self.assertEqual(result.returncode, 78)
             self.assertIn("must be current, identify island39.local, and match", result.stderr)
 
+    def test_refuses_certificate_for_hostname_with_island39_as_prefix(self):
+        with tempfile.TemporaryDirectory(prefix="island39-wrapper-cert-host-prefix-") as temp_dir:
+            temp = Path(temp_dir)
+            env_file = self.write_config(temp, {})
+            certificate = temp / "prefix-host.pem"
+            key = temp / "prefix-host-key.pem"
+            subprocess.run(
+                ["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
+                 "-keyout", str(key), "-out", str(certificate), "-days", "2",
+                 "-subj", "/CN=island39.local.attacker", "-addext",
+                 "subjectAltName=DNS:island39.local.attacker"],
+                check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            )
+            key.chmod(0o600)
+            with env_file.open("a", encoding="utf-8") as stream:
+                stream.write(f'ISLAND39_SERVER_CERTIFICATE_FILE="{certificate}"\n')
+                stream.write(f'ISLAND39_SERVER_PRIVATE_KEY_FILE="{key}"\n')
+            env = os.environ.copy()
+            env["HOME"] = str(temp)
+            env["ISLAND39_SERVER_ENV_FILE"] = str(env_file)
+            result = subprocess.run(["bash", str(RUN_SCRIPT), "--validate"], env=env,
+                                    text=True, capture_output=True, check=False)
+            self.assertEqual(result.returncode, 78)
+            self.assertIn("must be current, identify island39.local, and match", result.stderr)
+
     def test_refuses_server_data_directory_overlapping_legacy_profile(self):
         legacy = "$HOME/Library/Application Support/DefaultCompany/IslandSurvival"
         cases = (

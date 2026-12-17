@@ -62,8 +62,8 @@ if ! command -v openssl >/dev/null 2>&1; then
 fi
 certificate_check_dir="$(mktemp -d "${TMPDIR:-/tmp}/island39-certificate-check.XXXXXX")"
 if ! openssl x509 -in "$certificate_file" -noout -checkend 0 >/dev/null 2>&1 ||
-   ! openssl x509 -in "$certificate_file" -noout -text 2>/dev/null |
-     tr -d '[:space:]' | grep -Fq 'DNS:island39.local' ||
+   ! openssl x509 -in "$certificate_file" -noout -ext subjectAltName 2>/dev/null |
+     grep -Eo 'DNS:[^,[:space:]]+' | grep -Fxq 'DNS:island39.local' ||
    ! openssl x509 -in "$certificate_file" -pubkey -noout >"$certificate_check_dir/certificate.pub" 2>/dev/null ||
    ! openssl pkey -in "$private_key_file" -pubout >"$certificate_check_dir/private-key.pub" 2>/dev/null ||
    ! cmp -s "$certificate_check_dir/certificate.pub" "$certificate_check_dir/private-key.pub"; then
