@@ -110,6 +110,42 @@ PY
       echo "LaunchAgent is not installed. Run '$0 install' first." >&2
       exit 78
     fi
+    # `start` must not trust a plist that was replaced after installation (or
+    # was never produced by this installer). Validate it before launchctl can
+    # interpret and execute its ProgramArguments.
+    if ! python3 - "$plist" "$script_dir/run.sh" "$config_file" <<'PY'
+import os
+import plistlib
+import stat
+import sys
+
+path, runner, config = sys.argv[1:]
+try:
+    info = os.lstat(path)
+    if stat.S_ISLNK(info.st_mode) or not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid():
+        raise ValueError()
+    descriptor = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+    try:
+        opened = os.fstat(descriptor)
+        if not stat.S_ISREG(opened.st_mode) or (opened.st_dev, opened.st_ino) != (info.st_dev, info.st_ino):
+            raise ValueError()
+        with os.fdopen(descriptor, "rb") as stream:
+            descriptor = -1
+            data = plistlib.load(stream)
+    finally:
+        if descriptor >= 0:
+            os.close(descriptor)
+    if data.get("Label") != "com.noval000.islandsurvival.server" or \
+            data.get("ProgramArguments") != ["/bin/bash", runner] or \
+            data.get("EnvironmentVariables", {}).get("ISLAND39_SERVER_ENV_FILE") != config:
+        raise ValueError()
+except (OSError, ValueError, plistlib.InvalidFileException, AttributeError, TypeError):
+    print("Refusing to start: LaunchAgent plist is not a valid Island Survival server agent.", file=sys.stderr)
+    raise SystemExit(1)
+PY
+    then
+      exit 78
+    fi
     if [[ ! -f "$config_file" ]]; then
       echo "Missing server environment file: $config_file" >&2
       exit 78

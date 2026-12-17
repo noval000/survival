@@ -1,4 +1,5 @@
 import os
+import plistlib
 import shutil
 import subprocess
 import tempfile
@@ -53,6 +54,14 @@ class MacServerWrapperTests(unittest.TestCase):
         env_file.chmod(0o600)
         private_key.chmod(0o600)
         return env_file
+
+    @staticmethod
+    def write_launch_agent(path, env_file):
+        path.write_bytes(plistlib.dumps({
+            "Label": "com.noval000.islandsurvival.server",
+            "ProgramArguments": ["/bin/bash", str(RUN_SCRIPT)],
+            "EnvironmentVariables": {"ISLAND39_SERVER_ENV_FILE": str(env_file)},
+        }))
 
     def run_wrapper(self, overrides):
         with tempfile.TemporaryDirectory(prefix="island39-wrapper-") as temp_dir:
@@ -382,7 +391,7 @@ class MacServerWrapperTests(unittest.TestCase):
             env_file = self.write_config(temp, {})
             agent_dir = temp / "Library" / "LaunchAgents"
             agent_dir.mkdir(parents=True)
-            (agent_dir / "com.noval000.islandsurvival.server.plist").write_text("test", encoding="utf-8")
+            self.write_launch_agent(agent_dir / "com.noval000.islandsurvival.server.plist", env_file)
             bin_dir = temp / "bin"
             bin_dir.mkdir()
             state = temp / "loaded"
@@ -434,7 +443,7 @@ class MacServerWrapperTests(unittest.TestCase):
             env_file = self.write_config(temp, {})
             agent_dir = temp / "Library" / "LaunchAgents"
             agent_dir.mkdir(parents=True)
-            (agent_dir / "com.noval000.islandsurvival.server.plist").write_text("test", encoding="utf-8")
+            self.write_launch_agent(agent_dir / "com.noval000.islandsurvival.server.plist", env_file)
             bin_dir = temp / "bin"
             bin_dir.mkdir()
             state = temp / "loaded"
@@ -468,6 +477,63 @@ class MacServerWrapperTests(unittest.TestCase):
             operations = [line.split(" ", 1)[0] for line in calls.read_text(encoding="utf-8").splitlines()]
             self.assertIn("kickstart", operations)
             self.assertNotIn("bootstrap", operations)
+
+    def test_launch_agent_start_refuses_symlink_plist_without_calling_launchctl(self):
+        with tempfile.TemporaryDirectory(prefix="island39-launch-start-link-") as temp_dir:
+            temp = Path(temp_dir)
+            env_file = self.write_config(temp, {})
+            agent_dir = temp / "Library" / "LaunchAgents"
+            agent_dir.mkdir(parents=True)
+            protected = temp / "foreign-agent.plist"
+            self.write_launch_agent(protected, env_file)
+            (agent_dir / "com.noval000.islandsurvival.server.plist").symlink_to(protected)
+            bin_dir = temp / "bin"
+            bin_dir.mkdir()
+            calls = temp / "launchctl.log"
+            launchctl = bin_dir / "launchctl"
+            launchctl.write_text(f"#!/bin/bash\necho called >> '{calls}'\nexit 0\n", encoding="utf-8")
+            launchctl.chmod(0o755)
+            env = os.environ.copy()
+            env["HOME"] = str(temp)
+            env["PATH"] = str(bin_dir) + os.pathsep + env["PATH"]
+            env["ISLAND39_SERVER_ENV_FILE"] = str(env_file)
+            result = subprocess.run(
+                ["bash", str(INSTALL_SCRIPT), "start"], env=env,
+                text=True, capture_output=True, check=False,
+            )
+            self.assertEqual(result.returncode, 78)
+            self.assertIn("LaunchAgent plist", result.stderr)
+            self.assertFalse(calls.exists())
+            self.assertTrue((agent_dir / "com.noval000.islandsurvival.server.plist").is_symlink())
+
+    def test_launch_agent_start_refuses_unrecognized_plist_before_calling_launchctl(self):
+        with tempfile.TemporaryDirectory(prefix="island39-launch-start-foreign-") as temp_dir:
+            temp = Path(temp_dir)
+            env_file = self.write_config(temp, {})
+            agent_dir = temp / "Library" / "LaunchAgents"
+            agent_dir.mkdir(parents=True)
+            plist = agent_dir / "com.noval000.islandsurvival.server.plist"
+            plist.write_bytes(plistlib.dumps({
+                "Label": "com.attacker.unrelated",
+                "ProgramArguments": ["/bin/bash", "/tmp/untrusted.sh"],
+            }))
+            bin_dir = temp / "bin"
+            bin_dir.mkdir()
+            calls = temp / "launchctl.log"
+            launchctl = bin_dir / "launchctl"
+            launchctl.write_text(f"#!/bin/bash\necho called >> '{calls}'\nexit 0\n", encoding="utf-8")
+            launchctl.chmod(0o755)
+            env = os.environ.copy()
+            env["HOME"] = str(temp)
+            env["PATH"] = str(bin_dir) + os.pathsep + env["PATH"]
+            env["ISLAND39_SERVER_ENV_FILE"] = str(env_file)
+            result = subprocess.run(
+                ["bash", str(INSTALL_SCRIPT), "start"], env=env,
+                text=True, capture_output=True, check=False,
+            )
+            self.assertEqual(result.returncode, 78)
+            self.assertIn("LaunchAgent plist", result.stderr)
+            self.assertFalse(calls.exists())
 
 
 if __name__ == "__main__":
