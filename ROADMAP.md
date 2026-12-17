@@ -1,3 +1,15 @@
+# Актуальная проверка прямого приоритета P0 (17.12.2026, HEAD `9c8bb76`)
+
+- [ ] P0 остаётся единственным приоритетом; подтверждены `feature/unity-migration` и отсутствие `.priority-task-done`.
+- [x] Исправлено P0.1 preflight: `DedicatedServerBuildPreflight` теперь подсчитывает компоненты по всей исходной сцене и останавливает проверку, если `PlayerInventory`, `HouseBuilder`, `ResourcePersistence` или `DropPersistence` отсутствует/продублирован. В Editor-отчёт включены количества; встроенный self-check проверяет дубли профиля/ресурсного loader и отсутствующий drop loader.
+- [ ] Главный P0.1 остаётся незавершённым: `SandboxNetwork` всё ещё не имеет playerless `StartServer()` и server-owned CAS lifecycle общих snapshots/аккаунтных профилей. Не подключать загрузку или запись Island 39 до реализации этого lifecycle и проверки Mac-входов.
+- [ ] Для безопасного bootstrap не хватает Mac-подтверждений: исходная сцена `Island 39.unity` и `Island39ServerCA.txt` отсутствуют в tracked checkout; нужны read-only scene/hierarchy audit, ревизии и валидность трёх shared snapshots и выбранного station profile, подтверждение отдельной полной проверенной копии оригиналов/`.bak`, HTTPS CA и стабильного LAN-имени. Оригиналы не читались и не менялись.
+- [ ] P0.2–P0.4: прежняя source review подтвердила auth-before-catalog/ticket, Dedicated heartbeat status, одноразовый admission ticket, четыре начальных snapshot с retry/timeout/error и русские Safe Area состояния. Это не Unity/API/device runtime acceptance.
+- [x] Доступные проверки: `timeout 180s python3 -m unittest discover -s tests -q` — 139 тестов, `OK (skipped=1)` за 64.597 с; `py_compile`, `bash -n tools/mac-island39-server/*.sh`, `tools/validate_game_models.py` (14 GLB, LOD порядок, 111 уникальных `.meta GUID`) и `git diff --check` прошли.
+- [ ] Unity Editor/Unity, C# compiler, исходная Island 39 и CA asset на VPS отсутствуют; новая Editor-проверка, C# compilation, Mac migration/server build/launchd и двухустройственная приёмка не выполнены.
+- **Следующий точный шаг на Mac, P0.1:** остановить игру; в исходном Unity `6000.3.29f1` проекте с существующей сценой выполнить `Island Survival > Validate Mac Dedicated Server Scene` и `Island Survival > Check UTP Certificate Configuration`, не сохраняя исходные сцену или saves. Передать путь сцены и hierarchy `SandboxNetwork`/`NetworkManager`/`PlayerInventory`/`HouseBuilder`/`ResourcePersistence`/`DropPersistence`/Camera/Canvas/player prefab. Read-only выполнить `python3 ./audit-legacy-saves.py "$HOME/Library/Application Support/DefaultCompany/IslandSurvival"` из `tools/mac-island39-server`; передать только validity/schema/revision/count/backup metadata shared snapshots и выбранного station profile, подтвердить отдельную полную копию originals/`.bak`, HTTPS CA и устойчивое LAN-имя. Не запускать миграцию.
+- `.priority-task-done` не создавать: Dedicated lifecycle/CAS интеграция и Mac/Unity/device проверки открыты.
+
 # Актуальная проверка прямого приоритета P0 (17.12.2026, HEAD `653124c`)
 
 - [ ] P0 остаётся единственным приоритетом; подтверждены ветка `feature/unity-migration` и отсутствие `.priority-task-done`.

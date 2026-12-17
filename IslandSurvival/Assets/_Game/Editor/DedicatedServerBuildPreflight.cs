@@ -127,6 +127,7 @@ namespace IslandSurvival.Editor
         private static void CheckEnabledSceneSelectionContract()
         {
             CheckRuntimeNetworkManagerSelectionContract();
+            CheckUniqueRuntimeComponentsContract();
 
             var valid = new[]
             {
@@ -198,6 +199,11 @@ namespace IslandSurvival.Editor
 
                 GameObject networkObject = networkObjects[0];
 
+                if (!TryValidateUniqueRuntimeComponents(CountComponents<PlayerInventory>(roots),
+                        CountComponents<HouseBuilder>(roots), CountComponents<ResourcePersistence>(roots),
+                        CountComponents<DropPersistence>(roots), out error))
+                    return false;
+
                 var missing = new System.Collections.Generic.List<string>();
                 if (!networkObject.GetComponent<PlayerInventory>()) missing.Add(nameof(PlayerInventory));
                 if (!networkObject.GetComponent<HouseBuilder>()) missing.Add(nameof(HouseBuilder));
@@ -231,10 +237,42 @@ namespace IslandSurvival.Editor
 
         private static int CountSceneNetworkManagers(GameObject[] roots)
         {
+            return CountComponents<NetworkManager>(roots);
+        }
+
+        private static int CountComponents<T>(GameObject[] roots) where T : Component
+        {
             int count = 0;
             foreach (var root in roots)
-                count += root.GetComponentsInChildren<NetworkManager>(true).Length;
+                count += root.GetComponentsInChildren<T>(true).Length;
             return count;
+        }
+
+        internal static bool TryValidateUniqueRuntimeComponents(int inventoryCount, int builderCount,
+            int resourceCount, int dropCount, out string error)
+        {
+            error = null;
+            if (inventoryCount == 1 && builderCount == 1 && resourceCount == 1 && dropCount == 1)
+                return true;
+
+            error = "В Island 39 ожидается ровно по одному PlayerInventory, HouseBuilder, " +
+                    "ResourcePersistence и DropPersistence на сетевом объекте. Найдено: " +
+                    "PlayerInventory=" + inventoryCount + ", HouseBuilder=" + builderCount +
+                    ", ResourcePersistence=" + resourceCount + ", DropPersistence=" + dropCount +
+                    ". Удалите дубли или восстановите исходную сцену перед сборкой.";
+            return false;
+        }
+
+        internal static void CheckUniqueRuntimeComponentsContract()
+        {
+            if (!TryValidateUniqueRuntimeComponents(1, 1, 1, 1, out _) ||
+                TryValidateUniqueRuntimeComponents(2, 1, 1, 1, out string duplicateInventory) ||
+                string.IsNullOrEmpty(duplicateInventory) || !duplicateInventory.Contains("PlayerInventory=2") ||
+                TryValidateUniqueRuntimeComponents(1, 1, 2, 1, out string duplicateResources) ||
+                string.IsNullOrEmpty(duplicateResources) || !duplicateResources.Contains("ResourcePersistence=2") ||
+                TryValidateUniqueRuntimeComponents(1, 1, 1, 0, out string missingDrops) ||
+                string.IsNullOrEmpty(missingDrops) || !missingDrops.Contains("DropPersistence=0"))
+                throw new InvalidOperationException("Проверка уникальности scene runtime-компонентов Dedicated Server");
         }
 
         internal static bool TryValidateRuntimeNetworkManagerSelection(int sceneNetworkManagerCount,
@@ -262,6 +300,10 @@ namespace IslandSurvival.Editor
             report.AppendLine("Scene: " + scenePath);
             report.AppendLine("SandboxNetwork: " + HierarchyPath(networkObject.transform));
             report.AppendLine("SandboxNetwork instances: 1");
+            report.AppendLine("Runtime component counts: PlayerInventory=" + CountComponents<PlayerInventory>(roots) +
+                ", HouseBuilder=" + CountComponents<HouseBuilder>(roots) +
+                ", ResourcePersistence=" + CountComponents<ResourcePersistence>(roots) +
+                ", DropPersistence=" + CountComponents<DropPersistence>(roots));
             report.Append("Components on SandboxNetwork object: ");
             var components = networkObject.GetComponents<Component>();
             for (int i = 0; i < components.Length; i++)
