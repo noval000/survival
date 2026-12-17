@@ -3154,8 +3154,27 @@ namespace IslandSurvival.Player
             return true;
         }
 
+        // A listening host is also a player. A dedicated StartServer process is
+        // not, even if NGO includes its local server ID in ConnectedClientsIds.
+        internal static int CountGameplayPlayers(System.Collections.Generic.IEnumerable<ulong> clientIds,
+            bool isHost, ulong localClientId)
+        {
+            if (clientIds == null) return 0;
+            int count = 0;
+            foreach (ulong clientId in clientIds)
+                if (isHost || clientId != localClientId) count++;
+            return count;
+        }
+
         internal static void CheckGameServerHeartbeatSerialization()
         {
+            if (CountGameplayPlayers(null, false, 0) != 0 ||
+                CountGameplayPlayers(new ulong[0], false, 0) != 0 ||
+                CountGameplayPlayers(new[] { 0UL }, false, 0) != 0 ||
+                CountGameplayPlayers(new[] { 0UL, 7UL, 8UL }, false, 0) != 2 ||
+                CountGameplayPlayers(new[] { 0UL, 7UL }, true, 0) != 2)
+                throw new System.InvalidOperationException("Проверка количества игроков Dedicated Server и LAN-хоста");
+
             foreach (int count in new[] { 0, 1, 64 })
             {
                 if (!TrySerializeGameServerHeartbeat(count, out byte[] payload))
@@ -3181,7 +3200,7 @@ namespace IslandSurvival.Player
             float nextHeartbeatAt = Time.realtimeSinceStartup;
             while (net && net.IsServer && net.IsListening && !string.IsNullOrEmpty(admissionServerKey))
             {
-                int playerCount = net.ConnectedClientsIds.Count;
+                int playerCount = CountGameplayPlayers(net.ConnectedClientsIds, net.IsHost, net.LocalClientId);
                 if (!TrySerializeGameServerHeartbeat(playerCount, out byte[] payload))
                 {
                     Debug.LogWarning("Island 39: heartbeat пропущен — число игроков вне диапазона API.");
