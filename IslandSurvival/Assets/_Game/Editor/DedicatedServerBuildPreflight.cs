@@ -126,6 +126,8 @@ namespace IslandSurvival.Editor
 
         private static void CheckEnabledSceneSelectionContract()
         {
+            CheckRuntimeNetworkManagerSelectionContract();
+
             var valid = new[]
             {
                 new EditorBuildSettingsScene("Assets/Scenes/Island 39.unity", true),
@@ -203,6 +205,10 @@ namespace IslandSurvival.Editor
                 if (!networkObject.GetComponent<DropPersistence>()) missing.Add(nameof(DropPersistence));
                 if (missing.Count == 0)
                 {
+                    int networkManagerCount = CountSceneNetworkManagers(roots);
+                    if (!TryValidateRuntimeNetworkManagerSelection(networkManagerCount, out error))
+                        return false;
+
                     audit = BuildSceneAudit(path, roots, networkObject);
                     return true;
                 }
@@ -221,6 +227,33 @@ namespace IslandSurvival.Editor
                 if (openedForValidation && loaded.IsValid() && loaded.isLoaded)
                     EditorSceneManager.CloseScene(loaded, true);
             }
+        }
+
+        private static int CountSceneNetworkManagers(GameObject[] roots)
+        {
+            int count = 0;
+            foreach (var root in roots)
+                count += root.GetComponentsInChildren<NetworkManager>(true).Length;
+            return count;
+        }
+
+        internal static bool TryValidateRuntimeNetworkManagerSelection(int sceneNetworkManagerCount,
+            out string error)
+        {
+            error = null;
+            if (sceneNetworkManagerCount == 0) return true;
+            error = "В сцене уже размещено NetworkManager (" + sceneNetworkManagerCount +
+                    "). SandboxNetwork создаёт NetworkManager динамически; удалите компонент из сцены, иначе запуск LAN/Dedicated будет отклонён.";
+            return false;
+        }
+
+        internal static void CheckRuntimeNetworkManagerSelectionContract()
+        {
+            if (!TryValidateRuntimeNetworkManagerSelection(0, out _) ||
+                TryValidateRuntimeNetworkManagerSelection(1, out string singleError) ||
+                string.IsNullOrEmpty(singleError) || !singleError.Contains("динамически") ||
+                TryValidateRuntimeNetworkManagerSelection(2, out _))
+                throw new InvalidOperationException("Проверка динамического NetworkManager Dedicated сцены");
         }
 
         private static string BuildSceneAudit(string scenePath, GameObject[] roots, GameObject networkObject)
