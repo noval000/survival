@@ -2,9 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.IO;
-using System.Text;
 using UnityEngine;
-using UnityEngine.Networking;
 using IslandSurvival.UI;
 
 namespace IslandSurvival.Player
@@ -13,7 +11,6 @@ namespace IslandSurvival.Player
     {
         [Serializable] private class Entry {public string id;public int remaining;public long respawnAt;}
         [Serializable] private class State {public string scene;public List<Entry> nodes;}
-        [Serializable] private class Snapshot {public long revision;public State payload;}
         [Serializable] private class HarvestTransaction
         {
             public string id, scene, node;
@@ -23,12 +20,11 @@ namespace IslandSurvival.Player
         }
         private readonly Dictionary<string,ResourceNode> nodes=new Dictionary<string,ResourceNode>();
         private readonly Dictionary<string,int> initial=new Dictionary<string,int>();
-        private bool ready,busy,remote;
+        private bool ready;
         private bool nodesInitialized;
         private bool harvestPending;
-        private long revision;
         private float next;
-        private string lastLocal,lastRemote;
+        private string lastLocal;
         private const int InitialRespawnOverlapCapacity = 32;
         private const int MaximumRespawnOverlapCapacity = 256;
         private Collider[] respawnOverlapHits = new Collider[InitialRespawnOverlapCapacity];
@@ -41,7 +37,6 @@ namespace IslandSurvival.Player
         private string hostResourcePath;
         private string PathName => hostResourcePath ?? PersistencePaths.WorldSnapshotPath("resources",
             gameObject.scene.name, SandboxNetwork.RequestedMode != 0, LocalSession.Active ? LocalSession.PlayerId : null);
-        private string Endpoint=>LocalSession.Url+"/v2/saves/test-island/resources";
         public bool Ready=>ready;
         internal bool NodesInitialized => nodesInitialized;
         private IEnumerator Start()
@@ -55,27 +50,8 @@ namespace IslandSurvival.Player
 
             if (!InitializeNodes()) yield break;
             State state=null;
-            if(SandboxNetwork.RequestedMode!=0&&LocalSession.Active)
-            {
-                using(var req=UnityWebRequest.Get(Endpoint))
-                {
-                    LocalSession.PreventRedirects(req);
-                    req.timeout=8;req.SetRequestHeader("Authorization","Bearer "+LocalSession.Token);
-                    yield return req.SendWebRequest();
-                    if(req.result==UnityWebRequest.Result.Success)
-                    {
-                        try
-                        {
-                            if(TryReadRemoteSnapshot(req.downloadHandler.text,out var payload,out var remoteRevision))
-                            {
-                                state=payload;revision=remoteRevision;remote=true;
-                            }
-                            else Debug.LogWarning("Некорректное удалённое сохранение ресурсов; будет использована локальная копия");
-                        }catch(Exception e){Debug.LogWarning(e.Message);}
-                    }
-                    else if(req.responseCode==404)remote=true;
-                }
-            }
+            // Network clients wait for SandboxNetwork's authoritative resource
+            // snapshot instead of restoring an account-scoped copy of the world.
             if(SandboxNetwork.RequestedMode == 0 && state == null &&
                 (File.Exists(PathName) || File.Exists(PathName + ".bak")))
             {
@@ -333,28 +309,6 @@ namespace IslandSurvival.Player
         }
 #endif
 
-        private bool TryReadRemoteSnapshot(string json,out State state,out long remoteRevision)
-        {
-            state=null;
-            remoteRevision=0;
-            if(string.IsNullOrEmpty(json))return false;
-            Snapshot snapshot;
-            try{snapshot=JsonUtility.FromJson<Snapshot>(json);}
-            catch(ArgumentException){return false;}
-            if(snapshot==null||snapshot.revision<=0||snapshot.payload==null)return false;
-            try
-            {
-                // Use the local save validator here: older server payloads may contain
-                // nodes from a previous generated island, but malformed entries must
-                // never reach RestoreResources.
-                state=ReadResources(JsonUtility.ToJson(snapshot.payload),false);
-                remoteRevision=snapshot.revision;
-                return true;
-            }
-            catch(ArgumentException){state=null;return false;}
-            catch(InvalidDataException){state=null;return false;}
-        }
-
 #if UNITY_EDITOR
         internal void CheckResourceSnapshots(Action<string, bool> receive)
         {
@@ -460,26 +414,6 @@ namespace IslandSurvival.Player
                 throw new InvalidOperationException("Принят синтаксически повреждённый JSON ресурсов");
             }
             catch (InvalidDataException) { }
-
-            foreach(string json in new[]
-            {
-                "", "{", "{}", "{\"revision\":0,\"payload\":{}}",
-                JsonUtility.ToJson(new Snapshot { revision=1, payload=new State { scene=gameObject.scene.name, nodes=new List<Entry> { entry, entry } } }),
-                JsonUtility.ToJson(new Snapshot { revision=1, payload=new State { scene=gameObject.scene.name, nodes=new List<Entry> { new Entry { id="test", remaining=-1 } } } }),
-                JsonUtility.ToJson(new Snapshot { revision=1, payload=new State { scene=gameObject.scene.name+"-other", nodes=new List<Entry>() } })
-            })
-            {
-                if(TryReadRemoteSnapshot(json,out _,out _))
-                    throw new InvalidOperationException("Принят повреждённый удалённый профиль ресурсов");
-            }
-            string validRemote=JsonUtility.ToJson(new Snapshot { revision=4, payload=new State
-            {
-                scene=gameObject.scene.name,
-                nodes=new List<Entry> { new Entry { id="removed-node", remaining=2 } }
-            }});
-            if(!TryReadRemoteSnapshot(validRemote,out var remoteState,out var remoteRevision)||
-                remoteRevision!=4||remoteState.nodes.Count!=1||remoteState.nodes[0].id!="removed-node")
-                throw new InvalidOperationException("Удалённый legacy-снимок ресурсов не принят");
 
             // Legacy local saves may retain nodes from a previous generated island.
             var legacy = ReadResources(JsonUtility.ToJson(new State
@@ -815,7 +749,6 @@ namespace IslandSurvival.Player
                 var network=GetComponent<SandboxNetwork>();
                 if(network)network.NotifyResourceStateChanged();
             }
-            if(remote&&!busy&&json!=null&&json!=lastRemote)StartCoroutine(Push(json));
         }
         private string CommitRespawns(List<KeyValuePair<ResourceNode,long>> respawns,Func<string> persist)
         {
@@ -893,21 +826,6 @@ namespace IslandSurvival.Player
             }
         }
 #endif
-        private IEnumerator Push(string json)
-        {
-            busy=true;
-            using(var req=new UnityWebRequest(Endpoint,"PUT"))
-            {
-                LocalSession.PreventRedirects(req);
-                req.uploadHandler=new UploadHandlerRaw(Encoding.UTF8.GetBytes(JsonUtility.ToJson(new Snapshot{revision=revision,payload=JsonUtility.FromJson<State>(json)})));
-                req.downloadHandler=new DownloadHandlerBuffer();req.timeout=8;
-                req.SetRequestHeader("Content-Type","application/json");req.SetRequestHeader("Authorization","Bearer "+LocalSession.Token);
-                yield return req.SendWebRequest();
-                if(req.result==UnityWebRequest.Result.Success){var s=JsonUtility.FromJson<Snapshot>(req.downloadHandler.text);if(s!=null&&s.revision>revision){revision=s.revision;lastRemote=json;}}
-                else if(req.responseCode==409){remote=false;Debug.LogError("Конфликт сохранения ресурсов");}
-            }
-            busy=false;
-        }
         private void OnApplicationPause(bool paused){if(paused)SaveLocal();}
         private void OnApplicationQuit(){SaveLocal();}
     }

@@ -2,9 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.IO;
-using System.Text;
 using UnityEngine;
-using UnityEngine.Networking;
 using IslandSurvival.UI;
 
 namespace IslandSurvival.Player
@@ -16,17 +14,14 @@ namespace IslandSurvival.Player
         [Serializable] private class RetiredDrop { public string id; public long expiresAt; }
         [Serializable] private class HostState : State { public List<RetiredDrop> retired; public List<PickupTransaction> pickups; }
         private Dictionary<string,RetiredDrop> retired = new(StringComparer.OrdinalIgnoreCase);
-        [Serializable] private class Snapshot {public long revision;public State payload;}
-        private bool ready,busy,remote,remoteConflict;
+        private bool ready;
 #if UNITY_EDITOR
         internal Func<string> deathPersistenceSaveOverride;
 #endif
-        private long revision;
         private float next;
-        private string lastLocal,lastRemote;
+        private string lastLocal;
         private string PathName => PersistencePaths.WorldSnapshotPath("drops", gameObject.scene.name,
             SandboxNetwork.RequestedMode != 0, LocalSession.Active ? LocalSession.PlayerId : null);
-        private string Endpoint=>LocalSession.Url+"/v2/saves/test-island/drops";
         public bool Ready=>ready;
         internal bool WaitingForProfile { get; private set; }
         internal bool ProfileRejected { get; private set; }
@@ -51,22 +46,8 @@ namespace IslandSurvival.Player
                 }
             }
             State state=null;
-            if(SandboxNetwork.RequestedMode!=0&&LocalSession.Active)
-            {
-                using(var req=UnityWebRequest.Get(Endpoint))
-                {
-                    LocalSession.PreventRedirects(req);
-                    req.timeout=8;req.SetRequestHeader("Authorization","Bearer "+LocalSession.Token);
-                    yield return req.SendWebRequest();
-                    if(req.result==UnityWebRequest.Result.Success)
-                    {
-                        try{var s=JsonUtility.FromJson<Snapshot>(req.downloadHandler.text);
-                            if(s!=null&&s.revision>0&&s.payload!=null&&s.payload.scene==gameObject.scene.name&&s.payload.drops!=null){state=s.payload;revision=s.revision;remote=true;lastRemote=JsonUtility.ToJson(state);}
-                        }catch(Exception e){Debug.LogWarning(e.Message);}
-                    }
-                    else if(req.responseCode==404)remote=true;
-                }
-            }
+            // Network clients wait for SandboxNetwork's authoritative drops
+            // snapshot instead of restoring an account-scoped copy of the world.
             if (SandboxNetwork.RequestedMode != 2 && state == null)
             {
                 try
@@ -141,11 +122,9 @@ namespace IslandSurvival.Player
             if (inventory && acknowledged.Count > 0) inventory.CompleteDeathDrops(acknowledged);
         }
 
-        private readonly Dictionary<string, List<string>> remoteDeathAcks = new Dictionary<string, List<string>>(StringComparer.Ordinal);
-
         internal void ProcessDeathJournal()
         {
-            if (!ready || remoteConflict) return;
+            if (!ready) return;
             var inventory = GetComponent<PlayerInventory>();
             if (!inventory) return;
             var journal = inventory.CopyPendingDeathDrops();
@@ -176,15 +155,6 @@ namespace IslandSurvival.Player
             if (SandboxNetwork.RequestedMode == 2) return;
             string saved = SaveLocal();
             if (saved == null) return;
-            if (remote)
-            {
-                if (saved == lastRemote) inventory.CompleteDeathDrops(commitIds);
-                else
-                {
-                    remoteDeathAcks[saved] = commitIds;
-                }
-                return;
-            }
             inventory.CompleteDeathDrops(commitIds);
         }
 
@@ -1224,22 +1194,6 @@ namespace IslandSurvival.Player
             next=Time.unscaledTime+5;
             ProcessDeathJournal();
             string json=SaveLocal();
-            if(remote&&!busy&&json!=null&&json!=lastRemote)StartCoroutine(Push(json));
-        }
-        private IEnumerator Push(string json)
-        {
-            busy=true;
-            using(var req=new UnityWebRequest(Endpoint,"PUT"))
-            {
-                LocalSession.PreventRedirects(req);
-                req.uploadHandler=new UploadHandlerRaw(Encoding.UTF8.GetBytes(JsonUtility.ToJson(new Snapshot{revision=revision,payload=JsonUtility.FromJson<State>(json)})));
-                req.downloadHandler=new DownloadHandlerBuffer();req.timeout=8;
-                req.SetRequestHeader("Content-Type","application/json");req.SetRequestHeader("Authorization","Bearer "+LocalSession.Token);
-                yield return req.SendWebRequest();
-                if(req.result==UnityWebRequest.Result.Success){var s=JsonUtility.FromJson<Snapshot>(req.downloadHandler.text);if(s!=null&&s.revision>revision){revision=s.revision;lastRemote=json;if(remoteDeathAcks.TryGetValue(json,out var ids)){remoteDeathAcks.Remove(json);var inventory=GetComponent<PlayerInventory>();if(inventory)inventory.CompleteDeathDrops(ids);}}}
-                else if(req.responseCode==409){remote=false;remoteConflict=true;remoteDeathAcks.Clear();Debug.LogError("Конфликт сохранения предметов");}
-            }
-            busy=false;
         }
         private void OnApplicationPause(bool paused){if(paused)SaveLocal();}
         private void OnApplicationQuit(){SaveLocal();}
