@@ -1,3 +1,11 @@
+## Актуальный статус P0 — 17.12.2026 (HEAD `d4e112c`)
+
+P0 остаётся единственным активным приоритетом; остальные игровые блоки отложены. Повторно проверены реальные `SandboxNetwork` start/approval/heartbeat и initial-sync пути, station/profile/world loaders, Persistence API CAS contracts, Mac launchd wrappers, migration audit tooling, а также существующие auth/catalog/mobile UI реализации и их contract tests. Нового независимого исправления, безопасно выполняемого без недостающего Mac контекста, не выявлено.
+
+P0.1 открыт: официальный host path ждёт legacy профиль и loaders, затем вызывает `StartHost()`; heartbeat намеренно не публикуется для host. Unity Dedicated `StartServer()` и связанный server-owned загрузчик/сохранитель четырёх snapshots, станций и account profiles в Unity runtime не интегрированы. Нет исходной сцены `Island 39` и hierarchy в checkout, Mac preflight/audit и подтверждённой проверенной копии источников. Не подключать частичный start или первую запись мира без этих входов. P0.2–P0.4 повторно прошли доступный статический аудит; это не runtime/device acceptance.
+
+Проверки текущей итерации и оставшиеся действия описаны в последней записи `DEVELOPMENT_LOG.md`. `.priority-task-done` не создан: P0.1, Mac Dedicated build/launchd и двухустройственная приёмка не завершены.
+
 ## P0 — проверка доступной работы (17.12.2026, HEAD `b09f689`)
 
 P0 остаётся единственным активным приоритетом; остальные пункты отложены. Проверены текущие источники на ветке `feature/unity-migration`, актуальная история и рабочее дерево. P0.2–P0.4 повторно прослежены по реальным auth/session/catalog/ticket/heartbeat, initial-sync и мобильному UI путям. Каталог выдаёт host/UDP port из свежего heartbeat Persistence API; endpoint по умолчанию — `island39.local:7777`. Нового безопасного независимого дефекта в доступном коде не найдено.
