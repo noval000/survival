@@ -809,8 +809,17 @@ namespace IslandSurvival.UI
 
         internal static Vector2 CanvasReferenceResolution(int width, int height) =>
             width > 0 && height > 0 && width < height
-                ? new Vector2(1080f, 1920f)
-                : new Vector2(1920f, 1080f);
+                ? new Vector2(720f, 1280f)
+                : new Vector2(1280f, 720f);
+
+        internal static float CanvasScaleFactor(int width, int height)
+        {
+            if (width <= 0 || height <= 0) return 0f;
+            var reference = CanvasReferenceResolution(width, height);
+            return CanvasMatch(width, height) == 0f
+                ? width / reference.x
+                : height / reference.y;
+        }
 
         internal static bool IsInsideHorizontalBounds(float childMin, float childMax, float parentMin, float parentMax) =>
             childMin >= parentMin && childMax <= parentMax && childMax > childMin;
@@ -826,10 +835,13 @@ namespace IslandSurvival.UI
             var cardButton = ButtonHorizontalAnchors(false, true);
             if (CanvasMatch(1080, 1920) != 0f || CanvasMatch(1920, 1080) != 1f ||
                 CanvasMatch(0, 1080) != 1f ||
-                CanvasReferenceResolution(1080, 1920) != new Vector2(1080f, 1920f) ||
-                CanvasReferenceResolution(320, 568) != new Vector2(1080f, 1920f) ||
-                CanvasReferenceResolution(1920, 1080) != new Vector2(1920f, 1080f) ||
-                CanvasReferenceResolution(844, 390) != new Vector2(1920f, 1080f) ||
+                CanvasReferenceResolution(1080, 1920) != new Vector2(720f, 1280f) ||
+                CanvasReferenceResolution(320, 568) != new Vector2(720f, 1280f) ||
+                CanvasReferenceResolution(1920, 1080) != new Vector2(1280f, 720f) ||
+                CanvasReferenceResolution(844, 390) != new Vector2(1280f, 720f) ||
+                40f * CanvasScaleFactor(320, 568) < 17f ||
+                40f * CanvasScaleFactor(568, 320) < 17f ||
+                CanvasScaleFactor(0, 1080) != 0f ||
                 !IsInsideHorizontalBounds(cardButton.x, cardButton.y, 0f, 1f) ||
                 !IsInsideHorizontalBounds(portraitHome.x, portraitHome.y, 0f, 1f) ||
                 !IsInsideHorizontalBounds(landscapeHome.x, landscapeHome.y, 0f, 1f) ||
