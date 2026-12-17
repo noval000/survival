@@ -23,8 +23,8 @@ def fixture_files(directory):
     (directory / "resources-Island 39.json").write_text(
         json.dumps({"scene": "Island 39", "nodes": []}), encoding="utf-8")
     (directory / "drops-Island 39.json").write_text(json.dumps({
-        "scene": "Island 39", "drops": [{"id": "drop-1", "kind": 1, "count": 2,
-        "durability": 0, "expiresAt": 0, "position": {}, "rotation": {}}]}), encoding="utf-8")
+        "scene": "Island 39", "drops": [{"id": "00000000000000000000000000000001", "kind": 1, "count": 2,
+        "durability": 0, "expiresAt": 2000000000, "position": {"x": 1, "y": 0, "z": 1}, "rotation": {}}]}), encoding="utf-8")
     (directory / "player-confirmed.json").write_text(json.dumps({
         "scene": "Island 39", "profileRevision": 8,
         "stations": [{"kind": 2, "position": {}, "yaw": 0}]}), encoding="utf-8")
@@ -47,8 +47,8 @@ class MigrationToolTests(unittest.TestCase):
                 self.assertEqual(MIGRATION.hashlib.sha256((backup / entry["name"]).read_bytes()).hexdigest(),
                                  entry["sha256"])
             self.assertEqual((saves / "drops-Island 39.json").read_bytes(),
-                             json.dumps({"scene": "Island 39", "drops": [{"id": "drop-1", "kind": 1,
-                             "count": 2, "durability": 0, "expiresAt": 0, "position": {}, "rotation": {}}]}).encode())
+                             json.dumps({"scene": "Island 39", "drops": [{"id": "00000000000000000000000000000001", "kind": 1,
+                             "count": 2, "durability": 0, "expiresAt": 2000000000, "position": {"x": 1, "y": 0, "z": 1}, "rotation": {}}]}).encode())
 
     def test_prepare_rejects_empty_populated_world_and_does_not_create_backup(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -60,6 +60,28 @@ class MigrationToolTests(unittest.TestCase):
             with self.assertRaises(MIGRATION.MigrationError):
                 MIGRATION.prepare(saves, saves / "player-confirmed.json", root / "backup")
             self.assertFalse((root / "backup").exists())
+
+    def test_prepare_rejects_drops_unity_would_skip_before_creating_backup(self):
+        invalid_fields = (
+            {"id": "invalid-id"},
+            {"count": 1001},
+            {"kind": 22},
+            {"expiresAt": 0},
+            {"position": {"x": float("nan"), "y": 0, "z": 0}},
+        )
+        for change in invalid_fields:
+            with self.subTest(change=change), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                saves = root / "saves"
+                saves.mkdir()
+                fixture_files(saves)
+                path = saves / "drops-Island 39.json"
+                payload = json.loads(path.read_text(encoding="utf-8"))
+                payload["drops"][0].update(change)
+                path.write_text(json.dumps(payload), encoding="utf-8")
+                with self.assertRaises(MIGRATION.MigrationError):
+                    MIGRATION.prepare(saves, saves / "player-confirmed.json", root / "backup")
+                self.assertFalse((root / "backup").exists())
 
     def test_prepare_normalizes_legacy_buildings_without_changing_original(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -129,8 +151,8 @@ class MigrationToolTests(unittest.TestCase):
             self.assertEqual(len(snapshots), 4)
             self.assertEqual(json.loads((backup / "manifest.json").read_text()), manifest)
             (saves / "drops-Island 39.json").write_text(json.dumps({"scene": "Island 39", "drops": [
-                {"id": "different", "kind": 1, "count": 1, "durability": 0, "expiresAt": 0,
-                 "position": {}, "rotation": {}}]}))
+                {"id": "00000000000000000000000000000002", "kind": 1, "count": 1, "durability": 0, "expiresAt": 2000000000,
+                 "position": {"x": 0, "y": 0, "z": 0}, "rotation": {}}]}))
             with self.assertRaisesRegex(MIGRATION.MigrationError, "относится к другим источникам"):
                 MIGRATION.prepare(saves, saves / "player-confirmed.json", backup)
 

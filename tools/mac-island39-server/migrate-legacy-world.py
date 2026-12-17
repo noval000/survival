@@ -15,6 +15,7 @@ import sys
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 from pathlib import Path
 
 MAX_SNAPSHOT_BYTES = 120_000
@@ -159,6 +160,30 @@ def _validate_snapshots(snapshots: dict) -> None:
                 any(type(item[key]) is not int for key in ("kind", "count", "durability", "expiresAt")) or \
                 not isinstance(item["position"], dict) or not isinstance(item["rotation"], dict):
             raise MigrationError("Снимок предметов содержит неполную или неверную запись")
+        try:
+            if len(item["id"]) != 32 or uuid.UUID(hex=item["id"]).int == 0:
+                raise ValueError()
+        except ValueError as error:
+            raise MigrationError("Снимок предметов содержит недопустимый идентификатор") from error
+        if not 0 <= item["kind"] <= 21 or not 1 <= item["count"] <= 1000 or \
+                not -(1 << 31) <= item["durability"] < (1 << 31) or \
+                not 0 < item["expiresAt"] < (1 << 63):
+            raise MigrationError("Снимок предметов содержит недопустимый тип, размер стопки или срок хранения")
+        coordinates = []
+        for axis in ("x", "y", "z"):
+            value = item["position"].get(axis)
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or \
+                    not math.isfinite(value) or abs(value) > 3.4028234663852886e38:
+                raise MigrationError("Снимок предметов содержит недопустимые координаты")
+            try:
+                coordinate = struct.unpack("<f", struct.pack("<f", float(value)))[0]
+            except OverflowError as error:
+                raise MigrationError("Снимок предметов содержит координаты вне диапазона Unity") from error
+            if not math.isfinite(coordinate):
+                raise MigrationError("Снимок предметов содержит координаты вне диапазона Unity")
+            coordinates.append(coordinate)
+        if sum(value * value for value in coordinates) > 3.4028234663852886e38:
+            raise MigrationError("Снимок предметов содержит координаты вне диапазона Unity")
         identity = item["id"].casefold()
         if identity in drop_ids:
             raise MigrationError("Снимок предметов содержит повторяющиеся идентификаторы")

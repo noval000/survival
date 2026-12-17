@@ -86,10 +86,16 @@ class ServerWorldSnapshotTests(unittest.TestCase):
                 "open": False, **overrides}
 
     @staticmethod
+    def drop_record(identity="00000000000000000000000000000001", **overrides):
+        return {"id": identity, "kind": 1, "count": 2, "durability": 0,
+                "expiresAt": 2_000_000_000, "position": {"x": 1, "y": 0, "z": 1},
+                "rotation": {"x": 0, "y": 0, "z": 0, "w": 1}, **overrides}
+
+    @staticmethod
     def migration_payloads():
         return {
             "buildings": {"version": 2, "pieces": [ServerWorldSnapshotTests.building_piece()]},
-            "drops": {"scene": "Island 39", "drops": [{"id": "drop-1"}]},
+            "drops": {"scene": "Island 39", "drops": [ServerWorldSnapshotTests.drop_record()]},
             "resources": {"scene": "Island 39", "nodes": [{"id": "oak-1"}]},
             "stations": {"stations": [{"id": "box-1"}]},
         }
@@ -157,7 +163,7 @@ class ServerWorldSnapshotTests(unittest.TestCase):
         originals = {
             "buildings": {"version": 2, "scene": "Island 39", "pieces": [self.building_piece()]},
             "resources": {"scene": "Island 39", "nodes": [{"id": "oak-1"}]},
-            "drops": {"scene": "Island 39", "drops": [{"id": "drop-1"}]},
+            "drops": {"scene": "Island 39", "drops": [self.drop_record()]},
             "stations": {"scene": "Island 39", "stations": [{"id": "box-1"}]},
         }
 
@@ -190,7 +196,7 @@ class ServerWorldSnapshotTests(unittest.TestCase):
             ("resources", 1, {"scene": "Island 39", "nodes": [], "invalid": float("nan")}),
             ("drops", 1, {"scene": "Island 39", "drops": {}}),
             ("drops", 1, {"scene": "Island 39", "drops": [
-                {"id": "drop-1"}, {"id": "DROP-1"}]}),
+                self.drop_record(), self.drop_record("00000000000000000000000000000001")] }),
             ("stations", 1, {"stations": [{}] * 501}),
         )
         for kind, revision, payload in invalid:
@@ -254,7 +260,8 @@ class ServerWorldSnapshotTests(unittest.TestCase):
             for kind, payload in payloads.items()
         }
         changed = dict(payloads)
-        changed["drops"] = {"scene": "Island 39", "drops": [{"id": "drop-2"}]}
+        changed["drops"] = {"scene": "Island 39", "drops": [
+            self.drop_record("00000000000000000000000000000002")]}
         before = dict(self.database.rows)
         with self.assertRaises(WorldSnapshotConflict):
             self.migrate(changed)
@@ -271,7 +278,11 @@ class ServerWorldSnapshotTests(unittest.TestCase):
             {**payloads, "buildings": {"version": 2, "pieces": []}},
             {**payloads, "drops": {"scene": "Island 39", "drops": []}},
             {**payloads, "drops": {"scene": "Island 39", "drops": [
-                {"id": "drop-1"}, {"id": "DROP-1"}]}},
+                self.drop_record(), self.drop_record("00000000000000000000000000000001")] }},
+            {**payloads, "drops": {"scene": "Island 39", "drops": [self.drop_record("invalid")] }},
+            {**payloads, "drops": {"scene": "Island 39", "drops": [self.drop_record(count=1001)] }},
+            {**payloads, "drops": {"scene": "Island 39", "drops": [self.drop_record(kind=22)] }},
+            {**payloads, "drops": {"scene": "Island 39", "drops": [self.drop_record(position={"x": float("nan"), "y": 0, "z": 0})] }},
         ):
             with self.subTest(invalid=invalid), self.assertRaises(InvalidWorldSnapshotPayload):
                 migrate_legacy_server_world(lambda: self.fail("invalid migration opened a database connection"),

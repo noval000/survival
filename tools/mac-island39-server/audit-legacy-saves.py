@@ -7,6 +7,9 @@ import json
 import os
 import stat
 import sys
+import math
+import struct
+import uuid
 from pathlib import Path
 
 
@@ -85,6 +88,39 @@ def _validate_document(name: str, document) -> dict:
                             type(item["count"]) is not int or type(item["durability"]) is not int or \
                             type(item["expiresAt"]) is not int:
                         errors.append("drop record has invalid field types")
+                        break
+                    try:
+                        if len(item["id"]) != 32 or uuid.UUID(hex=item["id"]).int == 0:
+                            raise ValueError()
+                    except ValueError:
+                        errors.append("drop id must be a non-empty 32-character GUID")
+                        break
+                    if not 0 <= item["kind"] <= 21 or not 1 <= item["count"] <= 1000 or \
+                            not -(1 << 31) <= item["durability"] < (1 << 31) or \
+                            not 0 < item["expiresAt"] < (1 << 63):
+                        errors.append("drop type, stack size or expiry is invalid")
+                        break
+                    position = item["position"]
+                    coordinates = []
+                    for axis in ("x", "y", "z"):
+                        value = position.get(axis)
+                        if isinstance(value, bool) or not isinstance(value, (int, float)) or \
+                                not math.isfinite(value) or abs(value) > 3.4028234663852886e38:
+                            errors.append("drop position is invalid")
+                            break
+                        try:
+                            coordinate = struct.unpack("<f", struct.pack("<f", float(value)))[0]
+                        except OverflowError:
+                            errors.append("drop position is outside Unity range")
+                            break
+                        if not math.isfinite(coordinate):
+                            errors.append("drop position is outside Unity range")
+                            break
+                        coordinates.append(coordinate)
+                    if errors:
+                        break
+                    if sum(value * value for value in coordinates) > 3.4028234663852886e38:
+                        errors.append("drop position is outside Unity range")
                         break
                     normalized_id = item["id"].casefold() if isinstance(item["id"], str) else ""
                     if not normalized_id or normalized_id in seen_ids:

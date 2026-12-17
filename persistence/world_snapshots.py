@@ -2,6 +2,7 @@
 import json
 import math
 import struct
+import uuid
 
 from admission import GAME_WORLD_ID, SERVER_WORLD_OWNER, is_shared_world_scope
 
@@ -59,10 +60,20 @@ def validate_server_world_payload(world_id, kind, payload):
             record_id = record.get("id")
             if not isinstance(record_id, str) or not record_id:
                 raise InvalidWorldSnapshotPayload()
+            if kind == "drops":
+                # DropPersistence.ValidId accepts only non-empty Guid "N"
+                # values. Unity silently skips other IDs during restore.
+                try:
+                    if len(record_id) != 32 or uuid.UUID(hex=record_id).int == 0:
+                        raise ValueError()
+                except (ValueError, AttributeError):
+                    raise InvalidWorldSnapshotPayload()
             identity = record_id.casefold() if kind == "drops" else record_id
             if identity in seen_ids:
                 raise InvalidWorldSnapshotPayload()
             seen_ids.add(identity)
+            if kind == "drops":
+                _validate_drop(record)
 
     # These serializers include a scene identifier. Buildings and stations do
     # not, so their scope is enforced by the endpoint's fixed world ID instead.
@@ -79,6 +90,34 @@ def validate_server_world_payload(world_id, kind, payload):
     except (TypeError, ValueError, UnicodeEncodeError) as exc:
         raise InvalidWorldSnapshotPayload() from exc
     if len(encoded) > MAX_WORLD_SNAPSHOT_BYTES:
+        raise InvalidWorldSnapshotPayload()
+
+
+def _validate_drop(record):
+    """Match DropPersistence.ValidStack before a snapshot can reach Unity."""
+    kind, count, expires_at = record.get("kind"), record.get("count"), record.get("expiresAt")
+    position = record.get("position")
+    durability = record.get("durability")
+    if type(kind) is not int or not 0 <= kind <= 21 or type(count) is not int or \
+            not 1 <= count <= 1000 or type(durability) is not int or not -(1 << 31) <= durability < (1 << 31) or \
+            type(expires_at) is not int or not 0 < expires_at < (1 << 63) or \
+            not isinstance(position, dict):
+        raise InvalidWorldSnapshotPayload()
+    coordinates = []
+    max_float = 3.4028234663852886e38
+    for axis in ("x", "y", "z"):
+        value = position.get(axis)
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or \
+                not math.isfinite(value) or abs(value) > max_float:
+            raise InvalidWorldSnapshotPayload()
+        try:
+            coordinate = struct.unpack("<f", struct.pack("<f", float(value)))[0]
+        except OverflowError as exc:
+            raise InvalidWorldSnapshotPayload() from exc
+        if not math.isfinite(coordinate):
+            raise InvalidWorldSnapshotPayload()
+        coordinates.append(coordinate)
+    if sum(value * value for value in coordinates) > max_float:
         raise InvalidWorldSnapshotPayload()
 
 

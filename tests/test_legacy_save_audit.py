@@ -55,8 +55,8 @@ class LegacySaveAuditTests(unittest.TestCase):
                 '{"scene":"Island 39","nodes":[{"id":"resource-secret","remaining":0,"respawnAt":42}]}',
                 encoding="utf-8")
             (directory / "drops-Island 39.json").write_text(
-                '{"scene":"Island 39","drops":[{"id":"drop-secret","kind":1,"count":2,'
-                '"durability":0,"expiresAt":0,"position":{"x":1,"y":2,"z":3},'
+                '{"scene":"Island 39","drops":[{"id":"0000000000000000000000000000000A","kind":1,"count":2,'
+                '"durability":0,"expiresAt":2000000000,"position":{"x":1,"y":2,"z":3},'
                 '"rotation":{"x":0,"y":0,"z":0,"w":1}}]}', encoding="utf-8")
             (directory / "player-42-Island 39-v1.json").write_text(
                 '{"version":1,"profileRevision":7,"kinds":' + json.dumps([0] * 30) +
@@ -73,7 +73,7 @@ class LegacySaveAuditTests(unittest.TestCase):
             self.assertEqual(profile["profileRevision"], 7)
             self.assertEqual(profile["counts"], {"inventory_slots": 30, "stations": 1})
             self.assertNotIn("resource-secret", result.stdout)
-            self.assertNotIn("drop-secret", result.stdout)
+            self.assertNotIn("0000000000000000000000000000000A", result.stdout)
             self.assertNotIn("station-secret", result.stdout)
 
     def test_accepts_both_building_versions_supported_by_unity_loader(self):
@@ -146,13 +146,13 @@ class LegacySaveAuditTests(unittest.TestCase):
                 '{"id":"private-resource-id","remaining":1,"respawnAt":0},'
                 '{"id":"private-resource-id","remaining":2,"respawnAt":0}]}', encoding="utf-8")
             duplicate_drop = (
-                '{"id":"private-drop-id","kind":1,"count":1,"durability":0,'
-                '"expiresAt":1,"position":{"x":0,"y":0,"z":0},'
+                '{"id":"0000000000000000000000000000000A","kind":1,"count":1,"durability":0,'
+                '"expiresAt":2000000000,"position":{"x":0,"y":0,"z":0},'
                 '"rotation":{"x":0,"y":0,"z":0,"w":1}}'
             )
             (directory / "drops-Island 39.json").write_text(
                 '{"scene":"Island 39","drops":[' + duplicate_drop + ',' +
-                duplicate_drop.replace("private-drop-id", "PRIVATE-DROP-ID") + ']}',
+                duplicate_drop.replace("0000000000000000000000000000000A", "0000000000000000000000000000000a") + ']}',
                 encoding="utf-8")
 
             result = self.run_audit(directory)
@@ -165,7 +165,26 @@ class LegacySaveAuditTests(unittest.TestCase):
             self.assertFalse(drops["valid"])
             self.assertIn("drop ids must be present and unique", drops["errors"])
             self.assertNotIn("private-resource-id", result.stdout)
-            self.assertNotIn("private-drop-id", result.stdout)
+            self.assertNotIn("0000000000000000000000000000000A", result.stdout)
+
+    def test_marks_drops_unity_would_skip_as_invalid(self):
+        invalid_records = (
+            {"id": "invalid-id", "kind": 1, "count": 1, "durability": 0, "expiresAt": 1,
+             "position": {"x": 0, "y": 0, "z": 0}, "rotation": {"x": 0, "y": 0, "z": 0, "w": 1}},
+            {"id": "0000000000000000000000000000000A", "kind": 22, "count": 1, "durability": 0,
+             "expiresAt": 1, "position": {"x": 0, "y": 0, "z": 0}, "rotation": {}},
+            {"id": "0000000000000000000000000000000A", "kind": 1, "count": 1001, "durability": 0,
+             "expiresAt": 1, "position": {"x": 0, "y": 0, "z": 0}, "rotation": {}},
+        )
+        for record in invalid_records:
+            with self.subTest(record=record), tempfile.TemporaryDirectory(prefix="island39-audit-invalid-drop-") as temp_dir:
+                directory = Path(temp_dir)
+                (directory / "drops-Island 39.json").write_text(
+                    json.dumps({"scene": "Island 39", "drops": [record]}), encoding="utf-8")
+                result = self.run_audit(directory)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                drops = json.loads(result.stdout)["world_snapshots"][2]["snapshot"]["schema_validation"]
+                self.assertFalse(drops["valid"])
 
     def test_marks_invalid_json_and_does_not_follow_symlink(self):
         with tempfile.TemporaryDirectory(prefix="island39-audit-") as temp_dir:
