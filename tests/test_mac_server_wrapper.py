@@ -1,4 +1,5 @@
 import os
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -11,8 +12,30 @@ INSTALL_SCRIPT = ROOT / "tools" / "mac-island39-server" / "launch-agent.sh"
 
 
 class MacServerWrapperTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.certificate_fixture_dir = tempfile.TemporaryDirectory(prefix="island39-wrapper-cert-fixture-")
+        cls.certificate_fixture = Path(cls.certificate_fixture_dir.name)
+        cls.fixture_certificate = cls.certificate_fixture / "certificate.pem"
+        cls.fixture_private_key = cls.certificate_fixture / "private-key.pem"
+        subprocess.run(
+            ["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
+             "-keyout", str(cls.fixture_private_key), "-out", str(cls.fixture_certificate), "-days", "2",
+             "-subj", "/CN=island39.local", "-addext", "subjectAltName=DNS:island39.local"],
+            check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        )
+        cls.fixture_private_key.chmod(0o600)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.certificate_fixture_dir.cleanup()
+
     def write_config(self, temp, overrides):
         env_file = temp / "server.env"
+        certificate = temp / "certificate.pem"
+        private_key = temp / "private-key.pem"
+        shutil.copyfile(self.fixture_certificate, certificate)
+        shutil.copyfile(self.fixture_private_key, private_key)
         values = {
             "ISLAND39_DEDICATED_SERVER_READY": "1",
             "ISLAND39_SERVER_EXECUTABLE": "/bin/true",
@@ -21,16 +44,14 @@ class MacServerWrapperTests(unittest.TestCase):
             "ISLAND39_REQUIRE_GAME_TICKET": "1",
             "ISLAND39_API_BASE_URL": "https://api.example.test/persistence",
             "ISLAND39_GAME_SERVER_SHARED_SECRET": "s" * 40,
-            "ISLAND39_SERVER_CERTIFICATE_FILE": str(temp / "certificate.pem"),
-            "ISLAND39_SERVER_PRIVATE_KEY_FILE": str(temp / "private-key.pem"),
+            "ISLAND39_SERVER_CERTIFICATE_FILE": str(certificate),
+            "ISLAND39_SERVER_PRIVATE_KEY_FILE": str(private_key),
         }
         values.update(overrides)
         lines = [f'{key}="{value}"' for key, value in values.items() if value is not None]
         env_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
         env_file.chmod(0o600)
-        (temp / "certificate.pem").write_text("certificate", encoding="utf-8")
-        (temp / "private-key.pem").write_text("private-key", encoding="utf-8")
-        (temp / "private-key.pem").chmod(0o600)
+        private_key.chmod(0o600)
         return env_file
 
     def run_wrapper(self, overrides):
@@ -156,6 +177,49 @@ class MacServerWrapperTests(unittest.TestCase):
                 result = self.run_wrapper(overrides)
                 self.assertEqual(result.returncode, 78)
                 self.assertNotIn("s" * 40, result.stdout + result.stderr)
+
+    def test_refuses_certificate_with_wrong_private_key(self):
+        with tempfile.TemporaryDirectory(prefix="island39-wrapper-cert-mismatch-") as temp_dir:
+            temp = Path(temp_dir)
+            env_file = self.write_config(temp, {})
+            unrelated_key = temp / "unrelated-key.pem"
+            subprocess.run(["openssl", "genpkey", "-algorithm", "RSA", "-pkeyopt",
+                            "rsa_keygen_bits:2048", "-out", str(unrelated_key)],
+                           check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            unrelated_key.chmod(0o600)
+            with env_file.open("a", encoding="utf-8") as stream:
+                stream.write(f'ISLAND39_SERVER_PRIVATE_KEY_FILE="{unrelated_key}"\n')
+            env = os.environ.copy()
+            env["HOME"] = str(temp)
+            env["ISLAND39_SERVER_ENV_FILE"] = str(env_file)
+            result = subprocess.run(["bash", str(RUN_SCRIPT), "--validate"], env=env,
+                                    text=True, capture_output=True, check=False)
+            self.assertEqual(result.returncode, 78)
+            self.assertIn("must be current, identify island39.local, and match", result.stderr)
+
+    def test_refuses_certificate_for_another_hostname(self):
+        with tempfile.TemporaryDirectory(prefix="island39-wrapper-cert-host-") as temp_dir:
+            temp = Path(temp_dir)
+            env_file = self.write_config(temp, {})
+            certificate = temp / "wrong-host.pem"
+            key = temp / "wrong-host-key.pem"
+            subprocess.run(
+                ["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
+                 "-keyout", str(key), "-out", str(certificate), "-days", "2",
+                 "-subj", "/CN=other.example.test", "-addext", "subjectAltName=DNS:other.example.test"],
+                check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            )
+            key.chmod(0o600)
+            with env_file.open("a", encoding="utf-8") as stream:
+                stream.write(f'ISLAND39_SERVER_CERTIFICATE_FILE="{certificate}"\n')
+                stream.write(f'ISLAND39_SERVER_PRIVATE_KEY_FILE="{key}"\n')
+            env = os.environ.copy()
+            env["HOME"] = str(temp)
+            env["ISLAND39_SERVER_ENV_FILE"] = str(env_file)
+            result = subprocess.run(["bash", str(RUN_SCRIPT), "--validate"], env=env,
+                                    text=True, capture_output=True, check=False)
+            self.assertEqual(result.returncode, 78)
+            self.assertIn("must be current, identify island39.local, and match", result.stderr)
 
     def test_refuses_server_data_directory_overlapping_legacy_profile(self):
         legacy = "$HOME/Library/Application Support/DefaultCompany/IslandSurvival"

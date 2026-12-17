@@ -56,6 +56,22 @@ if ! python3 "$script_dir/check-private-file.py" "$private_key_file"; then
   echo "Secure the external game server private key; use chmod 600." >&2
   exit 78
 fi
+if ! command -v openssl >/dev/null 2>&1; then
+  echo "OpenSSL is required to validate the game server certificate." >&2
+  exit 78
+fi
+certificate_check_dir="$(mktemp -d "${TMPDIR:-/tmp}/island39-certificate-check.XXXXXX")"
+if ! openssl x509 -in "$certificate_file" -noout -checkend 0 >/dev/null 2>&1 ||
+   ! openssl x509 -in "$certificate_file" -noout -text 2>/dev/null |
+     tr -d '[:space:]' | grep -Fq 'DNS:island39.local' ||
+   ! openssl x509 -in "$certificate_file" -pubkey -noout >"$certificate_check_dir/certificate.pub" 2>/dev/null ||
+   ! openssl pkey -in "$private_key_file" -pubout >"$certificate_check_dir/private-key.pub" 2>/dev/null ||
+   ! cmp -s "$certificate_check_dir/certificate.pub" "$certificate_check_dir/private-key.pub"; then
+  rm -rf -- "$certificate_check_dir"
+  echo "Game server certificate must be current, identify island39.local, and match its private key." >&2
+  exit 78
+fi
+rm -rf -- "$certificate_check_dir"
 
 if [[ -z "${ISLAND39_SERVER_EXECUTABLE:-}" || ! -x "$ISLAND39_SERVER_EXECUTABLE" ]]; then
   echo "Set ISLAND39_SERVER_EXECUTABLE to the built, executable Mac server player." >&2

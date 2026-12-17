@@ -1,5 +1,15 @@
 # Island Survival — дорожная карта
 
+## Актуальный статус прямого P0 — 17.12.2026, исходная база `8bb1e4b`
+
+Выполнена независимая задача P0.1: Mac preflight `tools/mac-island39-server/run.sh --validate` теперь до установки/старта launchd проверяет срок сертификата, SAN `DNS:island39.local` и соответствие публичного ключа сертификата заданному закрытому ключу. Это предотвращает поздний отказ UTP и перезапуск нерабочего процесса. Добавлены тесты для неверного имени и несовпадающей пары; README уточнён. Mac-ключи и saves не использовались.
+
+Основной P0 остаётся открытым. Режим `RequestedMode == 1` по-прежнему зависит от host profile и `StartHost()`; Unity Dedicated `StartServer()` и server-owned lifecycle общих snapshots/станций и account profiles не подключены. Нужны Mac-входы: исходная сцена `Island 39` и Editor audit, read-only metadata audit трёх shared snapshots и однозначно выбранного station profile, статус публичного CA и подтверждение отдельной полной проверенной копии. В checkout только `SampleScene.unity`. `.priority-task-done` не создан.
+
+**Проверки изменения:** `python3 -m unittest tests.test_mac_server_wrapper -v` — 15 passed; `python3 -m unittest discover -s tests -q` — 120 тестов, `OK (skipped=1)` (ASGI тест пропущен из-за отсутствующих зависимостей Persistence API); `bash -n tools/mac-island39-server/run.sh tools/mac-island39-server/launch-agent.sh` прошёл. Unity/macOS launchd и фактическая UTP конфигурация не запускались.
+
+**Следующий точный шаг пользователя на Mac:** при остановленной игре открыть исходный Unity `6000.3.29f1`, оставить существующую `Island 39` единственной сценой Build Settings и выполнить `Island Survival > Validate Mac Dedicated Server Scene` и `Island Survival > Check UTP Certificate Configuration`. Передать путь сцены, Console audit `SandboxNetwork`/`NetworkManager`/player prefab/Camera/Canvas и только статус публичного CA. Затем из `tools/mac-island39-server` выполнить read-only `python3 ./audit-legacy-saves.py "$HOME/Library/Application Support/DefaultCompany/IslandSurvival"`; передать только validity/schema/revision/count/backup metadata трёх shared snapshots и однозначно выбранного station profile, подтвердив отдельную полную проверенную копию. Не менять originals/`.bak`, не запускать `--apply`, не передавать inventory/секреты/ключи. После получения данных продолжить Dedicated StartServer/CAS/account-profile lifecycle. Остальные пункты ROADMAP отложены.
+
 ## Актуальный статус прямого P0 — 17.12.2026, рабочая база `cfe9769`
 
 Выполнен дополнительный независимый блок P0.1/P0.4: проверки поворота каждого выброшенного предмета согласованы между Unity-приёмником сетевого snapshot, Persistence CAS API, read-only аудитом и подготовкой legacy-миграции. Теперь принимается только полный конечный float32-кватернион с ненулевой ограниченной нормой; повреждённый поворот останавливает API-запись или миграцию до создания backup. Unity Editor contract check добавлен в меню проверок, но на VPS не выполнялся. Исходные saves и `.bak` не открывались и не изменялись. Добавлены проверки нулевого, неполного, boolean, переполненного float32 и чрезмерно большого integer значений.
