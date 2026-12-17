@@ -1,5 +1,15 @@
 # Island Survival — дорожная карта
 
+## Текущая проверка прямого P0 — 17.12.2026, HEAD `79b9d8a`
+
+Checkout `feature/unity-migration`; дерево было чистым до этой проверки. По исходникам подтверждено, что P0.2–P0.4 уже имеют flow регистрации/входа и ticket admission, каталог с heartbeat, русские состояния/таймауты, Safe Area и контрактные проверки. P0.1 остаётся незавершённым: `RequestedMode == 1` ожидает локальный профиль и открывает `StartHost()`, Dedicated `StartServer()` и server-owned lifecycle четырёх world snapshots/станций и account profiles в Unity не интегрированы.
+
+Доступный checkout содержит только `SampleScene.unity`. Нет Unity/UnityEditor и C# компилятора, исходной сцены `Island 39`, Editor-аудита сцены, read-only аудита оригинальных Mac snapshots и выбранного station profile, статуса CA и подтверждения отдельной полной проверенной копии. Оригинальные Mac saves и `.bak` не читались и не менялись. Подключать запуск или запись мира без этих входов небезопасно. Из независимых P0.2–P0.4 задач доступных дефектов при повторной сверке не найдено.
+
+Проверки 17.12.2026: `python3 -m unittest discover -s tests -v` — 113 тестов, 112 passed, 1 skipped (`test_game_admission_api`: зависимости Persistence API отсутствуют); `py_compile`, `bash -n tools/mac-island39-server/*.sh`, `python3 tools/validate_game_models.py` (14 GLB, 4 LOD ряда, 111 GUID) и `git diff --check` прошли. Это не Unity/C# compilation, API/PostgreSQL runtime или Mac/device acceptance. `.priority-task-done` не создан.
+
+**Следующий шаг P0.1 на Mac:** в исходном проекте Unity `6000.3.29f1` открыть существующую `Island 39`, включить её единственной в Build Settings, выполнить `Island Survival > Validate Mac Dedicated Server Scene` и `Island Survival > Check UTP Certificate Configuration`; передать путь сцены, Console-аудит `SandboxNetwork`/`NetworkManager`/player prefab/Camera/Canvas и только статус публичного CA. Остановить игру; из `tools/mac-island39-server` выполнить read-only `python3 ./audit-legacy-saves.py "$HOME/Library/Application Support/DefaultCompany/IslandSurvival"`; сообщить только validity/schema/revision/count/backup metadata трёх shared snapshots и однозначно выбранного station profile и подтвердить отдельную полную проверенную копию. Не менять originals/`.bak` и не передавать inventory/секреты/ключи. После получения входов подключить Dedicated bootstrap/CAS/account profile lifecycle; затем выполнить Mac build/launchd/sleep и двухустройственную приёмку. До этого P0 остаётся единственным активным приоритетом.
+
 ## Текущая проверка P0 — 17.12.2026, HEAD `f37cebb`
 
 Checkout `feature/unity-migration`, исходное дерево чистое. По реальным вызовам Unity и Persistence API подтверждено: registration/login, ticket/status, retry/timeout, mobile Safe Area, CAS endpoints, legacy audit/migration и Mac wrappers уже покрыты исходниками и контрактными проверками. Незавершён P0.1: Unity `RequestedMode == 1` требует профиль и вызывает `StartHost()`; отдельный `StartServer()` и server-owned lifecycle четырёх shared snapshots/станций, account profiles и heartbeat не подключены.
