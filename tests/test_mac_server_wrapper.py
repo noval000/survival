@@ -108,6 +108,22 @@ class MacServerWrapperTests(unittest.TestCase):
             self.assertNotIn(sentinel, result.stdout + result.stderr)
             self.assertFalse((temp / "Library" / "LaunchAgents").exists())
 
+    def test_server_runner_does_not_trace_deployment_secret_when_invoked_with_xtrace(self):
+        sentinel = "server-runner-secret-sentinel-7bcb18"
+        with tempfile.TemporaryDirectory(prefix="island39-server-runner-xtrace-") as temp_dir:
+            temp = Path(temp_dir)
+            env_file = self.write_config(temp, {"ISLAND39_GAME_SERVER_SHARED_SECRET": sentinel})
+            env = os.environ.copy()
+            env["HOME"] = str(temp)
+            env["ISLAND39_SERVER_ENV_FILE"] = str(env_file)
+            result = subprocess.run(
+                ["bash", "-x", str(RUN_SCRIPT), "--validate"],
+                env=env, text=True, capture_output=True, check=False,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("configuration is valid", result.stdout)
+            self.assertNotIn(sentinel, result.stdout + result.stderr)
+
     def test_launch_agent_rejects_insecure_environment_file_before_loading(self):
         with tempfile.TemporaryDirectory(prefix="island39-launch-agent-permissions-") as temp_dir:
             temp = Path(temp_dir)
