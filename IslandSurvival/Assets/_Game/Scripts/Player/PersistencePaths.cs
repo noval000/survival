@@ -64,6 +64,12 @@ namespace IslandSurvival.Player
                     return false;
                 }
 
+                if (!string.IsNullOrWhiteSpace(fallback) && PathsOverlap(full, Path.GetFullPath(fallback)))
+                {
+                    error = "ISLAND39_DATA_DIR должен быть отдельным от каталога сохранений Unity.";
+                    return false;
+                }
+
                 root = full;
                 return true;
             }
@@ -73,6 +79,31 @@ namespace IslandSurvival.Player
                 error = "ISLAND39_DATA_DIR содержит недопустимый путь (" + exception.GetType().Name + ").";
                 return false;
             }
+        }
+
+        private static bool PathsOverlap(string first, string second)
+        {
+            string normalizedFirst = TrimEndingSeparators(Path.GetFullPath(first));
+            string normalizedSecond = TrimEndingSeparators(Path.GetFullPath(second));
+            return IsSameOrChild(normalizedFirst, normalizedSecond) ||
+                   IsSameOrChild(normalizedSecond, normalizedFirst);
+        }
+
+        private static string TrimEndingSeparators(string path)
+        {
+            string volumeRoot = Path.GetPathRoot(path);
+            if (string.Equals(path, volumeRoot, StringComparison.OrdinalIgnoreCase)) return path;
+            return path.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        }
+
+        private static bool IsSameOrChild(string path, string parent)
+        {
+            if (string.Equals(path, parent, StringComparison.OrdinalIgnoreCase)) return true;
+            string parentPrefix = parent.EndsWith(Path.DirectorySeparatorChar.ToString(), StringComparison.Ordinal) ||
+                                  parent.EndsWith(Path.AltDirectorySeparatorChar.ToString(), StringComparison.Ordinal)
+                ? parent
+                : parent + Path.DirectorySeparatorChar;
+            return path.StartsWith(parentPrefix, StringComparison.OrdinalIgnoreCase);
         }
 
 #if UNITY_EDITOR
@@ -91,6 +122,14 @@ namespace IslandSurvival.Player
                 TryResolveRoot("relative/island39", fallbackPath, out _, out _) ||
                 TryResolveRoot(volumeRoot, fallbackPath, out _, out _))
                 throw new InvalidOperationException("Проверка каталога данных Dedicated Server");
+
+            string fallbackChild = Path.Combine(fallbackPath, "Island39Server");
+            string fallbackParent = Path.GetDirectoryName(fallbackPath.TrimEnd(
+                Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+            if (TryResolveRoot(fallbackPath, fallbackPath, out _, out _) ||
+                TryResolveRoot(fallbackChild, fallbackPath, out _, out _) ||
+                TryResolveRoot(fallbackParent, fallbackPath, out _, out _))
+                throw new InvalidOperationException("Каталог Dedicated Server не изолирован от обычных сохранений Unity");
 
             if (WorldSnapshotPath(fallbackPath, "resources", "Island 39", false) !=
                     Path.Combine(fallbackPath, "resources-Island 39.json") ||
