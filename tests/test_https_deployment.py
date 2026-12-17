@@ -37,6 +37,14 @@ class HttpsDeploymentTests(unittest.TestCase):
         self.assertIn("proxy_set_header X-Forwarded-Proto https;", config)
         self.assertNotIn("$http_x_forwarded_proto", config)
 
+    def test_compose_requires_private_database_and_legacy_api_secrets(self):
+        compose = COMPOSE.read_text(encoding="utf-8")
+        self.assertIn("POSTGRES_PASSWORD: ${ISLAND39_POSTGRES_PASSWORD:?", compose)
+        self.assertIn("${ISLAND39_POSTGRES_PASSWORD:?", compose)
+        self.assertIn("DEV_TOKEN: ${ISLAND39_DEV_TOKEN:?", compose)
+        self.assertNotIn("local-dev-only", compose)
+        self.assertNotIn("local-survival-test", compose)
+
 
 if __name__ == "__main__":
     unittest.main()

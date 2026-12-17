@@ -19,6 +19,21 @@ export ISLAND39_SERVER_PRIVATE_KEY_FILE="$HOME/Library/Application Support/Islan
 
 Set `SURVIVAL_BIND_IP` to the Mac's current LAN interface address if you want to limit the published HTTPS port to that interface; otherwise Compose binds to all interfaces, so keep the Mac firewall enabled and do not forward port `8010` from the router. Unity mobile API certificate trust still needs to be verified/configured for the generated local CA before login can be accepted on devices.
 
+Compose deliberately has no default PostgreSQL password or legacy `DEV_TOKEN`: it refuses to resolve the stack until both are supplied. On the Mac, create a private Compose `.env` beside `compose.yaml`; the repository-wide ignore rules exclude it from Git. Generate hexadecimal values so the PostgreSQL URL does not need URL escaping, and never print or share this file:
+
+```sh
+cd persistence
+umask 077
+{
+  printf 'ISLAND39_POSTGRES_PASSWORD=%s\n' "$(openssl rand -hex 32)"
+  printf 'ISLAND39_DEV_TOKEN=%s\n' "$(openssl rand -hex 32)"
+  printf 'GAME_SERVER_SHARED_SECRET=%s\n' "$(openssl rand -hex 32)"
+} > .env
+chmod 600 .env
+```
+
+The legacy development endpoints protected by `DEV_TOKEN` are not used by the mobile login flow, but their credential must still be private. Keep `.env` under the Mac account, and preserve it with the PostgreSQL volume for restarts. After configuring the external TLS certificate/key paths in the current shell, start and inspect the API stack with `docker compose up -d --wait` and `docker compose ps`; `docker compose stop` stops it without deleting the database volume. The Unity Dedicated Server LaunchAgent does not install Docker or create this API stack, so start Docker Desktop and this Compose project before starting the game server. Verify API health separately from gameplay status; the `/health` endpoint proves only API/database availability.
+
 Both ticket endpoints and all `/v2/` routes intentionally return `426 HTTPS required` unless the request is HTTPS or came through the explicitly trusted proxy. Wildcard trust, duplicate headers, and comma-separated forwarded values fail closed. If Docker reports that subnet `172.30.39.0/24` is already in use, choose a free private subnet and update the network, proxy static address, and trusted proxy address together. Do not publish the API's internal HTTP port.
 
 Never send the long-lived session token or server secret over gameplay UDP. The Unity client requests a 45-second ticket over HTTPS and sends only that ticket as NGO connection data over Unity Transport secure mode. The server can enable NGO approval with `ISLAND39_REQUIRE_GAME_TICKET=1`; it requires `ISLAND39_API_BASE_URL`, `ISLAND39_GAME_SERVER_SHARED_SECRET`, and the UTP certificate/key paths. The approval callback atomically consumes the ticket over HTTPS and rejects malformed, expired, reused, wrong-world, or unverifiable tickets. Missing server configuration prevents that host from starting. Reconnect requests a fresh ticket through the current session.

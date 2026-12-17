@@ -4,7 +4,7 @@ services:
     environment:
       POSTGRES_DB: survival
       POSTGRES_USER: survival
-      POSTGRES_PASSWORD: local-dev-only
+      POSTGRES_PASSWORD: ${ISLAND39_POSTGRES_PASSWORD:?Set a private ISLAND39_POSTGRES_PASSWORD in the local Compose environment}
     volumes:
       - survival_data:/var/lib/postgresql/data
     healthcheck:
@@ -15,8 +15,8 @@ services:
   api:
     build: .
     environment:
-      DATABASE_URL: postgresql://survival:local-dev-only@db:5432/survival
-      DEV_TOKEN: local-survival-test
+      DATABASE_URL: "postgresql://survival:${ISLAND39_POSTGRES_PASSWORD:?Set a private ISLAND39_POSTGRES_PASSWORD in the local Compose environment}@db:5432/survival"
+      DEV_TOKEN: ${ISLAND39_DEV_TOKEN:?Set a private ISLAND39_DEV_TOKEN in the local Compose environment}
       GAME_SERVER_SHARED_SECRET: ${GAME_SERVER_SHARED_SECRET:-}
       ISLAND39_GAME_HOST: ${ISLAND39_GAME_HOST:-island39.local}
       ISLAND39_GAME_PORT: ${ISLAND39_GAME_PORT:-7777}
