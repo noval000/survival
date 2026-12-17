@@ -180,6 +180,28 @@ class GameAdmissionApiTests(unittest.TestCase):
                                  headers=[(b"x-game-server-key", self.server_key.encode())])
         self.assertEqual(status, 401)
 
+    def test_shared_world_snapshots_require_https_and_server_key(self):
+        endpoints = (
+            ("GET", "/internal/v2/world/Island 39/buildings", None),
+            ("PUT", "/internal/v2/world/Island 39/buildings",
+             {"revision": 1, "payload": {"version": 2, "pieces": []}}),
+        )
+        original_connect = persistence_app.connect
+        persistence_app.connect = lambda: self.fail("insecure request reached the database")
+        try:
+            for method, path, body in endpoints:
+                with self.subTest(method=method):
+                    status, payload = self.request(method, path, body, scheme="http", headers=[
+                        (b"x-game-server-key", self.server_key.encode())])
+                    self.assertEqual(status, 426)
+                    self.assertEqual(payload["detail"], "HTTPS required")
+
+                    status, _ = self.request(method, path, body, headers=[
+                        (b"x-game-server-key", b"wrong-server-key")])
+                    self.assertEqual(status, 401)
+        finally:
+            persistence_app.connect = original_connect
+
     def test_gameplay_heartbeat_requires_server_key_and_https(self):
         status, _ = self.request("PUT", "/internal/v2/game-server/island-39/heartbeat",
                                  {"player_count": 2, "server_mode": "dedicated", "game_port": 7777}, scheme="http", headers=[

@@ -237,9 +237,11 @@ def consume_game_ticket(request: Request, body: TicketConsume,
 
 
 @app.get("/internal/v2/world/{world_id}/{kind}")
-def load_server_world(world_id: str, kind: SharedWorldKind,
+def load_server_world(world_id: str, kind: SharedWorldKind, request: Request,
                       _server=Depends(authorize_game_server)):
     """Load one shared Island 39 snapshot, isolated from per-player profiles."""
+    if request.url.scheme != "https":
+        raise HTTPException(426, "HTTPS required")
     try:
         return read_server_world(connect, world_id, kind)
     except (InvalidWorldSnapshotScope, WorldSnapshotNotFound):
@@ -247,9 +249,11 @@ def load_server_world(world_id: str, kind: SharedWorldKind,
 
 
 @app.put("/internal/v2/world/{world_id}/{kind}")
-def save_server_world(world_id: str, kind: SharedWorldKind, body: Snapshot,
+def save_server_world(world_id: str, kind: SharedWorldKind, body: Snapshot, request: Request,
                       _server=Depends(authorize_game_server)):
     """Create or compare-and-swap a shared snapshot without touching player saves."""
+    if request.url.scheme != "https":
+        raise HTTPException(426, "HTTPS required")
     try:
         return write_server_world(connect, Jsonb, world_id, kind, body.revision, body.payload)
     except InvalidWorldSnapshotScope:
