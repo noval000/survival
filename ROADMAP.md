@@ -1,3 +1,13 @@
+## P0 — актуальная проверка доступной работы (17.12.2026, HEAD `4fa2aac`)
+
+P0 остаётся единственным активным приоритетом. Повторно прослежена Unity-цепочка `SandboxNetwork.StartSession` → `OpenSession` → `Connect`, профильные loaders и initial sync, а также соответствующие API-контракты. Режим `RequestedMode == 1` по-прежнему ждёт `PlayerInventory.HostProfileReady` и загруженные scene-компоненты (`HouseBuilder`, `ResourcePersistence`, `DropPersistence`), затем вызывает `StartHost()`. Dedicated `StartServer()` bootstrap, вызовы Unity к четырём server-owned CAS snapshots, server-side account-profile lifecycle и heartbeat из работающего Dedicated процесса не подключены. API endpoints и deployment scaffolding сами по себе не закрывают этот lifecycle.
+
+В checkout доступны только `SampleScene` и её `.meta`; исходная сцена `Island 39`, `Assets/Resources/Island39ServerCA.txt`, Mac hierarchy и подтверждённые save/profile metadata отсутствуют. Поэтому этот checkout не позволяет подтвердить player prefab/root, scene-bound stations, CA/UTP или безопасный источник первой записи. Не менять scene/save и не включать launchd readiness gate до Mac preflight и аудита источников. Независимые auth/catalog/ticket, клиентский initial-sync retry/timeout, русские ошибки и мобильные Safe Area/layout пути повторно проверены; в этой выборочной проверке отдельный безопасный дефект не подтверждён.
+
+Доступные статические проверки и Python contracts проходят (см. последнюю запись `DEVELOPMENT_LOG.md`), но Unity/C# runtime, API/PostgreSQL/TLS integration, Dedicated Player, Mac launchd/sleep и два устройства не проверены. Следующий шаг пользователя на Mac — выполнить сценовые пункты и read-only save audit, перечисленные в последней записи журнала; после получения результатов продолжить P0.1. `.priority-task-done` не создан; остальные пункты ROADMAP отложены.
+
+---
+
 ## Прямая задача пользователя P0 — проверка доступного объёма 17.12.2026 (HEAD `acd1729`)
 
 - Подтверждены ветка `feature/unity-migration`, HEAD `acd1729` и чистое исходное дерево. Перечитаны `AGENTS.md`, актуальные приоритет и журнал; просмотрены Unity startup/initial sync/admission, API ticket/CAS/player profile/status, Mac migration/deployment tooling и мобильный flow.
