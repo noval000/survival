@@ -394,6 +394,12 @@ namespace IslandSurvival.UI
             }
             StartCoroutine(AuthorizeAndConnect(host, island39Port));
         }
+        private void ReturnToAuthentication(string message)
+        {
+            if (servers) servers.SetActive(false);
+            if (auth) auth.SetActive(true);
+            if (authStatus) authStatus.text = message;
+        }
         private IEnumerator AuthorizeAndConnect(string gameHost, ushort gamePort)
         {
             if(authBusy)yield break;
@@ -405,7 +411,7 @@ namespace IslandSurvival.UI
             if(!TryNormalizeSecureApiBase(LocalSession.Url,out string apiBase,out string urlError))
             {
                 LocalSession.Clear();
-                servers.SetActive(false);auth.SetActive(true);authStatus.text=urlError;
+                ReturnToAuthentication(urlError);
                 yield break;
             }
             authBusy=true;
@@ -431,13 +437,16 @@ namespace IslandSurvival.UI
             if(!authorized)
             {
                 authBusy=false;
-                serverStatus.text=LocalSession.Active?"Сессию проверить не удалось. Повторите попытку.":"Сессия истекла. Войдите снова.";
+                if (LocalSession.Active)
+                    serverStatus.text="Сессию проверить не удалось. Повторите попытку.";
+                else
+                    ReturnToAuthentication("Сессия истекла. Войдите снова.");
                 yield break;
             }
             if (!LocalSession.Active)
             {
                 authBusy=false;
-                serverStatus.text="Сессия завершена. Войдите снова.";
+                ReturnToAuthentication("Сессия завершена. Войдите снова.");
                 yield break;
             }
             serverStatus.text="Проверка доступности острова…";
@@ -477,11 +486,11 @@ namespace IslandSurvival.UI
                 yield return ticketRequest.SendWebRequest();
                 if (ticketRequest.result != UnityWebRequest.Result.Success)
                 {
-                    if (ticketRequest.responseCode == 401) LocalSession.Clear();
+                    bool expired = ticketRequest.responseCode == 401;
+                    if (expired) LocalSession.Clear();
                     authBusy=false;
-                    serverStatus.text = ticketRequest.responseCode == 401
-                        ? "Сессия истекла. Войдите снова."
-                        : AuthenticationError(ticketRequest);
+                    if (expired) ReturnToAuthentication("Сессия истекла. Войдите снова.");
+                    else serverStatus.text = AuthenticationError(ticketRequest);
                     yield break;
                 }
 
