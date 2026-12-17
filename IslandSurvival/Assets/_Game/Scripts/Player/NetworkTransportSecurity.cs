@@ -84,23 +84,13 @@ namespace IslandSurvival.Player
             {
                 if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps ||
                     string.IsNullOrEmpty(uri.Host)) return new RejectApiCertificateHandler();
-                var ca = Resources.Load<TextAsset>(ClientCaResource);
-                if (!ca || !HasCertificatePem(ca.text)) return new RejectApiCertificateHandler();
-                string encoded = ca.text.Replace(CertificateBegin, string.Empty)
-                    .Replace(CertificateEnd, string.Empty).Replace("\r", string.Empty).Replace("\n", string.Empty)
-                    .Replace(" ", string.Empty).Replace("\t", string.Empty);
-                var root = new X509Certificate2(Convert.FromBase64String(encoded));
-                bool isCertificateAuthority = false;
-                foreach (X509Extension extension in root.Extensions)
-                    if (extension is X509BasicConstraintsExtension constraints && constraints.CertificateAuthority)
-                        isCertificateAuthority = true;
-                if (!isCertificateAuthority)
+                if (!TryLoadClientRootCertificate(Resources.Load<TextAsset>(ClientCaResource),
+                        out var root, out _)) return new RejectApiCertificateHandler();
+                byte[] rootData;
+                using (root)
                 {
-                    root.Dispose();
-                    return new RejectApiCertificateHandler();
+                    rootData = root.RawData;
                 }
-                byte[] rootData = root.RawData;
-                root.Dispose();
                 return new ApiCertificateHandler(uri.IdnHost.TrimEnd('.'), rootData);
             }
             catch (Exception)
@@ -118,16 +108,19 @@ namespace IslandSurvival.Player
                 return false;
             }
 
-            var ca = Resources.Load<TextAsset>(ClientCaResource);
-            if (!ca || !HasCertificatePem(ca.text))
+            if (!TryLoadClientRootCertificate(Resources.Load<TextAsset>(ClientCaResource),
+                    out var root, out string caError))
             {
-                error = "Не настроен сертификат доверия игрового сервера.";
+                error = caError;
                 return false;
             }
 
             try
             {
-                transport.SetClientSecrets(ServerCommonName, ca.text);
+                using (root)
+                {
+                    transport.SetClientSecrets(ServerCommonName, PemEncode(root.RawData));
+                }
                 return true;
             }
             catch (Exception exception)
@@ -187,6 +180,78 @@ namespace IslandSurvival.Player
             if (string.IsNullOrWhiteSpace(value) || !value.Contains("-----END ") || !value.Contains("PRIVATE KEY-----"))
                 return false;
             return HasPrivateKeyBlock(value, PrivateKeyBegin) || HasPrivateKeyBlock(value, RsaPrivateKeyBegin);
+        }
+
+        internal static bool TryValidateClientCaResource(out string error)
+        {
+            bool valid = TryLoadClientRootCertificate(Resources.Load<TextAsset>(ClientCaResource),
+                out var root, out error);
+            if (root != null) root.Dispose();
+            return valid;
+        }
+
+        private static bool TryLoadClientRootCertificate(TextAsset asset, out X509Certificate2 certificate,
+            out string error)
+        {
+            certificate = null;
+            error = null;
+            if (!asset)
+            {
+                error = "Не найден публичный CA-файл Resources/Island39ServerCA.txt. Добавьте сертификат центра сертификации в клиентский проект.";
+                return false;
+            }
+
+            string pem = asset.text;
+            if (!HasCertificatePem(pem) || pem.IndexOf(CertificateBegin, CertificateBegin.Length,
+                    StringComparison.Ordinal) >= 0 || pem.IndexOf("PRIVATE KEY", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                error = "Ресурс Island39ServerCA должен содержать один публичный сертификат PEM без закрытого ключа.";
+                return false;
+            }
+
+            try
+            {
+                string encoded = pem.Replace(CertificateBegin, string.Empty)
+                    .Replace(CertificateEnd, string.Empty).Replace("\r", string.Empty).Replace("\n", string.Empty)
+                    .Replace(" ", string.Empty).Replace("\t", string.Empty);
+                var parsed = new X509Certificate2(Convert.FromBase64String(encoded));
+                bool isCertificateAuthority = false;
+                bool canSignCertificates = false;
+                bool keyUsagePresent = false;
+                foreach (X509Extension extension in parsed.Extensions)
+                {
+                    if (extension is X509BasicConstraintsExtension constraints && constraints.CertificateAuthority)
+                        isCertificateAuthority = true;
+                    if (extension is X509KeyUsageExtension usage)
+                    {
+                        keyUsagePresent = true;
+                        canSignCertificates = (usage.KeyUsages & X509KeyUsageFlags.KeyCertSign) != 0;
+                    }
+                }
+
+                DateTime now = DateTime.UtcNow;
+                if (!isCertificateAuthority || !keyUsagePresent || !canSignCertificates ||
+                    now < parsed.NotBefore.ToUniversalTime() || now > parsed.NotAfter.ToUniversalTime())
+                {
+                    parsed.Dispose();
+                    error = "Публичный CA должен быть действующим, иметь Basic Constraints CA:TRUE и Key Usage keyCertSign.";
+                    return false;
+                }
+
+                certificate = parsed;
+                return true;
+            }
+            catch (Exception)
+            {
+                error = "Публичный CA в Resources/Island39ServerCA.txt не удалось разобрать как X.509 сертификат.";
+                return false;
+            }
+        }
+
+        private static string PemEncode(byte[] certificateData)
+        {
+            string encoded = Convert.ToBase64String(certificateData, Base64FormattingOptions.InsertLineBreaks);
+            return CertificateBegin + "\n" + encoded + "\n" + CertificateEnd;
         }
 
         private static bool HasPrivateKeyBlock(string value, string begin)

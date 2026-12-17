@@ -31,6 +31,11 @@ class TransportCertificateTests(unittest.TestCase):
             subprocess.run(["openssl", "verify", "-CAfile", str(ca), "-verify_hostname",
                             "island39.local", str(certificate)], check=True,
                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            ca_details = subprocess.run(["openssl", "x509", "-in", str(ca), "-noout", "-text"],
+                                        check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                        text=True).stdout
+            self.assertIn("CA:TRUE", ca_details)
+            self.assertIn("Certificate Sign", ca_details)
 
             before = certificate.read_bytes()
             attempt = subprocess.run(["bash", str(SCRIPT), str(output)], check=False,

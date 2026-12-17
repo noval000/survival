@@ -1,5 +1,15 @@
 # Island Survival — дорожная карта
 
+## Результат текущей итерации прямого P0 — 17.12.2026 (HEAD `08ff2a9`)
+
+В `NetworkTransportSecurity` исправлена проверка доверенного CA: игровые TLS и API pinning клиенты теперь принимают только один разбираемый X.509 PEM без приватного ключа, с действующим сроком, `CA:TRUE` и `keyCertSign`. Editor-команда `Check UTP Certificate Configuration` теперь проверяет реальный `Resources/Island39ServerCA.txt` и показывает понятную ошибку, если ресурс отсутствует или некорректен. Проверка генератора сертификатов закрепляет необходимые CA extensions тестом. В checkout CA-ресурс отсутствует, поэтому Editor-команда на Mac должна подтвердить пользовательский публичный CA перед мобильной сборкой.
+
+P0 остаётся открытым: официальный игровой режим всё ещё зависит от host-профиля и `StartHost()`; Unity Dedicated `StartServer()` и server-owned lifecycle четырёх world snapshots, станций и account profiles не подключены. В checkout нет исходной сцены `Island 39` и безопасного аудита исходных Mac snapshots/profile/резервной копии. `.priority-task-done` не создан.
+
+Проверки текущей итерации: `python3 -m unittest discover -s tests -q` — 121 тест OK, 1 skipped; `py_compile` Python исходников, `bash -n tools/mac-island39-server/*.sh`, `python3 tools/validate_game_models.py` (14 GLB, 4 ряда LOD, 111 GUID) и `git diff --check` прошли. Unity, C# compilation, Editor audit, API/PostgreSQL/TLS runtime, migration, Mac build/service/sleep и two-device acceptance не выполнялись; Python/static проверки не подтверждают runtime.
+
+**Следующий точный шаг пользователя на Mac для P0.1:** остановить игру; открыть исходный Unity `6000.3.29f1` проект с существующей `Island 39`, оставить её единственной включённой сценой Build Settings; выполнить `Island Survival > Validate Mac Dedicated Server Scene` и `Island Survival > Check UTP Certificate Configuration` после добавления только публичного CA в `Resources/Island39ServerCA.txt`. Затем выполнить read-only `python3 ./audit-legacy-saves.py "$HOME/Library/Application Support/DefaultCompany/IslandSurvival"` из `tools/mac-island39-server`; передать путь сцены и hierarchy audit, только CA status, validity/schema/revision/count/backup metadata трёх shared snapshots и однозначно выбранного station profile, а также подтвердить отдельную полную проверенную копию originals/`.bak`. Не менять источники и не запускать `--apply`. После этих входов продолжить Dedicated lifecycle, затем Mac build/launchd/sleep и двухустройственную приёмку.
+
 ## Результат итерации прямого P0 — 17.12.2026 (HEAD `37321d9`)
 
 Повторно изучены инструкции, актуальные сетевые и persistence исходники, API, UI и последние изменения. На ветке `feature/unity-migration`; исходное рабочее дерево было чистым. Независимые P0.2–P0.4 механики, доступные в checkout, уже имеют реализацию и проверки. Нового конкретного исправления, безопасно подключаемого без Dedicated world bootstrap, не выявлено. Игровой код в этой итерации не менялся.

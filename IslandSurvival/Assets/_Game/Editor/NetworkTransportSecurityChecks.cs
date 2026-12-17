@@ -9,11 +9,17 @@ namespace IslandSurvival.Editor
         private static void Check()
         {
             NetworkTransportSecurity.CheckPemValidation();
+            if (!NetworkTransportSecurity.TryValidateClientCaResource(out string caError))
+            {
+                UnityEngine.Debug.LogError("UTP CA configuration: " + caError);
+                EditorUtility.DisplayDialog("Проверка транспорта не пройдена", caError, "ОК");
+                return;
+            }
             SandboxNetwork.CheckAdmissionTicketValidation();
             SandboxNetwork.CheckAuthenticatedPlayerBinding();
             SandboxNetwork.CheckGamePortConfiguration();
             SandboxNetwork.CheckGameServerHeartbeatSerialization();
-            EditorUtility.DisplayDialog("Проверка транспорта", "Проверены формат PEM, правила допуска, привязка аккаунта к сетевому клиенту, HTTPS-адрес API, настройка игрового UDP-порта и формат heartbeat игрового сервера. Для клиента добавьте публичный CA как Resources/Island39ServerCA.txt; закрытый ключ хранится только на сервере.", "ОК");
+            EditorUtility.DisplayDialog("Проверка транспорта", "Проверены публичный CA X.509, его срок действия и право подписи сертификатов, правила допуска, привязка аккаунта к сетевому клиенту, HTTPS-адрес API, настройка игрового UDP-порта и формат heartbeat. Закрытый ключ хранится только на сервере.", "ОК");
         }
     }
 }
