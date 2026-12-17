@@ -3,6 +3,7 @@ using System.IO;
 using System.Text;
 using UnityEditor;
 using UnityEditor.SceneManagement;
+using UnityEditor.Build.Reporting;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using Unity.Netcode;
@@ -13,6 +14,7 @@ namespace IslandSurvival.Editor
     public static class DedicatedServerBuildPreflight
     {
         private const string RequiredSceneName = "Island 39";
+        private const string DedicatedBuildName = "Island39Server.app";
 
         [MenuItem("Island Survival/Validate Mac Dedicated Server Scene")]
         public static void ValidateConfiguredScene()
@@ -47,6 +49,113 @@ namespace IslandSurvival.Editor
 
             Debug.LogError("Dedicated Server build preflight: " + error);
             EditorUtility.DisplayDialog("Сборка остановлена", error, "ОК");
+        }
+
+        [MenuItem("Island Survival/Build Mac Dedicated Server")]
+        public static void BuildMacDedicatedServer()
+        {
+            try
+            {
+                CheckDedicatedBuildOptionsContract();
+            }
+            catch (Exception exception)
+            {
+                Debug.LogError("Dedicated Server build self-check: " + exception.Message);
+                EditorUtility.DisplayDialog("Сборка остановлена",
+                    "Внутренняя проверка параметров сборки завершилась ошибкой. Подробности записаны в Console.", "ОК");
+                return;
+            }
+
+            if (!TryValidateBuildScenes(EditorBuildSettings.scenes, out string error) ||
+                !TryValidateSceneComponents(EditorBuildSettings.scenes, out error, out string audit))
+            {
+                Debug.LogError("Dedicated Server build preflight: " + error);
+                EditorUtility.DisplayDialog("Сборка остановлена", error, "ОК");
+                return;
+            }
+
+            Debug.Log("Dedicated Server scene audit (read-only):\n" + audit);
+            if (!BuildPipeline.IsBuildTargetSupported(BuildTargetGroup.Standalone, BuildTarget.StandaloneOSX))
+            {
+                const string moduleError = "Модуль сборки macOS не установлен в Unity. Установите его через Unity Hub на Mac и повторите сборку.";
+                Debug.LogError("Dedicated Server build preflight: " + moduleError);
+                EditorUtility.DisplayDialog("Сборка остановлена", moduleError, "ОК");
+                return;
+            }
+
+            string parent = EditorUtility.SaveFolderPanel("Папка для новой сборки Dedicated Server", "", "");
+            if (string.IsNullOrWhiteSpace(parent)) return;
+            string output = Path.Combine(parent, DedicatedBuildName);
+            if (Directory.Exists(output) || File.Exists(output))
+            {
+                const string existsError = "Выбранная папка уже содержит Island39Server.app. Выберите новую папку, чтобы не перезаписать существующую сборку.";
+                Debug.LogError("Dedicated Server build preflight: " + existsError);
+                EditorUtility.DisplayDialog("Сборка остановлена", existsError, "ОК");
+                return;
+            }
+
+            BuildReport report;
+            try
+            {
+                report = BuildPipeline.BuildPlayer(CreateDedicatedBuildOptions(
+                    GetEnabledIslandScenePath(EditorBuildSettings.scenes), output));
+            }
+            catch (Exception exception)
+            {
+                Debug.LogError("Dedicated Server build failed: " + exception.GetType().Name + ".");
+                EditorUtility.DisplayDialog("Сборка не завершена",
+                    "Unity прервала сборку. Подробности записаны в Console. Исходные сохранения не затрагивались.", "ОК");
+                return;
+            }
+
+            if (report == null || report.summary.result != BuildResult.Succeeded)
+            {
+                string result = report == null ? "нет отчёта Unity" : report.summary.result.ToString();
+                Debug.LogError("Dedicated Server build failed: " + result + ".");
+                EditorUtility.DisplayDialog("Сборка не завершена",
+                    "Результат сборки: " + result + ". Исходные сохранения не затрагивались.", "ОК");
+                return;
+            }
+
+            Debug.Log("Mac Dedicated Server build succeeded: " + output + " (" +
+                      report.summary.totalSize + " bytes).");
+            EditorUtility.DisplayDialog("Сборка завершена",
+                "macOS Dedicated Server собран в:\n" + output +
+                "\n\nЭто подтверждает только сборку. Игровой runtime и миграция сохранений требуют отдельной проверки на Mac.", "ОК");
+        }
+
+        internal static BuildPlayerOptions CreateDedicatedBuildOptions(string scenePath, string outputPath)
+        {
+            return new BuildPlayerOptions
+            {
+                scenes = new[] { scenePath },
+                locationPathName = outputPath,
+                target = BuildTarget.StandaloneOSX,
+                subtarget = (int)StandaloneBuildSubtarget.Server,
+                options = BuildOptions.StrictMode
+            };
+        }
+
+        private static string GetEnabledIslandScenePath(EditorBuildSettingsScene[] scenes)
+        {
+            if (scenes != null)
+                foreach (var scene in scenes)
+                    if (scene.enabled && string.Equals(Path.GetFileNameWithoutExtension(scene.path), RequiredSceneName,
+                            StringComparison.Ordinal))
+                        return scene.path;
+            throw new InvalidOperationException("Не найдена включённая исходная сцена Island 39.");
+        }
+
+        private static void CheckDedicatedBuildOptionsContract()
+        {
+            const string scene = "Assets/Scenes/Island 39.unity";
+            const string output = "/tmp/Island39Server.app";
+            BuildPlayerOptions options = CreateDedicatedBuildOptions(scene, output);
+            if (options.scenes == null || options.scenes.Length != 1 || options.scenes[0] != scene ||
+                options.locationPathName != output || options.target != BuildTarget.StandaloneOSX ||
+                options.subtarget != (int)StandaloneBuildSubtarget.Server ||
+                options.options != BuildOptions.StrictMode)
+                throw new InvalidOperationException("macOS Server target должен собирать только исходную Island 39 в строгом режиме.");
         }
 
         internal static bool TryValidateBuildScenes(EditorBuildSettingsScene[] scenes, out string error)

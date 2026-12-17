@@ -1,6 +1,6 @@
 # Mac launchd wrapper for Island 39
 
-These per-user launchd files are deployment scaffolding for the future Unity Dedicated Server build. They do not build Unity, configure a gameplay scene, migrate saves, or implement the server bootstrap. `run.sh` intentionally refuses to start unless the trusted local environment file sets `ISLAND39_DEDICATED_SERVER_READY=1`; do not set it until the dedicated Unity lifecycle and its scene have passed their checks. `launch-agent.sh install` runs the same full configuration preflight as `run.sh --validate` before writing or loading a LaunchAgent, so missing admission/TLS settings or a legacy data path are rejected before launchd can enter a restart loop.
+These per-user launchd files provide deployment scaffolding for the Unity Dedicated Server. The Unity Editor command `Island Survival > Build Mac Dedicated Server` builds the validated Mac server player; the shell tools do not build Unity, migrate saves, or implement the playerless server bootstrap. `run.sh` intentionally refuses to start unless the trusted local environment file sets `ISLAND39_DEDICATED_SERVER_READY=1`; do not set it until the dedicated Unity lifecycle and its scene have passed their checks. `launch-agent.sh install` runs the same full configuration preflight as `run.sh --validate` before writing or loading a LaunchAgent, so missing admission/TLS settings or a legacy data path are rejected before launchd can enter a restart loop.
 
 ## Prepare on the Mac
 
@@ -39,7 +39,7 @@ python3 ./migrate-legacy-world.py \
 
 The API call is HTTPS-only and uses the existing atomic four-snapshot endpoint. HTTP 409 is a stop condition: do not retry with edited data or clear server rows. Inspect server snapshot revisions/payloads through the operator's approved process. If the response is ambiguous, verify API state before trying again; the API accepts only an identical idempotent retry at initial revision. The script prints hashes and result only; it does not print inventory/station content, tokens, or the shared secret. Its flags record operator assertions and do not replace the actual scene review or external backup verification.
 
-1. Build the actual Dedicated Server player from the original Unity project after `Island Survival > Validate Mac Dedicated Server Scene` succeeds. Do not substitute `SampleScene` or copy/overwrite the legacy save directory.
+1. In the original Unity project run `Island Survival > Validate Mac Dedicated Server Scene`, then `Island Survival > Build Mac Dedicated Server`. The build command includes only the validated `Island 39` scene, selects the macOS Dedicated Server subtarget, and refuses to replace an existing `Island39Server.app`; choose a new output folder. Do not substitute `SampleScene` or copy/overwrite the legacy save directory. A successful build alone does not mean the Unity Dedicated runtime or migration is ready; keep `ISLAND39_DEDICATED_SERVER_READY="0"` until that lifecycle and the Mac acceptance checks are complete.
 2. Copy this directory to a stable user-owned location, for example `~/IslandSurvival/tools/mac-island39-server/`.
 3. Create `~/Library/Application Support/IslandSurvival/server.env` with the following values, using absolute paths:
 
@@ -92,7 +92,7 @@ VPS checks cover shell syntax and fail-closed configuration cases only. `launchc
 
 Do not run this while `ISLAND39_DEDICATED_SERVER_READY` is `0`, and keep `ISLAND39_DATA_DIR` in a separate sibling tree with no path overlap with the legacy profile directory. Keep an untouched copy of the original `Island 39` saves and their `.bak` files before the first migration. The server migration must report the source snapshot/revision and its backup destination before it is allowed to write.
 
-On the Mac, open the original Unity `6000.3.29f1` project, keep the existing `Island 39` scene, run `Island Survival > Validate Mac Dedicated Server Scene`, build the Dedicated Server target, and configure the validated executable and separate data directory in `server.env`. Then install and inspect the per-user service:
+On the Mac, open the original Unity `6000.3.29f1` project, keep the existing `Island 39` scene, run `Island Survival > Validate Mac Dedicated Server Scene` and `Island Survival > Build Mac Dedicated Server` into a new output folder, and configure the built executable and separate data directory in `server.env`. The service must still refuse to start while `ISLAND39_DEDICATED_SERVER_READY="0"`; do not install/load it until the playerless lifecycle, scene, migration, and admission checks have passed. Then install and inspect the per-user service:
 
 ```sh
 chmod 600 "$HOME/Library/Application Support/IslandSurvival/server.env"
