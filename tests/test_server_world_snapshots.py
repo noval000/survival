@@ -158,6 +158,12 @@ class ServerWorldSnapshotTests(unittest.TestCase):
             self.save("buildings", 0, changed)
         self.assertEqual(self.load("buildings"), {"revision": 1, "payload": payloads["buildings"]})
 
+    def test_resource_ids_must_match_unity_non_whitespace_validation(self):
+        for identity in ("", " ", "\t", "\u2003"):
+            payload = {"scene": "Island 39", "nodes": [self.resource_record(identity)]}
+            with self.subTest(identity=repr(identity)), self.assertRaises(InvalidWorldSnapshotPayload):
+                self.save("resources", 1, payload)
+
     def test_server_snapshots_are_separate_from_player_saves(self):
         player_payload = {"scene": "Island 39", "stations": [{"id": "personal"}]}
         server_payload = self.station_world([

@@ -84,6 +84,22 @@ class MigrationToolTests(unittest.TestCase):
                     MIGRATION.prepare(saves, saves / "player-confirmed.json", root / "backup")
                 self.assertFalse((root / "backup").exists())
 
+    def test_prepare_rejects_blank_resource_ids_before_creating_backup(self):
+        for identity in ("", " ", "\t", "\u2003"):
+            with self.subTest(identity=repr(identity)), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                saves = root / "saves"
+                saves.mkdir()
+                fixture_files(saves)
+                (saves / "resources-Island 39.json").write_text(json.dumps({
+                    "scene": "Island 39", "nodes": [{
+                        "id": identity, "remaining": 1, "respawnAt": 0,
+                    }],
+                }), encoding="utf-8")
+                with self.assertRaises(MIGRATION.MigrationError):
+                    MIGRATION.prepare(saves, saves / "player-confirmed.json", root / "backup")
+                self.assertFalse((root / "backup").exists())
+
     def test_prepare_rejects_station_records_unity_cannot_restore_before_backup(self):
         invalid_records = (
             {"kind": 2, "position": {"x": 1, "y": 0, "z": 0}, "yaw": 0},

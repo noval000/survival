@@ -165,7 +165,7 @@ def _validate_snapshots(snapshots: dict) -> None:
         raise MigrationError("Снимок ресурсов должен относиться к Island 39")
     resource_ids = set()
     for node in nodes:
-        if not isinstance(node, dict) or not isinstance(node.get("id"), str) or not node["id"] or \
+        if not isinstance(node, dict) or not isinstance(node.get("id"), str) or not node["id"].strip() or \
                 type(node.get("remaining")) is not int or not 0 <= node["remaining"] < (1 << 31) or \
                 type(node.get("respawnAt")) is not int or not 0 <= node["respawnAt"] < (1 << 63) or \
                 (node["remaining"] == 0) != (node["respawnAt"] > 0) or node["id"] in resource_ids:

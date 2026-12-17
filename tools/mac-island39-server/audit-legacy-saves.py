@@ -130,7 +130,7 @@ def _validate_document(name: str, document) -> dict:
                     if not isinstance(item, dict):
                         errors.append("nodes must contain objects")
                         break
-                    if not isinstance(item.get("id"), str) or not item["id"]:
+                    if not isinstance(item.get("id"), str) or not item["id"].strip():
                         errors.append("node id is missing")
                         break
                     if item["id"] in seen_ids:

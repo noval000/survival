@@ -62,7 +62,7 @@ def validate_server_world_payload(world_id, kind, payload):
         seen_ids = set()
         for record in records:
             record_id = record.get("id")
-            if not isinstance(record_id, str) or not record_id:
+            if not isinstance(record_id, str) or not record_id.strip():
                 raise InvalidWorldSnapshotPayload()
             if kind == "drops":
                 # DropPersistence.ValidId accepts only non-empty Guid "N"

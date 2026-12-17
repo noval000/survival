@@ -182,6 +182,22 @@ class LegacySaveAuditTests(unittest.TestCase):
             self.assertNotIn("private-resource-id", result.stdout)
             self.assertNotIn("0000000000000000000000000000000A", result.stdout)
 
+    def test_rejects_blank_resource_ids_without_emitting_values(self):
+        for identity in ("", " ", "\t", "\u2003"):
+            with self.subTest(identity=repr(identity)), tempfile.TemporaryDirectory(
+                    prefix="island39-audit-blank-resource-id-") as temp_dir:
+                directory = Path(temp_dir)
+                (directory / "resources-Island 39.json").write_text(json.dumps({
+                    "scene": "Island 39", "nodes": [{
+                        "id": identity, "remaining": 1, "respawnAt": 0,
+                    }],
+                }), encoding="utf-8")
+                result = self.run_audit(directory)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                schema = json.loads(result.stdout)["world_snapshots"][1]["snapshot"]["schema_validation"]
+                self.assertFalse(schema["valid"])
+                self.assertIn("node id is missing", schema["errors"])
+
     def test_marks_resource_counters_rejected_by_unity_network_restore_invalid(self):
         invalid_nodes = (
             '{"id":"resource-private","remaining":1}',
