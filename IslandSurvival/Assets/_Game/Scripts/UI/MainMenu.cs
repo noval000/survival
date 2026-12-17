@@ -454,9 +454,7 @@ namespace IslandSurvival.UI
                                     island39Port=advertisedPort;
                                     island39Online=gameStatus.online;
                                     serverDetails.text=FormatGameServerDetails(advertisedPort);
-                                    serverStatus.text=gameStatus.online
-                                        ? "Игровой сервер онлайн • игроков: "+Mathf.Clamp(gameStatus.players,0,64)
-                                        : "Наш остров офлайн";
+                                    serverStatus.text=FormatGameServerStatus(gameStatus.online, gameStatus.players);
                                 }
                                 else
                                 {
@@ -995,7 +993,14 @@ namespace IslandSurvival.UI
                 CanConnectToIsland(true,false,0) || !CanConnectToIsland(true,false,7777) ||
                 FormatGameServerDetails(7777)!="Игровой порт UDP: 7777" ||
                 FormatGameServerDetails(24000)!="Игровой порт UDP: 24000" ||
-                FormatGameServerDetails(0)!="Игровой порт не указан")
+                FormatGameServerDetails(0)!="Игровой порт не указан" ||
+                FormatGameServerStatus(false, 2)!="Наш остров офлайн" ||
+                FormatGameServerStatus(true, 0)!="Игровой сервер онлайн • 0 игроков" ||
+                FormatGameServerStatus(true, 1)!="Игровой сервер онлайн • 1 игрок" ||
+                FormatGameServerStatus(true, 2)!="Игровой сервер онлайн • 2 игрока" ||
+                FormatGameServerStatus(true, 4)!="Игровой сервер онлайн • 4 игрока" ||
+                FormatGameServerStatus(true, 5)!="Игровой сервер онлайн • 5 игроков" ||
+                FormatGameServerStatus(true, 21)!="Игровой сервер онлайн • 21 игрок")
                 throw new System.InvalidOperationException("Проверка адреса и порта сервера Island 39 из каталога");
         }
 #endif
@@ -1021,6 +1026,18 @@ namespace IslandSurvival.UI
         internal static string FormatGameServerDetails(ushort port) => port == 0
             ? "Игровой порт не указан"
             : "Игровой порт UDP: " + port.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+        internal static string FormatGameServerStatus(bool online, int players)
+        {
+            if (!online) return "Наш остров офлайн";
+            int count = Mathf.Clamp(players, 0, 64);
+            int lastTwo = count % 100;
+            int last = count % 10;
+            string noun = lastTwo >= 11 && lastTwo <= 14 ? "игроков" :
+                last == 1 ? "игрок" : last >= 2 && last <= 4 ? "игрока" : "игроков";
+            return "Игровой сервер онлайн • " +
+                   count.ToString(System.Globalization.CultureInfo.InvariantCulture) + " " + noun;
+        }
 
         internal static float CanvasMatch(int width, int height) => width > 0 && height > 0 && width < height ? 0f : 1f;
 

@@ -1,3 +1,12 @@
+# Актуальное состояние прямого приоритета P0 (17.12.2026; HEAD `0ce6077` до этой записи)
+
+- [ ] P0 остаётся единственной задачей; активна `feature/unity-migration`. `.priority-task-done` отсутствует.
+- [x] P0.2: состояние каталога показывает корректное русское склонение достоверного числа игроков (`игрок`, `игрока`, `игроков`); офлайн-статус не показывает устаревший счётчик. Editor self-check расширен на 0/1/2/4/5/21 и офлайн.
+- [ ] P0.1 всё ещё блокирует запуск Dedicated: Unity mode 1 ждёт локальный профиль и scene-bound loaders, затем вызывает `StartHost()`; `StartServer()` и server-owned CAS lifecycle не интегрированы. Проверенный checkout содержит только `SampleScene`, нет исходной Island 39, Mac hierarchy/player-prefab audit, read-only snapshot/station audit, CA/hostname и подтверждения отдельной полной проверенной копии оригиналов/`.bak`.
+- [x] Проверки VPS: `python3 -m unittest discover -s tests -q` — 139 тестов, OK, один пропуск из-за отсутствующего `fastapi`; `py_compile`, `bash -n tools/mac-island39-server/*.sh`, `python3 tools/validate_game_models.py` (14 GLB и 111 GUID) прошли.
+- [ ] Unity Editor/C# compile, Editor self-check, API/PostgreSQL/TLS integration, Mac build/launchd/sleep, миграция и two-device acceptance не выполнялись. Эти проверки нельзя заменить Python/static review.
+- **Следующий шаг на Mac, P0.1:** остановить игру; открыть оригинальный Unity `6000.3.29f1` проект, выполнить `Island Survival > Validate Mac Dedicated Server Scene` и `Island Survival > Check UTP Certificate Configuration`; передать путь сцены и hierarchy `SandboxNetwork`/`NetworkManager`/`PlayerInventory`/`HouseBuilder`/`ResourcePersistence`/`DropPersistence`/Camera/Canvas/player prefab. Read-only запустить `python3 ./audit-legacy-saves.py "$HOME/Library/Application Support/DefaultCompany/IslandSurvival"` из `tools/mac-island39-server`; передать только validity/schema/revision/count/backup metadata трёх shared snapshots и однозначно выбранного station profile, подтвердить отдельную полную проверенную копию оригиналов/`.bak`, CA/hostname и устойчивое LAN-имя. Не запускать миграцию и не передавать секреты.
+
 # Актуальная сводка P0 (17.12.2026; исходный HEAD `6a91f06`)
 
 - [ ] P0 остаётся единственным приоритетом; работа ведётся в `feature/unity-migration`. `.priority-task-done` не создан.
