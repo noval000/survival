@@ -1,4 +1,14 @@
-## Актуальный статус прямого приоритета P0 — 17.12.2026 (HEAD `8223e1e`)
+## Актуальный статус прямого приоритета P0 — 17.12.2026 (HEAD `8a50b42`)
+
+Проверены актуальные Unity, Persistence API, меню и Mac deployment исходники; новых безопасных правок в доступных P0.2–P0.4 не обнаружено. Основной блокер P0.1 подтверждён: Unity startup требует scene-bound `PlayerInventory` и четыре loader-компонента, затем использует `StartHost()`. Dedicated Unity lifecycle для загрузки/сохранения shared CAS snapshots, станций, account profiles и heartbeat отсутствует. Замена только `StartHost()` не даст безопасного server-owned мира. В checkout нет исходной сцены `Island 39` и Mac audit её hierarchy/CA/сохранений.
+
+Проверки 17.12.2026: `python3 -m unittest discover -s tests -q` — 128 тестов успешно, 1 suite пропущен из-за отсутствующего `fastapi`; Python `py_compile`, `bash -n tools/mac-island39-server/*.sh`, `python3 tools/validate_game_models.py` (14 GLB, LOD и 111 GUID) и `git diff --check` прошли. Unity, C# compiler, `launchctl` и `plutil` недоступны. Unity build/runtime, API/PostgreSQL/TLS integration, миграция, Mac service и two-device acceptance не проверялись. `.priority-task-done` не создан.
+
+**Следующий шаг на Mac в рамках P0.1:** остановить игру; открыть исходный Unity `6000.3.29f1` проект с существующей сценой `Island 39`, включить её единственной в Dedicated Build Settings, выполнить `Island Survival > Validate Mac Dedicated Server Scene` и `Island Survival > Check UTP Certificate Configuration`. Затем read-only выполнить из `tools/mac-island39-server`: `python3 ./audit-legacy-saves.py "$HOME/Library/Application Support/DefaultCompany/IslandSurvival"`. Передать путь сцены и hierarchy audit `SandboxNetwork`/`NetworkManager`/player prefab/Camera/Canvas, только статус публичного CA, validity/schema/revision/count/backup metadata трёх shared snapshots и однозначно выбранного station profile, плюс подтверждение отдельной полной проверенной копии originals/`.bak`. Не менять источники и не запускать `--apply`. После этих входов реализовать и интегрировать Dedicated bootstrap/server-owned lifecycle, затем выполнить Mac build/launchd/sleep и двухустройственную приёмку.
+
+---
+
+## Предыдущая запись статуса прямого приоритета P0 — 17.12.2026 (HEAD `8223e1e`)
 
 P0 остаётся единственным приоритетом; другие игровые блоки отложены. На текущей ветке `feature/unity-migration` повторно прослежена фактическая цепочка `SandboxNetwork.StartSession` → загрузка profile/world loaders → `Connect`/`StartHost`, а также admission, четыре клиентских initial snapshots, heartbeat, UI и Mac migration/deployment tooling. Доступный код P0.2–P0.4 уже содержит auth/session flow до списка, серверную проверку одноразового admission ticket, статус от Dedicated heartbeat, retry/timeout initial sync и русские адаптивные состояния. В этой проверке отдельный безопасный дефект для правки не подтверждён.
 
