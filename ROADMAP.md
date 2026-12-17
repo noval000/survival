@@ -1,5 +1,15 @@
 # Island Survival — дорожная карта
 
+## Актуальная проверка P0 — 17.12.2026 (HEAD `79eb5a0`)
+
+Проверены доступные исходники и текущие зависимости. P0.2–P0.4 остаются реализованными по доступным контрактам: русская авторизация до каталога, серверная проверка admission ticket, каталоговый статус по heartbeat Dedicated, получение четырёх initial snapshots с retry/timeout и Safe Area UI. В повторно изученных путях подтверждённого независимого дефекта не найдено.
+
+P0.1 блокирует завершение: `SandboxNetwork` в режиме 1 ждёт `PlayerInventory.HostProfileReady`, а `OpenSession(true)` вызывает `StartHost()`. Общие loaders построек, ресурсов, drops и станций используют профильный lifecycle; серверного `StartServer()` bootstrap и account-owned profile flow в Unity нет. Checkout содержит только `SampleScene.unity`. Исходные `Island 39`, её hierarchy/Editor audit, CA status и metadata исходных Mac snapshots/выбранного station profile отсутствуют. Оригинальные saves и `.bak` не читались и не менялись. Переключение старта/записи без этих входов небезопасно. `.priority-task-done` не создан.
+
+Проверки 17.12.2026: `python3 -m unittest discover -s tests -q` — 120 тестов, успешно, 1 suite пропущен из-за отсутствующего `fastapi`; `py_compile` persistence/tests/Mac tooling/model validator, `bash -n tools/mac-island39-server/*.sh` и `python3 tools/validate_game_models.py` (14 моделей, LOD и 111 GUID) прошли. Unity/UnityEditor/dotnet/csc/mcs отсутствуют. C# compilation/Editor, API/PostgreSQL/TLS runtime, migration, Mac build/launchd/sleep и two-device acceptance не выполнялись.
+
+**Следующий шаг на Mac:** при остановленной игре открыть исходный Unity `6000.3.29f1` проект с существующей `Island 39`, оставить её единственной включённой сценой Build Settings и запустить `Island Survival > Validate Mac Dedicated Server Scene` и `Island Survival > Check UTP Certificate Configuration`. Передать путь сцены, Console audit `SandboxNetwork`/`NetworkManager`/player prefab/Camera/Canvas и статус CA без ключей. Из `tools/mac-island39-server` выполнить read-only `python3 ./audit-legacy-saves.py "$HOME/Library/Application Support/DefaultCompany/IslandSurvival"`; сообщить validity/schema/revision/count/backup metadata трёх shared snapshots и однозначно выбранного station profile, подтвердив отдельную проверенную копию originals/`.bak`. Не менять источники и не запускать `--apply`. После этого продолжить Dedicated StartServer/CAS/account-profile lifecycle и Mac deployment; остальные блоки ROADMAP отложены.
+
 ## Текущая проверка прямого приоритета P0 — 17.12.2026 (HEAD `5123bea`)
 
 P0 остаётся единственным приоритетом. Повторно прочитаны инструкции, roadmap, журнал и Git-история; проверены фактические вызовы `SandboxNetwork`, NGO admission/initial sync, `PlayerInventory`, загрузчики построек/ресурсов/drops/станций, auth/catalog и API контракты. P0.2–P0.4 уже содержат русскую регистрацию/вход и состояния меню, серверную ticket-проверку, heartbeat статуса, повтор/таймаут четырёх initial snapshots и Safe Area/layout checks. В доступных путях нового самостоятельного дефекта не подтверждено.
