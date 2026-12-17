@@ -1,4 +1,18 @@
-# Актуальный статус прямого приоритета P0 — 17.12.2026 (HEAD `015f70f`, незакоммиченные правки)
+# P0 — актуальный статус и журнал проверок
+
+## Прямая задача пользователя P0 — проверка доступной реализации (17.12.2026, HEAD `7a648fc`)
+
+Повторно изучены инструкции, состояние ветки/рабочего дерева и фактические цепочки Unity `SandboxNetwork` → `PlayerInventory`/загрузчики мира/станций, NGO start, `MainMenu` auth/catalog/ticket, Persistence API snapshots/CAS/profile/heartbeat, Editor preflight и Mac deployment tooling. P0 остаётся единственным активным приоритетом; другие игровые задачи отложены.
+
+P0.1 остаётся блокирующим: для режима Island 39 `StartSession(1)` ждёт сценовые профиль и четыре loader-компонента, а `Connect(true)` вызывает `StartHost()`. В Unity checkout нет вызова `StartServer()` и нет интегрированного server-owned lifecycle четырёх shared snapshots, станций и account profiles. Отслеживается только `IslandSurvival/Assets/Scenes/SampleScene.unity`; исходная сцена Island 39/hierarchy, Editor/CA отчёты, read-only аудит фактических Mac snapshots/выбранного station profile и подтверждение отдельной полной проверенной копии originals/`.bak` не предоставлены. Без этих входов нельзя безопасно подключить bootstrap, миграцию или первую запись мира.
+
+В доступных P0.2–P0.4 маршрутах при source review не найден новый подтверждённый автономно исправимый дефект: авторизация предшествует каталогу/ticket, серверное admission и heartbeat существуют, клиент ждёт четыре initial snapshot с retry/timeout/error, меню русскоязычное и обрабатывает Safe Area. Это статический просмотр, не Unity/runtime/device acceptance; неподключённые заглушки не добавлялись. `.priority-task-done` не создан.
+
+Проверки 17.12.2026: `timeout 120s python3 -m unittest discover -s tests -q` — 133 теста, `OK (skipped=1)` (Persistence API suite пропущен из-за отсутствующей `fastapi`); `python3 -m py_compile persistence/*.py tests/*.py tools/mac-island39-server/*.py tools/validate_game_models.py`, `bash -n tools/mac-island39-server/*.sh`, `python3 tools/validate_game_models.py` (14 GLB, LOD-порядок, 111 GUID) и `git diff --check` прошли. Unity/UnityEditor, C# compiler, `launchctl` и `plutil` отсутствуют. Unity compilation/runtime, Mac scene/CA checks, HTTPS/PostgreSQL runtime, аудит/миграция реальных saves, Dedicated build/launchd/sleep и two-device acceptance не выполнялись.
+
+**Точный следующий шаг на Mac в рамках P0.1:** остановить игру; в исходном Unity `6000.3.29f1` проекте открыть исходную `Island 39`, оставить её единственной включённой сценой Dedicated Build Settings, выполнить `Island Survival > Validate Mac Dedicated Server Scene` и `Island Survival > Check UTP Certificate Configuration`. Затем read-only из `tools/mac-island39-server` выполнить `python3 ./audit-legacy-saves.py "$HOME/Library/Application Support/DefaultCompany/IslandSurvival"`. Передать путь сцены/hierarchy audit `SandboxNetwork`/`NetworkManager`/player prefab/Camera/Canvas, публичный CA status, только validity/schema/revision/count/backup metadata трёх shared snapshots и однозначно выбранного station profile, а также подтвердить отдельную полную проверенную копию originals/`.bak`. Не менять источники, не передавать inventory/секреты/ключи и не запускать `--apply`. После входов интегрировать и проверить server-owned `StartServer()`/persistence lifecycle, затем выполнить Mac build/launchd/sleep и двухустройственную приёмку.
+
+## Предыдущая запись — 17.12.2026 (HEAD `015f70f`)
 
 P0 остаётся единственным активным приоритетом. В этой итерации закрыт конкретный риск P0.1 в Mac LaunchAgent installer: он больше не следует по существующей ссылке plist и не перезаписывает распознанные как чужие/повреждённые записи; генерация выполняется атомарно с режимом `0600`. Добавлены регрессионные проверки для plist-ссылки и постороннего обычного файла.
 
