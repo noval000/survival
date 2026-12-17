@@ -32,11 +32,45 @@ case "${1:-}" in
     fi
     ISLAND39_SERVER_ENV_FILE="$config_file" "$script_dir/run.sh" --validate
     mkdir -p "$agent_dir" "$log_dir"
-    python3 - "$plist" "$script_dir/run.sh" "$config_file" "$log_dir" <<'PY'
+    python3 - "$agent_dir" "$plist" "$script_dir/run.sh" "$config_file" "$log_dir" <<'PY'
+import os
 import plistlib
+import stat
 import sys
+import tempfile
 
-path, runner, config, log_dir = sys.argv[1:]
+agent_dir, path, runner, config, log_dir = sys.argv[1:]
+directory = os.lstat(agent_dir)
+if not stat.S_ISDIR(directory.st_mode):
+    raise SystemExit("LaunchAgents path must be a real directory, not a symlink or special file.")
+try:
+    existing = os.lstat(path)
+except FileNotFoundError:
+    existing = None
+if existing is not None and not stat.S_ISREG(existing.st_mode):
+    raise SystemExit("Refusing to replace a non-regular LaunchAgent plist.")
+if existing is not None:
+    if existing.st_uid != os.getuid():
+        raise SystemExit("Refusing to replace a LaunchAgent plist owned by another user.")
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    descriptor = os.open(path, flags)
+    try:
+        opened = os.fstat(descriptor)
+        if not stat.S_ISREG(opened.st_mode) or (opened.st_dev, opened.st_ino) != (
+                existing.st_dev, existing.st_ino):
+            raise SystemExit("LaunchAgent plist changed during validation; refusing to replace it.")
+        with os.fdopen(descriptor, "rb") as stream:
+            descriptor = -1
+            current = plistlib.load(stream)
+    except (OSError, plistlib.InvalidFileException, ValueError):
+        raise SystemExit("Refusing to replace an unrecognized LaunchAgent plist.")
+    finally:
+        if descriptor >= 0:
+            os.close(descriptor)
+    if current.get("Label") != "com.noval000.islandsurvival.server" or \
+            current.get("ProgramArguments") != ["/bin/bash", runner]:
+        raise SystemExit("Refusing to replace an unrelated LaunchAgent plist.")
+
 data = {
     "Label": "com.noval000.islandsurvival.server",
     "ProgramArguments": ["/bin/bash", runner],
@@ -51,8 +85,19 @@ data = {
     "StandardOutPath": log_dir + "/launchd.stdout.log",
     "StandardErrorPath": log_dir + "/launchd.stderr.log",
 }
-with open(path, "wb") as stream:
-    plistlib.dump(data, stream, fmt=plistlib.FMT_XML, sort_keys=True)
+fd, temporary = tempfile.mkstemp(prefix=".island39-launch-agent.", dir=agent_dir)
+try:
+    os.fchmod(fd, 0o600)
+    with os.fdopen(fd, "wb") as stream:
+        plistlib.dump(data, stream, fmt=plistlib.FMT_XML, sort_keys=True)
+        stream.flush()
+        os.fsync(stream.fileno())
+    os.replace(temporary, path)
+finally:
+    try:
+        os.unlink(temporary)
+    except FileNotFoundError:
+        pass
 PY
     chmod 600 "$plist"
     plutil -lint "$plist"

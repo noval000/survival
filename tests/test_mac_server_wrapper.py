@@ -88,6 +88,85 @@ class MacServerWrapperTests(unittest.TestCase):
             self.assertFalse((temp / "Library" / "LaunchAgents").exists())
             self.assertNotIn("s" * 40, result.stdout + result.stderr)
 
+    def test_launch_agent_install_refuses_plist_symlink_without_touching_target(self):
+        with tempfile.TemporaryDirectory(prefix="island39-launch-agent-plist-link-") as temp_dir:
+            temp = Path(temp_dir)
+            env_file = self.write_config(temp, {})
+            agent_dir = temp / "Library" / "LaunchAgents"
+            agent_dir.mkdir(parents=True)
+            protected = temp / "user-owned-file.plist"
+            protected.write_text("preserve this file", encoding="utf-8")
+            plist = agent_dir / "com.noval000.islandsurvival.server.plist"
+            plist.symlink_to(protected)
+            env = os.environ.copy()
+            env["HOME"] = str(temp)
+            env["ISLAND39_SERVER_ENV_FILE"] = str(env_file)
+            result = subprocess.run(
+                ["bash", str(INSTALL_SCRIPT), "install"], env=env,
+                text=True, capture_output=True, check=False,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("non-regular LaunchAgent plist", result.stderr)
+            self.assertTrue(plist.is_symlink())
+            self.assertEqual(protected.read_text(encoding="utf-8"), "preserve this file")
+
+    def test_launch_agent_install_refuses_unrelated_regular_plist(self):
+        with tempfile.TemporaryDirectory(prefix="island39-launch-agent-plist-file-") as temp_dir:
+            temp = Path(temp_dir)
+            env_file = self.write_config(temp, {})
+            agent_dir = temp / "Library" / "LaunchAgents"
+            agent_dir.mkdir(parents=True)
+            plist = agent_dir / "com.noval000.islandsurvival.server.plist"
+            plist.write_text("user-owned content", encoding="utf-8")
+            env = os.environ.copy()
+            env["HOME"] = str(temp)
+            env["ISLAND39_SERVER_ENV_FILE"] = str(env_file)
+            result = subprocess.run(
+                ["bash", str(INSTALL_SCRIPT), "install"], env=env,
+                text=True, capture_output=True, check=False,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("unrecognized LaunchAgent plist", result.stderr)
+            self.assertEqual(plist.read_text(encoding="utf-8"), "user-owned content")
+
+    def test_launch_agent_install_atomically_creates_and_reuses_owned_plist(self):
+        with tempfile.TemporaryDirectory(prefix="island39-launch-agent-install-") as temp_dir:
+            temp = Path(temp_dir)
+            env_file = self.write_config(temp, {})
+            bin_dir = temp / "bin"
+            bin_dir.mkdir()
+            calls = temp / "launchctl.log"
+            launchctl = bin_dir / "launchctl"
+            launchctl.write_text(
+                "#!/bin/bash\n"
+                f"echo \\\"$*\\\" >> '{calls}'\n"
+                "exit 0\n",
+                encoding="utf-8",
+            )
+            launchctl.chmod(0o755)
+            plutil = bin_dir / "plutil"
+            plutil.write_text("#!/bin/bash\nexit 0\n", encoding="utf-8")
+            plutil.chmod(0o755)
+            env = os.environ.copy()
+            env["HOME"] = str(temp)
+            env["PATH"] = str(bin_dir) + os.pathsep + env["PATH"]
+            env["ISLAND39_SERVER_ENV_FILE"] = str(env_file)
+
+            def install():
+                return subprocess.run(
+                    ["bash", str(INSTALL_SCRIPT), "install"], env=env,
+                    text=True, capture_output=True, check=False,
+                )
+
+            first = install()
+            self.assertEqual(first.returncode, 0, first.stderr)
+            plist = temp / "Library" / "LaunchAgents" / "com.noval000.islandsurvival.server.plist"
+            self.assertTrue(plist.is_file())
+            self.assertEqual(plist.stat().st_mode & 0o777, 0o600)
+            second = install()
+            self.assertEqual(second.returncode, 0, second.stderr)
+            self.assertEqual(calls.read_text(encoding="utf-8").count("bootstrap"), 2)
+
     def test_launch_agent_does_not_trace_deployment_secret_when_invoked_with_xtrace(self):
         sentinel = "launch-agent-secret-sentinel-6ce98b"
         with tempfile.TemporaryDirectory(prefix="island39-launch-agent-xtrace-") as temp_dir:
