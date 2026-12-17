@@ -85,7 +85,7 @@ namespace IslandSurvival.UI
         }
         private GameObject auth;
         private Text serverStatus;
-        private InputField address,username,password;
+        private InputField username,password;
         private Text authStatus;
         private bool authBusy;
         private bool island39Online;
@@ -229,8 +229,9 @@ namespace IslandSurvival.UI
         {
             auth=Panel(safe,"Account",new Vector2(.20f,.06f),new Vector2(.80f,.94f),ink).gameObject;
             Label(Panel(auth.transform,"Title",new Vector2(.05f,.85f),new Vector2(.95f,.99f),Color.clear).transform,"ПРОФИЛЬ",48);
-            address=Field("Адрес API (HTTPS)",.71f);address.text=PlayerPrefs.GetString("server.url",DefaultApiBaseUrl);
-            username=Field("Логин",.58f);password=Field("Пароль",.45f,true);
+            Label(Panel(auth.transform,"Api endpoint",new Vector2(.08f,.73f),new Vector2(.92f,.81f),Color.clear).transform,
+                "Защищённое подключение к серверу Island 39",26);
+            username=Field("Логин",.60f);password=Field("Пароль",.47f,true);
             AuthButton("Войти",.08f,.30f,.40f,()=>StartCoroutine(Authenticate(false)));
             AuthButton("Регистрация",.52f,.30f,.40f,()=>StartCoroutine(Authenticate(true)));
             var status=Panel(auth.transform,"Status",new Vector2(.05f,.16f),new Vector2(.95f,.29f),Color.clear);
@@ -578,7 +579,7 @@ namespace IslandSurvival.UI
         private IEnumerator Authenticate(bool register)
         {
             if(authBusy)yield break;
-            if(!TryNormalizeSecureApiBase(address.text,out string url,out string urlError))
+            if(!TryNormalizeSecureApiBase(DefaultApiBaseUrl,out string url,out string urlError))
             {authStatus.text=urlError;yield break;}
             string login=username.text.Trim();
             if(!System.Text.RegularExpressions.Regex.IsMatch(login,@"\A[a-zA-Z0-9_-]{3,40}\z"))
@@ -600,7 +601,7 @@ namespace IslandSurvival.UI
                     catch(System.Exception exception){Debug.LogWarning("Не удалось прочитать ответ входа: "+exception.GetType().Name);}
                     if(session!=null&&System.Guid.TryParse(session.player_id,out _)&&!string.IsNullOrEmpty(session.token))
                     {
-                        LocalSession.Set(url,session.player_id,session.token);PlayerPrefs.SetString("server.url",url);PlayerPrefs.Save();
+                        LocalSession.Set(url,session.player_id,session.token);
                         password.text="";authStatus.text="Вход выполнен. Проверка сессии…";sessionCreated=true;
                     }
                     else authStatus.text="Некорректный ответ сервера";
@@ -652,9 +653,11 @@ namespace IslandSurvival.UI
             }
 
             normalized=uri.GetLeftPart(System.UriPartial.Path).TrimEnd('/');
-            if(string.IsNullOrEmpty(normalized))
+            if(string.IsNullOrEmpty(normalized) ||
+               !string.Equals(normalized,DefaultApiBaseUrl,System.StringComparison.OrdinalIgnoreCase))
             {
-                error="Некорректный адрес API. Проверьте адрес сервера и повторите.";
+                normalized=null;
+                error="Адрес сервера Island 39 не совпадает с защищённой конфигурацией игры.";
                 return false;
             }
             return true;
@@ -734,8 +737,10 @@ namespace IslandSurvival.UI
 
             if(!TryNormalizeSecureApiBase(DefaultApiBaseUrl,out var defaultApi,out _) ||
                defaultApi!=DefaultApiBaseUrl ||
-               !TryNormalizeSecureApiBase("https://api.example.test:8443/persistence/",out var accepted,out _) ||
-               accepted!="https://api.example.test:8443/persistence" ||
+               !TryNormalizeSecureApiBase("HTTPS://ISLAND39.LOCAL:8010/",out var accepted,out _) ||
+               accepted!=DefaultApiBaseUrl ||
+               TryNormalizeSecureApiBase("https://api.example.test:8443/persistence/",out _,out _) ||
+               TryNormalizeSecureApiBase("https://192.168.0.121:8010",out _,out _) ||
                TryNormalizeSecureApiBase("http://api.example.test",out _,out _) ||
                TryNormalizeSecureApiBase("https://user:pass@api.example.test",out _,out _) ||
                TryNormalizeSecureApiBase("https://api.example.test/path?token=x",out _,out _) ||
