@@ -137,8 +137,9 @@ def _validate_document(name: str, document) -> dict:
                         errors.append("node ids must be unique")
                         break
                     seen_ids.add(item["id"])
-                    if type(item.get("remaining")) is not int or item["remaining"] < 0 or \
-                            type(item.get("respawnAt")) is not int or item["respawnAt"] < 0:
+                    if type(item.get("remaining")) is not int or not 0 <= item["remaining"] < (1 << 31) or \
+                            type(item.get("respawnAt")) is not int or not 0 <= item["respawnAt"] < (1 << 63) or \
+                            (item["remaining"] == 0) != (item["respawnAt"] > 0):
                         errors.append("node counters are invalid")
                         break
     elif name.startswith("drops-"):

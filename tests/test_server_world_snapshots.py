@@ -92,6 +92,10 @@ class ServerWorldSnapshotTests(unittest.TestCase):
                 "rotation": {"x": 0, "y": 0, "z": 0, "w": 1}, **overrides}
 
     @staticmethod
+    def resource_record(identity="oak-1", **overrides):
+        return {"id": identity, "remaining": 1, "respawnAt": 0, **overrides}
+
+    @staticmethod
     def station_world(stations):
         return {"stations": stations, "claimUpgrade1": True, "claimToggle1": True,
                 "claimLock1": True, "claimPlace1": True, "claimTransfer1": True,
@@ -103,7 +107,7 @@ class ServerWorldSnapshotTests(unittest.TestCase):
         return {
             "buildings": {"version": 2, "pieces": [ServerWorldSnapshotTests.building_piece()]},
             "drops": {"scene": "Island 39", "drops": [ServerWorldSnapshotTests.drop_record()]},
-            "resources": {"scene": "Island 39", "nodes": [{"id": "oak-1"}]},
+            "resources": {"scene": "Island 39", "nodes": [ServerWorldSnapshotTests.resource_record()]},
             "stations": ServerWorldSnapshotTests.station_world([
                 {"kind": 8, "position": {"x": 1, "y": 0, "z": 1}, "yaw": 0}]),
         }
@@ -171,7 +175,7 @@ class ServerWorldSnapshotTests(unittest.TestCase):
         kinds = ("buildings", "resources", "drops", "stations")
         originals = {
             "buildings": {"version": 2, "scene": "Island 39", "pieces": [self.building_piece()]},
-            "resources": {"scene": "Island 39", "nodes": [{"id": "oak-1"}]},
+            "resources": {"scene": "Island 39", "nodes": [self.resource_record()]},
             "drops": {"scene": "Island 39", "drops": [self.drop_record()]},
             "stations": self.station_world([
                 {"kind": 8, "position": {"x": 1, "y": 0, "z": 1}, "yaw": 0}]),
@@ -202,7 +206,11 @@ class ServerWorldSnapshotTests(unittest.TestCase):
             ("resources", 1, {"scene": "SampleScene", "nodes": []}),
             ("resources", 1, {"scene": "Island 39", "nodes": [None]}),
             ("resources", 1, {"scene": "Island 39", "nodes": [
-                {"id": "oak-1"}, {"id": "oak-1"}]}),
+                self.resource_record(), self.resource_record()]}),
+            ("resources", 1, {"scene": "Island 39", "nodes": [self.resource_record(remaining=0)]}),
+            ("resources", 1, {"scene": "Island 39", "nodes": [self.resource_record(remaining=True)]}),
+            ("resources", 1, {"scene": "Island 39", "nodes": [self.resource_record(remaining=1, respawnAt=1)]}),
+            ("resources", 1, {"scene": "Island 39", "nodes": [self.resource_record(remaining=0, respawnAt=1 << 63)]}),
             ("resources", 1, {"scene": "Island 39", "nodes": [], "invalid": float("nan")}),
             ("drops", 1, {"scene": "Island 39", "drops": {}}),
             ("drops", 1, {"scene": "Island 39", "drops": [
@@ -244,7 +252,7 @@ class ServerWorldSnapshotTests(unittest.TestCase):
                                   lambda value: value, "Island 39", "resources", revision, payload)
 
     def test_maximum_revision_conflicts_without_incrementing_or_mutating(self):
-        payload = {"scene": "Island 39", "nodes": [{"id": "oak", "remaining": 1}]}
+        payload = {"scene": "Island 39", "nodes": [self.resource_record("oak")]}
         key = ("Island 39", SERVER_WORLD_OWNER, "resources")
         self.database.rows[key] = (MAX_SNAPSHOT_REVISION, payload)
 
@@ -301,7 +309,9 @@ class ServerWorldSnapshotTests(unittest.TestCase):
             {**payloads, "player": {"items": []}},
             {**payloads, "resources": {"scene": "SampleScene", "nodes": []}},
             {**payloads, "resources": {"scene": "Island 39", "nodes": [
-                {"id": "oak-1"}, {"id": "oak-1"}]}},
+                self.resource_record(), self.resource_record()]}},
+            {**payloads, "resources": {"scene": "Island 39", "nodes": [
+                self.resource_record(remaining=0)]}},
             {**payloads, "buildings": {"version": 2, "pieces": []}},
             {**payloads, "drops": {"scene": "Island 39", "drops": []}},
             {**payloads, "drops": {"scene": "Island 39", "drops": [

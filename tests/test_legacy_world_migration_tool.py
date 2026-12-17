@@ -63,6 +63,27 @@ class MigrationToolTests(unittest.TestCase):
                 MIGRATION.prepare(saves, saves / "player-confirmed.json", root / "backup")
             self.assertFalse((root / "backup").exists())
 
+    def test_prepare_rejects_resource_counters_unity_network_restore_would_reject(self):
+        invalid_nodes = (
+            {"id": "oak", "remaining": 1},
+            {"id": "oak", "remaining": True, "respawnAt": 0},
+            {"id": "oak", "remaining": 1 << 31, "respawnAt": 0},
+            {"id": "oak", "remaining": 1, "respawnAt": 1},
+            {"id": "oak", "remaining": 0, "respawnAt": 0},
+            {"id": "oak", "remaining": 0, "respawnAt": 1 << 63},
+        )
+        for node in invalid_nodes:
+            with self.subTest(node=node), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                saves = root / "saves"
+                saves.mkdir()
+                fixture_files(saves)
+                (saves / "resources-Island 39.json").write_text(
+                    json.dumps({"scene": "Island 39", "nodes": [node]}), encoding="utf-8")
+                with self.assertRaises(MIGRATION.MigrationError):
+                    MIGRATION.prepare(saves, saves / "player-confirmed.json", root / "backup")
+                self.assertFalse((root / "backup").exists())
+
     def test_prepare_rejects_station_records_unity_cannot_restore_before_backup(self):
         invalid_records = (
             {"kind": 2, "position": {"x": 1, "y": 0, "z": 0}, "yaw": 0},

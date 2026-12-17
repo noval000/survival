@@ -78,6 +78,16 @@ def validate_server_world_payload(world_id, kind, payload):
             seen_ids.add(identity)
             if kind == "drops":
                 _validate_drop(record)
+            else:
+                # ResourcePersistence.ReadResources rejects these entries
+                # during network restore. Validate the same signed Unity
+                # integer ranges and depletion/deadline invariant before a
+                # shared CAS write can make the snapshot unreadable to clients.
+                remaining, respawn_at = record.get("remaining"), record.get("respawnAt")
+                if type(remaining) is not int or not 0 <= remaining < (1 << 31) or \
+                        type(respawn_at) is not int or not 0 <= respawn_at < (1 << 63) or \
+                        (remaining == 0) != (respawn_at > 0):
+                    raise InvalidWorldSnapshotPayload()
 
     # These serializers include a scene identifier. Buildings and stations do
     # not, so their scope is enforced by the endpoint's fixed world ID instead.

@@ -182,6 +182,27 @@ class LegacySaveAuditTests(unittest.TestCase):
             self.assertNotIn("private-resource-id", result.stdout)
             self.assertNotIn("0000000000000000000000000000000A", result.stdout)
 
+    def test_marks_resource_counters_rejected_by_unity_network_restore_invalid(self):
+        invalid_nodes = (
+            '{"id":"resource-private","remaining":1}',
+            '{"id":"resource-private","remaining":true,"respawnAt":0}',
+            '{"id":"resource-private","remaining":2147483648,"respawnAt":0}',
+            '{"id":"resource-private","remaining":1,"respawnAt":42}',
+            '{"id":"resource-private","remaining":0,"respawnAt":0}',
+            '{"id":"resource-private","remaining":0,"respawnAt":9223372036854775808}',
+        )
+        for node in invalid_nodes:
+            with self.subTest(node=node), tempfile.TemporaryDirectory(prefix="island39-audit-invalid-resource-") as temp_dir:
+                directory = Path(temp_dir)
+                (directory / "resources-Island 39.json").write_text(
+                    '{"scene":"Island 39","nodes":[' + node + ']}', encoding="utf-8")
+                result = self.run_audit(directory)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                resources = json.loads(result.stdout)["world_snapshots"][1]["snapshot"]["schema_validation"]
+                self.assertFalse(resources["valid"])
+                self.assertIn("node counters are invalid", resources["errors"])
+                self.assertNotIn("resource-private", result.stdout)
+
     def test_marks_drops_unity_would_skip_as_invalid(self):
         invalid_records = (
             {"id": "invalid-id", "kind": 1, "count": 1, "durability": 0, "expiresAt": 1,
