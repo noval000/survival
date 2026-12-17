@@ -88,6 +88,9 @@ namespace IslandSurvival.UI
         private Text serverStatus;
         private InputField username,password;
         private Text authStatus;
+        private Text authSessionState;
+        private Button loginButton;
+        private Button registerButton;
         private bool authBusy;
         private bool island39Online;
         private string island39Host;
@@ -125,10 +128,13 @@ namespace IslandSurvival.UI
             field.lineType=InputField.LineType.SingleLine;
             return field;
         }
-        private void AuthButton(string title,float x,float y,float width,UnityEngine.Events.UnityAction action)
+        private Button AuthButton(string title,float x,float y,float width,UnityEngine.Events.UnityAction action)
         {
             var image=Panel(auth.transform,title,new Vector2(x,y),new Vector2(x+width,y+.10f),gold);
-            Label(image.transform,title,32);image.gameObject.AddComponent<Button>().onClick.AddListener(action);
+            Label(image.transform,title,32);
+            var button=image.gameObject.AddComponent<Button>();
+            button.onClick.AddListener(action);
+            return button;
         }
         private void LaunchIsland(int mode,string configuredAddress=null,bool requireSession=false)
         {
@@ -279,8 +285,12 @@ namespace IslandSurvival.UI
             Label(Panel(auth.transform,"Api endpoint",new Vector2(.08f,.73f),new Vector2(.92f,.81f),Color.clear).transform,
                 "Защищённое подключение к серверу Island 39",26);
             username=Field("Логин",.60f);password=Field("Пароль",.47f,true);
-            AuthButton("Войти",.08f,.30f,.40f,()=>StartCoroutine(Authenticate(false)));
-            AuthButton("Регистрация",.52f,.30f,.40f,()=>StartCoroutine(Authenticate(true)));
+            loginButton=AuthButton("Войти",.08f,.30f,.40f,()=>StartCoroutine(Authenticate(false)));
+            registerButton=AuthButton("Регистрация",.52f,.30f,.40f,()=>StartCoroutine(Authenticate(true)));
+            var sessionState=Panel(auth.transform,"Session state",new Vector2(.08f,.47f),new Vector2(.92f,.70f),Color.clear);
+            Label(sessionState.transform,"Сессия активна. Персонаж и инвентарь привязаны к вашему аккаунту.",28);
+            authSessionState=sessionState.GetComponentInChildren<Text>();
+            sessionState.gameObject.SetActive(false);
             var status=Panel(auth.transform,"Status",new Vector2(.05f,.16f),new Vector2(.95f,.29f),Color.clear);
             Label(status.transform,"",28);authStatus=status.GetComponentInChildren<Text>();
             AuthButton("Назад",.08f,.035f,.40f,()=>{if(!authBusy){auth.SetActive(false);home.SetActive(true);}});
@@ -291,9 +301,62 @@ namespace IslandSurvival.UI
         {
             home.SetActive(false);
             auth.SetActive(true);
+            SetAccountSessionUi(LocalSession.Active);
             if (LocalSession.Active) StartCoroutine(ValidateSession());
             else authStatus.text="Войдите или зарегистрируйтесь для сетевой игры";
         }
+
+        private void SetAccountSessionUi(bool active)
+        {
+            ApplyAccountSessionUi(active, username ? username.gameObject : null,
+                password ? password.gameObject : null, loginButton ? loginButton.gameObject : null,
+                registerButton ? registerButton.gameObject : null,
+                authSessionState ? authSessionState.transform.parent.gameObject : null);
+        }
+
+        internal static void ApplyAccountSessionUi(bool active, GameObject usernameField,
+            GameObject passwordField, GameObject loginAction, GameObject registerAction,
+            GameObject sessionState)
+        {
+            if (usernameField) usernameField.SetActive(!active);
+            if (passwordField) passwordField.SetActive(!active);
+            if (loginAction) loginAction.SetActive(!active);
+            if (registerAction) registerAction.SetActive(!active);
+            if (sessionState) sessionState.SetActive(active);
+        }
+
+#if UNITY_EDITOR
+        internal static void CheckAccountSessionUiState()
+        {
+            var usernameField = new GameObject("Проверка логина");
+            var passwordField = new GameObject("Проверка пароля");
+            var loginAction = new GameObject("Проверка кнопки входа");
+            var registerAction = new GameObject("Проверка кнопки регистрации");
+            var sessionState = new GameObject("Проверка состояния сессии");
+            try
+            {
+                ApplyAccountSessionUi(true, usernameField, passwordField, loginAction,
+                    registerAction, sessionState);
+                if (usernameField.activeSelf || passwordField.activeSelf || loginAction.activeSelf ||
+                    registerAction.activeSelf || !sessionState.activeSelf)
+                    throw new System.InvalidOperationException("Активная сессия должна скрывать форму входа и показывать её состояние");
+
+                ApplyAccountSessionUi(false, usernameField, passwordField, loginAction,
+                    registerAction, sessionState);
+                if (!usernameField.activeSelf || !passwordField.activeSelf || !loginAction.activeSelf ||
+                    !registerAction.activeSelf || sessionState.activeSelf)
+                    throw new System.InvalidOperationException("После выхода должна снова отображаться форма входа");
+            }
+            finally
+            {
+                DestroyImmediate(usernameField);
+                DestroyImmediate(passwordField);
+                DestroyImmediate(loginAction);
+                DestroyImmediate(registerAction);
+                DestroyImmediate(sessionState);
+            }
+        }
+#endif
         private void BuildServers()
         {
             servers=Panel(safe,"Servers",new Vector2(.16f,.08f),new Vector2(.84f,.92f),ink).gameObject;
@@ -317,6 +380,7 @@ namespace IslandSurvival.UI
             if(!LocalSession.Active)
             {
                 auth.SetActive(true);
+                SetAccountSessionUi(false);
                 authStatus.text="Для сетевой игры войдите или зарегистрируйтесь";
                 return;
             }
@@ -332,6 +396,7 @@ namespace IslandSurvival.UI
             if(!TryNormalizeSecureApiBase(LocalSession.Url,out string apiBase,out string urlError))
             {
                 LocalSession.Clear();
+                SetAccountSessionUi(false);
                 auth.SetActive(true);
                 authStatus.text=urlError;
                 yield break;
@@ -390,6 +455,7 @@ namespace IslandSurvival.UI
                     else
                     {
                         LocalSession.Clear();
+                        SetAccountSessionUi(false);
                         auth.SetActive(true);
                         authStatus.text="Ответ сервера некорректен. Войдите снова.";
                     }
@@ -397,12 +463,14 @@ namespace IslandSurvival.UI
                 else if(req.responseCode==401)
                 {
                     LocalSession.Clear();
+                    SetAccountSessionUi(false);
                     auth.SetActive(true);
                     authStatus.text="Сессия истекла. Войдите снова.";
                 }
                 else
                 {
                     auth.SetActive(true);
+                    SetAccountSessionUi(LocalSession.Active);
                     authStatus.text="Не удалось проверить сессию. Проверьте сеть и повторите.";
                 }
             }
@@ -415,6 +483,7 @@ namespace IslandSurvival.UI
             if(!LocalSession.Active)
             {
                 servers.SetActive(false);auth.SetActive(true);
+                SetAccountSessionUi(false);
                 authStatus.text="Для сетевой игры войдите или зарегистрируйтесь";
                 return;
             }
@@ -426,6 +495,7 @@ namespace IslandSurvival.UI
             if(!LocalSession.Active)
             {
                 servers.SetActive(false);auth.SetActive(true);
+                SetAccountSessionUi(false);
                 authStatus.text="Сначала войдите в учётную запись";
                 return;
             }
@@ -445,6 +515,7 @@ namespace IslandSurvival.UI
         {
             if (servers) servers.SetActive(false);
             if (auth) auth.SetActive(true);
+            SetAccountSessionUi(LocalSession.Active);
             if (authStatus) authStatus.text = message;
         }
         private IEnumerator AuthorizeAndConnect(string gameHost, ushort gamePort)
@@ -567,6 +638,7 @@ namespace IslandSurvival.UI
             if(!TryNormalizeSecureApiBase(LocalSession.Url,out string apiBase,out string urlError))
             {
                 LocalSession.Clear();
+                SetAccountSessionUi(false);
                 authStatus.text=urlError;
                 yield break;
             }
@@ -599,12 +671,14 @@ namespace IslandSurvival.UI
                 else authStatus.text="Не удалось проверить сессию. Проверьте сеть и повторите.";
             }
             authBusy=false;
+            SetAccountSessionUi(LocalSession.Active);
         }
         private IEnumerator Logout()
         {
             if (authBusy) yield break;
             if (!LocalSession.Active)
             {
+                SetAccountSessionUi(false);
                 authStatus.text="Активной сессии нет";
                 yield break;
             }
@@ -625,6 +699,7 @@ namespace IslandSurvival.UI
                 if (req.result==UnityWebRequest.Result.Success || req.responseCode==401)
                 {
                     LocalSession.Clear();
+                    SetAccountSessionUi(false);
                     password.text="";
                     authStatus.text="Сессия завершена";
                 }
