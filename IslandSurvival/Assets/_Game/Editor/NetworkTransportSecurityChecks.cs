@@ -9,6 +9,7 @@ namespace IslandSurvival.Editor
         private static void Check()
         {
             NetworkTransportSecurity.CheckPemValidation();
+            SandboxNetwork.CheckPendingSecureJoinCleanup();
             if (!NetworkTransportSecurity.TryValidateClientCaResource(out string caError))
             {
                 UnityEngine.Debug.LogError("UTP CA configuration: " + caError);

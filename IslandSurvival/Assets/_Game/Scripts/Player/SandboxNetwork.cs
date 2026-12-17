@@ -68,6 +68,32 @@ namespace IslandSurvival.Player
         private const float HostStartupTimeout = 45f;
         private float clientStartupDeadline;
         private string clientStartupFailure;
+
+        internal static void ClearPendingSecureJoin()
+        {
+            RequestedAdmissionTicket = null;
+            RequireSecureGameTransport = false;
+        }
+
+        internal static void CheckPendingSecureJoinCleanup()
+        {
+            string previousTicket = RequestedAdmissionTicket;
+            bool previousTransportRequirement = RequireSecureGameTransport;
+            RequestedAdmissionTicket = "test-ticket";
+            RequireSecureGameTransport = true;
+            try
+            {
+                ClearPendingSecureJoin();
+                if (RequestedAdmissionTicket != null || RequireSecureGameTransport)
+                    throw new System.InvalidOperationException("Не очищены временные данные сетевого допуска при выходе в меню");
+            }
+            finally
+            {
+                RequestedAdmissionTicket = previousTicket;
+                RequireSecureGameTransport = previousTransportRequirement;
+            }
+        }
+
         private void FailSessionStartup(bool host, string reason)
         {
             if (string.IsNullOrWhiteSpace(reason))
@@ -3781,6 +3807,7 @@ namespace IslandSurvival.Player
                 if(GUI.Button(menu,"В меню"))
                 {
                     RequestedMode=0;
+                    ClearPendingSecureJoin();
                     SceneManager.LoadScene(0,LoadSceneMode.Single);
                 }
                 return;
