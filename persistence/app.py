@@ -151,6 +151,7 @@ class TicketConsume(BaseModel):
 
 class GameServerHeartbeat(BaseModel):
     player_count: int = Field(ge=0, le=64)
+    server_mode: Literal["dedicated"]
 
 
 def authorize_game_server(x_game_server_key: Annotated[str, Header()] = ""):
@@ -311,7 +312,8 @@ def game_server_heartbeat(request: Request, body: GameServerHeartbeat,
     if request.url.scheme != "https":
         raise HTTPException(426, "HTTPS required")
     try:
-        record_game_server_heartbeat(connect, "Island 39", body.player_count)
+        record_game_server_heartbeat(connect, "Island 39", body.player_count,
+                                     body.server_mode)
     except InvalidGameServerStatusScope:
         raise HTTPException(422, "Invalid game server status")
     return {"accepted": True, "world_id": "Island 39"}

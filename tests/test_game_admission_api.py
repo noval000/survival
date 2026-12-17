@@ -181,21 +181,27 @@ class GameAdmissionApiTests(unittest.TestCase):
 
     def test_gameplay_heartbeat_requires_server_key_and_https(self):
         status, _ = self.request("PUT", "/internal/v2/game-server/island-39/heartbeat",
-                                 {"player_count": 2}, scheme="http", headers=[
+                                 {"player_count": 2, "server_mode": "dedicated"}, scheme="http", headers=[
                                      (b"x-game-server-key", self.server_key.encode())])
         self.assertEqual(status, 426)
 
         status, _ = self.request("PUT", "/internal/v2/game-server/island-39/heartbeat",
-                                 {"player_count": 2}, headers=[(b"x-game-server-key", b"wrong")])
+                                 {"player_count": 2, "server_mode": "dedicated"},
+                                 headers=[(b"x-game-server-key", b"wrong")])
         self.assertEqual(status, 401)
 
         status, _ = self.request("PUT", "/internal/v2/game-server/island-39/heartbeat",
-                                 {"player_count": 65}, headers=[
+                                 {"player_count": 65, "server_mode": "dedicated"}, headers=[
+                                     (b"x-game-server-key", self.server_key.encode())])
+        self.assertEqual(status, 422)
+
+        status, _ = self.request("PUT", "/internal/v2/game-server/island-39/heartbeat",
+                                 {"player_count": 2, "server_mode": "host"}, headers=[
                                      (b"x-game-server-key", self.server_key.encode())])
         self.assertEqual(status, 422)
 
         status, accepted = self.request("PUT", "/internal/v2/game-server/island-39/heartbeat",
-                                        {"player_count": 2}, headers=[
+                                        {"player_count": 2, "server_mode": "dedicated"}, headers=[
                                             (b"x-game-server-key", self.server_key.encode())])
         self.assertEqual(status, 200)
         self.assertEqual(accepted, {"accepted": True, "world_id": GAME_WORLD_ID})

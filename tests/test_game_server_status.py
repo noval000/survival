@@ -60,7 +60,7 @@ class GameServerStatusTests(unittest.TestCase):
         self.assertEqual(self.database.queries[-1][1], (STATUS_TTL_SECONDS, GAME_WORLD_ID))
 
     def test_fresh_heartbeat_reports_only_server_reported_count(self):
-        record_heartbeat(self.connect, GAME_WORLD_ID, 2)
+        record_heartbeat(self.connect, GAME_WORLD_ID, 2, "dedicated")
         self.assertEqual(read_status(self.connect, GAME_WORLD_ID), {
             "world_id": GAME_WORLD_ID, "online": True, "players": 2,
             "host": "island39.local", "port": 7777,
@@ -68,10 +68,15 @@ class GameServerStatusTests(unittest.TestCase):
         self.assertIn("now()", self.database.queries[0][0])
 
     def test_world_and_player_count_are_bounded(self):
-        for world, count in (("another-world", 0), (GAME_WORLD_ID, -1),
-                             (GAME_WORLD_ID, MAX_PLAYERS + 1), (GAME_WORLD_ID, True)):
-            with self.subTest(world=world, count=count), self.assertRaises(InvalidGameServerStatusScope):
-                record_heartbeat(self.connect, world, count)
+        for world, count, mode in (("another-world", 0, "dedicated"),
+                                   (GAME_WORLD_ID, -1, "dedicated"),
+                                   (GAME_WORLD_ID, MAX_PLAYERS + 1, "dedicated"),
+                                   (GAME_WORLD_ID, True, "dedicated"),
+                                   (GAME_WORLD_ID, 2, "host"),
+                                   (GAME_WORLD_ID, 2, "")):
+            with self.subTest(world=world, count=count, mode=mode), \
+                    self.assertRaises(InvalidGameServerStatusScope):
+                record_heartbeat(self.connect, world, count, mode)
         with self.assertRaises(InvalidGameServerStatusScope):
             read_status(self.connect, "another-world")
         self.assertEqual(self.database.queries, [])

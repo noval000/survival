@@ -1,3 +1,14 @@
+# 2026-12-17 — Статус каталога только для Dedicated Server (P0.2)
+
+- [x] Изучены `AGENTS.md`, `ROADMAP.md`, `DEVELOPMENT_LOG.md`, текущие исходники и Git-история; рабочая ветка `feature/unity-migration`, исходный `HEAD e7a478d`.
+- [x] Исправлено ложное отображение официального сервера: API heartbeat требует `server_mode: "dedicated"`; Unity сериализует это поле и посылает heartbeat только при `IsServer && IsListening && !IsHost`. LAN-процесс `StartHost()` больше не может обновить online-состояние списка. Проверки покрывают допустимый Dedicated режим, host/client/stopped отказы и существующий лимит игроков.
+- [x] Обновлены контрактные API-проверки и `persistence/README.md`. Схема PostgreSQL не менялась.
+- [x] `python3 -m unittest tests.test_game_server_status -v`: 5 passed. `python3 -m unittest discover -s tests -v`: 113 tests, 112 passed, 1 skipped (`test_game_admission_api`: зависимости Persistence API отсутствуют), `OK (skipped=1)`.
+- [ ] ASGI endpoint-тесты heartbeat пропущены из-за отсутствующих FastAPI/Pydantic/psycopg/httpx; Unity Editor self-check и C# compilation недоступны. `StartServer()` ещё не интегрирован, поэтому фактический Dedicated heartbeat и Unity JSON сериализация на Mac не проверены. API/PostgreSQL runtime и устройства не запускались.
+- [ ] P0 остаётся открытым. Режим `RequestedMode == 1` по-прежнему требует host profile и запускает `StartHost()`; Dedicated snapshots/stations/account-profile lifecycle не интегрированы. Исходная сцена `Island 39`, Editor audit, Mac metadata audit, CA status и подтверждение отдельной проверенной копии отсутствуют; Mac saves и `.bak` не читались и не менялись. `.priority-task-done`, commit и push не создавались.
+
+**Следующий шаг:** на Mac выполнить `Validate Mac Dedicated Server Scene`, `Check UTP Certificate Configuration` и read-only `audit-legacy-saves.py` с точными входами, описанными в верхней записи `ROADMAP.md`; после подтверждения безопасно интегрировать `StartServer()` и server-owned snapshot/profile lifecycle. Затем проверить настоящую сборку/автозапуск и два устройства. Не выдавать пройденные Python-контрактные тесты за Unity runtime.
+
 # 2026-12-17 — Перепроверка доступных работ прямого P0 (HEAD `f37cebb`)
 
 - [x] Прочитаны `AGENTS.md`, `ROADMAP.md`, `DEVELOPMENT_LOG.md`; изучены `feature/unity-migration`, Git-история и реальные исходники `SandboxNetwork`, `PlayerInventory`, `HouseBuilder`, `ResourcePersistence`, `DropPersistence`, MainMenu, mobile controls, persistence API, migration tooling и Mac launch wrappers.

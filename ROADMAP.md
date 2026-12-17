@@ -1,5 +1,15 @@
 # Island Survival — дорожная карта
 
+## Текущая проверка прямого P0 — 17.12.2026, HEAD `e7a478d` + рабочие изменения
+
+Выполнено отдельное исправление P0.2: каталог теперь принимает heartbeat только с `server_mode: "dedicated"`, а Unity отправляет его только от слушающего сервера без локального host-клиента. Ранее обычный `StartHost()` мог ошибочно объявить официальный «Наш остров — Island 39» онлайн. Добавлены контрактные проверки и обновлены эксплуатационные заметки.
+
+Основная блокировка сохраняется: Unity `RequestedMode == 1` ожидает профиль и вызывает `StartHost()`; Dedicated `StartServer()` и server-owned lifecycle четырёх snapshots/станций и account profiles не подключены. Поэтому новое правило сейчас не позволит LAN host-процессу подменить статус выделенного сервера, но рабочий Dedicated Server пока не публикуется. Исходная сцена `Island 39`, audit Mac saves/station profile, CA и подтверждение отдельной резервной копии на VPS отсутствуют; оригинальные Mac данные не читались и не менялись.
+
+Проверки текущей итерации: `python3 -m unittest tests.test_game_server_status -v` — 5 passed; `python3 -m unittest discover -s tests -v` — 113 tests, 112 passed, 1 skipped (`test_game_admission_api`: требования Persistence API отсутствуют). API ASGI contract tests, Unity Editor checks/C# compilation и Mac/device acceptance не выполнялись.
+
+**Следующий шаг P0.1 на Mac:** открыть исходный Unity `6000.3.29f1`, выбрать существующую `Island 39`, выполнить `Island Survival > Validate Mac Dedicated Server Scene` и `Island Survival > Check UTP Certificate Configuration`; передать путь сцены, Console-аудит сетевой иерархии и только CA status. Остановить игру, запустить read-only аудит `python3 ./audit-legacy-saves.py "$HOME/Library/Application Support/DefaultCompany/IslandSurvival"` из `tools/mac-island39-server`; передать только validity/schema/revision/count/backup metadata трёх shared snapshots и однозначно выбранного station profile, подтвердив отдельную полную проверенную копию. Не менять originals/`.bak` и не передавать inventory/секреты. После этих входов подключить Dedicated bootstrap и CAS/profile lifecycle. До завершения P0 статус каталога ожидаемо остаётся offline, `.priority-task-done` не создавать.
+
 ## Текущая проверка прямого P0 — 17.12.2026, HEAD `79b9d8a`
 
 Checkout `feature/unity-migration`; дерево было чистым до этой проверки. По исходникам подтверждено, что P0.2–P0.4 уже имеют flow регистрации/входа и ticket admission, каталог с heartbeat, русские состояния/таймауты, Safe Area и контрактные проверки. P0.1 остаётся незавершённым: `RequestedMode == 1` ожидает локальный профиль и открывает `StartHost()`, Dedicated `StartServer()` и server-owned lifecycle четырёх world snapshots/станций и account profiles в Unity не интегрированы.

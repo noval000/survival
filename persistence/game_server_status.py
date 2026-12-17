@@ -15,8 +15,10 @@ class InvalidGameServerStatusScope(Exception):
     """The status protocol is intentionally limited to the configured world."""
 
 
-def record_heartbeat(connect, world_id, player_count):
-    if world_id != GAME_WORLD_ID or not isinstance(player_count, int) or isinstance(player_count, bool) or not 0 <= player_count <= MAX_PLAYERS:
+def record_heartbeat(connect, world_id, player_count, server_mode):
+    if world_id != GAME_WORLD_ID or server_mode != "dedicated" or \
+            not isinstance(player_count, int) or isinstance(player_count, bool) or \
+            not 0 <= player_count <= MAX_PLAYERS:
         raise InvalidGameServerStatusScope()
 
     with connect() as db:

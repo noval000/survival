@@ -3141,6 +3141,7 @@ namespace IslandSurvival.Player
         private sealed class GameServerHeartbeatRequest
         {
             public int player_count;
+            public string server_mode;
         }
 
         private const float ServerHeartbeatIntervalSeconds = 5f;
@@ -3150,9 +3151,12 @@ namespace IslandSurvival.Player
             payload = null;
             if (playerCount < 0 || playerCount > 64) return false;
             payload = Encoding.UTF8.GetBytes(JsonUtility.ToJson(
-                new GameServerHeartbeatRequest { player_count = playerCount }));
+                new GameServerHeartbeatRequest { player_count = playerCount, server_mode = "dedicated" }));
             return true;
         }
+
+        internal static bool ShouldReportDedicatedHeartbeat(bool isServer, bool isListening, bool isHost) =>
+            isServer && isListening && !isHost;
 
         // A listening host is also a player. A dedicated StartServer process is
         // not, even if NGO includes its local server ID in ConnectedClientsIds.
@@ -3175,12 +3179,18 @@ namespace IslandSurvival.Player
                 CountGameplayPlayers(new[] { 0UL, 7UL }, true, 0) != 2)
                 throw new System.InvalidOperationException("Проверка количества игроков Dedicated Server и LAN-хоста");
 
+            if (!ShouldReportDedicatedHeartbeat(true, true, false) ||
+                ShouldReportDedicatedHeartbeat(true, true, true) ||
+                ShouldReportDedicatedHeartbeat(true, false, false) ||
+                ShouldReportDedicatedHeartbeat(false, true, false))
+                throw new System.InvalidOperationException("Только Dedicated Server может публиковать статус острова");
+
             foreach (int count in new[] { 0, 1, 64 })
             {
                 if (!TrySerializeGameServerHeartbeat(count, out byte[] payload))
                     throw new System.InvalidOperationException("Проверка диапазона heartbeat игрового сервера");
                 var parsed = JsonUtility.FromJson<GameServerHeartbeatRequest>(Encoding.UTF8.GetString(payload));
-                if (parsed == null || parsed.player_count != count)
+                if (parsed == null || parsed.player_count != count || parsed.server_mode != "dedicated")
                     throw new System.InvalidOperationException("Проверка JSON heartbeat игрового сервера");
             }
             if (TrySerializeGameServerHeartbeat(-1, out _) || TrySerializeGameServerHeartbeat(65, out _))
@@ -3189,7 +3199,8 @@ namespace IslandSurvival.Player
 
         private void TickServerHeartbeat()
         {
-            if (serverHeartbeatRoutine != null || !net || !net.IsServer || !net.IsListening ||
+            if (serverHeartbeatRoutine != null || !net ||
+                !ShouldReportDedicatedHeartbeat(net.IsServer, net.IsListening, net.IsHost) ||
                 string.IsNullOrEmpty(admissionApiBase) || string.IsNullOrEmpty(admissionServerKey)) return;
             serverHeartbeatRoutine = StartCoroutine(SendServerHeartbeats());
         }
@@ -3198,7 +3209,8 @@ namespace IslandSurvival.Player
         {
             string endpoint = admissionApiBase + "/internal/v2/game-server/island-39/heartbeat";
             float nextHeartbeatAt = Time.realtimeSinceStartup;
-            while (net && net.IsServer && net.IsListening && !string.IsNullOrEmpty(admissionServerKey))
+            while (net && ShouldReportDedicatedHeartbeat(net.IsServer, net.IsListening, net.IsHost) &&
+                !string.IsNullOrEmpty(admissionServerKey))
             {
                 int playerCount = CountGameplayPlayers(net.ConnectedClientsIds, net.IsHost, net.LocalClientId);
                 if (!TrySerializeGameServerHeartbeat(playerCount, out byte[] payload))
