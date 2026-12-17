@@ -11,6 +11,10 @@ MAX_SHARED_STATIONS = 500
 MAX_SHARED_BUILDINGS = 2_000
 MAX_SNAPSHOT_REVISION = (1 << 63) - 1
 MIGRATABLE_SHARED_WORLD_KINDS = ("buildings", "drops", "resources", "stations")
+STATION_CAPABILITY_FLAGS = (
+    "claimUpgrade1", "claimToggle1", "claimLock1", "claimPlace1", "claimTransfer1",
+    "furnaceTransfer1", "boxPut1", "boxIdentity1", "boxLock1", "boxToggle1", "boxUpgrade1",
+)
 
 
 class WorldSnapshotError(Exception):
@@ -81,8 +85,8 @@ def validate_server_world_payload(world_id, kind, payload):
         raise InvalidWorldSnapshotPayload()
     if kind == "buildings":
         _validate_buildings(payload, records)
-    if kind == "stations" and len(records) > MAX_SHARED_STATIONS:
-        raise InvalidWorldSnapshotPayload()
+    if kind == "stations":
+        _validate_station_snapshot(payload, records)
 
     try:
         encoded = json.dumps(payload, ensure_ascii=False, allow_nan=False,
@@ -119,6 +123,58 @@ def _validate_drop(record):
         coordinates.append(coordinate)
     if sum(value * value for value in coordinates) > max_float:
         raise InvalidWorldSnapshotPayload()
+
+
+def _validate_stations(records):
+    """Match the station identity and transform checks used by PlayerInventory."""
+    if len(records) > MAX_SHARED_STATIONS:
+        raise InvalidWorldSnapshotPayload()
+
+    # ResourceKind values supported by PlayerInventory.RestoreStations.
+    station_kinds = {4, 5, 8, 9, 14}
+    keys = set()
+    for record in records:
+        kind, position, yaw = record.get("kind"), record.get("position"), record.get("yaw")
+        if type(kind) is not int or kind not in station_kinds or not isinstance(position, dict):
+            raise InvalidWorldSnapshotPayload()
+
+        coordinates = []
+        for axis in ("x", "y", "z"):
+            value = position.get(axis)
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or \
+                    not math.isfinite(value) or abs(value) > 100_000:
+                raise InvalidWorldSnapshotPayload()
+            try:
+                coordinate = struct.unpack("<f", struct.pack("<f", float(value)))[0]
+            except OverflowError as exc:
+                raise InvalidWorldSnapshotPayload() from exc
+            if not math.isfinite(coordinate) or abs(coordinate) > 100_000:
+                raise InvalidWorldSnapshotPayload()
+            coordinates.append(coordinate)
+
+        if isinstance(yaw, bool) or not isinstance(yaw, (int, float)) or \
+                not math.isfinite(yaw) or abs(yaw) > 360_000:
+            raise InvalidWorldSnapshotPayload()
+        try:
+            unity_yaw = struct.unpack("<f", struct.pack("<f", float(yaw)))[0]
+        except OverflowError as exc:
+            raise InvalidWorldSnapshotPayload() from exc
+        if not math.isfinite(unity_yaw) or abs(unity_yaw) > 360_000:
+            raise InvalidWorldSnapshotPayload()
+
+        # StationIndex uses ResourceKind and Vector3 coordinates rounded to F2.
+        key = (kind, *(f"{coordinate:.2f}" for coordinate in coordinates))
+        if key in keys:
+            raise InvalidWorldSnapshotPayload()
+        keys.add(key)
+
+
+def _validate_station_snapshot(payload, records):
+    # PlayerInventory.NetworkStations serializes these feature declarations;
+    # missing flags deserialize as false and silently disable shared actions.
+    if any(not isinstance(payload.get(flag), bool) for flag in STATION_CAPABILITY_FLAGS):
+        raise InvalidWorldSnapshotPayload()
+    _validate_stations(records)
 
 
 def _validate_buildings(payload, records):

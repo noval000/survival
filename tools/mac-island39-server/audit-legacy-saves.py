@@ -18,6 +18,60 @@ WORLD_FILES = (
     "resources-Island 39.json",
     "drops-Island 39.json",
 )
+STATION_KINDS = {4, 5, 8, 9, 14}
+
+
+def _validate_stations(stations):
+    errors = []
+    if not isinstance(stations, list):
+        return ["stations must be an array"]
+    if len(stations) > 500:
+        errors.append("stations exceeds the Unity limit")
+    keys = set()
+    for item in stations:
+        if not isinstance(item, dict):
+            errors.append("stations must contain objects")
+            break
+        kind, position, yaw = item.get("kind"), item.get("position"), item.get("yaw")
+        if type(kind) is not int or kind not in STATION_KINDS or not isinstance(position, dict):
+            errors.append("station type or transform is invalid")
+            break
+        coordinates = []
+        for axis in ("x", "y", "z"):
+            value = position.get(axis)
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or \
+                    not math.isfinite(value) or abs(value) > 100_000:
+                errors.append("station position is invalid")
+                break
+            try:
+                coordinate = struct.unpack("<f", struct.pack("<f", float(value)))[0]
+            except OverflowError:
+                errors.append("station position is outside Unity range")
+                break
+            if not math.isfinite(coordinate) or abs(coordinate) > 100_000:
+                errors.append("station position is outside Unity range")
+                break
+            coordinates.append(coordinate)
+        if errors:
+            break
+        if isinstance(yaw, bool) or not isinstance(yaw, (int, float)) or \
+                not math.isfinite(yaw) or abs(yaw) > 360_000:
+            errors.append("station rotation is invalid")
+            break
+        try:
+            unity_yaw = struct.unpack("<f", struct.pack("<f", float(yaw)))[0]
+        except OverflowError:
+            errors.append("station rotation is outside Unity range")
+            break
+        if not math.isfinite(unity_yaw) or abs(unity_yaw) > 360_000:
+            errors.append("station rotation is outside Unity range")
+            break
+        key = (kind, *(f"{coordinate:.2f}" for coordinate in coordinates))
+        if key in keys:
+            errors.append("station keys must be unique")
+            break
+        keys.add(key)
+    return errors
 
 
 def _validate_document(name: str, document) -> dict:
@@ -147,11 +201,8 @@ def _validate_document(name: str, document) -> dict:
                 counts["inventory_slots"] = len(inventory[0])
             stations = document.get("stations")
             if stations is not None:
-                require(isinstance(stations, list), "stations must be an array")
-                if isinstance(stations, list):
-                    counts["stations"] = len(stations)
-                    require(len(stations) <= 500, "stations exceeds the Unity limit")
-                    require(all(isinstance(item, dict) for item in stations), "stations must contain objects")
+                counts["stations"] = len(stations) if isinstance(stations, list) else 0
+                errors.extend(_validate_stations(stations))
             revision = document.get("profileRevision")
             require(type(revision) is int and revision >= 0, "profileRevision is invalid")
     else:

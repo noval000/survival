@@ -25,6 +25,7 @@ WORLD_SOURCES = {
     "resources": "resources-Island 39.json",
     "drops": "drops-Island 39.json",
 }
+STATION_KINDS = {4, 5, 8, 9, 14}
 
 
 class MigrationError(Exception):
@@ -191,6 +192,37 @@ def _validate_snapshots(snapshots: dict) -> None:
     stations = snapshots["stations"].get("stations")
     if not isinstance(stations, list) or len(stations) > 500 or any(not isinstance(item, dict) for item in stations):
         raise MigrationError("Снимок станций имеет неверную схему или превышает 500 записей")
+    station_keys = set()
+    for item in stations:
+        kind, position, yaw = item.get("kind"), item.get("position"), item.get("yaw")
+        if type(kind) is not int or kind not in STATION_KINDS or not isinstance(position, dict):
+            raise MigrationError("Снимок станций содержит неподдерживаемый тип или координаты")
+        coordinates = []
+        for axis in ("x", "y", "z"):
+            value = position.get(axis)
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or \
+                    not math.isfinite(value) or abs(value) > 100_000:
+                raise MigrationError("Снимок станций содержит недопустимые координаты")
+            try:
+                coordinate = struct.unpack("<f", struct.pack("<f", float(value)))[0]
+            except OverflowError as error:
+                raise MigrationError("Снимок станций содержит координаты вне диапазона Unity") from error
+            if not math.isfinite(coordinate) or abs(coordinate) > 100_000:
+                raise MigrationError("Снимок станций содержит координаты вне диапазона Unity")
+            coordinates.append(coordinate)
+        if isinstance(yaw, bool) or not isinstance(yaw, (int, float)) or \
+                not math.isfinite(yaw) or abs(yaw) > 360_000:
+            raise MigrationError("Снимок станций содержит недопустимый угол")
+        try:
+            unity_yaw = struct.unpack("<f", struct.pack("<f", float(yaw)))[0]
+        except OverflowError as error:
+            raise MigrationError("Снимок станций содержит угол вне диапазона Unity") from error
+        if not math.isfinite(unity_yaw) or abs(unity_yaw) > 360_000:
+            raise MigrationError("Снимок станций содержит угол вне диапазона Unity")
+        key = (kind, *(f"{coordinate:.2f}" for coordinate in coordinates))
+        if key in station_keys:
+            raise MigrationError("Снимок станций содержит повторяющиеся ключи")
+        station_keys.add(key)
     for name, payload in snapshots.items():
         try:
             encoded = json.dumps(payload, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8")
@@ -252,8 +284,16 @@ def prepare(directory: Path, profile: Path, backup_dir: Path) -> tuple[dict, dic
     stations = profile_data.get("stations")
     if not isinstance(stations, list):
         raise MigrationError("В выбранном профиле отсутствует список станций")
-    source_contents["stations"] = json.dumps({"stations": stations}, ensure_ascii=False,
-                                               allow_nan=False, separators=(",", ":")).encode("utf-8")
+    source_contents["stations"] = json.dumps({
+        "stations": stations,
+        "claimUpgrade1": True, "claimToggle1": True, "claimLock1": True,
+        "claimPlace1": True, "claimTransfer1": True, "furnaceTransfer1": True,
+        "boxPut1": True, "boxIdentity1": True, "boxLock1": True,
+        "boxToggle1": True, "boxUpgrade1": True,
+    }, ensure_ascii=False,
+       # Preserve non-finite numeric values long enough for _validate_snapshots
+       # to return the migration's controlled validation error.
+       allow_nan=True, separators=(",", ":")).encode("utf-8")
     sources.append((profile, profile_metadata))
 
     snapshots = {kind: _json(contents, WORLD_SOURCES.get(kind, "stations"))

@@ -27,7 +27,7 @@ def fixture_files(directory):
         "durability": 0, "expiresAt": 2000000000, "position": {"x": 1, "y": 0, "z": 1}, "rotation": {}}]}), encoding="utf-8")
     (directory / "player-confirmed.json").write_text(json.dumps({
         "scene": "Island 39", "profileRevision": 8,
-        "stations": [{"kind": 2, "position": {}, "yaw": 0}]}), encoding="utf-8")
+        "stations": [{"kind": 4, "position": {"x": 1, "y": 0, "z": 2}, "yaw": 0}]}), encoding="utf-8")
 
 
 class MigrationToolTests(unittest.TestCase):
@@ -41,6 +41,8 @@ class MigrationToolTests(unittest.TestCase):
             snapshots, manifest = MIGRATION.prepare(saves, saves / "player-confirmed.json", backup)
             self.assertEqual(set(snapshots), {"buildings", "resources", "drops", "stations"})
             self.assertEqual(len(snapshots["stations"]["stations"]), 1)
+            self.assertTrue(snapshots["stations"]["boxPut1"])
+            self.assertTrue(snapshots["stations"]["claimTransfer1"])
             self.assertEqual(len(manifest["files"]), 4)
             self.assertTrue((backup / "manifest.json").is_file())
             for entry in manifest["files"]:
@@ -59,6 +61,41 @@ class MigrationToolTests(unittest.TestCase):
             (saves / "drops-Island 39.json").write_text(json.dumps({"scene": "Island 39", "drops": []}))
             with self.assertRaises(MIGRATION.MigrationError):
                 MIGRATION.prepare(saves, saves / "player-confirmed.json", root / "backup")
+            self.assertFalse((root / "backup").exists())
+
+    def test_prepare_rejects_station_records_unity_cannot_restore_before_backup(self):
+        invalid_records = (
+            {"kind": 2, "position": {"x": 1, "y": 0, "z": 0}, "yaw": 0},
+            {"kind": 4, "position": {}, "yaw": 0},
+            {"kind": 4, "position": {"x": float("nan"), "y": 0, "z": 0}, "yaw": 0},
+            {"kind": 4, "position": {"x": 1, "y": 0, "z": 0}, "yaw": float("inf")},
+        )
+        for record in invalid_records:
+            with self.subTest(record=record), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                saves = root / "saves"
+                saves.mkdir()
+                fixture_files(saves)
+                profile = saves / "player-confirmed.json"
+                data = json.loads(profile.read_text(encoding="utf-8"))
+                data["stations"] = [record]
+                profile.write_text(json.dumps(data), encoding="utf-8")
+                with self.assertRaises(MIGRATION.MigrationError):
+                    MIGRATION.prepare(saves, profile, root / "backup")
+                self.assertFalse((root / "backup").exists())
+
+    def test_prepare_rejects_station_identity_collisions_after_unity_rounding(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            saves = root / "saves"
+            saves.mkdir()
+            fixture_files(saves)
+            profile = saves / "player-confirmed.json"
+            data = json.loads(profile.read_text(encoding="utf-8"))
+            data["stations"].append({"kind": 4, "position": {"x": 1.004, "y": 0, "z": 2}, "yaw": 90})
+            profile.write_text(json.dumps(data), encoding="utf-8")
+            with self.assertRaisesRegex(MIGRATION.MigrationError, "повторяющиеся ключи"):
+                MIGRATION.prepare(saves, profile, root / "backup")
             self.assertFalse((root / "backup").exists())
 
     def test_prepare_rejects_drops_unity_would_skip_before_creating_backup(self):

@@ -92,12 +92,20 @@ class ServerWorldSnapshotTests(unittest.TestCase):
                 "rotation": {"x": 0, "y": 0, "z": 0, "w": 1}, **overrides}
 
     @staticmethod
+    def station_world(stations):
+        return {"stations": stations, "claimUpgrade1": True, "claimToggle1": True,
+                "claimLock1": True, "claimPlace1": True, "claimTransfer1": True,
+                "furnaceTransfer1": True, "boxPut1": True, "boxIdentity1": True,
+                "boxLock1": True, "boxToggle1": True, "boxUpgrade1": True}
+
+    @staticmethod
     def migration_payloads():
         return {
             "buildings": {"version": 2, "pieces": [ServerWorldSnapshotTests.building_piece()]},
             "drops": {"scene": "Island 39", "drops": [ServerWorldSnapshotTests.drop_record()]},
             "resources": {"scene": "Island 39", "nodes": [{"id": "oak-1"}]},
-            "stations": {"stations": [{"id": "box-1"}]},
+            "stations": ServerWorldSnapshotTests.station_world([
+                {"kind": 8, "position": {"x": 1, "y": 0, "z": 1}, "yaw": 0}]),
         }
 
     def migrate(self, snapshots, world="Island 39"):
@@ -148,7 +156,8 @@ class ServerWorldSnapshotTests(unittest.TestCase):
 
     def test_server_snapshots_are_separate_from_player_saves(self):
         player_payload = {"scene": "Island 39", "stations": [{"id": "personal"}]}
-        server_payload = {"scene": "Island 39", "stations": [{"id": "shared"}]}
+        server_payload = self.station_world([
+            {"kind": 8, "position": {"x": 2, "y": 0, "z": 1}, "yaw": 0}])
         self.database.rows[("Island 39", "player-1", "stations")] = (8, player_payload)
         payloads = self.migration_payloads()
         payloads["stations"] = server_payload
@@ -164,7 +173,8 @@ class ServerWorldSnapshotTests(unittest.TestCase):
             "buildings": {"version": 2, "scene": "Island 39", "pieces": [self.building_piece()]},
             "resources": {"scene": "Island 39", "nodes": [{"id": "oak-1"}]},
             "drops": {"scene": "Island 39", "drops": [self.drop_record()]},
-            "stations": {"scene": "Island 39", "stations": [{"id": "box-1"}]},
+            "stations": self.station_world([
+                {"kind": 8, "position": {"x": 1, "y": 0, "z": 1}, "yaw": 0}]),
         }
 
         self.assertEqual(self.migrate(originals), {"created": True})
@@ -198,6 +208,13 @@ class ServerWorldSnapshotTests(unittest.TestCase):
             ("drops", 1, {"scene": "Island 39", "drops": [
                 self.drop_record(), self.drop_record("00000000000000000000000000000001")] }),
             ("stations", 1, {"stations": [{}] * 501}),
+            ("stations", 1, {"stations": [{"kind": 8, "position": {"x": 1, "y": 0, "z": 0}, "yaw": 0}]}),
+            ("stations", 1, {**self.station_world([]), "boxPut1": 1}),
+            ("stations", 1, {"stations": [{"kind": 2, "position": {"x": 1, "y": 0, "z": 0}, "yaw": 0}]}),
+            ("stations", 1, {"stations": [{"kind": 8, "position": {"x": 1, "y": 0, "z": 0}, "yaw": 0},
+                                                   {"kind": 8, "position": {"x": 1.004, "y": 0, "z": 0}, "yaw": 0}]}),
+            ("stations", 1, {"stations": [{"kind": 8, "position": {"x": float("nan"), "y": 0, "z": 0}, "yaw": 0}]}),
+            ("stations", 1, {"stations": [{"kind": 8, "position": {"x": 1, "y": 0, "z": 0}, "yaw": 360001}]}),
         )
         for kind, revision, payload in invalid:
             with self.subTest(kind=kind, payload=payload), self.assertRaises(InvalidWorldSnapshotPayload):

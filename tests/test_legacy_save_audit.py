@@ -27,7 +27,7 @@ class LegacySaveAuditTests(unittest.TestCase):
             buildings.write_bytes(original)
             (directory / "buildings-Island 39.json.bak").write_bytes(b'{"version":2,"pieces":[]}')
             profile = directory / "sandbox-player-42-Island 39-v1.json"
-            profile_contents = b'{"version":1,"stations":[{"inventory":"private"}],"inventory":[1]}'
+            profile_contents = b'{"version":1,"stations":[{"kind":8,"position":{"x":1,"y":0,"z":2},"yaw":0,"inventory":"private"}],"inventory":[1]}'
             profile.write_bytes(profile_contents)
 
             result = self.run_audit(directory)
@@ -61,7 +61,7 @@ class LegacySaveAuditTests(unittest.TestCase):
             (directory / "player-42-Island 39-v1.json").write_text(
                 '{"version":1,"profileRevision":7,"kinds":' + json.dumps([0] * 30) +
                 ',"counts":' + json.dumps([0] * 30) + ',"durability":' + json.dumps([0] * 30) +
-                ',"stations":[{"private":"station-secret"}]}', encoding="utf-8")
+                ',"stations":[{"kind":8,"position":{"x":1,"y":0,"z":2},"yaw":0,"private":"station-secret"}]}', encoding="utf-8")
 
             result = self.run_audit(directory)
             self.assertEqual(result.returncode, 0, result.stderr)
@@ -104,6 +104,21 @@ class LegacySaveAuditTests(unittest.TestCase):
             schema = report["world_snapshots"][0]["snapshot"]["schema_validation"]
             self.assertFalse(schema["valid"])
             self.assertIn("version must be integer 1 or 2", schema["errors"])
+
+    def test_marks_unrestorable_profile_stations_invalid_without_printing_values(self):
+        with tempfile.TemporaryDirectory(prefix="island39-audit-stations-") as temp_dir:
+            directory = Path(temp_dir)
+            (directory / "player-42-Island 39-v1.json").write_text(
+                '{"version":1,"profileRevision":7,"kinds":[],"counts":[],"durability":[],'
+                '"stations":[{"kind":2,"position":{"x":1,"y":0,"z":0},"yaw":0,'
+                '"private":"do-not-print"}]}', encoding="utf-8")
+
+            result = self.run_audit(directory)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            profile = json.loads(result.stdout)["profile_candidates"][0]["snapshot"]["schema_validation"]
+            self.assertFalse(profile["valid"])
+            self.assertIn("station type or transform is invalid", profile["errors"])
+            self.assertNotIn("do-not-print", result.stdout)
 
     def test_rejects_boolean_and_float_building_versions(self):
         for encoded_version in ("true", "false", "1.0", "2.0"):
