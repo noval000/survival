@@ -1,3 +1,11 @@
+# Актуальный статус прямого приоритета P0 — 17.12.2026
+
+P0 остаётся единственной активной задачей. В P0.2 исправлен конфликт учётных записей в главном меню: при активной сессии регистрация и вход блокируются до штатного завершения сессии через API. Добавлена Editor self-check этого правила. Доступные Python/tooling проверки прошли; Unity Editor проверку в этой среде выполнить нельзя.
+
+P0.1 остаётся открытым: официального playerless `StartServer()` и server-owned lifecycle четырёх общих snapshots/станций и account profiles нет. Checkout содержит только `SampleScene`, а оригинальная `Island 39`, её hierarchy audit, Mac Editor/CA отчёты, read-only audit исходных saves/выбранного station profile и подтверждение отдельной полной проверенной копии не предоставлены. Без этих входов миграция и первая запись общего мира небезопасны. P0.3/P0.4 также требуют Unity/device acceptance. `.priority-task-done` не создан.
+
+**Следующий точный шаг пользователя на Mac по P0.1:** остановить игру; открыть исходный Unity `6000.3.29f1` проект с существующей сценой `Island 39`, включить её единственной в Dedicated Build Settings, выполнить `Island Survival > Validate Mac Dedicated Server Scene` и `Island Survival > Check UTP Certificate Configuration`; затем read-only выполнить из `tools/mac-island39-server`: `python3 ./audit-legacy-saves.py "$HOME/Library/Application Support/DefaultCompany/IslandSurvival"`. Передать путь сцены/hierarchy audit и только CA status, validity/schema/revision/count/backup metadata snapshots и выбранного station profile, а также подтвердить отдельную полную проверенную копию originals/`.bak`. Не менять источники и не запускать `--apply`. После входов продолжить Dedicated lifecycle/build/launchd и двухустройственную приёмку.
+
 # Актуальная проверка прямого приоритета P0 — 17.12.2026 (HEAD `87c6a2e`)
 
 P0 остаётся единственным активным приоритетом. Повторно прослежена реальная цепочка `SandboxNetwork.StartSession(1)` → scene-bound `PlayerInventory`/загрузчики → `OpenSession(true)` → `StartHost()`. В Unity-коде нет Dedicated server-owned bootstrap с `StartServer()` и API lifecycle четырёх общих snapshots/станций/account profiles. Режим 1 по-прежнему запускает игровой процесс как host player и использует компоненты сцены. Переход на `StartServer()` без этих зависимостей не является рабочей реализацией.

@@ -635,6 +635,11 @@ namespace IslandSurvival.UI
         private IEnumerator Authenticate(bool register)
         {
             if(authBusy)yield break;
+            if(!CanBeginAuthentication(LocalSession.Active))
+            {
+                authStatus.text="Сначала завершите текущую сессию, чтобы войти в другой аккаунт.";
+                yield break;
+            }
             if(!TryNormalizeSecureApiBase(DefaultApiBaseUrl,out string url,out string urlError))
             {authStatus.text=urlError;yield break;}
             string login=username.text.Trim();
@@ -693,6 +698,14 @@ namespace IslandSurvival.UI
             if (request.responseCode >= 500)
                 return "Сервис временно недоступен. Попробуйте позже.";
             return "Сервер отклонил запрос (код " + request.responseCode + ").";
+        }
+
+        internal static bool CanBeginAuthentication(bool hasActiveSession) => !hasActiveSession;
+
+        internal static void CheckActiveSessionAuthenticationGuard()
+        {
+            if (!CanBeginAuthentication(false) || CanBeginAuthentication(true))
+                throw new System.InvalidOperationException("Вход в другой аккаунт должен требовать завершения текущей сессии");
         }
 
         internal static bool TryNormalizeSecureApiBase(string value,out string normalized,out string error)

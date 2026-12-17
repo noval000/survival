@@ -19,7 +19,8 @@ namespace IslandSurvival.Editor
         public static void CheckSecureAuthenticationUrls()
         {
             MainMenu.CheckSecureApiUrlParsing();
-            EditorUtility.DisplayDialog("Проверка авторизации", "HTTPS адреса API принимаются, HTTP и URL с учётными данными/параметрами отклоняются.", "ОК");
+            MainMenu.CheckActiveSessionAuthenticationGuard();
+            EditorUtility.DisplayDialog("Проверка авторизации", "HTTPS адреса API принимаются, HTTP и URL с учётными данными/параметрами отклоняются. Повторный вход блокируется до завершения активной сессии.", "ОК");
         }
 
         [MenuItem("Island Survival/Проверить каталог Island 39")]
