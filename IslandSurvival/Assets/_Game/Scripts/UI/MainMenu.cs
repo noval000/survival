@@ -843,7 +843,8 @@ namespace IslandSurvival.UI
                 return false;
             }
 
-            string[] labels = host.TrimEnd('.').Split('.');
+            string normalizedHost = host.TrimEnd('.');
+            string[] labels = normalizedHost.Split('.');
             foreach (string label in labels)
             {
                 if (label.Length == 0 || label.Length > 63 || label[0] == '-' || label[label.Length - 1] == '-')
@@ -861,15 +862,48 @@ namespace IslandSurvival.UI
             }
 
             bool numericAddress = true;
-            foreach (char character in host)
+            foreach (char character in normalizedHost)
                 if ((character < '0' || character > '9') && character != '.') numericAddress = false;
-            if (numericAddress && !System.Net.IPAddress.TryParse(host, out _))
+            if (numericAddress)
             {
-                error = "Не настроен безопасный адрес игрового сервера.";
-                return false;
+                if (!TryNormalizeStrictIpv4(normalizedHost, out normalizedHost))
+                {
+                    error = "Не настроен безопасный адрес игрового сервера.";
+                    return false;
+                }
             }
 
-            normalized = host.TrimEnd('.');
+            normalized = normalizedHost;
+            return true;
+        }
+
+        private static bool TryNormalizeStrictIpv4(string value, out string normalized)
+        {
+            normalized = null;
+            string[] octets = value.Split('.');
+            if (octets.Length != 4) return false;
+
+            var canonical = new System.Text.StringBuilder(value.Length);
+            for (int i = 0; i < octets.Length; i++)
+            {
+                string octet = octets[i];
+                if (octet.Length == 0 || octet.Length > 3 || (octet.Length > 1 && octet[0] == '0'))
+                    return false;
+
+                int number = 0;
+                for (int j = 0; j < octet.Length; j++)
+                {
+                    char digit = octet[j];
+                    if (digit < '0' || digit > '9') return false;
+                    number = number * 10 + digit - '0';
+                }
+                if (number > 255) return false;
+
+                if (i > 0) canonical.Append('.');
+                canonical.Append(number);
+            }
+
+            normalized = canonical.ToString();
             return true;
         }
 
@@ -930,6 +964,10 @@ namespace IslandSurvival.UI
                 TryNormalizeGameHost("island39.local:7777", out _, out _) ||
                 TryNormalizeGameHost("island39.local/path", out _, out _) ||
                 TryNormalizeGameHost("999.999.999.999", out _, out _) ||
+                TryNormalizeGameHost("1.2.3", out _, out _) ||
+                TryNormalizeGameHost("192.168.000.121", out _, out _) ||
+                TryNormalizeGameHost("192.168.0.256", out _, out _) ||
+                !TryNormalizeGameHost("192.168.0.121", out string strictIpv4, out _) || strictIpv4 != "192.168.0.121" ||
                 TryNormalizeGameHost("bad..local", out _, out _))
                 throw new System.InvalidOperationException("Проверка адреса игрового сервера");
 
