@@ -9,7 +9,7 @@ from typing import Annotated, Literal
 import psycopg
 from psycopg.types.json import Jsonb
 from fastapi import FastAPI, Header, HTTPException, Depends, Response, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictInt
 from admission import (GAME_TICKET_TTL_SECONDS, GAME_WORLD_ID, create_ticket,
                        hash_ticket, is_server_key_valid)
 from game_admission import issue_game_ticket as store_game_ticket
@@ -76,9 +76,14 @@ async def lifespan(app):
             CREATE TABLE IF NOT EXISTS game_server_status (
                 world_id text PRIMARY KEY CHECK (world_id = 'Island 39'),
                 player_count integer NOT NULL CHECK (player_count BETWEEN 0 AND 64),
+                game_port integer NOT NULL DEFAULT 7777 CHECK (game_port BETWEEN 1 AND 65535),
                 last_seen timestamptz NOT NULL
             )
         """)
+        # Existing installations created this table before the game process
+        # reported its bound UDP port. Keep their row readable until the next
+        # heartbeat refreshes it with the live port.
+        db.execute("ALTER TABLE game_server_status ADD COLUMN IF NOT EXISTS game_port integer NOT NULL DEFAULT 7777 CHECK (game_port BETWEEN 1 AND 65535)")
     yield
 
 app = FastAPI(lifespan=lifespan)
@@ -152,6 +157,7 @@ class TicketConsume(BaseModel):
 class GameServerHeartbeat(BaseModel):
     player_count: int = Field(ge=0, le=64)
     server_mode: Literal["dedicated"]
+    game_port: StrictInt = Field(ge=1, le=65535)
 
 
 def authorize_game_server(x_game_server_key: Annotated[str, Header()] = ""):
@@ -313,7 +319,7 @@ def game_server_heartbeat(request: Request, body: GameServerHeartbeat,
         raise HTTPException(426, "HTTPS required")
     try:
         record_game_server_heartbeat(connect, "Island 39", body.player_count,
-                                     body.server_mode)
+                                     body.server_mode, body.game_port)
     except InvalidGameServerStatusScope:
         raise HTTPException(422, "Invalid game server status")
     return {"accepted": True, "world_id": "Island 39"}

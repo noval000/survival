@@ -78,13 +78,14 @@ class _AdmissionDatabase:
             del self.tickets[digest]
             return _Result((ticket["account"], ticket["world"]))
         if normalized.startswith("INSERT INTO game_server_status"):
-            world_id, player_count = parameters
-            self.game_status = {"world_id": world_id, "player_count": player_count}
+            world_id, player_count, game_port = parameters
+            self.game_status = {"world_id": world_id, "player_count": player_count,
+                               "game_port": game_port}
             return _Result()
         if normalized.startswith("SELECT player_count, last_seen >"):
             if self.game_status is None:
                 return _Result()
-            return _Result((self.game_status["player_count"], True))
+            return _Result((self.game_status["player_count"], True, self.game_status["game_port"]))
         raise AssertionError("Unexpected admission SQL: " + normalized)
 
 
@@ -181,27 +182,34 @@ class GameAdmissionApiTests(unittest.TestCase):
 
     def test_gameplay_heartbeat_requires_server_key_and_https(self):
         status, _ = self.request("PUT", "/internal/v2/game-server/island-39/heartbeat",
-                                 {"player_count": 2, "server_mode": "dedicated"}, scheme="http", headers=[
+                                 {"player_count": 2, "server_mode": "dedicated", "game_port": 7777}, scheme="http", headers=[
                                      (b"x-game-server-key", self.server_key.encode())])
         self.assertEqual(status, 426)
 
         status, _ = self.request("PUT", "/internal/v2/game-server/island-39/heartbeat",
-                                 {"player_count": 2, "server_mode": "dedicated"},
+                                 {"player_count": 2, "server_mode": "dedicated", "game_port": 7777},
                                  headers=[(b"x-game-server-key", b"wrong")])
         self.assertEqual(status, 401)
 
         status, _ = self.request("PUT", "/internal/v2/game-server/island-39/heartbeat",
-                                 {"player_count": 65, "server_mode": "dedicated"}, headers=[
+                                 {"player_count": 65, "server_mode": "dedicated", "game_port": 7777}, headers=[
                                      (b"x-game-server-key", self.server_key.encode())])
         self.assertEqual(status, 422)
 
+        for invalid_port in (0, 65536, True):
+            status, _ = self.request("PUT", "/internal/v2/game-server/island-39/heartbeat",
+                                     {"player_count": 2, "server_mode": "dedicated",
+                                      "game_port": invalid_port}, headers=[
+                                         (b"x-game-server-key", self.server_key.encode())])
+            self.assertEqual(status, 422)
+
         status, _ = self.request("PUT", "/internal/v2/game-server/island-39/heartbeat",
-                                 {"player_count": 2, "server_mode": "host"}, headers=[
+                                 {"player_count": 2, "server_mode": "host", "game_port": 7777}, headers=[
                                      (b"x-game-server-key", self.server_key.encode())])
         self.assertEqual(status, 422)
 
         status, accepted = self.request("PUT", "/internal/v2/game-server/island-39/heartbeat",
-                                        {"player_count": 2, "server_mode": "dedicated"}, headers=[
+                                        {"player_count": 2, "server_mode": "dedicated", "game_port": 7788}, headers=[
                                             (b"x-game-server-key", self.server_key.encode())])
         self.assertEqual(status, 200)
         self.assertEqual(accepted, {"accepted": True, "world_id": GAME_WORLD_ID})
@@ -209,7 +217,7 @@ class GameAdmissionApiTests(unittest.TestCase):
         status, public = self.request("GET", "/v2/game-server/island-39/status")
         self.assertEqual(status, 200)
         self.assertEqual(public, {"world_id": GAME_WORLD_ID, "online": True, "players": 2,
-                                  "host": "island39.local", "port": 7777})
+                                  "host": "island39.local", "port": 7788})
 
 
     def test_public_game_endpoint_rejects_invalid_server_configuration(self):

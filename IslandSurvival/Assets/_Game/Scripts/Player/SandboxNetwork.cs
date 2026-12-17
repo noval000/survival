@@ -3191,16 +3191,17 @@ namespace IslandSurvival.Player
         {
             public int player_count;
             public string server_mode;
+            public int game_port;
         }
 
         private const float ServerHeartbeatIntervalSeconds = 5f;
 
-        internal static bool TrySerializeGameServerHeartbeat(int playerCount, out byte[] payload)
+        internal static bool TrySerializeGameServerHeartbeat(int playerCount, int port, out byte[] payload)
         {
             payload = null;
-            if (playerCount < 0 || playerCount > 64) return false;
+            if (playerCount < 0 || playerCount > 64 || port < 1 || port > ushort.MaxValue) return false;
             payload = Encoding.UTF8.GetBytes(JsonUtility.ToJson(
-                new GameServerHeartbeatRequest { player_count = playerCount, server_mode = "dedicated" }));
+                new GameServerHeartbeatRequest { player_count = playerCount, server_mode = "dedicated", game_port = port }));
             return true;
         }
 
@@ -3236,13 +3237,17 @@ namespace IslandSurvival.Player
 
             foreach (int count in new[] { 0, 1, 64 })
             {
-                if (!TrySerializeGameServerHeartbeat(count, out byte[] payload))
+                if (!TrySerializeGameServerHeartbeat(count, 7788, out byte[] payload))
                     throw new System.InvalidOperationException("Проверка диапазона heartbeat игрового сервера");
                 var parsed = JsonUtility.FromJson<GameServerHeartbeatRequest>(Encoding.UTF8.GetString(payload));
-                if (parsed == null || parsed.player_count != count || parsed.server_mode != "dedicated")
+                if (parsed == null || parsed.player_count != count || parsed.server_mode != "dedicated" ||
+                    parsed.game_port != 7788)
                     throw new System.InvalidOperationException("Проверка JSON heartbeat игрового сервера");
             }
-            if (TrySerializeGameServerHeartbeat(-1, out _) || TrySerializeGameServerHeartbeat(65, out _))
+            if (TrySerializeGameServerHeartbeat(-1, 7777, out _) ||
+                TrySerializeGameServerHeartbeat(65, 7777, out _) ||
+                TrySerializeGameServerHeartbeat(0, 0, out _) ||
+                TrySerializeGameServerHeartbeat(0, 65536, out _))
                 throw new System.InvalidOperationException("Проверка границ heartbeat игрового сервера");
         }
 
@@ -3262,9 +3267,9 @@ namespace IslandSurvival.Player
                 !string.IsNullOrEmpty(admissionServerKey))
             {
                 int playerCount = CountGameplayPlayers(net.ConnectedClientsIds, net.IsHost, net.LocalClientId);
-                if (!TrySerializeGameServerHeartbeat(playerCount, out byte[] payload))
+                if (!TrySerializeGameServerHeartbeat(playerCount, gamePort, out byte[] payload))
                 {
-                    Debug.LogWarning("Island 39: heartbeat пропущен — число игроков вне диапазона API.");
+                    Debug.LogWarning("Island 39: heartbeat пропущен — число игроков или UDP-порт вне диапазона API.");
                 }
                 else
                 {

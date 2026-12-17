@@ -35,7 +35,7 @@ class _Database:
         normalized = " ".join(query.split())
         self.queries.append((normalized, parameters))
         if normalized.startswith("INSERT INTO game_server_status"):
-            self.row = (parameters[1], True)
+            self.row = (parameters[1], True, parameters[2])
             return _Result()
         if normalized.startswith("SELECT player_count, last_seen >"):
             return _Result(self.row)
@@ -52,7 +52,7 @@ class GameServerStatusTests(unittest.TestCase):
             "world_id": GAME_WORLD_ID, "online": False, "players": None,
             "host": "island39.local", "port": 7777,
         })
-        self.database.row = (2, False)
+        self.database.row = (2, False, 7788)
         self.assertEqual(read_status(self.connect, GAME_WORLD_ID), {
             "world_id": GAME_WORLD_ID, "online": False, "players": None,
             "host": "island39.local", "port": 7777,
@@ -60,23 +60,26 @@ class GameServerStatusTests(unittest.TestCase):
         self.assertEqual(self.database.queries[-1][1], (STATUS_TTL_SECONDS, GAME_WORLD_ID))
 
     def test_fresh_heartbeat_reports_only_server_reported_count(self):
-        record_heartbeat(self.connect, GAME_WORLD_ID, 2, "dedicated")
+        record_heartbeat(self.connect, GAME_WORLD_ID, 2, "dedicated", 7788)
         self.assertEqual(read_status(self.connect, GAME_WORLD_ID), {
             "world_id": GAME_WORLD_ID, "online": True, "players": 2,
-            "host": "island39.local", "port": 7777,
+            "host": "island39.local", "port": 7788,
         })
         self.assertIn("now()", self.database.queries[0][0])
 
     def test_world_and_player_count_are_bounded(self):
-        for world, count, mode in (("another-world", 0, "dedicated"),
-                                   (GAME_WORLD_ID, -1, "dedicated"),
-                                   (GAME_WORLD_ID, MAX_PLAYERS + 1, "dedicated"),
-                                   (GAME_WORLD_ID, True, "dedicated"),
-                                   (GAME_WORLD_ID, 2, "host"),
-                                   (GAME_WORLD_ID, 2, "")):
-            with self.subTest(world=world, count=count, mode=mode), \
+        for world, count, mode, port in (("another-world", 0, "dedicated", 7777),
+                                   (GAME_WORLD_ID, -1, "dedicated", 7777),
+                                   (GAME_WORLD_ID, MAX_PLAYERS + 1, "dedicated", 7777),
+                                   (GAME_WORLD_ID, True, "dedicated", 7777),
+                                   (GAME_WORLD_ID, 2, "host", 7777),
+                                   (GAME_WORLD_ID, 2, "dedicated", 0),
+                                   (GAME_WORLD_ID, 2, "dedicated", 65536),
+                                   (GAME_WORLD_ID, 2, "dedicated", True),
+                                   (GAME_WORLD_ID, 2, "" , 7777)):
+            with self.subTest(world=world, count=count, mode=mode, port=port), \
                     self.assertRaises(InvalidGameServerStatusScope):
-                record_heartbeat(self.connect, world, count, mode)
+                record_heartbeat(self.connect, world, count, mode, port)
         with self.assertRaises(InvalidGameServerStatusScope):
             read_status(self.connect, "another-world")
         self.assertEqual(self.database.queries, [])

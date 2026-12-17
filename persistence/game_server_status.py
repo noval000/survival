@@ -15,19 +15,22 @@ class InvalidGameServerStatusScope(Exception):
     """The status protocol is intentionally limited to the configured world."""
 
 
-def record_heartbeat(connect, world_id, player_count, server_mode):
+def record_heartbeat(connect, world_id, player_count, server_mode, game_port):
     if world_id != GAME_WORLD_ID or server_mode != "dedicated" or \
             not isinstance(player_count, int) or isinstance(player_count, bool) or \
-            not 0 <= player_count <= MAX_PLAYERS:
+            not 0 <= player_count <= MAX_PLAYERS or \
+            not isinstance(game_port, int) or isinstance(game_port, bool) or \
+            not 1 <= game_port <= 65535:
         raise InvalidGameServerStatusScope()
 
     with connect() as db:
         db.execute(
-            """INSERT INTO game_server_status(world_id, player_count, last_seen)
-               VALUES (%s, %s, now())
+            """INSERT INTO game_server_status(world_id, player_count, game_port, last_seen)
+               VALUES (%s, %s, %s, now())
                ON CONFLICT (world_id) DO UPDATE
-               SET player_count=EXCLUDED.player_count, last_seen=now()""",
-            (GAME_WORLD_ID, player_count),
+               SET player_count=EXCLUDED.player_count, game_port=EXCLUDED.game_port,
+                   last_seen=now()""",
+            (GAME_WORLD_ID, player_count, game_port),
         )
 
 
@@ -37,7 +40,7 @@ def read_status(connect, world_id, endpoint=None):
 
     with connect() as db:
         row = db.execute(
-            """SELECT player_count, last_seen > now() - (%s * interval '1 second')
+            """SELECT player_count, last_seen > now() - (%s * interval '1 second'), game_port
                FROM game_server_status WHERE world_id=%s""",
             (STATUS_TTL_SECONDS, GAME_WORLD_ID),
         ).fetchone()
@@ -45,7 +48,8 @@ def read_status(connect, world_id, endpoint=None):
     endpoint = configured_endpoint() if endpoint is None else configured_endpoint(endpoint["host"], endpoint["port"])
     if row is None or not row[1]:
         return {"world_id": GAME_WORLD_ID, "online": False, "players": None, **endpoint}
-    return {"world_id": GAME_WORLD_ID, "online": True, "players": row[0], **endpoint}
+    live_endpoint = configured_endpoint(endpoint["host"], row[2])
+    return {"world_id": GAME_WORLD_ID, "online": True, "players": row[0], **live_endpoint}
 
 
 def configured_endpoint(host=DEFAULT_GAME_HOST, port=DEFAULT_GAME_PORT):
