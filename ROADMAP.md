@@ -1,3 +1,13 @@
+# Актуальная проверка прямого приоритета P0 — 17.12.2026 (HEAD `df307ce`)
+
+P0 остаётся единственной активной задачей. Подтверждена ветка `feature/unity-migration`; начальное рабочее дерево было чистым. Изучены актуальные Unity startup/scene loaders и NGO lifecycle, API snapshots/CAS/migration/admission/status/profile, меню и Mac deployment tooling.
+
+P0.1 не завершён: режим Island 39 ждёт scene-bound профиль и `HouseBuilder`/`ResourcePersistence`/`DropPersistence`, после чего вызывает `StartHost()`. Отдельного playerless `StartServer()` и связанного Unity lifecycle общих snapshots/станций/account profiles нет. В checkout доступна только `SampleScene`; исходная сцена `Island 39`, hierarchy и Mac отчёты preflight/audit/резервной копии не предоставлены. Поэтому безопасно подключить bootstrap и запись общего мира к проверенным данным нельзя. Пункты P0.2–P0.4 повторно изучены; нового конкретного дефекта для автономной правки не найдено. Это source review, не Unity runtime/device acceptance.
+
+Проверки этой итерации: `timeout 120s python3 -m unittest discover -s tests -q` — 129 tests OK, 1 suite skipped (`fastapi` отсутствует); Python `py_compile`, `bash -n tools/mac-island39-server/*.sh`, `python3 tools/validate_game_models.py` (14 GLB, LOD-порядок, 111 `.meta` GUID) и `git diff --check` прошли. Unity/UnityEditor, C# compiler, `launchctl` и `plutil` недоступны; Unity/API/PostgreSQL runtime, миграция реальных Mac saves, Dedicated build/launchd и два устройства не проверялись.
+
+Следующий шаг на Mac в рамках P0.1: остановить игру; открыть исходный Unity `6000.3.29f1` проект с существующей `Island 39`, оставить её единственной включённой сценой Dedicated Build Settings, выполнить `Island Survival > Validate Mac Dedicated Server Scene` и `Island Survival > Check UTP Certificate Configuration`; read-only запустить из `tools/mac-island39-server` команду `python3 ./audit-legacy-saves.py "$HOME/Library/Application Support/DefaultCompany/IslandSurvival"`. Передать путь сцены/hierarchy audit и только метаданные валидности/schema/revision/count/backup трёх shared snapshots и однозначно выбранного station profile; подтвердить отдельную полную проверенную копию originals/`.bak`. Не менять источники и не запускать `--apply`. `.priority-task-done` не создан: P0.1 и Unity/Mac acceptance незавершены.
+
 # Актуальная проверка прямого приоритета P0 — 17.12.2026 (HEAD `c5d5f97`)
 
 P0 остаётся единственной активной задачей. Проверены инструкции, ветка, история и чистое исходное дерево. Повторно прослежены `SandboxNetwork.StartSession(1)`/`Connect(true)`, загрузка мира через `PlayerInventory`/`HouseBuilder`/`ResourcePersistence`/`DropPersistence`, admission API и мобильный flow `MainMenu`.
