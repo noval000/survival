@@ -1,4 +1,4 @@
-# 2026-12-17 — Перепроверка доступных работ прямого P0
+# 2026-12-17 — Перепроверка доступных работ прямого P0 (HEAD `f37cebb`)
 
 - [x] Прочитаны `AGENTS.md`, `ROADMAP.md`, `DEVELOPMENT_LOG.md`; изучены `feature/unity-migration`, Git-история и реальные исходники `SandboxNetwork`, `PlayerInventory`, `HouseBuilder`, `ResourcePersistence`, `DropPersistence`, MainMenu, mobile controls, persistence API, migration tooling и Mac launch wrappers.
 - [x] По вызовам подтверждено, что `RequestedMode == 1` по-прежнему ждёт `PlayerInventory.HostProfileReady`, использует profile-bound local loaders, а `OpenSession(true)` запускает `StartHost()`. В Unity отсутствует интеграция Dedicated `StartServer()`/server-owned загрузки и CAS-сохранения четырёх snapshot/account profile lifecycle.
