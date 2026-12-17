@@ -1581,7 +1581,30 @@ namespace IslandSurvival.Player
                     panel.width * .48f - 18f, 46f), safeArea);
         }
 
+        internal static string FormatConnectionStatus(int mode, bool connected, bool listening)
+        {
+            if (mode == 1)
+                return connected ? "Песочница: подключено" : listening
+                    ? "Песочница: сервер работает" : "Песочница: нет соединения";
+            if (mode == 2)
+                return connected ? "Остров: подключено" : listening
+                    ? "Остров: подключение" : "Остров: повторное подключение";
+            return "Сетевая игра: нет соединения";
+        }
+
 #if UNITY_EDITOR
+        internal static void CheckConnectionStatusLabels()
+        {
+            if (FormatConnectionStatus(1, true, true) != "Песочница: подключено" ||
+                FormatConnectionStatus(1, false, true) != "Песочница: сервер работает" ||
+                FormatConnectionStatus(1, false, false) != "Песочница: нет соединения" ||
+                FormatConnectionStatus(2, true, false) != "Остров: подключено" ||
+                FormatConnectionStatus(2, false, true) != "Остров: подключение" ||
+                FormatConnectionStatus(2, false, false) != "Остров: повторное подключение" ||
+                FormatConnectionStatus(0, false, false) != "Сетевая игра: нет соединения")
+                throw new System.InvalidOperationException("Проверка русских состояний сети и разделения Island 39/LAN");
+        }
+
         internal static void CheckStartupFailureActionsLayout()
         {
             foreach (var safeArea in new[]
@@ -3766,7 +3789,7 @@ namespace IslandSurvival.Player
             {
                 var panel = MobileControls.FitRectToArea(
                     new Rect(Screen.width * .08f, safe.center.y - 115f, Screen.width * .84f, 230f), safe);
-                GUI.Box(panel, "LAN: сервер недоступен.\nПроверьте данные острова — " + hostLoadFailure + ".");
+                GUI.Box(panel, "Песочница / LAN: сервер недоступен.\nПроверьте данные острова — " + hostLoadFailure + ".");
                 LayoutStartupFailureActions(panel, safe, out var retry, out var menu);
                 if (GUI.Button(retry, "Повторить"))
                     SceneManager.LoadScene(gameObject.scene.name, LoadSceneMode.Single);
@@ -3784,7 +3807,7 @@ namespace IslandSurvival.Player
             if(GUI.Button(MobileControls.FitRectToArea(new Rect(safe.xMax-158,safe.yMin+8,150,42),safe),mapOpen?"Закрыть карту":"Карта • "+Square(transform.position))){mapOpen=!mapOpen;}
             if(mapOpen)DrawMap();
             GUILayout.BeginArea(MobileControls.FitRectToArea(new Rect((safe.xMin+safe.xMax-safe.width*.3f)/2f,safe.yMin+8,safe.width*.3f,150),safe),GUI.skin.box);
-            GUILayout.Label(net.IsConnectedClient?"LAN: подключено":net.IsListening?"LAN: подключение":RequestedMode==2?"LAN: повторное подключение":"LAN: нет соединения");
+            GUILayout.Label(FormatConnectionStatus(RequestedMode, net.IsConnectedClient, net.IsListening));
             if(!InitialSyncReady)GUILayout.Label("Загрузка состояния острова…");
             GUILayout.Label("Вы: "+Square(transform.position));
             foreach(var p in peers)if(p.Value)GUILayout.Label("Игрок "+p.Key+": "+Square(p.Value.transform.position)+" • "+Mathf.RoundToInt(Vector3.Distance(transform.position,p.Value.transform.position))+" м • "+(peerHealth.TryGetValue(p.Key,out var hp)?Mathf.RoundToInt(hp).ToString():"—")+" ОЗ");

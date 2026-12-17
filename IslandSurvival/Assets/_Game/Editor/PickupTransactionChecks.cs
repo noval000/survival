@@ -41,6 +41,7 @@ public static class PickupTransactionChecks
         MobileControls.CheckMobileInputValidation();
         MobileControls.CheckSafeAreaLayout();
         HouseBuilder.CheckMobileBuildActionLayout();
+        SandboxNetwork.CheckConnectionStatusLabels();
         SandboxNetwork.CheckStartupFailureActionsLayout();
         IslandSurvival.UI.MainMenu.CheckResponsiveLayout();
         IslandSurvival.UI.MainMenu.CheckSecureApiUrlParsing();
