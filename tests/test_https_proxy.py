@@ -34,7 +34,12 @@ class HttpsProxyMiddlewareTests(unittest.TestCase):
         return captured, sent
 
     def test_plain_http_protected_route_is_rejected_before_application(self):
-        for path in ("/v2/session", "/internal/v2/game-ticket/consume"):
+        for path in (
+            "/v2/session",
+            "/internal/v2/game-ticket/consume",
+            "/internal/v2/world/Island%2039/buildings",
+            "/internal/v2/world/Island%2039/resources",
+        ):
             with self.subTest(path=path):
                 captured, sent = self.request(path=path)
                 self.assertNotIn("scheme", captured)
