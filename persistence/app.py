@@ -23,6 +23,10 @@ from game_server_status import (InvalidGameServerStatusScope,
                                 configured_endpoint_from_environment,
                                 read_status as read_game_server_status,
                                 record_heartbeat as record_game_server_heartbeat)
+from player_profiles import (InvalidPlayerProfile, PlayerProfileConflict,
+                             PlayerProfileNotFound,
+                             load_player_profile as read_player_profile,
+                             save_player_profile as write_player_profile)
 
 def connect():
     return psycopg.connect(os.environ["DATABASE_URL"])
@@ -246,6 +250,33 @@ def save_server_world(world_id: str, kind: SharedWorldKind, body: Snapshot,
     except InvalidWorldSnapshotPayload:
         raise HTTPException(422, "Invalid world snapshot")
     except WorldSnapshotConflict:
+        raise HTTPException(409, "Revision conflict")
+
+@app.get("/internal/v2/player/{player_id}")
+def load_server_player_profile(player_id: str, request: Request,
+                               _server=Depends(authorize_game_server)):
+    """Load only the account profile identified by the consumed game ticket."""
+    if request.url.scheme != "https":
+        raise HTTPException(426, "HTTPS required")
+    try:
+        return read_player_profile(connect, "Island 39", player_id)
+    except InvalidPlayerProfile:
+        raise HTTPException(404, "Player profile not found")
+    except PlayerProfileNotFound:
+        raise HTTPException(404, "Player profile not found")
+
+@app.put("/internal/v2/player/{player_id}")
+def save_server_player_profile(player_id: str, body: Snapshot, request: Request,
+                               _server=Depends(authorize_game_server)):
+    """Create or CAS-update one ticket-authenticated account's Island 39 profile."""
+    if request.url.scheme != "https":
+        raise HTTPException(426, "HTTPS required")
+    try:
+        return write_player_profile(connect, Jsonb, "Island 39", player_id,
+                                    body.revision, body.payload)
+    except InvalidPlayerProfile:
+        raise HTTPException(422, "Invalid player profile")
+    except PlayerProfileConflict:
         raise HTTPException(409, "Revision conflict")
 
 @app.post("/internal/v2/world/{world_id}/migrate-legacy")

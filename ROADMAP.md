@@ -1,5 +1,11 @@
 # Island Survival — дорожная карта
 
+## Текущая работа P0 — account-owned профиль Dedicated Server (17.12.2026)
+
+Добавлены внутренние HTTPS API Persistence для чтения и CAS-записи профиля по UUID владельца из уже потреблённого game ticket. Ограничения: только `Island 39` и снимок `player`; запись с revision 0 создаёт профиль один раз, следующие требуют точной ревизии; размер/JSON ограничены. Проверено 5 изолированных unit-тестов на fake DB. Это серверный фундамент, не интеграция Unity lifecycle: `SandboxNetwork` всё ещё использует `StartHost()` и профиль хоста; загрузка/сохранение этих API, создание нового профиля, shared snapshots/stations и heartbeat не подключены. P0 остаётся открытым, `.priority-task-done` не создавать.
+
+**Следующая точная задача P0.1:** получить с Mac read-only отчёты существующей сцены `Island 39`, legacy saves и профиля станций, а также подтверждение отдельной проверенной копии. Затем связать Dedicated bootstrap с четырьмя shared snapshots/CAS и legacy migration, подключить per-account профильные API после ticket consume, затем `StartServer()` и heartbeat. Команды и запреты по сохранениям указаны в актуальной записи `DEVELOPMENT_LOG.md`.
+
 ## Перепроверка P0 — 17.12.2026, HEAD `00979a8`
 
 Повторно прочитаны `AGENTS.md`, этот план и журнал; checkout на `feature/unity-migration`, рабочее дерево до правок чистое. По текущим исходникам подтверждены ранее отмеченные ограничения: `SandboxNetwork.StartSession(1)` ждёт профиль `PlayerInventory`, а `OpenSession(true)` вызывает `StartHost()`; четыре server-owned snapshot/CAS и станции не подключены к Unity startup/shutdown, Dedicated player lifecycle и Unity heartbeat отсутствуют. Backend admission, CAS/migration и Mac wrappers имеют тестовое покрытие; доступные auth/catalog/health, retry/timeout, initial sync и Safe Area потоки уже реализованы. Отдельной безопасной P0-функции, которую можно закончить независимо от Dedicated lifecycle и доступных только на Mac исходных данных, в этой перепроверке не выявлено.
