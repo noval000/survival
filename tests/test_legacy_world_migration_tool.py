@@ -52,6 +52,47 @@ class MigrationToolTests(unittest.TestCase):
                              json.dumps({"scene": "Island 39", "drops": [{"id": "00000000000000000000000000000001", "kind": 1,
                              "count": 2, "durability": 0, "expiresAt": 2000000000, "position": {"x": 1, "y": 0, "z": 1}, "rotation": {"x": 0, "y": 0, "z": 0, "w": 1}}]}).encode())
 
+    def test_prepare_copies_and_reverifies_present_recovery_companions(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            saves = root / "saves"
+            saves.mkdir()
+            fixture_files(saves)
+            sidecars = {
+                "buildings-Island 39.json.bak": b"older-buildings-snapshot",
+                "drops-Island 39.json.bak": b"older-drops-snapshot",
+                "player-confirmed.json.bak": b"older-station-profile",
+            }
+            for name, content in sidecars.items():
+                (saves / name).write_bytes(content)
+            backup = root / "verified-copy"
+
+            _, manifest = MIGRATION.prepare(saves, saves / "player-confirmed.json", backup)
+
+            self.assertEqual(
+                {item["name"] for item in manifest["recovery_files"] if item["present"]},
+                set(sidecars),
+            )
+            for name, content in sidecars.items():
+                self.assertEqual((backup / name).read_bytes(), content)
+            self.assertEqual((backup / "manifest.json").stat().st_mode & 0o777, 0o600)
+
+            (saves / "drops-Island 39.json.bak").write_bytes(b"changed-after-backup")
+            with self.assertRaisesRegex(MIGRATION.MigrationError, "другим источникам"):
+                MIGRATION.prepare(saves, saves / "player-confirmed.json", backup)
+
+    def test_prepare_rejects_non_regular_recovery_companion_before_backup(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            saves = root / "saves"
+            saves.mkdir()
+            fixture_files(saves)
+            (saves / "resources-Island 39.json.bak").symlink_to(saves / "resources-Island 39.json")
+
+            with self.assertRaisesRegex(MIGRATION.MigrationError, "обычным файлом"):
+                MIGRATION.prepare(saves, saves / "player-confirmed.json", root / "backup")
+            self.assertFalse((root / "backup").exists())
+
     def test_prepare_rejects_empty_populated_world_and_does_not_create_backup(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

@@ -266,10 +266,17 @@ def _verify_existing_backup(backup_dir: Path, manifest: dict) -> None:
         raise MigrationError("Существующий backup не имеет корректного manifest; путь не будет изменён") from error
     if saved != manifest:
         raise MigrationError("Существующий backup относится к другим источникам; путь не будет изменён")
-    expected_names = {item["name"] for item in manifest["files"]} | {"manifest.json"}
+    recovery_files = manifest.get("recovery_files", [])
+    if not isinstance(recovery_files, list) or any(
+            not isinstance(item, dict) or type(item.get("present")) is not bool
+            for item in recovery_files):
+        raise MigrationError("Manifest резервной копии имеет неверный список .bak-файлов")
+    present_recovery_files = [item for item in recovery_files if item["present"]]
+    expected_names = ({item["name"] for item in manifest["files"]} |
+                      {item["name"] for item in present_recovery_files} | {"manifest.json"})
     if {item.name for item in backup_dir.iterdir()} != expected_names:
         raise MigrationError("Состав существующего backup отличается от manifest; путь не будет изменён")
-    for item in manifest["files"]:
+    for item in manifest["files"] + present_recovery_files:
         path = backup_dir / item["name"]
         copied, metadata = _read_regular(path, MAX_PROFILE_FILE_BYTES)
         file_info = path.lstat()
@@ -319,13 +326,28 @@ def prepare(directory: Path, profile: Path, backup_dir: Path) -> tuple[dict, dic
        allow_nan=True, separators=(",", ":")).encode("utf-8")
     sources.append((profile, profile_metadata))
 
+    # Preserve the recovery companions of the exact four inputs used by this
+    # migration. Their bytes are not interpreted, but they are part of the
+    # operator's rollback set and must be captured before the API write.
+    recovery_sources = []
+    for path, _ in sources:
+        limit = MAX_PROFILE_FILE_BYTES if path == profile else MAX_SNAPSHOT_BYTES
+        recovery_path = Path(str(path) + ".bak")
+        if recovery_path.exists() or recovery_path.is_symlink():
+            _, metadata = _read_regular(recovery_path, limit)
+            recovery_sources.append((recovery_path, metadata, True, limit))
+        else:
+            recovery_sources.append((recovery_path, {"name": recovery_path.name}, False, limit))
+
     snapshots = {kind: _json(contents, WORLD_SOURCES.get(kind, "stations"))
                  for kind, contents in source_contents.items()}
     _validate_snapshots(snapshots)
 
-    manifest = {"format": 1, "world_id": "Island 39", "files": []}
+    manifest = {"format": 1, "world_id": "Island 39", "files": [], "recovery_files": []}
     for _, metadata in sources:
         manifest["files"].append(metadata)
+    for _, metadata, present, _ in recovery_sources:
+        manifest["recovery_files"].append({**metadata, "present": present})
     if backup_dir.exists() or backup_dir.is_symlink():
         _verify_existing_backup(backup_dir, manifest)
         return snapshots, manifest
@@ -338,6 +360,23 @@ def prepare(directory: Path, profile: Path, backup_dir: Path) -> tuple[dict, dic
             data, current_metadata = _read_regular(path, MAX_PROFILE_FILE_BYTES if path == profile else MAX_SNAPSHOT_BYTES)
             if current_metadata["sha256"] != metadata["sha256"]:
                 raise MigrationError(f"Источник изменился перед резервным копированием: {path.name}")
+            fd = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(fd, "wb") as output:
+                output.write(data)
+                output.flush()
+                os.fsync(output.fileno())
+            copied = destination.read_bytes()
+            if hashlib.sha256(copied).hexdigest() != metadata["sha256"]:
+                raise MigrationError(f"Проверка резервной копии не пройдена: {path.name}")
+        for path, metadata, present, limit in recovery_sources:
+            if not present:
+                if path.exists() or path.is_symlink():
+                    raise MigrationError(f"Резервный источник появился во время копирования: {path.name}")
+                continue
+            destination = backup_dir / path.name
+            data, current_metadata = _read_regular(path, limit)
+            if current_metadata["sha256"] != metadata["sha256"]:
+                raise MigrationError(f"Резервный источник изменился перед копированием: {path.name}")
             fd = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
             with os.fdopen(fd, "wb") as output:
                 output.write(data)

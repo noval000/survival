@@ -1,10 +1,10 @@
-## Актуальный статус P0 — 17.12.2026 (HEAD `1064ff8`)
+## Актуальный статус P0 — 17.12.2026 (HEAD `071e46d`, рабочая копия)
 
-P0 остаётся единственным активным приоритетом; остальные игровые блоки отложены. Перепроверены актуальные Unity startup/approval/heartbeat/initial-sync пути, профильные и scene-bound loaders, CAS API и миграционные инструменты, мобильная авторизация/каталог/UI и Mac service wrappers.
+P0 остаётся единственным активным приоритетом; остальные игровые блоки отложены. В этой итерации закрыт отдельный безопасный подпункт P0.1: утилита миграции включает `.bak`-спутники выбранных четырёх входных файлов в приватную проверенную копию, записывает их наличие/хэши в manifest и запрещает повторное применение, если набор или байты изменились. Оригинальные файлы не меняются.
 
-P0.1 открыт. `SandboxNetwork.Start()` живёт на игровом объекте игрока; `StartSession(1)` ждёт host `PlayerInventory` и загрузчики мира, а `OpenSession(true)` динамически создаёт сетевой менеджер и вызывает `StartHost()`. В Unity отсутствует Dedicated bootstrap и runtime lifecycle для четырёх server-owned snapshots, станций и account profiles. Единственная сцена в checkout — `SampleScene`; оригинальные `Island 39`, её hierarchy и Mac preflight/save audit не предоставлены. Подключать `StartServer()` или первую запись общего мира без них небезопасно. Скрипты запуска намеренно отказывают до готового Dedicated bootstrap.
+Основная интеграция P0.1 всё ещё открыта. `SandboxNetwork.Start()` находится на объекте игрока; `StartSession(1)` ожидает host `PlayerInventory` и сценовые loaders, а сетевой запуск вызывает `StartHost()`. Отдельного Unity Dedicated bootstrap и runtime lifecycle загрузки/сохранения четырёх server-owned snapshots, станций и account profiles нет. В checkout отсутствуют исходная сцена `Island 39`, её hierarchy и результаты Mac Editor/save preflight. Частичный `StartServer()` и запись мира без этих входов небезопасны. Скрипты запуска остаются закрыты до реализации bootstrap.
 
-P0.2–P0.4: доступный повторный аудит не обнаружил независимого исправимого дефекта в auth/catalog/ticket/heartbeat, initial-sync timeout/retry/error и русском адаптивном UI. Статические и контрактные проверки не заменяют Unity/runtime/device приёмку. Результаты и точный следующий шаг на Mac приведены в последней записи `DEVELOPMENT_LOG.md`. `.priority-task-done` не создан.
+P0.2–P0.4: предыдущий аудит не выявил независимого дефекта в auth/catalog/ticket/heartbeat, initial-sync retry/timeout/error и русском адаптивном UI. Unity/runtime/device приёмка не выполнена. Доступные проверки и точный следующий шаг на Mac записаны в последней записи `DEVELOPMENT_LOG.md`. `.priority-task-done` не создан.
 
 ## P0 — проверка доступной работы (17.12.2026, HEAD `b09f689`)
 
