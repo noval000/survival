@@ -2,7 +2,9 @@ import os
 import plistlib
 import shutil
 import subprocess
+import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -10,6 +12,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 RUN_SCRIPT = ROOT / "tools" / "mac-island39-server" / "run.sh"
 INSTALL_SCRIPT = ROOT / "tools" / "mac-island39-server" / "launch-agent.sh"
+LOCK_RUNNER = ROOT / "tools" / "mac-island39-server" / "run_locked.py"
 
 
 class MacServerWrapperTests(unittest.TestCase):
@@ -220,6 +223,53 @@ class MacServerWrapperTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn("configuration is valid", result.stdout)
             self.assertNotIn(sentinel, result.stdout + result.stderr)
+
+    def test_server_lock_prevents_concurrent_authorities_and_releases_after_exit(self):
+        with tempfile.TemporaryDirectory(prefix="island39-server-lock-") as temp_dir:
+            data_dir = Path(temp_dir) / "server-data"
+            command = [sys.executable, str(LOCK_RUNNER), str(data_dir), sys.executable,
+                       "-c", "import time; time.sleep(1)"]
+            first = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            try:
+                lock_file = data_dir / ".island39-server.lock"
+                deadline = time.monotonic() + 5
+                while not lock_file.exists() and time.monotonic() < deadline:
+                    time.sleep(0.02)
+                self.assertTrue(lock_file.exists(), "server did not create its singleton lock")
+
+                competing = subprocess.run(command, capture_output=True, text=True, timeout=5)
+                self.assertEqual(competing.returncode, 0, competing.stderr)
+                self.assertIn("already running", competing.stderr)
+                self.assertIsNone(first.poll(), "the competing launch must not replace the first server")
+            finally:
+                first.terminate()
+                first.wait(timeout=5)
+
+            marker = Path(temp_dir) / "restarted"
+            restart_command = [sys.executable, str(LOCK_RUNNER), str(data_dir), sys.executable,
+                               "-c", "from pathlib import Path; Path(%r).write_text('started')" % str(marker)]
+            deadline = time.monotonic() + 5
+            while not marker.exists() and time.monotonic() < deadline:
+                restarted = subprocess.run(restart_command, capture_output=True, text=True, timeout=5)
+                self.assertEqual(restarted.returncode, 0, restarted.stderr)
+                if not marker.exists():
+                    time.sleep(0.05)
+            self.assertTrue(marker.exists(), "lock should release after the server child exits")
+
+    def test_server_lock_refuses_symlinked_data_directory(self):
+        with tempfile.TemporaryDirectory(prefix="island39-server-lock-link-") as temp_dir:
+            root = Path(temp_dir)
+            target = root / "target"
+            target.mkdir()
+            link = root / "server-data"
+            link.symlink_to(target, target_is_directory=True)
+            result = subprocess.run(
+                [sys.executable, str(LOCK_RUNNER), str(link), sys.executable, "-c", "pass"],
+                capture_output=True, text=True, timeout=5,
+            )
+            self.assertEqual(result.returncode, 73)
+            self.assertIn("private owned directory", result.stderr)
+            self.assertFalse((target / ".island39-server.lock").exists())
 
     def test_server_runner_passes_configured_ca_to_world_readiness_probe(self):
         runner = RUN_SCRIPT.read_text(encoding="utf-8")

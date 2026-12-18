@@ -182,9 +182,10 @@ log_file="$log_dir/dedicated-server.log"
 # endpoint confirms that all four validated shared snapshots are present.
 python3 "$script_dir/wait_for_world.py" || exit $?
 
-# `caffeinate` keeps the Mac awake while launchd supervises the server process.
-# Unity owns gameplay arguments and configuration; this wrapper only requests
-# batch/headless mode and sends Unity output to a stable per-user log file.
-exec /usr/bin/caffeinate -ims "$ISLAND39_SERVER_EXECUTABLE" \
+# Serialize every launch path (launchd and manual) against this server data
+# directory. The advisory lock is held for the complete caffeinate/Unity
+# lifetime and is released by the kernel on exit or crash.
+exec python3 "$script_dir/run_locked.py" "$ISLAND39_DATA_DIR" \
+  /usr/bin/caffeinate -ims "$ISLAND39_SERVER_EXECUTABLE" \
   -batchmode -nographics -logFile "$log_file" \
   -island39ServerPort "$server_port"
