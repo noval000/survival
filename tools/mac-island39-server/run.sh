@@ -38,6 +38,7 @@ fi
 admission_secret="${ISLAND39_GAME_SERVER_SHARED_SECRET:-}"
 certificate_file="${ISLAND39_SERVER_CERTIFICATE_FILE:-}"
 private_key_file="${ISLAND39_SERVER_PRIVATE_KEY_FILE:-}"
+ca_file="${ISLAND39_SERVER_CA_FILE:-}"
 if [[ "${ISLAND39_REQUIRE_GAME_TICKET:-}" != "1" ]]; then
   echo "Game ticket admission must be explicitly enabled; refusing to start." >&2
   exit 78
@@ -52,6 +53,10 @@ if [[ -z "$certificate_file" || ! -r "$certificate_file" ||
   echo "Readable external game server certificate and private key files are required." >&2
   exit 78
 fi
+if [[ -z "$ca_file" || ! -f "$ca_file" || -L "$ca_file" || ! -r "$ca_file" ]]; then
+  echo "A readable, regular public game server CA certificate file is required." >&2
+  exit 78
+fi
 if ! python3 "$script_dir/check-private-file.py" "$private_key_file"; then
   echo "Secure the external game server private key; use chmod 600." >&2
   exit 78
@@ -64,6 +69,8 @@ certificate_check_dir="$(mktemp -d "${TMPDIR:-/tmp}/island39-certificate-check.X
 if ! openssl x509 -in "$certificate_file" -noout -checkend 0 >/dev/null 2>&1 ||
    ! openssl x509 -in "$certificate_file" -noout -ext subjectAltName 2>/dev/null |
      grep -Eo 'DNS:[^,[:space:]]+' | grep -Fxq 'DNS:island39.local' ||
+   ! openssl verify -purpose sslserver -verify_hostname island39.local \
+      -CAfile "$ca_file" "$certificate_file" >/dev/null 2>&1 ||
    ! openssl x509 -in "$certificate_file" -pubkey -noout >"$certificate_check_dir/certificate.pub" 2>/dev/null ||
    ! openssl pkey -in "$private_key_file" -pubout >"$certificate_check_dir/private-key.pub" 2>/dev/null ||
    ! cmp -s "$certificate_check_dir/certificate.pub" "$certificate_check_dir/private-key.pub"; then

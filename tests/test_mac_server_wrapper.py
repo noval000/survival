@@ -16,15 +16,15 @@ class MacServerWrapperTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.certificate_fixture_dir = tempfile.TemporaryDirectory(prefix="island39-wrapper-cert-fixture-")
-        cls.certificate_fixture = Path(cls.certificate_fixture_dir.name)
-        cls.fixture_certificate = cls.certificate_fixture / "certificate.pem"
-        cls.fixture_private_key = cls.certificate_fixture / "private-key.pem"
+        cls.certificate_fixture = Path(cls.certificate_fixture_dir.name) / "transport-pki"
         subprocess.run(
-            ["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
-             "-keyout", str(cls.fixture_private_key), "-out", str(cls.fixture_certificate), "-days", "2",
-             "-subj", "/CN=island39.local", "-addext", "subjectAltName=DNS:island39.local"],
+            ["bash", str(ROOT / "tools" / "mac-island39-server" / "create-transport-certificates.sh"),
+             str(cls.certificate_fixture)],
             check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         )
+        cls.fixture_certificate = cls.certificate_fixture / "island39-server.crt.pem"
+        cls.fixture_private_key = cls.certificate_fixture / "island39-server.key.pem"
+        cls.fixture_ca = cls.certificate_fixture / "island39-root-ca.crt.pem"
         cls.fixture_private_key.chmod(0o600)
 
     @classmethod
@@ -35,8 +35,10 @@ class MacServerWrapperTests(unittest.TestCase):
         env_file = temp / "server.env"
         certificate = temp / "certificate.pem"
         private_key = temp / "private-key.pem"
+        ca = temp / "ca.pem"
         shutil.copyfile(self.fixture_certificate, certificate)
         shutil.copyfile(self.fixture_private_key, private_key)
+        shutil.copyfile(self.fixture_ca, ca)
         values = {
             "ISLAND39_DEDICATED_SERVER_READY": "1",
             "ISLAND39_SERVER_EXECUTABLE": "/bin/true",
@@ -47,6 +49,7 @@ class MacServerWrapperTests(unittest.TestCase):
             "ISLAND39_GAME_SERVER_SHARED_SECRET": "s" * 40,
             "ISLAND39_SERVER_CERTIFICATE_FILE": str(certificate),
             "ISLAND39_SERVER_PRIVATE_KEY_FILE": str(private_key),
+            "ISLAND39_SERVER_CA_FILE": str(ca),
         }
         values.update(overrides)
         lines = [f'{key}="{value}"' for key, value in values.items() if value is not None]
@@ -235,6 +238,25 @@ class MacServerWrapperTests(unittest.TestCase):
                 result = self.run_wrapper({"ISLAND39_REQUIRE_GAME_TICKET": value})
                 self.assertEqual(result.returncode, 78)
                 self.assertIn("ticket admission must be explicitly enabled", result.stderr)
+
+    def test_refuses_missing_or_untrusted_game_server_ca(self):
+        missing = self.run_wrapper({"ISLAND39_SERVER_CA_FILE": None})
+        self.assertEqual(missing.returncode, 78)
+        self.assertIn("public game server CA", missing.stderr)
+
+        with tempfile.TemporaryDirectory(prefix="island39-wrapper-untrusted-ca-") as temp_dir:
+            temp = Path(temp_dir)
+            unrelated_ca = temp / "unrelated-ca.pem"
+            subprocess.run(
+                ["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
+                 "-keyout", str(temp / "unrelated-key.pem"), "-out", str(unrelated_ca),
+                 "-days", "2", "-subj", "/CN=unrelated.example",
+                 "-addext", "subjectAltName=DNS:unrelated.example"],
+                check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            )
+            result = self.run_wrapper({"ISLAND39_SERVER_CA_FILE": str(unrelated_ca)})
+            self.assertEqual(result.returncode, 78)
+            self.assertIn("certificate must be current", result.stderr)
 
     def test_refuses_environment_file_with_group_or_other_permissions_before_loading(self):
         with tempfile.TemporaryDirectory(prefix="island39-wrapper-permissions-") as temp_dir:
