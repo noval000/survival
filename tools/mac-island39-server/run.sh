@@ -143,6 +143,11 @@ if [[ ! "$server_port" =~ ^[0-9]{1,5}$ ]] || (( server_port < 1 || server_port >
   echo "ISLAND39_SERVER_PORT must be an integer from 1 to 65535." >&2
   exit 78
 fi
+api_startup_timeout="${ISLAND39_API_STARTUP_TIMEOUT_SECONDS:-120}"
+if [[ ! "$api_startup_timeout" =~ ^[0-9]{1,3}$ ]] || (( api_startup_timeout < 10 || api_startup_timeout > 600 )); then
+  echo "ISLAND39_API_STARTUP_TIMEOUT_SECONDS must be an integer from 10 to 600." >&2
+  exit 78
+fi
 
 if (( validate_only )); then
   echo "Dedicated server configuration is valid."
@@ -153,6 +158,7 @@ fi
 # by the Unity process; without this, sourcing server.env does not pass them on.
 export ISLAND39_DATA_DIR="${ISLAND39_DATA_DIR:-}"
 export ISLAND39_SERVER_PORT="$server_port"
+export ISLAND39_API_STARTUP_TIMEOUT_SECONDS="$api_startup_timeout"
 export ISLAND39_REQUIRE_GAME_TICKET="1"
 export ISLAND39_API_BASE_URL="${ISLAND39_API_BASE_URL:-}"
 export ISLAND39_GAME_SERVER_SHARED_SECRET="${ISLAND39_GAME_SERVER_SHARED_SECRET:-}"
@@ -162,6 +168,10 @@ export ISLAND39_SERVER_PRIVATE_KEY_FILE="${ISLAND39_SERVER_PRIVATE_KEY_FILE:-}"
 log_dir="${ISLAND39_SERVER_LOG_DIR:-$HOME/Library/Logs/IslandSurvival}"
 mkdir -p "$log_dir"
 log_file="$log_dir/dedicated-server.log"
+
+# Do not advertise/start a world process until the API's authenticated bundle
+# endpoint confirms that all four validated shared snapshots are present.
+python3 "$script_dir/wait_for_world.py" || exit $?
 
 # `caffeinate` keeps the Mac awake while launchd supervises the server process.
 # Unity owns gameplay arguments and configuration; this wrapper only requests
