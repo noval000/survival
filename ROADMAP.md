@@ -1,3 +1,13 @@
+# Текущий статус приоритета P0 (18.12.2026; `HEAD 212ec42`)
+
+- [ ] P0 остаётся единственным активным блоком; ветка `feature/unity-migration`, checkout чист до этой записи. `.priority-task-done` отсутствует.
+- [ ] P0.1 не завершён: Dedicated Unity runtime не запускает playerless `StartServer()` и не подключён к CAS API общих снимков/аккаунтных профилей. Режим 1 всё ещё ждёт локальный профиль и scene-bound loaders и использует `StartHost()`.
+- [ ] Для Island 39 остаются обязательны Mac-входы: исходная сцена/hierarchy и player prefab; read-only аудит трёх shared save-файлов и выбранного профиля станций; подтверждённая отдельная проверенная копия originals/`.bak`; TLS CA/hostname и стабильное LAN-имя. В tracked Assets есть только `SampleScene.unity`; подключения или первой записи мира по предположениям не делать.
+- [x] Повторная source review P0.2–P0.4 не подтвердила новый автономный дефект в auth/ticket admission, heartbeat каталога, четырёхснимковом клиентском initial sync/таймауте или Safe Area UI. Это не Unity/runtime проверка.
+- [x] VPS-проверки этой итерации: 139 Python tests `OK (skipped=1)`; `py_compile`, `bash -n tools/mac-island39-server/*.sh`, валидатор 14 GLB и 111 уникальных `.meta GUID`, `git diff --check` прошли. Пропущен ASGI API suite: `fastapi` отсутствует.
+- [ ] Unity/UnityEditor, C# compiler, `launchctl`, `plutil` недоступны. C# compile, Unity Editor/runtime, HTTPS/PostgreSQL integration, аудит/миграция Mac saves, Dedicated build/launchd/sleep и двухустройственная приёмка не выполнялись.
+- **Следующий точный шаг пользователя на Mac (P0.1):** остановить игру; в исходном Unity `6000.3.29f1` открыть существующую Island 39 без сохранения сцены и выполнить `Island Survival > Validate Mac Dedicated Server Scene` и `Island Survival > Check UTP Certificate Configuration`. Передать путь сцены и hierarchy `SandboxNetwork`/`NetworkManager`/`PlayerInventory`/`HouseBuilder`/`ResourcePersistence`/`DropPersistence`/Camera/Canvas/player prefab. Из `tools/mac-island39-server` read-only запустить `python3 ./audit-legacy-saves.py "$HOME/Library/Application Support/DefaultCompany/IslandSurvival"`; поделиться только validity/schema/revision/count/backup metadata трёх snapshots и однозначно выбранного station profile. Подтвердить отдельную проверенную копию originals/`.bak`, CA/hostname и стабильное LAN-имя; секреты не передавать.
+
 # Актуальное состояние прямого приоритета P0 (18.12.2026; проверен `HEAD ec3e18a`)
 
 - [x] Прочитаны `AGENTS.md`, `ROADMAP.md`, `DEVELOPMENT_LOG.md`; подтверждены ветка `feature/unity-migration`, чистое исходное дерево до этой записи и история Git. `HEAD ec3e18a` менял только `ROADMAP.md` и `DEVELOPMENT_LOG.md`.
