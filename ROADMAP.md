@@ -1,4 +1,7 @@
-# Текущий статус приоритета P0 (18.12.2026; проверен `HEAD b0c8203`)
+# Текущий статус приоритета P0 (18.12.2026; проверен `HEAD 10a875c`)
+
+- [ ] На VPS повторно проверены необходимые исходники и доступные проверки: новый безопасный автономный блок внутри P0 не обнаружен; результат и точный Mac-шаг внесены в `DEVELOPMENT_LOG.md`. Это не закрывает P0.
+- [ ] Фактический прогон этой итерации: 139 тестов, `OK (skipped=1)` за 70.025 с; пропущенный API suite требует отсутствующий `fastapi`. `py_compile`, `bash -n tools/mac-island39-server/*.sh`, валидатор 14 GLB/LOD/111 GUID и `git diff --check` прошли.
 
 - [ ] P0 остаётся единственным активным блоком; подтверждены ветка `feature/unity-migration`, чистое исходное дерево до этой записи. `.priority-task-done` отсутствует.
 - [ ] P0.1 не завершён: реальный путь `SandboxNetwork.StartSession(1)` ждёт `PlayerInventory.HostProfileReady` и scene-bound loaders `HouseBuilder`/`ResourcePersistence`/`DropPersistence`, затем вызывает только `StartHost()`. Нет playerless Dedicated bootstrap, подключения Unity к CAS API общих снимков/аккаунтных профилей или сохранения мира из Dedicated runtime.
