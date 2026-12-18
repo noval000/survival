@@ -1,3 +1,10 @@
+# Актуальное продолжение P0 (18.12.2026; `feature/unity-migration`, исходный `HEAD e27f0b6`)
+
+- [x] Усилен P0.1/P0.2 контракт игрового статуса: Persistence API теперь публикует Dedicated heartbeat только при наличии всех четырёх server-owned снимков `Island 39` с положительными ревизиями. При неполном мире отвечает HTTP 503 и не обновляет публичный heartbeat; это fail-closed защита от ложного «онлайн» до инициализации общего мира.
+- [x] Добавлены dependency-free проверки готовности heartbeat и API route regression case для пустого мира. `tests.test_game_server_status` — 6 тестов OK; полный Python suite — 141 тест, `OK (skipped=1)`. API route suite пропущен до импорта, потому что FastAPI/Psycopg отсутствуют. Python compile, Mac script syntax, модельный валидатор и `git diff --check` прошли.
+- [ ] Это не реализует Unity `StartServer`, загрузку/сохранение CAS snapshots или профилей, миграцию legacy saves, Mac build/launchd либо сетевую приёмку. `.priority-task-done` отсутствует.
+- **Следующий шаг в рамках P0.1:** продолжить Unity Dedicated lifecycle и CAS интеграцию по фактической цепочке `SandboxNetwork`/scene loaders после получения Mac scene hierarchy, read-only audit snapshots/station profile, подтверждённой отдельной копии originals/`.bak` и CA/SAN/устойчивого LAN-имени. Затем запустить Mac scene/build preflight и двухклиентскую приёмку; VPS проверки не заменяют эти шаги.
+
 # Актуальная проверка прямого приоритета P0 (18.12.2026; `feature/unity-migration`, `HEAD ae23ac1`)
 
 - [ ] P0 остаётся единственным приоритетом; `.priority-task-done` отсутствует. До готовности ещё не дошли Dedicated runtime и CAS lifecycle, Mac сборка/автозапуск, а также Unity/network/device-приёмка.

@@ -3,7 +3,7 @@
 import ipaddress
 import os
 
-from admission import GAME_WORLD_ID
+from admission import GAME_WORLD_ID, SERVER_WORLD_OWNER, SHARED_WORLD_KINDS
 
 STATUS_TTL_SECONDS = 20
 MAX_PLAYERS = 64
@@ -15,6 +15,10 @@ class InvalidGameServerStatusScope(Exception):
     """The status protocol is intentionally limited to the configured world."""
 
 
+class GameWorldNotReady(Exception):
+    """The gameplay process cannot publish online before all shared snapshots exist."""
+
+
 def record_heartbeat(connect, world_id, player_count, server_mode, game_port):
     if world_id != GAME_WORLD_ID or server_mode != "dedicated" or \
             not isinstance(player_count, int) or isinstance(player_count, bool) or \
@@ -24,6 +28,13 @@ def record_heartbeat(connect, world_id, player_count, server_mode, game_port):
         raise InvalidGameServerStatusScope()
 
     with connect() as db:
+        row = db.execute(
+            """SELECT COUNT(DISTINCT kind) FROM game_snapshots
+               WHERE world_id=%s AND owner_id=%s AND kind=ANY(%s) AND revision > 0""",
+            (GAME_WORLD_ID, SERVER_WORLD_OWNER, sorted(SHARED_WORLD_KINDS)),
+        ).fetchone()
+        if row is None or row[0] != len(SHARED_WORLD_KINDS):
+            raise GameWorldNotReady()
         db.execute(
             """INSERT INTO game_server_status(world_id, player_count, game_port, last_seen)
                VALUES (%s, %s, %s, now())

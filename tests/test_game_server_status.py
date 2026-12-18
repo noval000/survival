@@ -5,8 +5,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "persistence"))
 
-from admission import GAME_WORLD_ID
-from game_server_status import (InvalidGameServerStatusScope, MAX_PLAYERS,
+from admission import GAME_WORLD_ID, SHARED_WORLD_KINDS
+from game_server_status import (GameWorldNotReady, InvalidGameServerStatusScope, MAX_PLAYERS,
                                 STATUS_TTL_SECONDS, configured_endpoint,
                                 configured_endpoint_from_environment, read_status,
                                 record_heartbeat)
@@ -24,6 +24,7 @@ class _Database:
     def __init__(self):
         self.row = None
         self.queries = []
+        self.ready_snapshot_kinds = set(SHARED_WORLD_KINDS)
 
     def __enter__(self):
         return self
@@ -34,6 +35,8 @@ class _Database:
     def execute(self, query, parameters):
         normalized = " ".join(query.split())
         self.queries.append((normalized, parameters))
+        if normalized.startswith("SELECT COUNT(DISTINCT kind) FROM game_snapshots"):
+            return _Result((len(self.ready_snapshot_kinds.intersection(parameters[2])),))
         if normalized.startswith("INSERT INTO game_server_status"):
             self.row = (parameters[1], True, parameters[2])
             return _Result()
@@ -65,7 +68,19 @@ class GameServerStatusTests(unittest.TestCase):
             "world_id": GAME_WORLD_ID, "online": True, "players": 2,
             "host": "island39.local", "port": 7788,
         })
-        self.assertIn("now()", self.database.queries[0][0])
+        self.assertIn("now()", self.database.queries[1][0])
+        self.assertEqual(self.database.queries[0][1][0:2], (GAME_WORLD_ID, "__server_world__"))
+
+    def test_heartbeat_is_rejected_until_all_four_shared_snapshots_exist(self):
+        self.database.ready_snapshot_kinds.remove("drops")
+        with self.assertRaises(GameWorldNotReady):
+            record_heartbeat(self.connect, GAME_WORLD_ID, 0, "dedicated", 7777)
+        self.assertIsNone(self.database.row)
+        self.assertEqual(len(self.database.queries), 1)
+
+        self.database.ready_snapshot_kinds.add("drops")
+        record_heartbeat(self.connect, GAME_WORLD_ID, 0, "dedicated", 7777)
+        self.assertIsNotNone(self.database.row)
 
     def test_world_and_player_count_are_bounded(self):
         for world, count, mode, port in (("another-world", 0, "dedicated", 7777),

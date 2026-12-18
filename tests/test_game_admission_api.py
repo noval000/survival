@@ -30,7 +30,7 @@ except ModuleNotFoundError:
     sys.modules["psycopg.types.json"] = psycopg_json_stub
 
 import app as persistence_app
-from admission import GAME_WORLD_ID
+from admission import GAME_WORLD_ID, SHARED_WORLD_KINDS
 
 
 class _Result:
@@ -48,6 +48,7 @@ class _AdmissionDatabase:
         self.sessions = {}
         self.tickets = {}
         self.game_status = None
+        self.shared_snapshot_kinds = set(SHARED_WORLD_KINDS)
 
     def __enter__(self):
         return self
@@ -77,6 +78,8 @@ class _AdmissionDatabase:
                 return _Result()
             del self.tickets[digest]
             return _Result((ticket["account"], ticket["world"]))
+        if normalized.startswith("SELECT COUNT(DISTINCT kind) FROM game_snapshots"):
+            return _Result((len(self.shared_snapshot_kinds.intersection(parameters[2])),))
         if normalized.startswith("INSERT INTO game_server_status"):
             world_id, player_count, game_port = parameters
             self.game_status = {"world_id": world_id, "player_count": player_count,
@@ -229,6 +232,14 @@ class GameAdmissionApiTests(unittest.TestCase):
                                  {"player_count": 2, "server_mode": "host", "game_port": 7777}, headers=[
                                      (b"x-game-server-key", self.server_key.encode())])
         self.assertEqual(status, 422)
+
+        self.db.shared_snapshot_kinds.clear()
+        status, _ = self.request("PUT", "/internal/v2/game-server/island-39/heartbeat",
+                                 {"player_count": 2, "server_mode": "dedicated", "game_port": 7777}, headers=[
+                                     (b"x-game-server-key", self.server_key.encode())])
+        self.assertEqual(status, 503)
+        self.assertIsNone(self.db.game_status)
+        self.db.shared_snapshot_kinds.update(SHARED_WORLD_KINDS)
 
         status, accepted = self.request("PUT", "/internal/v2/game-server/island-39/heartbeat",
                                         {"player_count": 2, "server_mode": "dedicated", "game_port": 7788}, headers=[

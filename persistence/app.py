@@ -20,6 +20,7 @@ from world_snapshots import (InvalidWorldSnapshotPayload, InvalidWorldSnapshotSc
                              migrate_legacy_server_world as migrate_server_world,
                              save_server_world as write_server_world)
 from game_server_status import (InvalidGameServerStatusScope,
+                                GameWorldNotReady,
                                 configured_endpoint_from_environment,
                                 read_status as read_game_server_status,
                                 record_heartbeat as record_game_server_heartbeat)
@@ -324,6 +325,8 @@ def game_server_heartbeat(request: Request, body: GameServerHeartbeat,
     try:
         record_game_server_heartbeat(connect, "Island 39", body.player_count,
                                      body.server_mode, body.game_port)
+    except GameWorldNotReady:
+        raise HTTPException(503, "Island 39 world snapshots are not initialized")
     except InvalidGameServerStatusScope:
         raise HTTPException(422, "Invalid game server status")
     return {"accepted": True, "world_id": "Island 39"}
