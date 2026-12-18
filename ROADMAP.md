@@ -1,4 +1,4 @@
-# Актуальная проверка прямого приоритета P0 (18.12.2026, `feature/unity-migration`, `HEAD e986ec7`)
+# Актуальная проверка прямого приоритета P0 (18.12.2026, `feature/unity-migration`, `HEAD f59ddbc`)
 
 - [ ] P0 остаётся единственным игровым приоритетом; `.priority-task-done` отсутствует. Dedicated runtime, server-owned bootstrap/CAS и профиль игроков не интегрированы; Mac build/service и Mac/device acceptance открыты.
 - [x] По текущему коду подтверждено: `SandboxNetwork.StartSession(1)` ожидает `PlayerInventory` и scene-bound loaders; `Connect(true)` вызывает `StartHost()`. Dedicated runtime не применяет четыре snapshots bundle к компонентам и не сохраняет их через CAS. P0.2–P0.4 уже содержат авторизацию до каталога, server-side one-time ticket, online по heartbeat игрового сервера, четыре initial snapshots с retry/timeout/error и русские Safe Area/layout состояния; в повторно просмотренных путях нового самостоятельного дефекта не найдено (source review).
