@@ -221,6 +221,11 @@ class MacServerWrapperTests(unittest.TestCase):
             self.assertIn("configuration is valid", result.stdout)
             self.assertNotIn(sentinel, result.stdout + result.stderr)
 
+    def test_server_runner_passes_configured_ca_to_world_readiness_probe(self):
+        runner = RUN_SCRIPT.read_text(encoding="utf-8")
+        self.assertIn('export ISLAND39_SERVER_CA_FILE="$ca_file"', runner)
+        self.assertIn('python3 "$script_dir/wait_for_world.py" || exit $?', runner)
+
     def test_launch_agent_rejects_insecure_environment_file_before_loading(self):
         with tempfile.TemporaryDirectory(prefix="island39-launch-agent-permissions-") as temp_dir:
             temp = Path(temp_dir)
