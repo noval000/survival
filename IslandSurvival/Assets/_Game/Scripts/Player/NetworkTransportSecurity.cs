@@ -38,8 +38,7 @@ namespace IslandSurvival.Player
                     using (var trustedRoot = new X509Certificate2(trustedRootData))
                     using (var chain = new X509Chain())
                     {
-                        if (!string.Equals(leaf.GetNameInfo(X509NameType.DnsName, false)?.TrimEnd('.'),
-                                expectedHost, StringComparison.OrdinalIgnoreCase)) return false;
+                        if (!HasExactDnsSubjectAlternativeName(leaf, expectedHost)) return false;
 
                         chain.ChainPolicy.ExtraStore.Add(trustedRoot);
                         chain.ChainPolicy.VerificationFlags = X509VerificationFlags.AllowUnknownCertificateAuthority;
@@ -254,6 +253,88 @@ namespace IslandSurvival.Player
             return CertificateBegin + "\n" + encoded + "\n" + CertificateEnd;
         }
 
+        // The Common Name is not an endpoint identity. Require the exact DNS
+        // name in Subject Alternative Name and reject wildcard/fallback matches.
+        internal static bool HasExactDnsSubjectAlternativeName(X509Certificate2 certificate,
+            string expectedHost)
+        {
+            if (certificate == null || string.IsNullOrWhiteSpace(expectedHost) ||
+                expectedHost.IndexOf('*') >= 0 || expectedHost.IndexOf('.') < 0) return false;
+
+            foreach (X509Extension extension in certificate.Extensions)
+            {
+                if (!string.Equals(extension.Oid?.Value, "2.5.29.17", StringComparison.Ordinal)) continue;
+                return HasExactDnsSubjectAlternativeName(extension.RawData, expectedHost);
+            }
+            return false;
+        }
+
+        internal static bool HasExactDnsSubjectAlternativeName(byte[] der, string expectedHost)
+        {
+            if (der == null || string.IsNullOrWhiteSpace(expectedHost) ||
+                expectedHost.IndexOf('*') >= 0 || expectedHost.IndexOf('.') < 0) return false;
+
+            int offset = 0;
+            if (!TryReadDerElement(der, ref offset, out byte sequenceTag,
+                    out int sequenceStart, out int sequenceLength) || sequenceTag != 0x30 || offset != der.Length)
+                return false;
+
+            int end = sequenceStart + sequenceLength;
+            bool matched = false;
+            offset = sequenceStart;
+            while (offset < end)
+            {
+                if (!TryReadDerElement(der, ref offset, out byte tag, out int valueStart, out int valueLength) ||
+                    offset > end || !IsGeneralNameTag(tag)) return false;
+                if (tag != 0x82) continue; // GeneralName.dNSName, encoded as IA5String.
+
+                var name = new StringBuilder(valueLength);
+                for (int i = valueStart; i < valueStart + valueLength; i++)
+                {
+                    byte value = der[i];
+                    if (value < 0x21 || value > 0x7e) return false;
+                    name.Append((char)value);
+                }
+                if (string.Equals(name.ToString(), expectedHost, StringComparison.OrdinalIgnoreCase))
+                    matched = true;
+            }
+            return offset == end && matched;
+        }
+
+        private static bool IsGeneralNameTag(byte tag) => tag == 0xa0 || tag == 0x81 || tag == 0x82 ||
+            tag == 0xa3 || tag == 0xa4 || tag == 0xa5 || tag == 0x86 || tag == 0x87 || tag == 0x88;
+
+        private static bool TryReadDerElement(byte[] data, ref int offset, out byte tag,
+            out int contentStart, out int contentLength)
+        {
+            tag = 0;
+            contentStart = 0;
+            contentLength = 0;
+            if (data == null || offset < 0 || offset > data.Length || data.Length - offset < 2) return false;
+            tag = data[offset++];
+            byte firstLength = data[offset++];
+            if ((firstLength & 0x80) == 0)
+            {
+                contentLength = firstLength;
+            }
+            else
+            {
+                int lengthBytes = firstLength & 0x7f;
+                if (lengthBytes == 0 || lengthBytes > 4 || data.Length - offset < lengthBytes ||
+                    data[offset] == 0) return false;
+                for (int i = 0; i < lengthBytes; i++)
+                {
+                    if (contentLength > (int.MaxValue >> 8)) return false;
+                    contentLength = (contentLength << 8) | data[offset++];
+                }
+                if (contentLength < 128) return false; // DER requires short form for these lengths.
+            }
+            if (contentLength < 0 || contentLength > data.Length - offset) return false;
+            contentStart = offset;
+            offset += contentLength;
+            return true;
+        }
+
         private static bool HasPrivateKeyBlock(string value, string begin)
         {
             int start = value.IndexOf(begin, StringComparison.Ordinal);
@@ -274,6 +355,24 @@ namespace IslandSurvival.Player
                 !HasPrivateKeyPem(privateKey) || !HasPrivateKeyPem(rsaPrivateKey) ||
                 HasPrivateKeyPem(certificate) || HasPrivateKeyPem("-----BEGIN PRIVATE KEY-----\nx\n-----END CERTIFICATE-----"))
                 throw new InvalidOperationException("Проверка формата PEM сертификатов UTP");
+
+            byte[] exactDnsSan = { 0x30, 0x10, 0x82, 0x0e,
+                (byte)'i', (byte)'s', (byte)'l', (byte)'a', (byte)'n', (byte)'d', (byte)'3', (byte)'9',
+                (byte)'.', (byte)'l', (byte)'o', (byte)'c', (byte)'a', (byte)'l' };
+            byte[] wrongDnsSan = { 0x30, 0x12, 0x82, 0x10,
+                (byte)'x', (byte)'.', (byte)'i', (byte)'s', (byte)'l', (byte)'a', (byte)'n', (byte)'d',
+                (byte)'3', (byte)'9', (byte)'.', (byte)'l', (byte)'o', (byte)'c', (byte)'a', (byte)'l' };
+            byte[] wildcardDnsSan = { 0x30, 0x12, 0x82, 0x10,
+                (byte)'*', (byte)'.', (byte)'i', (byte)'s', (byte)'l', (byte)'a', (byte)'n', (byte)'d',
+                (byte)'3', (byte)'9', (byte)'.', (byte)'l', (byte)'o', (byte)'c', (byte)'a', (byte)'l' };
+            if (!HasExactDnsSubjectAlternativeName(exactDnsSan, "island39.local") ||
+                !HasExactDnsSubjectAlternativeName(exactDnsSan, "ISLAND39.LOCAL") ||
+                HasExactDnsSubjectAlternativeName(wrongDnsSan, "island39.local") ||
+                HasExactDnsSubjectAlternativeName(wildcardDnsSan, "island39.local") ||
+                HasExactDnsSubjectAlternativeName(exactDnsSan, "other.local") ||
+                HasExactDnsSubjectAlternativeName(new byte[] { 0x30, 0x81, 0x01, 0x00 }, "island39.local") ||
+                HasExactDnsSubjectAlternativeName(new byte[] { 0x30, 0x03, 0x82, 0x01, 0x61 }, "island39.local"))
+                throw new InvalidOperationException("Проверка точного DNS Subject Alternative Name сертификата API");
         }
 #endif
     }

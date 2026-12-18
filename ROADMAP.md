@@ -1,3 +1,11 @@
+# Актуальная итерация P0 (18.12.2026; `feature/unity-migration`, исходный HEAD `ae91f3e`)
+
+- [x] Закрыта независимая P0.2 TLS-проверка: API сертификат теперь принимается только при точном DNS-совпадении `island39.local` в расширении Subject Alternative Name (SAN); Common Name и wildcard не считаются совпадением. Editor self-check покрывает регистр, чужое имя, wildcard и повреждённый DER.
+- [ ] P0 остаётся открытым. P0.1 Dedicated Server всё ещё не имеет playerless `StartServer()` и server-owned загрузки/сохранения четырёх world snapshots и аккаунтных профилей. `.priority-task-done` отсутствует и не создаётся.
+- [x] Проверки VPS этой итерации: 139 unittest, `OK (skipped=1)` за 65.792 с; skipped API suite требует отсутствующий `fastapi`. Также прошли `py_compile`, `bash -n tools/mac-island39-server/*.sh`, валидатор 14 GLB/LOD/111 GUID и `git diff --check`.
+- [ ] C# compilation, Editor self-check, Unity runtime, HTTPS/UTP, Mac migration/launchd и приёмка на двух устройствах недоступны на VPS и не выполнялись.
+- **Следующий точный шаг пользователя на Mac (тот же P0.1):** остановить игру; в исходном Unity `6000.3.29f1` открыть существующую Island 39 без сохранения сцены; выполнить `Island Survival > Validate Mac Dedicated Server Scene` и `Island Survival > Check UTP Certificate Configuration`. Передать путь сцены и hierarchy `SandboxNetwork`/`NetworkManager`/`PlayerInventory`/`HouseBuilder`/`ResourcePersistence`/`DropPersistence`/Camera/Canvas/player prefab. Read-only выполнить `python3 ./audit-legacy-saves.py "$HOME/Library/Application Support/DefaultCompany/IslandSurvival"` из `tools/mac-island39-server`; передать validity/schema/revision/count/backup metadata shared snapshots и однозначно выбранного station profile, подтвердить отдельную проверенную полную копию originals/`.bak`, CA/hostname и стабильное LAN-имя. Не запускать миграцию.
+
 # Актуальный статус прямого приоритета P0 (18.12.2026; проверен `HEAD 1e1c61d`)
 
 - [x] Прочитаны `AGENTS.md`, `ROADMAP.md`, `DEVELOPMENT_LOG.md`; активна ветка `feature/unity-migration`, checkout был чистым до этой записи. Изучены текущая история и исходный путь сетевого запуска.
