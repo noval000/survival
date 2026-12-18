@@ -1081,8 +1081,29 @@ namespace IslandSurvival.UI
             childMin >= parentMin && childMax <= parentMax && childMax > childMin;
 
         internal static Vector2 ButtonHorizontalAnchors(bool homeButton, bool portrait) => homeButton
-            ? (portrait ? new Vector2(.10f, .90f) : new Vector2(.04f, .32f))
+            ? (portrait ? new Vector2(.04f, .48f) : new Vector2(.37f, .65f))
             : new Vector2(.06f, .94f);
+
+        private static readonly string[] HomeActionNames =
+        {
+            "ОДИНОЧНАЯ ИГРА", "СЕТЕВАЯ ИГРА", "ПЕСОЧНИЦА / LAN", "НАСТРОЙКИ", "ПРОФИЛЬ"
+        };
+
+        internal static Rect[] HomeButtonLayout(bool portrait, int safeHeight)
+        {
+            float height = Mathf.Max(.095f, Mathf.Min(.23f, safeHeight > 0 ? 48f / safeHeight : .23f));
+            float[] rowCenters = { .70f, .465f, .23f };
+            var result = new Rect[HomeActionNames.Length];
+            for (int i = 0; i < result.Length; i++)
+            {
+                int row = i / 2;
+                float xMin = portrait ? (i % 2 == 0 ? .04f : .52f) : (i % 2 == 0 ? .37f : .68f);
+                float xMax = portrait ? (i % 2 == 0 ? .48f : .96f) : (i % 2 == 0 ? .65f : .96f);
+                result[i] = new Rect(xMin, rowCenters[row] - height * .5f,
+                    xMax - xMin, height);
+            }
+            return result;
+        }
 
         internal static void CheckResponsiveLayout()
         {
@@ -1103,6 +1124,28 @@ namespace IslandSurvival.UI
                 !IsInsideHorizontalBounds(landscapeHome.x, landscapeHome.y, 0f, 1f) ||
                 IsInsideHorizontalBounds(-.01f, .90f, 0f, 1f))
                 throw new System.InvalidOperationException("Проверка адаптивной раскладки главного меню");
+
+            foreach (int safeHeight in new[] { 320, 390, 568, 844 })
+            foreach (bool isPortrait in new[] { false, true })
+            {
+                Rect[] buttons = HomeButtonLayout(isPortrait, safeHeight);
+                float minimumTouchHeight = safeHeight >= 209 ? 48f / safeHeight : 0f;
+                for (int i = 0; i < buttons.Length; i++)
+                {
+                    Rect button = buttons[i];
+                    if (button.xMin < 0f || button.xMax > 1f || button.yMin < 0f || button.yMax > 1f ||
+                        button.height + .0001f < minimumTouchHeight)
+                        throw new System.InvalidOperationException("Зона нажатия главного меню меньше 48 пикселей или выходит за Safe Area");
+                    for (int j = i + 1; j < buttons.Length; j++)
+                        if (button.Overlaps(buttons[j]))
+                            throw new System.InvalidOperationException("Кнопки главного меню перекрываются");
+                }
+                if (!isPortrait && (buttons[0].xMin < .35f || buttons[0].Overlaps(new Rect(.035f, .80f, .285f, .18f))))
+                    throw new System.InvalidOperationException("Кнопки альбомного меню перекрывают область логотипа");
+                if (isPortrait && (buttons[0].Overlaps(new Rect(.10f, .80f, .80f, .18f)) ||
+                    buttons[4].Overlaps(new Rect(.04f, .105f, .31f, .045f))))
+                    throw new System.InvalidOperationException("Кнопки портретного меню перекрывают логотип или состояние запуска");
+            }
         }
 
         private void Update()
@@ -1132,16 +1175,26 @@ namespace IslandSurvival.UI
             bool portrait = Screen.height > Screen.width;
             if (home)
             {
-                var buttonColumn = ButtonHorizontalAnchors(true, portrait);
-                foreach (Transform child in home.transform)
-                    if (child.name == "ОДИНОЧНАЯ ИГРА" || child.name == "СЕТЕВАЯ ИГРА" ||
-                        child.name == "ПЕСОЧНИЦА / LAN" || child.name == "НАСТРОЙКИ" || child.name == "ПРОФИЛЬ")
-                        SetHorizontalAnchors(child, buttonColumn.x, buttonColumn.y);
+                Rect[] buttonLayout = HomeButtonLayout(portrait, Mathf.RoundToInt(lastSafe.height));
+                for (int i = 0; i < HomeActionNames.Length; i++)
+                {
+                    Transform action = home.transform.Find(HomeActionNames[i]);
+                    if (!action) continue;
+                    RectTransform rect = action.GetComponent<RectTransform>();
+                    if (!rect) continue;
+                    Rect layout = buttonLayout[i];
+                    rect.anchorMin = new Vector2(layout.xMin, layout.center.y);
+                    rect.anchorMax = new Vector2(layout.xMax, layout.center.y);
+                    rect.offsetMin = Vector2.zero;
+                    rect.offsetMax = Vector2.zero;
+                    rect.sizeDelta = new Vector2(0f, layout.height * safe.rect.height);
+                    rect.anchoredPosition = Vector2.zero;
+                }
                 if (portrait)
                 {
                     SetHorizontalAnchors(home.transform.Find("Logo"), .10f, .90f);
-                    SetHorizontalAnchors(home.transform.Find("Note"), .10f, .90f);
-                    SetHorizontalAnchors(home.transform.Find("Launch status"), .10f, .90f);
+                    SetHorizontalAnchors(home.transform.Find("Note"), .04f, .35f);
+                    SetHorizontalAnchors(home.transform.Find("Launch status"), .04f, .35f);
                 }
                 else
                 {
@@ -1188,7 +1241,28 @@ namespace IslandSurvival.UI
             bool portrait = Screen.height > Screen.width;
             bool homeButton = parent == (home ? home.transform : null);
             var horizontal = ButtonHorizontalAnchors(homeButton, portrait);
-            var image=Panel(parent,title,new Vector2(horizontal.x,y),new Vector2(horizontal.y,y+.095f),color);
+            Vector2 min = new Vector2(horizontal.x, y);
+            Vector2 max = new Vector2(horizontal.y, y+.095f);
+            if (homeButton)
+            {
+                Rect[] layout = HomeButtonLayout(portrait, Mathf.RoundToInt(Screen.safeArea.height > 0f
+                    ? Screen.safeArea.height : Screen.height));
+                int index = System.Array.IndexOf(HomeActionNames, title);
+                if (index >= 0)
+                {
+                    min = new Vector2(layout[index].xMin, layout[index].center.y);
+                    max = new Vector2(layout[index].xMax, layout[index].center.y);
+                }
+            }
+            var image=Panel(parent,title,min,max,color);
+            if (homeButton)
+            {
+                RectTransform rect = image.rectTransform;
+                Rect[] layout = HomeButtonLayout(portrait, Mathf.RoundToInt(Screen.safeArea.height > 0f
+                    ? Screen.safeArea.height : Screen.height));
+                int index = System.Array.IndexOf(HomeActionNames, title);
+                if (index >= 0) rect.sizeDelta = new Vector2(0f, layout[index].height * safe.rect.height);
+            }
             var button=image.gameObject.AddComponent<Button>();button.targetGraphic=image;
             Label(image.transform,action==null?title+" • Скоро":title,40);
             button.interactable=action!=null;if(action!=null)button.onClick.AddListener(action);
