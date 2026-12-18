@@ -413,6 +413,8 @@ namespace IslandSurvival.UI
         {
             if(authBusy || !LocalSession.Active) yield break;
             ShowServerListLoading();
+            ClearServerEndpointState(ref island39Online, ref island39Host, ref island39Port);
+            if (connectToIslandButton) connectToIslandButton.interactable = false;
             if(!TryNormalizeSecureApiBase(LocalSession.Url,out string apiBase,out string urlError))
             {
                 LocalSession.Clear();
@@ -1005,6 +1007,12 @@ namespace IslandSurvival.UI
         }
 #endif
         internal static bool CanConnectToIsland(bool online,bool busy,ushort port) => online && !busy && port != 0;
+        internal static void ClearServerEndpointState(ref bool online, ref string host, ref ushort port)
+        {
+            online = false;
+            host = null;
+            port = 7777;
+        }
         internal static ServerListLoadingState CreateServerListLoadingState() => new ServerListLoadingState
         {
             ShowCatalog=true,
@@ -1017,10 +1025,15 @@ namespace IslandSurvival.UI
         internal static void CheckServerListLoadingState()
         {
             ServerListLoadingState state=CreateServerListLoadingState();
+            bool online=true;
+            string host="island39.local";
+            ushort port=7788;
+            ClearServerEndpointState(ref online,ref host,ref port);
             if(!state.ShowCatalog || state.ShowAuthentication || state.CanConnect ||
                state.Details!="Проверяем адрес игрового сервера…" ||
                state.Status!="Проверяем учётную запись…" ||
-               string.IsNullOrWhiteSpace(ServerListSessionError) || CanConnectToIsland(false,false,7777))
+               string.IsNullOrWhiteSpace(ServerListSessionError) || CanConnectToIsland(false,false,7777) ||
+               online || host!=null || port!=7777 || CanConnectToIsland(online,false,port))
                 throw new System.InvalidOperationException("Проверка видимого ожидания списка серверов");
         }
         internal static string FormatGameServerDetails(ushort port) => port == 0

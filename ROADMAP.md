@@ -1,3 +1,10 @@
+# Текущая итерация прямого P0 (18.12.2026; `feature/unity-migration`)
+
+- [x] P0.2: исправлено сохранение устаревшего online/host из предыдущего каталога при новом обновлении. `ValidateServerSession` теперь очищает адрес и онлайн-флаг и отключает «Подключиться» до ответа API; ошибочный или недоступный ответ не оставляет старую кнопку/адрес доступными.
+- [x] Добавлена Unity Editor контрактная проверка очистки endpoint и запрета подключения при состоянии ожидания.
+- [ ] P0 остаётся единственным приоритетом. P0.1 Dedicated playerless lifecycle/CAS bootstrap и безопасная миграция Island 39, Mac build/launchd и интеграционная/device-приёмка не завершены; `.priority-task-done` отсутствует и не создаётся.
+- [ ] Следующий шаг P0.1 на Mac: при остановленной игре открыть исходный Unity `6000.3.29f1` проект с существующей Island 39 без сохранения сцены; выполнить `Island Survival > Validate Mac Dedicated Server Scene`, `Island Survival > Check UTP Certificate Configuration`, `Island Survival > Check Responsive Menu Layout`; предоставить путь/hierarchy сцены и read-only аудит `python3 ./audit-legacy-saves.py "$HOME/Library/Application Support/DefaultCompany/IslandSurvival"` из `tools/mac-island39-server` (только validity/schema/revision/count/backup metadata), подтвердить отдельную полную проверенную копию originals/`.bak`, CA/SAN и устойчивое LAN-имя. Не запускать миграцию.
+
 # Продолжение прямого приоритета P0 (18.12.2026; `feature/unity-migration`, проверен `HEAD a116d96`)
 
 - [ ] P0 остаётся единственной активной задачей; `.priority-task-done` отсутствует. Dedicated playerless lifecycle/CAS bootstrap и миграция, Mac deployment/автозапуск и Unity/network/device acceptance не завершены.
