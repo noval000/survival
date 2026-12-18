@@ -12,8 +12,26 @@ namespace IslandSurvival.Editor
         public static void CheckResponsiveLayout()
         {
             MainMenu.CheckResponsiveLayout();
+            IslandSurvival.Player.MobileControls.CheckMobileInputValidation();
+            IslandSurvival.Player.MobileControls.CheckSafeAreaLayout();
+            IslandSurvival.Player.HouseBuilder.CheckMobileBuildActionLayout();
             IslandSurvival.Player.SandboxNetwork.CheckGameplayHudLayout();
-            EditorUtility.DisplayDialog("Проверка мобильного интерфейса", "Расчёты главного меню и сетевого HUD для портретной и альбомной ориентации, Safe Area и компактных экранов пройдены.", "ОК");
+            IslandSurvival.Player.SandboxNetwork.CheckStartupFailureActionsLayout();
+            IslandSurvival.Player.GamePause.CheckGraphicsSettings();
+
+            var inventoryRoot = new GameObject("Проверка адаптивной раскладки инвентаря");
+            try
+            {
+                inventoryRoot.SetActive(false);
+                var inventory = inventoryRoot.AddComponent<IslandSurvival.Player.PlayerInventory>();
+                inventory.CheckResearchUiSafeArea();
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(inventoryRoot);
+            }
+
+            EditorUtility.DisplayDialog("Проверка мобильного интерфейса", "Расчёты главного меню, сетевого HUD, мобильного ввода, паузы, строительства, инвентаря, исследований, крафта и состояния подключения для Safe Area и компактных экранов пройдены. Это редакторская геометрическая проверка; фактическое отображение нужно принять на iOS и Android.", "ОК");
         }
 
         [MenuItem("Island Survival/Check Secure Authentication URLs")]
