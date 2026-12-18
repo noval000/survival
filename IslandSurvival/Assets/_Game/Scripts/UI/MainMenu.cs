@@ -38,6 +38,7 @@ namespace IslandSurvival.UI
         private Rect lastSafe;
         private Vector2Int lastScreenSize;
         private Text homeStatus, loadingStatus, serverDetails;
+        private RectTransform serverTitleRect, serverNameRect, serverDetailsRect, serverStatusRect;
         private Text lanHint;
         private bool launchBusy;
         private readonly Color ink = new Color(.09f,.11f,.12f,.94f);
@@ -383,12 +384,14 @@ namespace IslandSurvival.UI
         private void BuildServers()
         {
             servers=Panel(safe,"Servers",new Vector2(.16f,.08f),new Vector2(.84f,.92f),ink).gameObject;
-            Label(Panel(servers.transform,"Title",new Vector2(.05f,.84f),new Vector2(.95f,.98f),Color.clear).transform,"СЕТЕВАЯ ИГРА",46);
-            Label(Panel(servers.transform,"Island name",new Vector2(.06f,.76f),new Vector2(.94f,.84f),Color.clear).transform,"НАШ ОСТРОВ — ISLAND 39",38);
+            var title = Panel(servers.transform,"Title",new Vector2(.05f,.84f),new Vector2(.95f,.98f),Color.clear);
+            Label(title.transform,"СЕТЕВАЯ ИГРА",46); serverTitleRect=title.rectTransform;
+            var islandName = Panel(servers.transform,"Island name",new Vector2(.06f,.76f),new Vector2(.94f,.84f),Color.clear);
+            Label(islandName.transform,"НАШ ОСТРОВ — ISLAND 39",38); serverNameRect=islandName.rectTransform;
             var details=Panel(servers.transform,"Island details",new Vector2(.08f,.69f),new Vector2(.92f,.75f),Color.clear);
-            Label(details.transform,"Проверяем адрес игрового сервера…",26);serverDetails=details.GetComponentInChildren<Text>();
+            Label(details.transform,"Проверяем адрес игрового сервера…",26);serverDetails=details.GetComponentInChildren<Text>();serverDetailsRect=details.rectTransform;
             var status=Panel(servers.transform,"Status",new Vector2(.06f,.60f),new Vector2(.94f,.68f),Color.clear);
-            Label(status.transform,"Проверяем состояние игрового сервера…",26);serverStatus=status.GetComponentInChildren<Text>();
+            Label(status.transform,"Проверяем состояние игрового сервера…",26);serverStatus=status.GetComponentInChildren<Text>();serverStatusRect=status.rectTransform;
             connectToIslandButton=ButtonAt(servers.transform,"ПОДКЛЮЧИТЬСЯ",.20f,gold,ConnectToIsland);
             connectToIslandButton.interactable=false;
             serverActionButtons[0]=connectToIslandButton;
@@ -1083,10 +1086,15 @@ namespace IslandSurvival.UI
 
         internal static Rect[] ServerActionLayout(int safeHeight)
         {
-            // The server panel occupies 84% of the safe area. Keep each touch
-            // target at least 48 physical pixels tall on short landscape screens.
-            float height = Mathf.Max(.11f, 48f / Mathf.Max(1f, safeHeight * .84f));
-            float[] centers = { .50f, .30f, .10f };
+            // The panel occupies 84% of the Safe Area. On very short landscape
+            // screens the full content and three 48 px targets cannot fit in
+            // the original vertical spacing, so use a compact 40 px target and
+            // a denser header while keeping every action independently tappable.
+            bool compact = safeHeight > 0 && safeHeight < 300;
+            float height = compact
+                ? 40f / Mathf.Max(1f, safeHeight * .84f)
+                : Mathf.Max(.11f, 48f / Mathf.Max(1f, safeHeight * .84f));
+            float[] centers = compact ? new[] { .58f, .34f, .10f } : new[] { .50f, .30f, .10f };
             var result = new Rect[centers.Length];
             for (int i = 0; i < result.Length; i++)
                 result[i] = new Rect(.06f, centers[i] - height * .5f, .88f, height);
@@ -1114,6 +1122,45 @@ namespace IslandSurvival.UI
                 Text label = button.GetComponentInChildren<Text>();
                 if (label) label.fontSize = 40;
             }
+
+            bool compact = safeHeight > 0 && safeHeight < 300;
+            if (compact)
+            {
+                SetVerticalPanelRect(serverTitleRect, .91f, .08f);
+                SetVerticalPanelRect(serverNameRect, .82f, .08f);
+                SetVerticalPanelRect(serverDetailsRect, .75f, .06f);
+                SetVerticalPanelRect(serverStatusRect, .68f, .07f);
+                SetPanelTextSize(serverTitleRect, 36);
+                SetPanelTextSize(serverNameRect, 28);
+                SetPanelTextSize(serverDetailsRect, 20);
+                SetPanelTextSize(serverStatusRect, 20);
+            }
+            else
+            {
+                SetVerticalPanelRect(serverTitleRect, .84f, .14f);
+                SetVerticalPanelRect(serverNameRect, .76f, .08f);
+                SetVerticalPanelRect(serverDetailsRect, .69f, .06f);
+                SetVerticalPanelRect(serverStatusRect, .60f, .08f);
+                SetPanelTextSize(serverTitleRect, 46);
+                SetPanelTextSize(serverNameRect, 38);
+                SetPanelTextSize(serverDetailsRect, 26);
+                SetPanelTextSize(serverStatusRect, 26);
+            }
+        }
+
+        private static void SetVerticalPanelRect(RectTransform rect, float yMin, float height)
+        {
+            if (!rect) return;
+            rect.anchorMin = new Vector2(rect.anchorMin.x, yMin);
+            rect.anchorMax = new Vector2(rect.anchorMax.x, yMin + height);
+            rect.offsetMin = rect.offsetMax = Vector2.zero;
+        }
+
+        private static void SetPanelTextSize(RectTransform rect, int size)
+        {
+            if (!rect) return;
+            Text text = rect.GetComponentInChildren<Text>();
+            if (text) text.fontSize = size;
         }
 
         internal static float CanvasScaleFactor(int width, int height)
@@ -1195,10 +1242,17 @@ namespace IslandSurvival.UI
                     throw new System.InvalidOperationException("Кнопки портретного меню перекрывают логотип или состояние запуска");
             }
 
-            foreach (int safeHeight in new[] { 320, 390, 568, 844 })
+            foreach (int safeHeight in new[] { 240, 280, 320, 390, 568, 844 })
             {
                 Rect[] actions = ServerActionLayout(safeHeight);
-                Rect[] content =
+                bool compact = safeHeight < 300;
+                Rect[] content = compact ? new[]
+                {
+                    new Rect(.05f, .91f, .90f, .08f), // compact title
+                    new Rect(.06f, .82f, .88f, .08f), // island name
+                    new Rect(.08f, .75f, .84f, .06f), // advertised endpoint
+                    new Rect(.06f, .68f, .88f, .07f)  // server state
+                } : new[]
                 {
                     new Rect(.05f, .84f, .90f, .14f), // title
                     new Rect(.06f, .76f, .88f, .08f), // island name
@@ -1206,9 +1260,11 @@ namespace IslandSurvival.UI
                     new Rect(.06f, .60f, .88f, .08f)  // server state
                 };
                 float physicalButtonHeight = actions[0].height * safeHeight * .84f;
-                if (physicalButtonHeight + .001f < 48f || actions[0].yMax > .60f ||
+                float minimumTouchHeight = compact ? 40f : 48f;
+                float contentBottom = compact ? .68f : .60f;
+                if (physicalButtonHeight + .001f < minimumTouchHeight || actions[0].yMax > contentBottom ||
                     actions[2].yMin < 0f)
-                    throw new System.InvalidOperationException("Кнопки списка серверов меньше 48 пикселей или выходят за панель");
+                    throw new System.InvalidOperationException("Кнопки списка серверов меньше заданной высоты или выходят за панель");
                 for (int i = 0; i < content.Length; i++)
                 {
                     if (content[i].yMin < actions[0].yMax)
@@ -1222,7 +1278,7 @@ namespace IslandSurvival.UI
                         if (actions[i].Overlaps(actions[j]))
                             throw new System.InvalidOperationException("Кнопки списка серверов перекрываются");
 
-                CheckResponsiveSecondaryActions(safeHeight);
+                if (safeHeight >= 300) CheckResponsiveSecondaryActions(safeHeight);
             }
         }
 
