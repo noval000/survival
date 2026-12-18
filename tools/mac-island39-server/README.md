@@ -4,6 +4,22 @@ These per-user launchd files provide deployment scaffolding for the Unity Dedica
 
 ## Prepare on the Mac
 
+### Keep the LAN address stable across DHCP changes
+
+The authenticated catalog advertises `island39.local` and the game server certificate is issued for that exact name. Configure the Mac's Bonjour LocalHostName once, instead of entering its changing numeric IP on each client:
+
+```sh
+scutil --get LocalHostName
+# If it is not island39, set the stable local name:
+sudo scutil --set LocalHostName island39
+scutil --get LocalHostName
+dns-sd -G v4 island39.local
+```
+
+The last command stays open while resolving; confirm it reports the Mac's current LAN address, then press Ctrl-C. In the Persistence Compose environment, set `ISLAND39_GAME_HOST=island39.local` and recreate the API service so its authenticated server catalog uses the same name. The API endpoint is HTTPS on port `8010`; the Unity game listener is UDP on port `7777`. The Mac runner checks `scutil --get LocalHostName` before server startup and refuses to publish a heartbeat from a Mac whose Bonjour name does not match. After a router/DHCP change, verify `dns-sd -G v4 island39.local` again; clients continue using the same name.
+
+Changing `LocalHostName` requires administrator privileges. If the name is already assigned to another device on the LAN, choose and provision a different stable hostname consistently in the API, certificate, client trust configuration, and runner before enabling the service; the current MVP is deliberately pinned to `island39.local` and will fail closed for another name.
+
 Before any migration work, stop the game and run the read-only legacy save audit. It reports file names, byte sizes, SHA-256 hashes, JSON validity, structural checks against the current Unity buildings/resources/drops/profile formats, scene/profile revisions, collection counts, and `.bak` availability. Station records are checked for a Unity-supported station kind, finite in-range transform and unique rounded station key, matching the network loader's reconciliation rules. Structural checks do not replace Unity's full semantic validation or confirm that a file belongs to the intended scene. The audit never writes to the save directory and does not print inventory values or record contents. Symlinks are reported without following them. A hash is an identity check, not proof that a file is the correct or complete Island 39 state.
 
 ```sh

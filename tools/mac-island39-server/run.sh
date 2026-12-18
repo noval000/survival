@@ -107,6 +107,14 @@ if ! openssl x509 -in "$certificate_file" -noout -checkend 0 >/dev/null 2>&1 ||
 fi
 rm -rf -- "$certificate_check_dir"
 
+# The public game catalog advertises this Bonjour name. On macOS, fail closed
+# if the machine itself does not publish the matching LocalHostName; otherwise
+# a healthy heartbeat could advertise an address that LAN clients cannot find.
+if ! python3 "$script_dir/check-bonjour-host.py" island39.local; then
+  echo "Configure this Mac's Bonjour LocalHostName as island39 before starting the game server." >&2
+  exit 78
+fi
+
 if [[ -z "${ISLAND39_SERVER_EXECUTABLE:-}" || ! -x "$ISLAND39_SERVER_EXECUTABLE" ]]; then
   echo "Set ISLAND39_SERVER_EXECUTABLE to the built, executable Mac server player." >&2
   exit 78
