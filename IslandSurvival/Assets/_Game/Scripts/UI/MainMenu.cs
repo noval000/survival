@@ -27,6 +27,7 @@ namespace IslandSurvival.UI
         private GameObject loadingPanel;
         private InputField lanAddress;
         private Button connectToIslandButton;
+        private readonly Button[] serverActionButtons = new Button[3];
         private Font font;
         private Rect lastSafe;
         private Vector2Int lastScreenSize;
@@ -371,16 +372,16 @@ namespace IslandSurvival.UI
         {
             servers=Panel(safe,"Servers",new Vector2(.16f,.08f),new Vector2(.84f,.92f),ink).gameObject;
             Label(Panel(servers.transform,"Title",new Vector2(.05f,.84f),new Vector2(.95f,.98f),Color.clear).transform,"СЕТЕВАЯ ИГРА",46);
-            Label(Panel(servers.transform,"Island name",new Vector2(.06f,.66f),new Vector2(.94f,.82f),Color.clear).transform,"НАШ ОСТРОВ — ISLAND 39",38);
-            var details=Panel(servers.transform,"Island details",new Vector2(.08f,.54f),new Vector2(.92f,.65f),Color.clear);
+            Label(Panel(servers.transform,"Island name",new Vector2(.06f,.76f),new Vector2(.94f,.84f),Color.clear).transform,"НАШ ОСТРОВ — ISLAND 39",38);
+            var details=Panel(servers.transform,"Island details",new Vector2(.08f,.69f),new Vector2(.92f,.75f),Color.clear);
             Label(details.transform,"Проверяем адрес игрового сервера…",26);serverDetails=details.GetComponentInChildren<Text>();
-            var status=Panel(servers.transform,"Status",new Vector2(.06f,.42f),new Vector2(.94f,.53f),Color.clear);
+            var status=Panel(servers.transform,"Status",new Vector2(.06f,.60f),new Vector2(.94f,.68f),Color.clear);
             Label(status.transform,"Проверяем состояние игрового сервера…",26);serverStatus=status.GetComponentInChildren<Text>();
-            Label(Panel(servers.transform,"Hint",new Vector2(.06f,.31f),new Vector2(.94f,.41f),Color.clear).transform,"Состояние подтверждается игровым сервером",22);
             connectToIslandButton=ButtonAt(servers.transform,"ПОДКЛЮЧИТЬСЯ",.20f,gold,ConnectToIsland);
             connectToIslandButton.interactable=false;
-            ButtonAt(servers.transform,"ОБНОВИТЬ СПИСОК",.10f,ink,RefreshServerList);
-            ButtonAt(servers.transform,"НАЗАД",0f,ink,()=>{if(!authBusy){servers.SetActive(false);home.SetActive(true);}});
+            serverActionButtons[0]=connectToIslandButton;
+            serverActionButtons[1]=ButtonAt(servers.transform,"ОБНОВИТЬ СПИСОК",.10f,ink,RefreshServerList);
+            serverActionButtons[2]=ButtonAt(servers.transform,"НАЗАД",0f,ink,()=>{if(!authBusy){servers.SetActive(false);home.SetActive(true);}});
             servers.SetActive(false);
         }
         private void OpenNetworkServers()
@@ -1068,6 +1069,41 @@ namespace IslandSurvival.UI
                 ? new Vector2(720f, 1280f)
                 : new Vector2(1280f, 720f);
 
+        internal static Rect[] ServerActionLayout(int safeHeight)
+        {
+            // The server panel occupies 84% of the safe area. Keep each touch
+            // target at least 48 physical pixels tall on short landscape screens.
+            float height = Mathf.Max(.11f, 48f / Mathf.Max(1f, safeHeight * .84f));
+            float[] centers = { .50f, .30f, .10f };
+            var result = new Rect[centers.Length];
+            for (int i = 0; i < result.Length; i++)
+                result[i] = new Rect(.06f, centers[i] - height * .5f, .88f, height);
+            return result;
+        }
+
+        private void ApplyServerActionLayout()
+        {
+            if (!servers) return;
+            int safeHeight = Mathf.RoundToInt(lastSafe.height);
+            Rect[] layout = ServerActionLayout(safeHeight);
+            RectTransform panel = servers.GetComponent<RectTransform>();
+            float scale = CanvasScaleFactor(Screen.width, Screen.height);
+            if (!panel || safeHeight <= 0 || scale <= 0f) return;
+            for (int i = 0; i < serverActionButtons.Length; i++)
+            {
+                Button button = serverActionButtons[i];
+                if (!button) continue;
+                RectTransform rect = button.GetComponent<RectTransform>();
+                Rect target = layout[i];
+                rect.anchorMin = new Vector2(target.xMin, target.center.y);
+                rect.anchorMax = new Vector2(target.xMax, target.center.y);
+                rect.offsetMin = rect.offsetMax = Vector2.zero;
+                rect.sizeDelta = new Vector2(0f, target.height * safeHeight * .84f / scale);
+                Text label = button.GetComponentInChildren<Text>();
+                if (label) label.fontSize = 40;
+            }
+        }
+
         internal static float CanvasScaleFactor(int width, int height)
         {
             if (width <= 0 || height <= 0) return 0f;
@@ -1146,6 +1182,34 @@ namespace IslandSurvival.UI
                     buttons[4].Overlaps(new Rect(.04f, .105f, .31f, .045f))))
                     throw new System.InvalidOperationException("Кнопки портретного меню перекрывают логотип или состояние запуска");
             }
+
+            foreach (int safeHeight in new[] { 320, 390, 568, 844 })
+            {
+                Rect[] actions = ServerActionLayout(safeHeight);
+                Rect[] content =
+                {
+                    new Rect(.05f, .84f, .90f, .14f), // title
+                    new Rect(.06f, .76f, .88f, .08f), // island name
+                    new Rect(.08f, .69f, .84f, .06f), // advertised endpoint
+                    new Rect(.06f, .60f, .88f, .08f)  // server state
+                };
+                float physicalButtonHeight = actions[0].height * safeHeight * .84f;
+                if (physicalButtonHeight + .001f < 48f || actions[0].yMax > .60f ||
+                    actions[2].yMin < 0f)
+                    throw new System.InvalidOperationException("Кнопки списка серверов меньше 48 пикселей или выходят за панель");
+                for (int i = 0; i < content.Length; i++)
+                {
+                    if (content[i].yMin < actions[0].yMax)
+                        throw new System.InvalidOperationException("Данные сервера перекрывают кнопку подключения");
+                    for (int j = i + 1; j < content.Length; j++)
+                        if (content[i].Overlaps(content[j]))
+                            throw new System.InvalidOperationException("Панели списка серверов перекрываются");
+                }
+                for (int i = 0; i < actions.Length; i++)
+                    for (int j = i + 1; j < actions.Length; j++)
+                        if (actions[i].Overlaps(actions[j]))
+                            throw new System.InvalidOperationException("Кнопки списка серверов перекрываются");
+            }
         }
 
         private void Update()
@@ -1205,6 +1269,7 @@ namespace IslandSurvival.UI
             }
             ResizeActionButtons(lan);
             ResizeActionButtons(servers);
+            ApplyServerActionLayout();
         }
 
         private static void ResizeActionButtons(GameObject panel)
