@@ -1,3 +1,13 @@
+# Актуальный статус P0 по запросу пользователя (18.12.2026, `feature/unity-migration`, `HEAD 7efdcaf`)
+
+- [ ] P0 остаётся единственным игровым приоритетом; `.priority-task-done` отсутствует. P0.1 Dedicated Unity runtime, server-owned snapshots/profiles, миграция и Mac/device acceptance не завершены.
+- [x] Исправлен доступный дефект P0.3 в мобильном меню: адаптивные 48 px hit zones для форм входа/выхода и LAN, полей логина/пароля/IP, кнопок возврата и ползунка громкости; обновлены положения, чтобы ряды не пересекались на компактных экранах.
+- [x] Editor self-check `Island Survival > Check Responsive Menu Layout` расширен геометрической проверкой auth/LAN/settings layouts на safe-area высотах 320/390/568/844 px. Это проверка вычислений, не подтверждение показа или нажатия на устройствах.
+- [ ] `SandboxNetwork` по-прежнему запускает LAN как `StartHost()` после загрузки профиля и scene loaders. Playerless `StartServer()` и применение/сохранение API world snapshots и player profiles в Unity не реализованы. Отдельная подмена метода старта небезопасна.
+- [x] P0 контрактные Python проверки: 101 тест, `OK`; `py_compile`, `bash -n tools/mac-island39-server/*.sh`, валидация 14 GLB/LOD и 111 Unity `.meta` GUID, `git diff --check` прошли. Модель новых UI прямоугольников прошла расчёт на четырёх высотах.
+- [ ] Unity Editor/C# компилятор отсутствуют; tracked проект содержит только `SampleScene.unity`. C# compilation, Editor self-check, Mac scene audit, saves migration, Dedicated build/launchd и two-device acceptance не выполнялись.
+- **Следующий точный шаг пользователя на Mac:** открыть проект Unity `6000.3.29f1` и запустить `Island Survival > Check Responsive Menu Layout`; передать результат и проверить регистрацию/вход/LAN/настройки на портретном и альбомном iOS/Android, включая фактическую читаемость. Для продолжения P0.1 сначала передать read-only результаты `Validate Mac Dedicated Server Scene` и `audit-legacy-saves.py` с подтверждением полной внешней копии originals/`.bak`; только после этого связывать серверный bootstrap с реальной hierarchy и revisions.
+
 # Актуальная проверка P0 по запросу пользователя (18.12.2026, `feature/unity-migration`, `HEAD 33defe0`)
 
 - [ ] P0 остаётся единственным игровым приоритетом; `.priority-task-done` отсутствует. Playerless Unity Dedicated runtime, server-owned загрузка/применение/CAS-сохранение snapshots и профилей, миграция реальных Mac данных, запуск сервиса и Mac/device acceptance не завершены.

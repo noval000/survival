@@ -28,6 +28,12 @@ namespace IslandSurvival.UI
         private InputField lanAddress;
         private Button connectToIslandButton;
         private readonly Button[] serverActionButtons = new Button[3];
+        private readonly Button[] lanActionButtons = new Button[3];
+        private readonly Button[] accountActionButtons = new Button[4];
+        private Button settingsBackButton;
+        private RectTransform settingsSliderTrack;
+        private RectTransform settingsSliderHandle;
+        private RectTransform authStatusPanel;
         private Font font;
         private Rect lastSafe;
         private Vector2Int lastScreenSize;
@@ -88,7 +94,10 @@ namespace IslandSurvival.UI
             slider.onValueChanged.AddListener(v=>{ AudioListener.volume=v; PlayerPrefs.SetFloat("menu.volume",v); });
             var back=Panel(settings.transform,"Back",new Vector2(.10f,.10f),new Vector2(.90f,.28f),gold);
             Label(back.transform,"НАЗАД",36);
-            back.gameObject.AddComponent<Button>().onClick.AddListener(()=>{PlayerPrefs.Save();ShowSettings(false);});
+            settingsBackButton=back.gameObject.AddComponent<Button>();
+            settingsBackButton.onClick.AddListener(()=>{PlayerPrefs.Save();ShowSettings(false);});
+            settingsSliderTrack=sliderRoot.rectTransform;
+            settingsSliderHandle=handle.rectTransform;
             settings.SetActive(false);
             if(!FindFirstObjectByType<EventSystem>()) new GameObject("EventSystem",typeof(EventSystem),typeof(InputSystemUIInputModule));
             UpdateLayout();
@@ -281,31 +290,34 @@ namespace IslandSurvival.UI
         {
             lan=Panel(safe,"LAN",new Vector2(.20f,.08f),new Vector2(.80f,.92f),ink).gameObject;
             Label(Panel(lan.transform,"Title",new Vector2(.05f,.82f),new Vector2(.95f,.98f),Color.clear).transform,"ПЕСОЧНИЦА / LAN",48);
-            var hint=Panel(lan.transform,"Hint",new Vector2(.05f,.69f),new Vector2(.95f,.81f),Color.clear);
+            var hint=Panel(lan.transform,"Hint",new Vector2(.05f,.73f),new Vector2(.95f,.81f),Color.clear);
             Label(hint.transform,"IP MacBook • порт 7777",30);lanHint=hint.GetComponentInChildren<Text>();
-            lanAddress=Field("IP сервера",.56f,false,lan.transform);lanAddress.text=PlayerPrefs.GetString("lan.address","192.168.0.121");
-            ButtonAt(lan.transform,"Создать LAN",.40f,gold,()=>LaunchIsland(1));
-            ButtonAt(lan.transform,"Подключиться",.27f,gold,()=>LaunchIsland(2,lanAddress.text.Trim()));
-            ButtonAt(lan.transform,"Назад",.10f,ink,()=>{lan.SetActive(false);home.SetActive(true);});
+            lanAddress=Field("IP сервера",.5925f,false,lan.transform);lanAddress.text=PlayerPrefs.GetString("lan.address","192.168.0.121");
+            lanActionButtons[0]=ButtonAt(lan.transform,"Создать LAN",.40f,gold,()=>LaunchIsland(1));
+            lanActionButtons[1]=ButtonAt(lan.transform,"Подключиться",.27f,gold,()=>LaunchIsland(2,lanAddress.text.Trim()));
+            lanActionButtons[2]=ButtonAt(lan.transform,"Назад",.10f,ink,()=>{lan.SetActive(false);home.SetActive(true);});
             lan.SetActive(false);
         }
         private void BuildAuth()
         {
             auth=Panel(safe,"Account",new Vector2(.20f,.06f),new Vector2(.80f,.94f),ink).gameObject;
             Label(Panel(auth.transform,"Title",new Vector2(.05f,.85f),new Vector2(.95f,.99f),Color.clear).transform,"ПРОФИЛЬ",48);
-            Label(Panel(auth.transform,"Api endpoint",new Vector2(.08f,.73f),new Vector2(.92f,.81f),Color.clear).transform,
+            Label(Panel(auth.transform,"Api endpoint",new Vector2(.08f,.80f),new Vector2(.92f,.84f),Color.clear).transform,
                 "Защищённое подключение к серверу Island 39",26);
-            username=Field("Логин",.60f);password=Field("Пароль",.47f,true);
+            username=Field("Логин",.615f);password=Field("Пароль",.425f,true);
             loginButton=AuthButton("Войти",.08f,.30f,.40f,()=>StartCoroutine(Authenticate(false)));
             registerButton=AuthButton("Регистрация",.52f,.30f,.40f,()=>StartCoroutine(Authenticate(true)));
+            accountActionButtons[0]=loginButton;
+            accountActionButtons[1]=registerButton;
             var sessionState=Panel(auth.transform,"Session state",new Vector2(.08f,.47f),new Vector2(.92f,.70f),Color.clear);
             Label(sessionState.transform,"Сессия активна. Персонаж и инвентарь привязаны к вашему аккаунту.",28);
             authSessionState=sessionState.GetComponentInChildren<Text>();
             sessionState.gameObject.SetActive(false);
-            var status=Panel(auth.transform,"Status",new Vector2(.05f,.16f),new Vector2(.95f,.29f),Color.clear);
+            var status=Panel(auth.transform,"Status",new Vector2(.05f,.19f),new Vector2(.95f,.29f),Color.clear);
             Label(status.transform,"",28);authStatus=status.GetComponentInChildren<Text>();
-            AuthButton("Назад",.08f,.035f,.40f,()=>{if(!authBusy){auth.SetActive(false);home.SetActive(true);}});
-            AuthButton("Завершить сессию",.52f,.035f,.40f,()=>StartCoroutine(Logout()));
+            authStatusPanel=status.rectTransform;
+            accountActionButtons[2]=AuthButton("Назад",.08f,.035f,.40f,()=>{if(!authBusy){auth.SetActive(false);home.SetActive(true);}});
+            accountActionButtons[3]=AuthButton("Завершить сессию",.52f,.035f,.40f,()=>StartCoroutine(Logout()));
             auth.SetActive(false);
         }
         private void OpenAuth()
@@ -1209,7 +1221,63 @@ namespace IslandSurvival.UI
                     for (int j = i + 1; j < actions.Length; j++)
                         if (actions[i].Overlaps(actions[j]))
                             throw new System.InvalidOperationException("Кнопки списка серверов перекрываются");
+
+                CheckResponsiveSecondaryActions(safeHeight);
             }
+        }
+
+        private static void CheckResponsiveSecondaryActions(int safeHeight)
+        {
+            float accountHeight=safeHeight*.88f;
+            float accountButton=ResponsiveActionHeight(accountHeight);
+            Rect[] accountRows=
+            {
+                new Rect(.08f,.34f-accountButton*.5f,.40f,accountButton),
+                new Rect(.52f,.34f-accountButton*.5f,.40f,accountButton),
+                new Rect(.08f,.086f-accountButton*.5f,.40f,accountButton),
+                new Rect(.52f,.086f-accountButton*.5f,.40f,accountButton)
+            };
+            Rect passwordField=new Rect(.08f,.52f-accountButton*.5f,.84f,accountButton);
+            Rect usernameField=new Rect(.08f,.70f-accountButton*.5f,.84f,accountButton);
+            Rect apiEndpoint=new Rect(.08f,.80f,.84f,.04f);
+            Rect accountStatus=new Rect(.05f,.18f,.90f,.065f);
+            if(accountButton*accountHeight+ .001f<48f || accountRows[0].yMax>passwordField.yMin ||
+               accountRows[0].yMin<accountStatus.yMax || usernameField.yMax>apiEndpoint.yMin ||
+               passwordField.yMin<.425f ||
+               accountRows[2].yMin<0f || accountRows[2].yMax>accountStatus.yMin ||
+               accountStatus.Overlaps(accountRows[2]))
+                throw new System.InvalidOperationException("Кнопки входа и выхода должны иметь удобный размер и не перекрывать статус");
+            for(int i=0;i<accountRows.Length;i++)
+                for(int j=i+1;j<accountRows.Length;j++)
+                    if(accountRows[i].Overlaps(accountRows[j]))
+                        throw new System.InvalidOperationException("Кнопки профиля перекрываются");
+
+            float lanHeight=safeHeight*.84f;
+            float lanButton=ResponsiveActionHeight(lanHeight);
+            float[] lanCenters={.45f,.27f,.09f};
+            Rect[] lanRows=new Rect[lanCenters.Length];
+            Rect lanAddressField=new Rect(.08f,.64f-lanButton*.5f,.84f,lanButton);
+            for(int i=0;i<lanCenters.Length;i++)
+            {
+                lanRows[i]=new Rect(.06f,lanCenters[i]-lanButton*.5f,.88f,lanButton);
+                if(lanRows[i].yMin<0f || lanRows[i].yMax>1f || lanButton*lanHeight+.001f<48f)
+                    throw new System.InvalidOperationException("Кнопки LAN должны иметь удобный размер и помещаться в Safe Area");
+                if(i==0 && lanRows[i].yMax>lanAddressField.yMin)
+                    throw new System.InvalidOperationException("Кнопка LAN перекрывает поле адреса");
+                for(int j=0;j<i;j++)
+                    if(lanRows[i].Overlaps(lanRows[j]))
+                        throw new System.InvalidOperationException("Кнопки LAN перекрываются");
+            }
+
+            float settingsHeight=safeHeight*.64f;
+            float settingsBackHeight=Mathf.Max(.18f,48f/settingsHeight);
+            float sliderHeight=Mathf.Max(.13f,48f/settingsHeight);
+            Rect back=new Rect(.10f,.19f-settingsBackHeight*.5f,.80f,settingsBackHeight);
+            Rect slider=new Rect(.10f,.45f-sliderHeight*.5f,.80f,sliderHeight);
+            if(settingsBackHeight*settingsHeight+.001f<48f || sliderHeight*settingsHeight+.001f<48f ||
+               back.yMin<0f || back.yMax>slider.yMin || slider.yMax>.58f || slider.yMin<.28f ||
+               back.Overlaps(slider))
+                throw new System.InvalidOperationException("Кнопка и ползунок настроек перекрываются или меньше 48 пикселей");
         }
 
         private void Update()
@@ -1270,6 +1338,92 @@ namespace IslandSurvival.UI
             ResizeActionButtons(lan);
             ResizeActionButtons(servers);
             ApplyServerActionLayout();
+            ApplyAccountAndLanActionLayouts();
+            ApplySettingsTouchTargets();
+        }
+
+        private void ApplyAccountAndLanActionLayouts()
+        {
+            float scale=CanvasScaleFactor(Screen.width,Screen.height);
+            if(scale<=0f)return;
+            if(auth)
+            {
+                float panelHeight=lastSafe.height*.88f;
+                float height=ResponsiveActionHeight(panelHeight);
+                // Keep the first row clear of the account status text. The lower
+                // row remains inside the panel even when 48 pixels is the limit.
+                ApplyActionButton(accountActionButtons[0],.34f,height,panelHeight,scale);
+                ApplyActionButton(accountActionButtons[1],.34f,height,panelHeight,scale);
+                ApplyActionButton(accountActionButtons[2],.086f,height,panelHeight,scale);
+                ApplyActionButton(accountActionButtons[3],.086f,height,panelHeight,scale);
+                ApplyInputTarget(username,.70f,height,panelHeight,scale);
+                ApplyInputTarget(password,.52f,height,panelHeight,scale);
+                if(authStatusPanel)
+                {
+                    authStatusPanel.anchorMin=new Vector2(authStatusPanel.anchorMin.x,.18f);
+                    authStatusPanel.anchorMax=new Vector2(authStatusPanel.anchorMax.x,.245f);
+                    authStatusPanel.offsetMin=authStatusPanel.offsetMax=Vector2.zero;
+                }
+            }
+            if(lan)
+            {
+                float panelHeight=lastSafe.height*.84f;
+                float height=ResponsiveActionHeight(panelHeight);
+                ApplyActionButton(lanActionButtons[0],.45f,height,panelHeight,scale);
+                ApplyActionButton(lanActionButtons[1],.27f,height,panelHeight,scale);
+                ApplyActionButton(lanActionButtons[2],.09f,height,panelHeight,scale);
+                ApplyInputTarget(lanAddress,.64f,height,panelHeight,scale);
+            }
+        }
+
+        private static float ResponsiveActionHeight(float panelHeightPixels) =>
+            panelHeightPixels<=0f?0f:Mathf.Max(.095f,48f/panelHeightPixels);
+
+        private static void ApplyActionButton(Button button,float center,float normalizedHeight,
+            float panelHeightPixels,float scale)
+        {
+            if(!button||panelHeightPixels<=0f||scale<=0f)return;
+            RectTransform rect=button.GetComponent<RectTransform>();
+            if(!rect)return;
+            rect.anchorMin=new Vector2(rect.anchorMin.x,center);
+            rect.anchorMax=new Vector2(rect.anchorMax.x,center);
+            rect.offsetMin=rect.offsetMax=Vector2.zero;
+            rect.sizeDelta=new Vector2(0f,normalizedHeight*panelHeightPixels/scale);
+        }
+
+        private static void ApplyInputTarget(InputField field,float center,float normalizedHeight,
+            float panelHeightPixels,float scale)
+        {
+            if(!field||panelHeightPixels<=0f||scale<=0f)return;
+            RectTransform rect=field.GetComponent<RectTransform>();
+            if(!rect)return;
+            rect.anchorMin=new Vector2(rect.anchorMin.x,center);
+            rect.anchorMax=new Vector2(rect.anchorMax.x,center);
+            rect.offsetMin=rect.offsetMax=Vector2.zero;
+            rect.sizeDelta=new Vector2(0f,normalizedHeight*panelHeightPixels/scale);
+        }
+
+        private void ApplySettingsTouchTargets()
+        {
+            float scale=CanvasScaleFactor(Screen.width,Screen.height);
+            if(scale<=0f||lastSafe.height<=0f)return;
+            float panelHeight=lastSafe.height*.64f;
+            if(settingsBackButton)
+            {
+                RectTransform rect=settingsBackButton.GetComponent<RectTransform>();
+                if(rect)rect.sizeDelta=new Vector2(rect.sizeDelta.x,
+                    Mathf.Max(0f,48f/scale-.18f*panelHeight/scale));
+            }
+            if(settingsSliderTrack)
+            {
+                settingsSliderTrack.anchorMin=new Vector2(settingsSliderTrack.anchorMin.x,.45f);
+                settingsSliderTrack.anchorMax=new Vector2(settingsSliderTrack.anchorMax.x,.45f);
+                settingsSliderTrack.sizeDelta=new Vector2(settingsSliderTrack.sizeDelta.x,
+                    Mathf.Max(0f,48f/scale-.13f*panelHeight/scale));
+            }
+            if(settingsSliderHandle)
+                settingsSliderHandle.sizeDelta=new Vector2(Mathf.Max(settingsSliderHandle.sizeDelta.x,48f/scale),
+                    settingsSliderHandle.sizeDelta.y);
         }
 
         private static void ResizeActionButtons(GameObject panel)
