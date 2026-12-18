@@ -19,6 +19,89 @@ WORLD_FILES = (
     "drops-Island 39.json",
 )
 STATION_KINDS = {4, 5, 8, 9, 14}
+BUILDING_MAX_HEALTH = (50, 250, 500, 1000, 2000)
+MAX_UNITY_FLOAT = 3.4028234663852886e38
+
+
+def _validate_buildings(document):
+    """Mirror the migration and Unity restore checks without modifying the save."""
+    errors = []
+    if not isinstance(document, dict):
+        return ["root must be an object"], {}
+
+    version = document.get("version")
+    if type(version) is not int or version not in (1, 2):
+        errors.append("version must be integer 1 or 2")
+    pieces = document.get("pieces")
+    if not isinstance(pieces, list):
+        errors.append("pieces must be an array")
+        return errors, {}
+
+    if len(pieces) > 2000:
+        errors.append("pieces exceeds the Unity limit")
+    keys = set()
+    for piece in pieces:
+        if not isinstance(piece, dict):
+            errors.append("pieces must contain objects")
+            break
+
+        kind, rotation, position = piece.get("kind"), piece.get("rotation"), piece.get("position")
+        tier = 1 if version == 1 else piece.get("tier", 1)
+        health = 250 if version == 1 else piece.get("health", 250)
+        decay = 0 if version == 1 else piece.get("decayFraction", 0)
+        opened = piece.get("open", False)
+        if type(kind) is not int or not 0 <= kind < 5 or type(rotation) is not int or not 0 <= rotation <= 3 or \
+                type(tier) is not int or not 0 <= tier < len(BUILDING_MAX_HEALTH) or \
+                type(health) is not int or not 1 <= health <= BUILDING_MAX_HEALTH[tier] or \
+                isinstance(decay, bool) or not isinstance(decay, (int, float)) or \
+                not math.isfinite(decay) or not 0 <= decay < 1 or not isinstance(opened, bool) or \
+                (opened and kind != 3) or not isinstance(position, dict):
+            errors.append("building parameters are invalid")
+            break
+
+        coordinates = []
+        for axis in ("x", "y", "z"):
+            value = position.get(axis)
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or \
+                    not math.isfinite(value) or abs(value) > MAX_UNITY_FLOAT:
+                errors.append("building position is invalid")
+                break
+            try:
+                coordinate = struct.unpack("<f", struct.pack("<f", float(value)))[0]
+            except OverflowError:
+                errors.append("building position is outside Unity range")
+                break
+            if not math.isfinite(coordinate):
+                errors.append("building position is outside Unity range")
+                break
+            coordinates.append(coordinate)
+        if errors:
+            break
+        if sum(value * value for value in coordinates) > MAX_UNITY_FLOAT:
+            errors.append("building position is outside Unity range")
+            break
+
+        key = (kind, rotation, *(f"{value:.2f}" for value in coordinates))
+        if key in keys:
+            errors.append("building keys must be unique")
+            break
+        keys.add(key)
+
+        lock_data = piece.get("lockData")
+        if lock_data is not None:
+            if not isinstance(lock_data, dict):
+                errors.append("door lock data is invalid")
+                break
+            owner = lock_data.get("owner")
+            if owner is not None and not isinstance(owner, str):
+                errors.append("door lock owner is invalid")
+                break
+            if owner and (kind != 3 or not owner.strip() or type(lock_data.get("tier", 1)) is not int or
+                          not 1 <= lock_data.get("tier", 1) <= 3):
+                errors.append("door lock data is invalid")
+                break
+
+    return errors, {"pieces": len(pieces)}
 
 
 def _validate_stations(stations):
@@ -105,18 +188,8 @@ def _validate_document(name: str, document) -> dict:
             errors.append(message)
 
     if name.startswith("buildings-"):
-        require(isinstance(document, dict), "root must be an object")
-        if isinstance(document, dict):
-            # HouseBuilder.RestoreBuildings still reads legacy version 1 and
-            # current version 2. Keep the read-only migration preflight aligned
-            # with that loader and the server snapshot API.
-            version = document.get("version")
-            require(type(version) is int and version in (1, 2), "version must be integer 1 or 2")
-            pieces = document.get("pieces")
-            require(isinstance(pieces, list), "pieces must be an array")
-            if isinstance(pieces, list):
-                counts["pieces"] = len(pieces)
-                require(all(isinstance(item, dict) for item in pieces), "pieces must contain objects")
+        building_errors, counts = _validate_buildings(document)
+        errors.extend(building_errors)
     elif name.startswith("resources-"):
         require(isinstance(document, dict), "root must be an object")
         if isinstance(document, dict):

@@ -23,7 +23,8 @@ class LegacySaveAuditTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="island39-audit-") as temp_dir:
             directory = Path(temp_dir)
             buildings = directory / "buildings-Island 39.json"
-            original = b'{"version":2,"pieces":[{"private":"do not print"}]}'
+            original = (b'{"version":2,"pieces":[{"kind":0,"rotation":0,"tier":1,"health":250,'
+                        b'"decayFraction":0,"position":{"x":0,"y":0,"z":0},"private":"do not print"}]}')
             buildings.write_bytes(original)
             (directory / "buildings-Island 39.json.bak").write_bytes(b'{"version":2,"pieces":[]}')
             profile = directory / "sandbox-player-42-Island 39-v1.json"
@@ -104,6 +105,31 @@ class LegacySaveAuditTests(unittest.TestCase):
             schema = report["world_snapshots"][0]["snapshot"]["schema_validation"]
             self.assertFalse(schema["valid"])
             self.assertIn("version must be integer 1 or 2", schema["errors"])
+
+    def test_building_audit_rejects_unrestorable_and_duplicate_placements(self):
+        invalid_piece = {
+            "kind": 0, "rotation": 0, "tier": 1, "health": 250, "decayFraction": 0,
+            "position": {"x": 1, "y": 0, "z": 2},
+        }
+        cases = (
+            ([{"kind": 99, "rotation": 0, "position": {"x": 0, "y": 0, "z": 0}}],
+             "building parameters are invalid"),
+            ([{**invalid_piece, "position": {"x": 1, "y": 0}}], "building position is invalid"),
+            ([invalid_piece, dict(invalid_piece)], "building keys must be unique"),
+            ([{**invalid_piece, "open": True}], "building parameters are invalid"),
+        )
+        for pieces, expected_error in cases:
+            with self.subTest(error=expected_error), tempfile.TemporaryDirectory(
+                    prefix="island39-audit-invalid-building-") as temp_dir:
+                directory = Path(temp_dir)
+                (directory / "buildings-Island 39.json").write_text(
+                    json.dumps({"version": 2, "pieces": pieces}), encoding="utf-8")
+
+                result = self.run_audit(directory)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                schema = json.loads(result.stdout)["world_snapshots"][0]["snapshot"]["schema_validation"]
+                self.assertFalse(schema["valid"])
+                self.assertIn(expected_error, schema["errors"])
 
     def test_marks_unrestorable_profile_stations_invalid_without_printing_values(self):
         with tempfile.TemporaryDirectory(prefix="island39-audit-stations-") as temp_dir:
