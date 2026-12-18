@@ -34,11 +34,15 @@ from admission import GAME_WORLD_ID, SHARED_WORLD_KINDS
 
 
 class _Result:
-    def __init__(self, row=None):
+    def __init__(self, row=None, rows=None):
         self.row = row
+        self.rows = rows
 
     def fetchone(self):
         return self.row
+
+    def fetchall(self):
+        return self.rows
 
 
 class _AdmissionDatabase:
@@ -49,6 +53,7 @@ class _AdmissionDatabase:
         self.tickets = {}
         self.game_status = None
         self.shared_snapshot_kinds = set(SHARED_WORLD_KINDS)
+        self.snapshots = {}
 
     def __enter__(self):
         return self
@@ -80,6 +85,19 @@ class _AdmissionDatabase:
             return _Result((ticket["account"], ticket["world"]))
         if normalized.startswith("SELECT COUNT(DISTINCT kind) FROM game_snapshots"):
             return _Result((len(self.shared_snapshot_kinds.intersection(parameters[2])),))
+        if normalized.startswith("SELECT kind, revision, payload FROM game_snapshots"):
+            world, owner, kinds = parameters
+            return _Result(rows=[(kind, revision, payload)
+                                 for (row_world, row_owner, kind), (revision, payload) in self.snapshots.items()
+                                 if row_world == world and row_owner == owner and kind in kinds])
+        if normalized.startswith("UPDATE game_snapshots SET payload="):
+            payload, world, owner, kind, revision = parameters
+            key = (world, owner, kind)
+            current = self.snapshots.get(key)
+            if current is None or current[0] != revision:
+                return _Result()
+            self.snapshots[key] = (revision + 1, payload)
+            return _Result((revision + 1,))
         if normalized.startswith("INSERT INTO game_server_status"):
             world_id, player_count, game_port = parameters
             self.game_status = {"world_id": world_id, "player_count": player_count,
@@ -220,6 +238,68 @@ class GameAdmissionApiTests(unittest.TestCase):
             (b"x-game-server-key", self.server_key.encode())])
         self.assertEqual(status, 404)
         self.assertEqual(payload["detail"], "Complete world snapshot set not found")
+
+    @staticmethod
+    def world_payloads():
+        return {
+            "buildings": {"version": 2, "pieces": [{
+                "kind": 0, "rotation": 0, "tier": 1, "health": 250,
+                "decayFraction": 0, "position": {"x": 1, "y": 0, "z": 1}, "open": False}]},
+            "resources": {"scene": "Island 39", "nodes": []},
+            "drops": {"scene": "Island 39", "drops": [{
+                "id": "00000000000000000000000000000001", "kind": 1, "count": 2,
+                "durability": 0, "expiresAt": 2_000_000_000,
+                "position": {"x": 1, "y": 0, "z": 1},
+                "rotation": {"x": 0, "y": 0, "z": 0, "w": 1}}]},
+            "stations": {"stations": [], "claimUpgrade1": True, "claimToggle1": True,
+                          "claimLock1": True, "claimPlace1": True, "claimTransfer1": True,
+                          "furnaceTransfer1": True, "boxPut1": True, "boxIdentity1": True,
+                          "boxLock1": True, "boxToggle1": True, "boxUpgrade1": True},
+        }
+
+    def test_world_bundle_cas_is_https_server_key_only_and_atomic_on_conflict(self):
+        path = "/internal/v2/world/Island 39"
+        payloads = self.world_payloads()
+        owner = "__server_world__"
+        self.db.snapshots = {
+            (GAME_WORLD_ID, owner, kind): (1, payload)
+            for kind, payload in payloads.items()
+        }
+        changed = dict(payloads)
+        changed["resources"] = {"scene": "Island 39", "nodes": [
+            {"id": "oak-1", "remaining": 1, "respawnAt": 0}]}
+        body = {"snapshots": {kind: {"revision": 1, "payload": payload}
+                              for kind, payload in changed.items()}}
+
+        status, response = self.request("PUT", path, body, scheme="http", headers=[
+            (b"x-game-server-key", self.server_key.encode())])
+        self.assertEqual((status, response["detail"]), (426, "HTTPS required"))
+        status, _ = self.request("PUT", path, body, headers=[(b"x-game-server-key", b"wrong")])
+        self.assertEqual(status, 401)
+
+        invalid = json.loads(json.dumps(body))
+        invalid["snapshots"]["resources"]["revision"] = True
+        status, response = self.request("PUT", path, invalid, headers=[
+            (b"x-game-server-key", self.server_key.encode())])
+        self.assertEqual(status, 422)
+
+        stale = json.loads(json.dumps(body))
+        stale["snapshots"]["drops"]["revision"] = 2
+        before = dict(self.db.snapshots)
+        status, response = self.request("PUT", path, stale, headers=[
+            (b"x-game-server-key", self.server_key.encode())])
+        self.assertEqual((status, response["detail"]), (409, "World snapshot revision conflict"))
+        self.assertEqual(self.db.snapshots, before)
+
+        status, response = self.request("PUT", path, body, headers=[
+            (b"x-game-server-key", self.server_key.encode())])
+        expected = {"revisions": {kind: 2 for kind in payloads}}
+        self.assertEqual((status, response), (200, expected))
+        status, response = self.request("PUT", path, body, headers=[
+            (b"x-game-server-key", self.server_key.encode())])
+        self.assertEqual((status, response), (200, expected))
+        self.assertEqual({kind: value[0] for (_, _, kind), value in self.db.snapshots.items()},
+                         {kind: 2 for kind in payloads})
 
     def test_gameplay_heartbeat_requires_server_key_and_https(self):
         status, _ = self.request("PUT", "/internal/v2/game-server/island-39/heartbeat",

@@ -351,6 +351,71 @@ def save_server_world(connect, jsonb, world_id, kind, revision, payload):
     return {"revision": row[0]}
 
 
+def save_server_world_bundle(connect, jsonb, world_id, snapshots):
+    """Atomically compare-and-swap all four shared Island 39 snapshots.
+
+    The individual endpoint remains useful for a single isolated update, but a
+    server checkpoint must not expose a half-written world bundle. All current
+    rows are locked and checked before any write. A retry after a lost response
+    is acknowledged only when every row is exactly the immediately preceding
+    write with the submitted payload.
+    """
+    if not is_shared_world_scope(world_id, "buildings"):
+        raise InvalidWorldSnapshotScope()
+    if not isinstance(snapshots, dict) or set(snapshots) != set(MIGRATABLE_SHARED_WORLD_KINDS):
+        raise InvalidWorldSnapshotPayload()
+
+    expected = {}
+    for kind in MIGRATABLE_SHARED_WORLD_KINDS:
+        item = snapshots[kind]
+        if not isinstance(item, dict) or set(item) != {"revision", "payload"}:
+            raise InvalidWorldSnapshotPayload()
+        revision = item["revision"]
+        if type(revision) is not int or revision < 1 or revision >= MAX_SNAPSHOT_REVISION:
+            raise InvalidWorldSnapshotPayload()
+        validate_server_world_payload(world_id, kind, item["payload"])
+        expected[kind] = (revision, item["payload"])
+
+    with connect() as db:
+        rows = db.execute(
+            """SELECT kind, revision, payload FROM game_snapshots
+               WHERE world_id=%s AND owner_id=%s AND kind = ANY(%s) FOR UPDATE""",
+            (GAME_WORLD_ID, SERVER_WORLD_OWNER, list(MIGRATABLE_SHARED_WORLD_KINDS)),
+        ).fetchall()
+        current = {kind: (revision, payload) for kind, revision, payload in rows}
+        if set(current) != set(MIGRATABLE_SHARED_WORLD_KINDS):
+            raise WorldSnapshotConflict()
+
+        already_committed = all(
+            current[kind][0] == expected[kind][0] + 1 and
+            current[kind][1] == expected[kind][1]
+            for kind in MIGRATABLE_SHARED_WORLD_KINDS
+        )
+        if already_committed:
+            return {"revisions": {kind: current[kind][0]
+                                  for kind in MIGRATABLE_SHARED_WORLD_KINDS}}
+
+        if any(current[kind][0] != expected[kind][0]
+               for kind in MIGRATABLE_SHARED_WORLD_KINDS):
+            raise WorldSnapshotConflict()
+
+        revisions = {}
+        for kind in MIGRATABLE_SHARED_WORLD_KINDS:
+            revision, payload = expected[kind]
+            row = db.execute(
+                """UPDATE game_snapshots SET payload=%s, revision=revision+1, updated_at=now()
+                   WHERE world_id=%s AND owner_id=%s AND kind=%s AND revision=%s
+                   RETURNING revision""",
+                (jsonb(payload), GAME_WORLD_ID, SERVER_WORLD_OWNER, kind, revision),
+            ).fetchone()
+            if row is None:
+                # The row locks make this unexpected, but an exception keeps
+                # the database context from committing any earlier updates.
+                raise WorldSnapshotConflict()
+            revisions[kind] = row[0]
+    return {"revisions": revisions}
+
+
 def migrate_legacy_server_world(connect, jsonb, world_id, snapshots):
     """Create all four initial server snapshots atomically and without replacement.
 

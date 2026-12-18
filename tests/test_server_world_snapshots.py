@@ -9,7 +9,8 @@ from admission import SERVER_WORLD_OWNER, is_server_key_valid
 from world_snapshots import (MAX_SNAPSHOT_REVISION, InvalidWorldSnapshotPayload, InvalidWorldSnapshotScope, WorldSnapshotConflict,
                              WorldSnapshotNotFound, load_server_world,
                              load_server_world_bundle,
-                             migrate_legacy_server_world, save_server_world)
+                             migrate_legacy_server_world, save_server_world,
+                             save_server_world_bundle)
 
 
 class SnapshotDatabase:
@@ -358,6 +359,62 @@ class ServerWorldSnapshotTests(unittest.TestCase):
             "snapshots": {kind: {"revision": 1, "payload": payload}
                           for kind, payload in payloads.items()},
         })
+
+    def test_bundle_cas_updates_all_four_snapshots_and_retries_idempotently(self):
+        original = self.migration_payloads()
+        self.migrate(original)
+        changed = {
+            "buildings": {"version": 2, "pieces": [
+                self.building_piece(position={"x": 3, "y": 0, "z": 1})]},
+            "resources": {"scene": "Island 39", "nodes": []},
+            "drops": {"scene": "Island 39", "drops": [
+                self.drop_record("00000000000000000000000000000002")]},
+            "stations": self.station_world([
+                {"kind": 8, "position": {"x": 3, "y": 0, "z": 1}, "yaw": 90}]),
+        }
+        request = {kind: {"revision": 1, "payload": changed[kind]}
+                   for kind in changed}
+        expected = {"revisions": {kind: 2 for kind in changed}}
+
+        self.assertEqual(save_server_world_bundle(
+            lambda: self.database, lambda value: value, "Island 39", request), expected)
+        self.assertEqual(save_server_world_bundle(
+            lambda: self.database, lambda value: value, "Island 39", request), expected)
+        self.assertEqual(self.load_bundle(), {
+            "world_id": "Island 39",
+            "snapshots": {kind: {"revision": 2, "payload": payload}
+                          for kind, payload in changed.items()},
+        })
+
+    def test_bundle_cas_conflict_does_not_partially_update_any_snapshot(self):
+        original = self.migration_payloads()
+        self.migrate(original)
+        changed = dict(original)
+        changed["resources"] = {"scene": "Island 39", "nodes": []}
+        request = {kind: {"revision": (2 if kind == "drops" else 1),
+                          "payload": changed[kind]} for kind in changed}
+        before = dict(self.database.rows)
+
+        with self.assertRaises(WorldSnapshotConflict):
+            save_server_world_bundle(lambda: self.database, lambda value: value,
+                                     "Island 39", request)
+
+        self.assertEqual(self.database.rows, before)
+
+    def test_bundle_cas_requires_exact_complete_valid_revision_set(self):
+        payloads = self.migration_payloads()
+        valid = {kind: {"revision": 1, "payload": payload}
+                 for kind, payload in payloads.items()}
+        for invalid in (
+            {kind: value for kind, value in valid.items() if kind != "stations"},
+            {**valid, "player": {"revision": 1, "payload": {}}},
+            {**valid, "resources": {"revision": True, "payload": payloads["resources"]}},
+            {**valid, "drops": {"revision": 0, "payload": payloads["drops"]}},
+            {**valid, "buildings": {"revision": 1, "payload": {"version": 1, "pieces": []}}},
+        ):
+            with self.subTest(invalid=invalid), self.assertRaises(InvalidWorldSnapshotPayload):
+                save_server_world_bundle(lambda: self.fail("invalid bundle opened a database connection"),
+                                         lambda value: value, "Island 39", invalid)
 
     def test_bundle_load_rejects_missing_or_invalid_snapshot_set(self):
         payloads = self.migration_payloads()

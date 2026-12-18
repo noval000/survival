@@ -19,6 +19,7 @@ from world_snapshots import (InvalidWorldSnapshotPayload, InvalidWorldSnapshotSc
                              WorldSnapshotNotFound, load_server_world as read_server_world,
                              load_server_world_bundle as read_server_world_bundle,
                              migrate_legacy_server_world as migrate_server_world,
+                             save_server_world_bundle as write_server_world_bundle,
                              save_server_world as write_server_world)
 from game_server_status import (InvalidGameServerStatusScope,
                                 GameWorldNotReady,
@@ -102,11 +103,14 @@ Kind = Literal["player", "buildings", "stations", "resources", "drops"]
 SharedWorldKind = Literal["buildings", "stations", "resources", "drops"]
 
 class Snapshot(BaseModel):
-    revision: int = Field(ge=0)
+    revision: StrictInt = Field(ge=0)
     payload: dict
 
 class LegacyWorldMigration(BaseModel):
     snapshots: dict[SharedWorldKind, dict]
+
+class WorldSnapshotBundle(BaseModel):
+    snapshots: dict[SharedWorldKind, Snapshot]
 
 @app.get("/health")
 def health():
@@ -261,6 +265,26 @@ def load_server_world_bundle(world_id: str, request: Request,
         raise HTTPException(404, "Complete world snapshot set not found")
     except InvalidWorldSnapshotPayload:
         raise HTTPException(503, "Stored world snapshot set is invalid")
+
+
+@app.put("/internal/v2/world/{world_id}")
+def save_server_world_bundle(world_id: str, body: WorldSnapshotBundle, request: Request,
+                             _server=Depends(authorize_game_server)):
+    """Atomically checkpoint all four shared snapshots using their revisions."""
+    if request.url.scheme != "https":
+        raise HTTPException(426, "HTTPS required")
+    snapshots = {
+        kind: {"revision": snapshot.revision, "payload": snapshot.payload}
+        for kind, snapshot in body.snapshots.items()
+    }
+    try:
+        return write_server_world_bundle(connect, Jsonb, world_id, snapshots)
+    except InvalidWorldSnapshotScope:
+        raise HTTPException(404, "World not found")
+    except InvalidWorldSnapshotPayload:
+        raise HTTPException(422, "Invalid world snapshot bundle")
+    except WorldSnapshotConflict:
+        raise HTTPException(409, "World snapshot revision conflict")
 
 
 @app.put("/internal/v2/world/{world_id}/{kind}")
