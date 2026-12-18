@@ -12,7 +12,8 @@ namespace IslandSurvival.Editor
         public static void CheckResponsiveLayout()
         {
             MainMenu.CheckResponsiveLayout();
-            EditorUtility.DisplayDialog("Проверка меню", "Расчёты раскладки для портретной и альбомной ориентации пройдены.", "ОК");
+            IslandSurvival.Player.SandboxNetwork.CheckGameplayHudLayout();
+            EditorUtility.DisplayDialog("Проверка мобильного интерфейса", "Расчёты главного меню и сетевого HUD для портретной и альбомной ориентации, Safe Area и компактных экранов пройдены.", "ОК");
         }
 
         [MenuItem("Island Survival/Check Secure Authentication URLs")]

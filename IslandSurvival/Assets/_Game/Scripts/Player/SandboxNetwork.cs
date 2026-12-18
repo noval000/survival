@@ -1607,6 +1607,20 @@ namespace IslandSurvival.Player
                     panel.width * .48f - 18f, 46f), safeArea);
         }
 
+        internal static void LayoutGameplayHud(Rect safeArea, out Rect mapButton, out Rect statusPanel)
+        {
+            float mapWidth = Mathf.Min(150f, safeArea.width * .42f);
+            float buttonHeight = Mathf.Min(42f, safeArea.height);
+            mapButton = MobileControls.FitRectToArea(
+                new Rect(safeArea.xMax - mapWidth - 8f, safeArea.yMin + 8f, mapWidth, buttonHeight), safeArea);
+
+            float statusWidth = Mathf.Min(340f, Mathf.Min(safeArea.width * .42f,
+                Mathf.Max(0f, safeArea.width - mapWidth - 32f)));
+            float statusHeight = Mathf.Min(220f, safeArea.height * .55f);
+            statusPanel = MobileControls.FitRectToArea(
+                new Rect(safeArea.xMin + 8f, safeArea.yMin + 8f, statusWidth, statusHeight), safeArea);
+        }
+
         internal static string FormatConnectionStatus(int mode, bool connected, bool listening)
         {
             if (mode == 1)
@@ -1649,6 +1663,29 @@ namespace IslandSurvival.Player
                     menu.xMin < safeArea.xMin || menu.yMin < safeArea.yMin ||
                     menu.xMax > safeArea.xMax || menu.yMax > safeArea.yMax)
                     throw new System.InvalidOperationException("Кнопки ошибки запуска выходят за Safe Area или перекрываются");
+            }
+        }
+
+        internal static void CheckGameplayHudLayout()
+        {
+            foreach (var safeArea in new[]
+            {
+                new Rect(0f, 0f, 320f, 568f),
+                new Rect(48f, 24f, 320f, 568f),
+                new Rect(0f, 0f, 390f, 844f),
+                new Rect(40f, 12f, 844f, 366f),
+                new Rect(0f, 0f, 568f, 320f),
+                new Rect(0f, 0f, 240f, 320f)
+            })
+            {
+                LayoutGameplayHud(safeArea, out var mapButton, out var statusPanel);
+                if (mapButton.Overlaps(statusPanel) || mapButton.xMin < safeArea.xMin ||
+                    mapButton.yMin < safeArea.yMin || mapButton.xMax > safeArea.xMax ||
+                    mapButton.yMax > safeArea.yMax || statusPanel.xMin < safeArea.xMin ||
+                    statusPanel.yMin < safeArea.yMin || statusPanel.xMax > safeArea.xMax ||
+                    statusPanel.yMax > safeArea.yMax || mapButton.width <= 0f ||
+                    mapButton.height <= 0f || statusPanel.width <= 0f || statusPanel.height <= 0f)
+                    throw new System.InvalidOperationException("Карта и сетевой статус перекрываются или выходят за Safe Area");
             }
         }
 #endif
@@ -3849,14 +3886,19 @@ namespace IslandSurvival.Player
             }
             if(!net)return;
             if(!terrain)terrain=Terrain.activeTerrain;
-            if(GUI.Button(MobileControls.FitRectToArea(new Rect(safe.xMax-158,safe.yMin+8,150,42),safe),mapOpen?"Закрыть карту":"Карта • "+Square(transform.position))){mapOpen=!mapOpen;}
             if(mapOpen)DrawMap();
-            GUILayout.BeginArea(MobileControls.FitRectToArea(new Rect((safe.xMin+safe.xMax-safe.width*.3f)/2f,safe.yMin+8,safe.width*.3f,150),safe),GUI.skin.box);
-            GUILayout.Label(FormatConnectionStatus(RequestedMode, net.IsConnectedClient, net.IsListening));
-            if(!InitialSyncReady)GUILayout.Label("Загрузка состояния острова…");
-            GUILayout.Label("Вы: "+Square(transform.position));
-            foreach(var p in peers)if(p.Value)GUILayout.Label("Игрок "+p.Key+": "+Square(p.Value.transform.position)+" • "+Mathf.RoundToInt(Vector3.Distance(transform.position,p.Value.transform.position))+" м • "+(peerHealth.TryGetValue(p.Key,out var hp)?Mathf.RoundToInt(hp).ToString():"—")+" ОЗ");
-            GUILayout.EndArea();
+            LayoutGameplayHud(safe, out var mapButton, out var statusPanel);
+            if (GUI.Button(mapButton, mapOpen ? "Закрыть карту" : "Карта • " + Square(transform.position)))
+                mapOpen = !mapOpen;
+            if (!mapOpen)
+            {
+                GUILayout.BeginArea(statusPanel, GUI.skin.box);
+                GUILayout.Label(FormatConnectionStatus(RequestedMode, net.IsConnectedClient, net.IsListening));
+                if(!InitialSyncReady)GUILayout.Label("Загрузка состояния острова…");
+                GUILayout.Label("Вы: "+Square(transform.position));
+                foreach(var p in peers)if(p.Value)GUILayout.Label("Игрок "+p.Key+": "+Square(p.Value.transform.position)+" • "+Mathf.RoundToInt(Vector3.Distance(transform.position,p.Value.transform.position))+" м • "+(peerHealth.TryGetValue(p.Key,out var hp)?Mathf.RoundToInt(hp).ToString():"—")+" ОЗ");
+                GUILayout.EndArea();
+            }
         }
         private void OnDestroy()
         {
