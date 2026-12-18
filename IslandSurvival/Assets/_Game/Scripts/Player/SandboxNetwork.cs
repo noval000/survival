@@ -1621,6 +1621,33 @@ namespace IslandSurvival.Player
                 new Rect(safeArea.xMin + 8f, safeArea.yMin + 8f, statusWidth, statusHeight), safeArea);
         }
 
+        private static Rect GameplayMapPanelRect(Rect safeArea)
+        {
+            float size = Mathf.Min(Mathf.Min(safeArea.height * .76f, safeArea.width * .65f),
+                Mathf.Min(safeArea.width - 60f, safeArea.height - 60f));
+            size = Mathf.Max(0f, size);
+            return MobileControls.FitRectToArea(new Rect(safeArea.center.x - size * .5f - 30f,
+                safeArea.center.y - size * .5f - 30f, size + 60f, size + 60f), safeArea);
+        }
+
+        internal static bool IsGameplayHudTouch(Vector2 touchPoint, Rect screenSafeArea,
+            float screenHeight, bool mapOpen)
+        {
+            if (screenHeight <= 0f || screenSafeArea.width <= 0f || screenSafeArea.height <= 0f)
+                return false;
+            Rect guiSafeArea = MobileControls.ToGuiSafeArea(screenSafeArea, screenHeight);
+            Vector2 guiPoint = new Vector2(touchPoint.x, screenHeight - touchPoint.y);
+            LayoutGameplayHud(guiSafeArea, out Rect mapButton, out Rect statusPanel);
+            if (mapButton.Contains(guiPoint) || (!mapOpen && statusPanel.Contains(guiPoint))) return true;
+            return mapOpen && GameplayMapPanelRect(guiSafeArea).Contains(guiPoint);
+        }
+
+        internal bool BlocksMobileHudTouch(Vector2 touchPoint) =>
+            net && RequestedMode != 0 && IsGameplayHudTouch(touchPoint,
+                Screen.safeArea.width > 0f && Screen.safeArea.height > 0f
+                    ? Screen.safeArea : new Rect(0f, 0f, Screen.width, Screen.height),
+                Screen.height, mapOpen);
+
         internal static string FormatConnectionStatus(int mode, bool connected, bool listening)
         {
             if (mode == 1)
@@ -1686,6 +1713,22 @@ namespace IslandSurvival.Player
                     statusPanel.yMax > safeArea.yMax || mapButton.width <= 0f ||
                     mapButton.height <= 0f || statusPanel.width <= 0f || statusPanel.height <= 0f)
                     throw new System.InvalidOperationException("Карта и сетевой статус перекрываются или выходят за Safe Area");
+
+                float screenHeight = safeArea.yMax + safeArea.yMin;
+                Rect guiSafeArea = MobileControls.ToGuiSafeArea(safeArea, screenHeight);
+                Vector2 mapTouch = new Vector2(mapButton.center.x, screenHeight - mapButton.center.y);
+                Vector2 statusTouch = new Vector2(statusPanel.center.x, screenHeight - statusPanel.center.y);
+                Vector2 clearTouch = new Vector2(guiSafeArea.center.x,
+                    screenHeight - guiSafeArea.center.y);
+                if (!IsGameplayHudTouch(mapTouch, safeArea, screenHeight, false) ||
+                    !IsGameplayHudTouch(statusTouch, safeArea, screenHeight, false) ||
+                    IsGameplayHudTouch(clearTouch, safeArea, screenHeight, false))
+                    throw new System.InvalidOperationException("Касания сетевого HUD не отделены от мобильного управления");
+
+                Rect mapPanel = GameplayMapPanelRect(guiSafeArea);
+                Vector2 mapPanelTouch = new Vector2(mapPanel.center.x, screenHeight - mapPanel.center.y);
+                if (!IsGameplayHudTouch(mapPanelTouch, safeArea, screenHeight, true))
+                    throw new System.InvalidOperationException("Касания открытой карты передаются управлению камерой");
             }
         }
 #endif

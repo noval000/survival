@@ -265,6 +265,8 @@ namespace IslandSurvival.Player
                     var builder = GetComponent<HouseBuilder>();
                     if (builder && builder.HandleTouch(p)) continue;
                     if (inventory && inventory.IsOpen) continue;
+                    var network = GetComponent<SandboxNetwork>();
+                    if (network && network.BlocksMobileHudTouch(p)) continue;
                     var safeArea = SafeArea;
                     if (!safeArea.Contains(p)) continue;
                     if (GatherRect.Contains(p) && (!builder || !builder.Active)) { if (attackId < 0) attackId = id; }
