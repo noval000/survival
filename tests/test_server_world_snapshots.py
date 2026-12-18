@@ -191,8 +191,13 @@ class ServerWorldSnapshotTests(unittest.TestCase):
 
         changed = {"scene": "Island 39", "nodes": []}
         self.assertEqual(self.save("resources", 1, changed), {"revision": 2})
+        # A lost HTTP response can cause the Dedicated process to retry the
+        # same CAS write. The exact already-committed payload is acknowledged.
+        self.assertEqual(self.save("resources", 1, changed), {"revision": 2})
         with self.assertRaises(WorldSnapshotConflict):
             self.save("resources", 1, originals["resources"])
+        with self.assertRaises(WorldSnapshotConflict):
+            self.save("resources", 1, {"scene": "Island 39", "nodes": [], "retry": "different"})
 
         for kind in kinds:
             with self.subTest(kind=kind):

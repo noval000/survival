@@ -70,8 +70,11 @@ class PlayerProfileStorageTests(unittest.TestCase):
 
     def test_create_and_compare_and_swap_are_account_scoped(self):
         self.assertEqual(self.save(), {"revision": 1})
+        self.assertEqual(self.save(), {"revision": 1})
         self.assertEqual(load_player_profile(self.connect, GAME_WORLD_ID, self.player_id),
                          {"revision": 1, "payload": {"version": 1}})
+        self.assertEqual(self.save(revision=1, payload={"version": 1, "counts": [2]}),
+                         {"revision": 2})
         self.assertEqual(self.save(revision=1, payload={"version": 1, "counts": [2]}),
                          {"revision": 2})
         self.assertEqual(self.save(player=self.other_player_id), {"revision": 1})
@@ -84,8 +87,13 @@ class PlayerProfileStorageTests(unittest.TestCase):
         with self.assertRaises(PlayerProfileConflict):
             self.save(revision=1)
         self.save()
+        self.assertEqual(self.save(revision=1, payload={"version": 1, "counts": [2]}),
+                         {"revision": 2})
+        # A different payload at the next revision is still a conflict.
         with self.assertRaises(PlayerProfileConflict):
             self.save(revision=0, payload={"version": 1, "counts": [9]})
+        with self.assertRaises(PlayerProfileConflict):
+            self.save(revision=1, payload={"version": 1, "counts": [9]})
         with self.assertRaises(PlayerProfileConflict):
             self.save(revision=(1 << 63) - 1)
 

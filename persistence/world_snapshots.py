@@ -302,8 +302,20 @@ def save_server_world(connect, jsonb, world_id, kind, revision, payload):
                RETURNING revision""",
             (jsonb(payload), GAME_WORLD_ID, SERVER_WORLD_OWNER, kind, revision),
         ).fetchone()
-    if row is None:
-        raise WorldSnapshotConflict()
+        if row is None:
+            # A request may commit in PostgreSQL while its HTTPS response is
+            # lost. Accept only the exact immediately preceding write so the
+            # Dedicated process can retry without treating a successful save
+            # as a conflict. Any newer revision or different payload remains
+            # a real CAS conflict.
+            current = db.execute(
+                """SELECT revision, payload FROM game_snapshots
+                   WHERE world_id=%s AND owner_id=%s AND kind=%s""",
+                (GAME_WORLD_ID, SERVER_WORLD_OWNER, kind),
+            ).fetchone()
+            if current is not None and current[0] == revision + 1 and current[1] == payload:
+                return {"revision": current[0]}
+            raise WorldSnapshotConflict()
     return {"revision": row[0]}
 
 

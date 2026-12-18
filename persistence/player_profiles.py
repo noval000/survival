@@ -81,6 +81,16 @@ def save_player_profile(connect, jsonb, world_id, player_id, revision, payload):
                    RETURNING revision""",
                 (jsonb(payload), GAME_WORLD_ID, owner, revision),
             ).fetchone()
-    if row is None:
-        raise PlayerProfileConflict()
+        if row is None:
+            # Resolve the lost-response case without allowing a stale write to
+            # overwrite a newer account profile. Only an identical payload at
+            # exactly the next revision counts as the already-committed retry.
+            current = db.execute(
+                """SELECT revision, payload FROM game_snapshots
+                   WHERE world_id=%s AND owner_id=%s AND kind='player'""",
+                (GAME_WORLD_ID, owner),
+            ).fetchone()
+            if current is not None and current[0] == revision + 1 and current[1] == payload:
+                return {"revision": current[0]}
+            raise PlayerProfileConflict()
     return {"revision": row[0]}
