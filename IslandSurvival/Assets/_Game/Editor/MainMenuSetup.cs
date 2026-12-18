@@ -40,7 +40,8 @@ namespace IslandSurvival.Editor
             MainMenu.CheckSecureApiUrlParsing();
             MainMenu.CheckActiveSessionAuthenticationGuard();
             MainMenu.CheckAccountSessionUiState();
-            EditorUtility.DisplayDialog("Проверка авторизации", "HTTPS адреса API принимаются, HTTP и URL с учётными данными/параметрами отклоняются. При активной сессии скрывается форма входа, а после выхода снова появляется.", "ОК");
+            IslandSurvival.Player.PlayerInventory.CheckExpiredAuthenticatedProfileResponse();
+            EditorUtility.DisplayDialog("Проверка авторизации", "HTTPS адреса API принимаются, HTTP и URL с учётными данными/параметрами отклоняются. При активной сессии скрывается форма входа, после выхода снова появляется; ответ 401 закрывает профиль и завершает локальную сессию.", "ОК");
         }
 
         [MenuItem("Island Survival/Проверить каталог Island 39")]

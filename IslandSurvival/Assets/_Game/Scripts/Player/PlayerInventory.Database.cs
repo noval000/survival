@@ -547,11 +547,58 @@ namespace IslandSurvival.Player
         private void StopProfileSync()
         {
             BlockProfileSync();
+            // Save the conflict marker while the authenticated account still
+            // selects its own file; the profile path changes after session clear.
             bool saved = saveReady && SaveNow();
             Debug.LogWarning(saved
                 ? "Конфликт профиля. Локальная копия сохранена, синхронизация остановлена."
                 : "Конфликт профиля. Синхронизация остановлена, записать локальную копию не удалось.");
         }
+
+        private void ExpireAuthenticatedProfileSession()
+        {
+            StopProfileSync();
+            recoveryFailed = true;
+            IslandSurvival.UI.LocalSession.Clear();
+            Debug.LogWarning("Сессия истекла. Профиль закрыт для изменений; войдите снова.");
+        }
+
+        internal static bool IsExpiredAuthenticatedProfileResponse(bool authenticatedProfile, long responseCode) =>
+            authenticatedProfile && responseCode == 401;
+
+#if UNITY_EDITOR
+        internal static void CheckExpiredAuthenticatedProfileResponse()
+        {
+            if (!IsExpiredAuthenticatedProfileResponse(true, 401) ||
+                IsExpiredAuthenticatedProfileResponse(false, 401) ||
+                IsExpiredAuthenticatedProfileResponse(true, 403) ||
+                IsExpiredAuthenticatedProfileResponse(true, 0))
+                throw new InvalidOperationException("Проверка истечения авторизованного профиля");
+
+            string previousUrl = IslandSurvival.UI.LocalSession.Url;
+            string previousPlayer = IslandSurvival.UI.LocalSession.PlayerId;
+            string previousToken = IslandSurvival.UI.LocalSession.Token;
+            var root = new GameObject("Проверка блокировки истёкшего профиля");
+            root.SetActive(false);
+            try
+            {
+                var inventory = root.AddComponent<PlayerInventory>();
+                IslandSurvival.UI.LocalSession.Set("https://island39.local:8010", "test-player",
+                    new string('t', 48));
+                inventory.databaseReady = true;
+                inventory.ExpireAuthenticatedProfileSession();
+                if (IslandSurvival.UI.LocalSession.Active || inventory.databaseReady ||
+                    !inventory.profileConflict || !inventory.recoveryFailed)
+                    throw new InvalidOperationException("Истёкшая сессия оставила профиль доступным");
+            }
+            finally
+            {
+                if (previousToken == null) IslandSurvival.UI.LocalSession.Clear();
+                else IslandSurvival.UI.LocalSession.Set(previousUrl, previousPlayer, previousToken);
+                UnityEngine.Object.DestroyImmediate(root);
+            }
+        }
+#endif
 
         private SaveData ReadProfile(Func<string, string> read, string path, out bool backup)
         {
@@ -693,6 +740,8 @@ namespace IslandSurvival.Player
         private IEnumerator LoadDatabase()
         {
             databaseBusy = true;
+            bool trackedProfile = TrackProfile;
+            bool expiredSession = false;
             DatabaseSnapshot profile = null;
             bool missing = false, invalidProfile = false;
             using (var request = UnityWebRequest.Get(DatabaseEndpoint))
@@ -731,9 +780,19 @@ namespace IslandSurvival.Player
                 {
                     missing = true;
                 }
+                else if (IsExpiredAuthenticatedProfileResponse(trackedProfile, request.responseCode))
+                {
+                    expiredSession = true;
+                }
                 else Debug.LogWarning("База недоступна: " + request.error);
             }
-            if (TrackProfile)
+            if (expiredSession)
+            {
+                ExpireAuthenticatedProfileSession();
+                databaseBusy = false;
+                yield break;
+            }
+            if (trackedProfile)
             {
                 try
                 {
@@ -808,6 +867,10 @@ namespace IslandSurvival.Player
                         Debug.LogError("Конфликт сохранений. Запись в базу остановлена.");
                     }
                 }
+                else if (IsExpiredAuthenticatedProfileResponse(TrackProfile, request.responseCode))
+                {
+                    ExpireAuthenticatedProfileSession();
+                }
                 else Debug.LogWarning("Ошибка записи в базу: " + request.error);
             }
             databaseBusy = false;
@@ -821,6 +884,11 @@ namespace IslandSurvival.Player
                 request.timeout = 5;
                 request.SetRequestHeader("Authorization", "Bearer " + IslandSurvival.UI.LocalSession.Token);
                 yield return request.SendWebRequest();
+                if (IsExpiredAuthenticatedProfileResponse(TrackProfile, request.responseCode))
+                {
+                    ExpireAuthenticatedProfileSession();
+                    yield break;
+                }
                 if (request.result == UnityWebRequest.Result.Success)
                 {
                     try
