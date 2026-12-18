@@ -175,6 +175,12 @@ class MacServerWrapperTests(unittest.TestCase):
             plist = temp / "Library" / "LaunchAgents" / "com.noval000.islandsurvival.server.plist"
             self.assertTrue(plist.is_file())
             self.assertEqual(plist.stat().st_mode & 0o777, 0o600)
+            with plist.open("rb") as stream:
+                installed = plistlib.load(stream)
+            self.assertEqual(
+                installed["EnvironmentVariables"]["PATH"],
+                "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
+            )
             second = install()
             self.assertEqual(second.returncode, 0, second.stderr)
             self.assertEqual(calls.read_text(encoding="utf-8").count("bootstrap"), 2)

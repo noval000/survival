@@ -81,6 +81,10 @@ data = {
     "EnvironmentVariables": {
         "ISLAND39_SERVER_ENV_FILE": config,
         "ISLAND39_SERVER_LOG_DIR": log_dir,
+        # launchd does not inherit the interactive shell PATH. Include both
+        # Homebrew prefixes as well as macOS system tools so python3/openssl
+        # remain available for the runner's API and certificate preflight.
+        "PATH": "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
     },
     "StandardOutPath": log_dir + "/launchd.stdout.log",
     "StandardErrorPath": log_dir + "/launchd.stderr.log",
