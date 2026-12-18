@@ -286,6 +286,19 @@ def _verify_existing_backup(backup_dir: Path, manifest: dict) -> None:
             raise MigrationError(f"Размер существующей копии не совпадает: {item['name']}")
 
 
+def _fsync_directory(directory: Path) -> None:
+    """Persist directory entries after creating a verified migration backup."""
+    flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
+    try:
+        descriptor = os.open(directory, flags)
+        try:
+            os.fsync(descriptor)
+        finally:
+            os.close(descriptor)
+    except OSError as error:
+        raise MigrationError("Не удалось закрепить резервную копию на диске") from error
+
+
 def prepare(directory: Path, profile: Path, backup_dir: Path) -> tuple[dict, dict]:
     directory = directory.resolve(strict=True)
     profile = profile.expanduser().absolute()
@@ -355,6 +368,8 @@ def prepare(directory: Path, profile: Path, backup_dir: Path) -> tuple[dict, dic
     backup_dir.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     backup_dir.mkdir(mode=0o700)
     try:
+        # Make the newly created backup directory durable before filling it.
+        _fsync_directory(backup_dir.parent)
         for path, metadata in sources:
             destination = backup_dir / path.name
             data, current_metadata = _read_regular(path, MAX_PROFILE_FILE_BYTES if path == profile else MAX_SNAPSHOT_BYTES)
@@ -392,6 +407,9 @@ def prepare(directory: Path, profile: Path, backup_dir: Path) -> tuple[dict, dic
             output.write("\n")
             output.flush()
             os.fsync(output.fileno())
+        # File fsync persists contents; directory fsync persists their names.
+        _fsync_directory(backup_dir)
+        _fsync_directory(backup_dir.parent)
     except Exception:
         # Keep any partial copy for inspection; never remove user data implicitly.
         raise

@@ -7,6 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from urllib.error import HTTPError
+from unittest import mock
 
 
 TOOL = Path(__file__).parents[1] / "tools/mac-island39-server/migrate-legacy-world.py"
@@ -31,6 +32,37 @@ def fixture_files(directory):
 
 
 class MigrationToolTests(unittest.TestCase):
+    def test_prepare_syncs_backup_directory_entries_before_reporting_success(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            saves = root / "saves"
+            saves.mkdir()
+            fixture_files(saves)
+            backup = root / "verified-copy"
+            with mock.patch.object(MIGRATION, "_fsync_directory",
+                                   wraps=MIGRATION._fsync_directory) as sync_directory:
+                MIGRATION.prepare(saves, saves / "player-confirmed.json", backup)
+
+            self.assertEqual(sync_directory.call_args_list, [
+                mock.call(root),
+                mock.call(backup),
+                mock.call(root),
+            ])
+
+    def test_prepare_fails_closed_when_backup_directory_cannot_be_synced(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            saves = root / "saves"
+            saves.mkdir()
+            fixture_files(saves)
+            backup = root / "verified-copy"
+            with mock.patch.object(MIGRATION.os, "fsync", side_effect=OSError("sync failed")):
+                with self.assertRaisesRegex(MIGRATION.MigrationError, "закрепить резервную копию"):
+                    MIGRATION.prepare(saves, saves / "player-confirmed.json", backup)
+
+            self.assertTrue(backup.is_dir())
+            self.assertFalse((backup / "manifest.json").exists())
+
     def test_prepare_validates_stations_and_verifies_separate_backup(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
