@@ -1,3 +1,13 @@
+# Актуальное состояние прямого приоритета P0 (18.12.2026; HEAD `f49f6cb`)
+
+- [ ] P0 остаётся единственным приоритетом; активна `feature/unity-migration`, исходное дерево было чистым. `.priority-task-done` отсутствует.
+- [ ] P0.1 не завершён: реальный путь `StartSession(1) → OpenSession(true) → Connect(true)` всё ещё ожидает локальный профиль и четыре scene-bound loader, запускает `StartHost()` и не вызывает CAS API снимков мира или профиля аккаунта. Добавлять `StartServer()` без этих зависимостей недостаточно и небезопасно.
+- [x] Повторная проверка исходников P0.2–P0.4 не выявила отдельного подтверждённого дефекта: UI авторизации/каталога, HTTPS game-ticket, серверная проверка допуска, heartbeat статуса, четыре начальных snapshot с retry/timeout/error и Safe Area реализованы. Это статический анализ, не Unity runtime.
+- [x] Проверки VPS 18.12.2026: `timeout 180s python3 -m unittest discover -s tests -q` — 139 тестов, OK, один API suite пропущен из-за отсутствующего `fastapi`; `py_compile` Python модулей прошёл; `bash -n tools/mac-island39-server/*.sh` прошёл; валидатор подтвердил 14 GLB, LOD порядок и 111 уникальных `.meta GUID`.
+- [ ] Недоступны Unity/UnityEditor и C# compiler; tracked scenes содержат только `SampleScene.unity`. Не выполнялись C# compile, Unity Editor/runtime, HTTPS/PostgreSQL integration, аудит/миграция Mac saves, Dedicated build/launchd/prevent-sleep и приёмка на двух устройствах.
+- **Следующий шаг на Mac в рамках P0.1:** остановить игру; в исходном Unity `6000.3.29f1` открыть существующую Island 39 без сохранения сцены/originals; выполнить `Island Survival > Validate Mac Dedicated Server Scene` и `Island Survival > Check UTP Certificate Configuration`. Передать путь сцены и hierarchy `SandboxNetwork`/`NetworkManager`/`PlayerInventory`/`HouseBuilder`/`ResourcePersistence`/`DropPersistence`/Camera/Canvas/player prefab. Из `tools/mac-island39-server` read-only запустить `python3 ./audit-legacy-saves.py "$HOME/Library/Application Support/DefaultCompany/IslandSurvival"`; сообщить только validity/schema/revision/count/backup metadata трёх shared snapshots и однозначно выбранного station profile. Подтвердить отдельную полную проверенную копию originals/`.bak`, TLS CA/hostname и стабильное LAN-имя. Не запускать миграцию до проверки этих входов и не передавать секреты.
+- `.priority-task-done` не создан: P0.1 lifecycle/CAS интеграция и обязательные Mac/Unity/device проверки открыты.
+
 # Актуальное состояние прямого приоритета P0 (17.12.2026; HEAD `7fcaa35`)
 
 - [ ] P0 остаётся единственной задачей; подтверждены `feature/unity-migration`, чистое исходное дерево и отсутствие `.priority-task-done`.
