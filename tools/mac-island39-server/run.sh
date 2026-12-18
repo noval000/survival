@@ -43,9 +43,36 @@ if [[ "${ISLAND39_REQUIRE_GAME_TICKET:-}" != "1" ]]; then
   echo "Game ticket admission must be explicitly enabled; refusing to start." >&2
   exit 78
 fi
-if [[ "${ISLAND39_API_BASE_URL:-}" != https://* ||
-      -z "$admission_secret" || ${#admission_secret} -lt 32 ]]; then
-  echo "A public HTTPS API URL and a game server secret of at least 32 characters are required." >&2
+if [[ -z "${admission_secret}" || ${#admission_secret} -lt 32 ]]; then
+  echo "A game server secret of at least 32 characters is required." >&2
+  exit 78
+fi
+if ! python3 - "${ISLAND39_API_BASE_URL:-}" <<'PY'
+from urllib.parse import urlsplit
+import sys
+
+value = sys.argv[1]
+try:
+    parsed = urlsplit(value)
+    valid = (
+        parsed.scheme.lower() == "https"
+        and bool(parsed.hostname)
+        and parsed.username is None
+        and parsed.password is None
+        and not parsed.query
+        and not parsed.fragment
+        and parsed.port != 0
+        and "\\" not in value
+        and not any(character.isspace() or ord(character) < 32 for character in value)
+    )
+except ValueError:
+    valid = False
+
+if not valid:
+    raise SystemExit(1)
+PY
+then
+  echo "ISLAND39_API_BASE_URL must be an absolute HTTPS URL with a host and no credentials, query, or fragment." >&2
   exit 78
 fi
 if [[ -z "$certificate_file" || ! -r "$certificate_file" ||

@@ -294,6 +294,11 @@ class MacServerWrapperTests(unittest.TestCase):
     def test_refuses_incomplete_or_insecure_admission_configuration(self):
         cases = (
             {"ISLAND39_API_BASE_URL": "http://api.example.test"},
+            {"ISLAND39_API_BASE_URL": "https://"},
+            {"ISLAND39_API_BASE_URL": "https://user:password@api.example.test"},
+            {"ISLAND39_API_BASE_URL": "https://api.example.test/path?token=secret"},
+            {"ISLAND39_API_BASE_URL": "https://api.example.test/path#fragment"},
+            {"ISLAND39_API_BASE_URL": "https://api.example.test:invalid"},
             {"ISLAND39_GAME_SERVER_SHARED_SECRET": "short-secret"},
             {"ISLAND39_SERVER_CERTIFICATE_FILE": "/missing/certificate.pem"},
             {"ISLAND39_SERVER_PRIVATE_KEY_FILE": "/missing/private-key.pem"},
