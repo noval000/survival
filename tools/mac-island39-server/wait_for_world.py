@@ -8,7 +8,7 @@ import sys
 import time
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 
 WORLD_BUNDLE_PATH = "/internal/v2/world/Island%2039"
@@ -16,6 +16,13 @@ REQUIRED_KINDS = {"buildings", "stations", "resources", "drops"}
 MAX_BUNDLE_BYTES = 40 * 1024 * 1024
 REQUEST_TIMEOUT_SECONDS = 5
 RETRY_INTERVAL_SECONDS = 5
+
+
+class RejectRedirects(HTTPRedirectHandler):
+    """Keep the server secret bound to the configured API origin."""
+
+    def redirect_request(self, request, response, code, message, headers, new_url):
+        return None
 
 
 def build_request(api_base, server_key):
@@ -47,9 +54,14 @@ def is_complete_bundle(payload):
     return True
 
 
-def fetch_world_bundle(api_base, server_key, ca_file, opener=urlopen):
+def fetch_world_bundle(api_base, server_key, ca_file, opener=None):
     request = build_request(api_base, server_key)
     context = ssl.create_default_context(cafile=ca_file)
+    # urllib's default opener follows redirects. This request carries the
+    # private game-server key, so never allow a response to redirect it to a
+    # different origin (or to a different endpoint on the same origin).
+    if opener is None:
+        opener = build_opener(RejectRedirects()).open
     with opener(request, context=context, timeout=REQUEST_TIMEOUT_SECONDS) as response:
         if response.status != 200:
             return False
