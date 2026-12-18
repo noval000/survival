@@ -8,7 +8,7 @@ import sys
 import time
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_opener
 
 
 WORLD_BUNDLE_PATH = "/internal/v2/world/Island%2039"
@@ -61,8 +61,20 @@ def fetch_world_bundle(api_base, server_key, ca_file, opener=None):
     # private game-server key, so never allow a response to redirect it to a
     # different origin (or to a different endpoint on the same origin).
     if opener is None:
-        opener = build_opener(RejectRedirects()).open
-    with opener(request, context=context, timeout=REQUEST_TIMEOUT_SECONDS) as response:
+        # OpenerDirector.open() accepts timeout but not an SSL context. Attach
+        # the configured trust context to the HTTPS handler when constructing
+        # the opener, so the real runner uses the same CA validation as tests.
+        opener = build_opener(RejectRedirects(), HTTPSHandler(context=context)).open
+        response_context = None
+    else:
+        # Keep the injectable callable useful for isolated unit tests and
+        # callers that provide their own context-aware transport.
+        response_context = context
+    if response_context is None:
+        response = opener(request, timeout=REQUEST_TIMEOUT_SECONDS)
+    else:
+        response = opener(request, context=response_context, timeout=REQUEST_TIMEOUT_SECONDS)
+    with response as response:
         if response.status != 200:
             return False
         body = response.read(MAX_BUNDLE_BYTES + 1)

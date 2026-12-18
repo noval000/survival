@@ -80,19 +80,25 @@ class MacServerWorldReadinessTests(unittest.TestCase):
         response = Response(response_body)
 
         class Opener:
-            def open(self, request, context, timeout):
+            def open(self, request, timeout):
                 self.request = request
+                self.timeout = timeout
                 return response
 
         opener = Opener()
-        with patch.object(wait_for_world_module.ssl, "create_default_context", return_value=object()), \
+        context = object()
+        with patch.object(wait_for_world_module.ssl, "create_default_context", return_value=context), \
                 patch.object(wait_for_world_module, "build_opener", return_value=opener) as make_opener:
             self.assertTrue(wait_for_world_module.fetch_world_bundle(
                 "https://island39.local/persistence", "s" * 40, "/ca.pem"))
 
-        self.assertIsInstance(make_opener.call_args.args[0], wait_for_world_module.RejectRedirects)
+        handlers = make_opener.call_args.args
+        self.assertIsInstance(handlers[0], wait_for_world_module.RejectRedirects)
+        self.assertIsInstance(handlers[1], wait_for_world_module.HTTPSHandler)
+        self.assertIs(handlers[1]._context, context)
+        self.assertEqual(opener.timeout, 5)
         self.assertEqual(opener.request.get_header("X-game-server-key"), "s" * 40)
-        handler = make_opener.call_args.args[0]
+        handler = handlers[0]
         self.assertIsNone(handler.redirect_request(
             opener.request, response, 302, "Found", {}, "https://other.example.test/steal"))
 
