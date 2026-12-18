@@ -467,6 +467,78 @@ namespace IslandSurvival.Player
                    magnitudeSquared >= 0.25f && magnitudeSquared <= 4f;
         }
 
+        private static bool TryReadNetworkSnapshot(string json, string sceneName, out DropReply state)
+        {
+            state = null;
+            if (!SandboxNetwork.FitsWorldMessage(json)) return false;
+            try { state = JsonUtility.FromJson<DropReply>(json); }
+            catch (ArgumentException) { return false; }
+            if (state?.drops == null || state.scene != sceneName || state.drops.Count > 2000) return false;
+
+            var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var entry in state.drops)
+            {
+                // Validate the entire authoritative snapshot before reconciliation. Skipping
+                // a malformed entry while returning success could mark initial sync ready
+                // with a silently lost item; repeated IDs could spawn duplicate objects.
+                if (!ValidStack(entry) || !ValidId(entry.id) ||
+                    !ValidNetworkRotation(entry.rotation) || !ids.Add(entry.id))
+                {
+                    state = null;
+                    return false;
+                }
+            }
+            if (state.collected != null)
+            {
+                if (state.collected.Count > 2000) { state = null; return false; }
+                foreach (string id in state.collected)
+                    if (!ValidId(id) || !ids.Add(id)) { state = null; return false; }
+            }
+            return true;
+        }
+
+#if UNITY_EDITOR
+        internal static void CheckNetworkSnapshotValidation()
+        {
+            long expiresAt = DateTimeOffset.UtcNow.ToUnixTimeSeconds() + 1800;
+            string id = Guid.NewGuid().ToString("N");
+            var valid = new DropReply
+            {
+                scene = "Island 39",
+                drops = new List<Entry>
+                {
+                    new Entry { id = id, kind = ResourceKind.Wood, count = 2, expiresAt = expiresAt,
+                        position = Vector3.zero, rotation = Quaternion.identity }
+                }
+            };
+            string json = JsonUtility.ToJson(valid);
+            if (!TryReadNetworkSnapshot(json, "Island 39", out _) ||
+                TryReadNetworkSnapshot("{", "Island 39", out _) ||
+                TryReadNetworkSnapshot(json, "Other Island", out _))
+                throw new InvalidOperationException("Проверка формата начального снимка предметов");
+
+            valid.drops.Add(new Entry { id = id.ToUpperInvariant(), kind = ResourceKind.Stone,
+                count = 1, expiresAt = expiresAt, position = Vector3.one, rotation = Quaternion.identity });
+            if (TryReadNetworkSnapshot(JsonUtility.ToJson(valid), "Island 39", out _))
+                throw new InvalidOperationException("Повторный ID предмета прошёл проверку снимка");
+
+            valid.drops.RemoveAt(1);
+            valid.drops[0].count = 0;
+            if (TryReadNetworkSnapshot(JsonUtility.ToJson(valid), "Island 39", out _))
+                throw new InvalidOperationException("Некорректное количество предметов прошло проверку снимка");
+
+            valid.drops[0].count = 2;
+            valid.drops[0].rotation = default;
+            if (TryReadNetworkSnapshot(JsonUtility.ToJson(valid), "Island 39", out _))
+                throw new InvalidOperationException("Некорректный поворот предмета прошёл проверку снимка");
+
+            valid.drops[0].rotation = Quaternion.identity;
+            valid.collected = new List<string> { "invalid-id" };
+            if (TryReadNetworkSnapshot(JsonUtility.ToJson(valid), "Island 39", out _))
+                throw new InvalidOperationException("Некорректный ID подбора прошёл проверку снимка");
+        }
+#endif
+
 #if UNITY_EDITOR
         internal static void CheckNetworkRotationValidation()
         {
@@ -483,10 +555,7 @@ namespace IslandSurvival.Player
         public bool ApplyNetworkDrops(string json)
         {
             if(!ready)return false;
-            var state=JsonUtility.FromJson<DropReply>(json);
-            if(state?.drops==null||state.scene!=gameObject.scene.name||state.drops.Count>2000)return false;
-            foreach (var entry in state.drops)
-                if (entry == null || !ValidNetworkRotation(entry.rotation)) return false;
+            if (!TryReadNetworkSnapshot(json, gameObject.scene.name, out var state)) return false;
             var existing=new Dictionary<string,DroppedItem>(StringComparer.OrdinalIgnoreCase);
             foreach(var item in FindObjectsByType<DroppedItem>(FindObjectsSortMode.None))
                 if(item.gameObject.scene==gameObject.scene&&!string.IsNullOrEmpty(item.WorldId))existing[item.WorldId]=item;
