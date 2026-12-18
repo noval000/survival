@@ -51,7 +51,9 @@ def read_status(connect, world_id, endpoint=None):
 
     with connect() as db:
         row = db.execute(
-            """SELECT player_count, last_seen > now() - (%s * interval '1 second'), game_port
+            """SELECT player_count,
+                      last_seen > now() - (%s * interval '1 second') AND last_seen <= now(),
+                      game_port
                FROM game_server_status WHERE world_id=%s""",
             (STATUS_TTL_SECONDS, GAME_WORLD_ID),
         ).fetchone()

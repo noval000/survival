@@ -40,7 +40,7 @@ class _Database:
         if normalized.startswith("INSERT INTO game_server_status"):
             self.row = (parameters[1], True, parameters[2])
             return _Result()
-        if normalized.startswith("SELECT player_count, last_seen >"):
+        if normalized.startswith("SELECT player_count,"):
             return _Result(self.row)
         raise AssertionError("Unexpected server-status SQL: " + normalized)
 
@@ -61,6 +61,14 @@ class GameServerStatusTests(unittest.TestCase):
             "host": "island39.local", "port": 7777,
         })
         self.assertEqual(self.database.queries[-1][1], (STATUS_TTL_SECONDS, GAME_WORLD_ID))
+
+    def test_future_heartbeat_is_not_reported_online(self):
+        self.database.row = (2, False, 7788)
+        status = read_status(self.connect, GAME_WORLD_ID)
+        query = self.database.queries[-1][0]
+        self.assertIn("last_seen <= now()", query)
+        self.assertFalse(status["online"])
+        self.assertIsNone(status["players"])
 
     def test_fresh_heartbeat_reports_only_server_reported_count(self):
         record_heartbeat(self.connect, GAME_WORLD_ID, 2, "dedicated", 7788)
