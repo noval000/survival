@@ -279,6 +279,38 @@ def load_server_world(connect, world_id, kind):
     return {"revision": row[0], "payload": row[1]}
 
 
+def load_server_world_bundle(connect, world_id):
+    """Read and validate the complete shared-world bootstrap set in one query.
+
+    A Dedicated process must not start from a partial set or silently accept a
+    stored payload that the Unity loaders would reject. One SELECT also gives
+    the caller a single PostgreSQL statement snapshot instead of four reads at
+    potentially different points in time.
+    """
+    if not is_shared_world_scope(world_id, "buildings"):
+        raise InvalidWorldSnapshotScope()
+
+    with connect() as db:
+        rows = db.execute(
+            """SELECT kind, revision, payload FROM game_snapshots
+               WHERE world_id=%s AND owner_id=%s AND kind = ANY(%s)""",
+            (GAME_WORLD_ID, SERVER_WORLD_OWNER, list(MIGRATABLE_SHARED_WORLD_KINDS)),
+        ).fetchall()
+
+    snapshots = {kind: (revision, payload) for kind, revision, payload in rows}
+    if set(snapshots) != set(MIGRATABLE_SHARED_WORLD_KINDS):
+        raise WorldSnapshotNotFound()
+
+    result = {}
+    for kind in MIGRATABLE_SHARED_WORLD_KINDS:
+        revision, payload = snapshots[kind]
+        if type(revision) is not int or revision < 1:
+            raise InvalidWorldSnapshotPayload()
+        validate_server_world_payload(world_id, kind, payload)
+        result[kind] = {"revision": revision, "payload": payload}
+    return {"world_id": GAME_WORLD_ID, "snapshots": result}
+
+
 def save_server_world(connect, jsonb, world_id, kind, revision, payload):
     """CAS-update an existing shared snapshot; bootstrap only via migration."""
     validate_server_world_payload(world_id, kind, payload)

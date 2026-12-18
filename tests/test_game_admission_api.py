@@ -186,6 +186,7 @@ class GameAdmissionApiTests(unittest.TestCase):
     def test_shared_world_snapshots_require_https_and_server_key(self):
         endpoints = (
             ("GET", "/internal/v2/world/Island 39/buildings", None),
+            ("GET", "/internal/v2/world/Island 39", None),
             ("PUT", "/internal/v2/world/Island 39/buildings",
              {"revision": 1, "payload": {"version": 2, "pieces": []}}),
         )
@@ -204,6 +205,21 @@ class GameAdmissionApiTests(unittest.TestCase):
                     self.assertEqual(status, 401)
         finally:
             persistence_app.connect = original_connect
+
+    def test_world_bundle_endpoint_is_https_server_key_only_and_fail_closed_when_incomplete(self):
+        path = "/internal/v2/world/Island 39"
+        status, payload = self.request("GET", path, scheme="http", headers=[
+            (b"x-game-server-key", self.server_key.encode())])
+        self.assertEqual(status, 426)
+        self.assertEqual(payload["detail"], "HTTPS required")
+
+        status, _ = self.request("GET", path, headers=[(b"x-game-server-key", b"wrong")])
+        self.assertEqual(status, 401)
+
+        status, payload = self.request("GET", path, headers=[
+            (b"x-game-server-key", self.server_key.encode())])
+        self.assertEqual(status, 404)
+        self.assertEqual(payload["detail"], "Complete world snapshot set not found")
 
     def test_gameplay_heartbeat_requires_server_key_and_https(self):
         status, _ = self.request("PUT", "/internal/v2/game-server/island-39/heartbeat",

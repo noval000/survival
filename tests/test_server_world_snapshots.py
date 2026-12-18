@@ -8,6 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "persistence"))
 from admission import SERVER_WORLD_OWNER, is_server_key_valid
 from world_snapshots import (MAX_SNAPSHOT_REVISION, InvalidWorldSnapshotPayload, InvalidWorldSnapshotScope, WorldSnapshotConflict,
                              WorldSnapshotNotFound, load_server_world,
+                             load_server_world_bundle,
                              migrate_legacy_server_world, save_server_world)
 
 
@@ -78,6 +79,9 @@ class ServerWorldSnapshotTests(unittest.TestCase):
 
     def load(self, kind, world="Island 39"):
         return load_server_world(lambda: self.database, world, kind)
+
+    def load_bundle(self, world="Island 39"):
+        return load_server_world_bundle(lambda: self.database, world)
 
     @staticmethod
     def building_piece(**overrides):
@@ -345,6 +349,41 @@ class ServerWorldSnapshotTests(unittest.TestCase):
             "revision": 1,
             "payload": {"scene": "Island 39", "nodes": []},
         })
+
+    def test_bundle_load_returns_all_validated_snapshots_together(self):
+        payloads = self.migration_payloads()
+        self.migrate(payloads)
+        self.assertEqual(self.load_bundle(), {
+            "world_id": "Island 39",
+            "snapshots": {kind: {"revision": 1, "payload": payload}
+                          for kind, payload in payloads.items()},
+        })
+
+    def test_bundle_load_rejects_missing_or_invalid_snapshot_set(self):
+        payloads = self.migration_payloads()
+        self.migrate(payloads)
+        self.database.rows.pop(("Island 39", SERVER_WORLD_OWNER, "stations"))
+        with self.assertRaises(WorldSnapshotNotFound):
+            self.load_bundle()
+
+        self.database.rows = {
+            ("Island 39", SERVER_WORLD_OWNER, kind): (1, payload)
+            for kind, payload in payloads.items()
+        }
+        self.database.rows[("Island 39", SERVER_WORLD_OWNER, "drops")] = (
+            1, {"scene": "SampleScene", "drops": []})
+        with self.assertRaises(InvalidWorldSnapshotPayload):
+            self.load_bundle()
+
+    def test_bundle_load_refuses_nonpositive_revision_and_wrong_world(self):
+        payloads = self.migration_payloads()
+        self.migrate(payloads)
+        self.database.rows[("Island 39", SERVER_WORLD_OWNER, "resources")] = (
+            0, payloads["resources"])
+        with self.assertRaises(InvalidWorldSnapshotPayload):
+            self.load_bundle()
+        with self.assertRaises(InvalidWorldSnapshotScope):
+            self.load_bundle("Sandbox")
 
 
 if __name__ == "__main__":

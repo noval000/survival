@@ -17,6 +17,7 @@ from game_admission import consume_game_ticket as take_game_ticket
 from https_proxy import TrustedHttpsProxyMiddleware
 from world_snapshots import (InvalidWorldSnapshotPayload, InvalidWorldSnapshotScope, WorldSnapshotConflict,
                              WorldSnapshotNotFound, load_server_world as read_server_world,
+                             load_server_world_bundle as read_server_world_bundle,
                              migrate_legacy_server_world as migrate_server_world,
                              save_server_world as write_server_world)
 from game_server_status import (InvalidGameServerStatusScope,
@@ -247,6 +248,19 @@ def load_server_world(world_id: str, kind: SharedWorldKind, request: Request,
         return read_server_world(connect, world_id, kind)
     except (InvalidWorldSnapshotScope, WorldSnapshotNotFound):
         raise HTTPException(404, "World snapshot not found")
+
+@app.get("/internal/v2/world/{world_id}")
+def load_server_world_bundle(world_id: str, request: Request,
+                             _server=Depends(authorize_game_server)):
+    """Read the four validated shared snapshots required for server startup."""
+    if request.url.scheme != "https":
+        raise HTTPException(426, "HTTPS required")
+    try:
+        return read_server_world_bundle(connect, world_id)
+    except (InvalidWorldSnapshotScope, WorldSnapshotNotFound):
+        raise HTTPException(404, "Complete world snapshot set not found")
+    except InvalidWorldSnapshotPayload:
+        raise HTTPException(503, "Stored world snapshot set is invalid")
 
 
 @app.put("/internal/v2/world/{world_id}/{kind}")

@@ -52,6 +52,15 @@ Unity's heartbeat sender is attached only to a listening non-host server process
 
 ## Dedicated server shared-world snapshots
 
+The Dedicated bootstrap contract can load the entire validated world set in one HTTPS request:
+
+```text
+GET /internal/v2/world/Island%2039
+X-Game-Server-Key: <private server credential>
+```
+
+The response contains `world_id: "Island 39"` and `snapshots` entries for `buildings`, `stations`, `resources`, and `drops`; each entry contains its positive `revision` and `payload`. This route is server-key-only, rejects HTTP, returns 404 if any snapshot is absent, and returns 503 if stored data fails the Unity-compatible snapshot validators. The API reads all four rows with one SQL statement. The Unity Dedicated process does not yet call this endpoint; its `StartServer()` bootstrap and application of these snapshots to scene components remain unimplemented.
+
 The private game server can read and write the four shared `Island 39` snapshots through `GET`/`PUT /internal/v2/world/Island%2039/{kind}`, where `{kind}` is `buildings`, `stations`, `resources`, or `drops`. These records use a server-only owner key and are isolated from the per-account `/v2/saves/{world}/{kind}` records. Requests require HTTPS and `X-Game-Server-Key` matching `GAME_SERVER_SHARED_SECRET`; never place this secret in a mobile build or logs.
 
 After consuming a one-time gameplay ticket, the private game server can read or compare-and-swap that ticket's account profile through `GET`/`PUT /internal/v2/player/{player_id}`. These routes require HTTPS and the same private server key. The API accepts only UUID account IDs and the fixed `Island 39` scope, writes only the `player` snapshot kind, and applies the same revision rules as the authenticated `/v2/saves/{world}/player` endpoint: revision `0` creates once, later writes must match the current revision, stale/duplicate writes return `409`, missing profiles return `404`, and signed 64-bit overflow is rejected. Payloads are limited to 8 MiB and strict JSON. The caller must take `player_id` only from a successfully consumed gameplay ticket; it must not accept an account ID supplied by the mobile client. This API foundation is not yet called by Unity Dedicated Server, and profile creation/default inventory policy remains part of its unfinished player lifecycle.
