@@ -13,6 +13,10 @@ from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_ope
 
 WORLD_BUNDLE_PATH = "/internal/v2/world/Island%2039"
 REQUIRED_KINDS = {"buildings", "stations", "resources", "drops"}
+STATION_CAPABILITY_FLAGS = {
+    "claimUpgrade1", "claimToggle1", "claimLock1", "claimPlace1", "claimTransfer1",
+    "furnaceTransfer1", "boxPut1", "boxIdentity1", "boxLock1", "boxToggle1", "boxUpgrade1",
+}
 MAX_BUNDLE_BYTES = 40 * 1024 * 1024
 REQUEST_TIMEOUT_SECONDS = 5
 RETRY_INTERVAL_SECONDS = 5
@@ -43,14 +47,33 @@ def is_complete_bundle(payload):
     snapshots = payload.get("snapshots")
     if not isinstance(snapshots, dict) or set(snapshots) != REQUIRED_KINDS:
         return False
-    for snapshot in snapshots.values():
+    for kind, snapshot in snapshots.items():
         if not isinstance(snapshot, dict):
             return False
         revision = snapshot.get("revision")
         if isinstance(revision, bool) or not isinstance(revision, int) or revision < 1:
             return False
-        if not isinstance(snapshot.get("payload"), dict):
+        value = snapshot.get("payload")
+        if not isinstance(value, dict):
             return False
+        # The API performs full record validation. Keep this launch preflight
+        # fail-closed on each Unity loader's top-level contract as well, so an
+        # empty object or a mismatched world cannot be mistaken for a ready
+        # Island 39 snapshot set if the API response regresses or is corrupted.
+        if kind == "buildings":
+            if type(value.get("version")) is not int or value["version"] != 2 or \
+                    not isinstance(value.get("pieces"), list):
+                return False
+        elif kind == "resources":
+            if value.get("scene") != "Island 39" or not isinstance(value.get("nodes"), list):
+                return False
+        elif kind == "drops":
+            if value.get("scene") != "Island 39" or not isinstance(value.get("drops"), list):
+                return False
+        elif kind == "stations":
+            if not isinstance(value.get("stations"), list) or any(
+                    not isinstance(value.get(flag), bool) for flag in STATION_CAPABILITY_FLAGS):
+                return False
     return True
 
 

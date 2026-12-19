@@ -16,8 +16,16 @@ def complete_bundle():
     return {
         "world_id": "Island 39",
         "snapshots": {
-            kind: {"revision": 1, "payload": {}}
-            for kind in ("buildings", "stations", "resources", "drops")
+            "buildings": {"revision": 1, "payload": {"version": 2, "pieces": []}},
+            "stations": {
+                "revision": 1,
+                "payload": {
+                    "stations": [],
+                    **{flag: False for flag in wait_for_world_module.STATION_CAPABILITY_FLAGS},
+                },
+            },
+            "resources": {"revision": 1, "payload": {"scene": "Island 39", "nodes": []}},
+            "drops": {"revision": 1, "payload": {"scene": "Island 39", "drops": []}},
         },
     }
 
@@ -46,7 +54,11 @@ class MacServerWorldReadinessTests(unittest.TestCase):
             lambda value: value.update(world_id="Other World"),
             lambda value: value["snapshots"].pop("drops"),
             lambda value: value["snapshots"]["stations"].update(revision=0),
-            lambda value: value["snapshots"]["resources"].update(payload=[]),
+            lambda value: value["snapshots"]["resources"].update(payload={}),
+            lambda value: value["snapshots"]["buildings"].update(payload={"version": 1, "pieces": []}),
+            lambda value: value["snapshots"]["drops"].update(
+                payload={"scene": "Other World", "drops": []}),
+            lambda value: value["snapshots"]["stations"]["payload"].update(boxPut1=1),
         ):
             candidate = complete_bundle()
             mutate(candidate)
