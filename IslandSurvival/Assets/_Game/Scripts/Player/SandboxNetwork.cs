@@ -3288,6 +3288,12 @@ namespace IslandSurvival.Player
         internal static bool ShouldReportDedicatedHeartbeat(bool isServer, bool isListening, bool isHost) =>
             isServer && isListening && !isHost;
 
+        // Dedicated servers have no connected local client. They still need to
+        // advance authoritative world systems once their network lifecycle is
+        // registered; LAN hosts and clients retain their existing eligibility.
+        internal static bool CanRunSandboxTick(bool isServer, bool isConnectedClient) =>
+            isServer || isConnectedClient;
+
         // A listening host is also a player. A dedicated StartServer process is
         // not, even if NGO includes its local server ID in ConnectedClientsIds.
         internal static int CountGameplayPlayers(System.Collections.Generic.IEnumerable<ulong> clientIds,
@@ -3302,6 +3308,10 @@ namespace IslandSurvival.Player
 
         internal static void CheckGameServerHeartbeatSerialization()
         {
+            if (!CanRunSandboxTick(true, false) || !CanRunSandboxTick(true, true) ||
+                !CanRunSandboxTick(false, true) || CanRunSandboxTick(false, false))
+                throw new System.InvalidOperationException("Проверка игрового цикла Dedicated Server, LAN-хоста и клиента");
+
             if (CountGameplayPlayers(null, false, 0) != 0 ||
                 CountGameplayPlayers(new ulong[0], false, 0) != 0 ||
                 CountGameplayPlayers(new[] { 0UL }, false, 0) != 0 ||
@@ -3852,7 +3862,7 @@ namespace IslandSurvival.Player
             SmoothPeers();
             TickReconnect();
             TickDoorDemolition();
-            if(!registered||!net||!net.IsConnectedClient||Time.unscaledTime<next)return;
+            if(!registered||!net||!CanRunSandboxTick(net.IsServer,net.IsConnectedClient)||Time.unscaledTime<next)return;
             next=Time.unscaledTime+PoseInterval;
             TickWorld();
             TickResources();
