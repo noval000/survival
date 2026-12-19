@@ -1089,20 +1089,22 @@ namespace IslandSurvival.UI
 
         internal static Rect[] ServerActionLayout(int safeHeight)
         {
-            // The panel occupies 84% of the Safe Area. On very short landscape
-            // screens the full content and three 48 px targets cannot fit in
-            // the original vertical spacing, so use a compact 40 px target and
-            // a denser header while keeping every action independently tappable.
+            // Expand the panel on very short landscape screens so the server
+            // details and three 48 px targets still fit without overlap.
             bool compact = safeHeight > 0 && safeHeight < 300;
+            float panelHeight = Mathf.Max(1f, safeHeight * ServerPanelHeightFactor(safeHeight));
             float height = compact
-                ? 40f / Mathf.Max(1f, safeHeight * .84f)
-                : Mathf.Max(.11f, 48f / Mathf.Max(1f, safeHeight * .84f));
-            float[] centers = compact ? new[] { .58f, .34f, .10f } : new[] { .50f, .30f, .10f };
+                ? 48f / panelHeight
+                : Mathf.Max(.11f, 48f / panelHeight);
+            float[] centers = compact ? new[] { .57f, .34f, .11f } : new[] { .50f, .30f, .10f };
             var result = new Rect[centers.Length];
             for (int i = 0; i < result.Length; i++)
                 result[i] = new Rect(.06f, centers[i] - height * .5f, .88f, height);
             return result;
         }
+
+        internal static float ServerPanelHeightFactor(int safeHeight) =>
+            safeHeight > 0 && safeHeight < 300 ? .92f : .84f;
 
         private void ApplyServerActionLayout()
         {
@@ -1112,6 +1114,11 @@ namespace IslandSurvival.UI
             RectTransform panel = servers.GetComponent<RectTransform>();
             float scale = CanvasScaleFactor(Screen.width, Screen.height);
             if (!panel || safeHeight <= 0 || scale <= 0f) return;
+            bool compact = safeHeight < 300;
+            panel.anchorMin = new Vector2(panel.anchorMin.x, compact ? .04f : .08f);
+            panel.anchorMax = new Vector2(panel.anchorMax.x, compact ? .96f : .92f);
+            panel.offsetMin = panel.offsetMax = Vector2.zero;
+            float panelHeight = safeHeight * ServerPanelHeightFactor(safeHeight);
             for (int i = 0; i < serverActionButtons.Length; i++)
             {
                 Button button = serverActionButtons[i];
@@ -1121,12 +1128,11 @@ namespace IslandSurvival.UI
                 rect.anchorMin = new Vector2(target.xMin, target.center.y);
                 rect.anchorMax = new Vector2(target.xMax, target.center.y);
                 rect.offsetMin = rect.offsetMax = Vector2.zero;
-                rect.sizeDelta = new Vector2(0f, target.height * safeHeight * .84f / scale);
+                rect.sizeDelta = new Vector2(0f, target.height * panelHeight / scale);
                 Text label = button.GetComponentInChildren<Text>();
                 if (label) label.fontSize = 40;
             }
 
-            bool compact = safeHeight > 0 && safeHeight < 300;
             if (compact)
             {
                 SetVerticalPanelRect(serverTitleRect, .91f, .08f);
@@ -1262,8 +1268,8 @@ namespace IslandSurvival.UI
                     new Rect(.08f, .69f, .84f, .06f), // advertised endpoint
                     new Rect(.06f, .60f, .88f, .08f)  // server state
                 };
-                float physicalButtonHeight = actions[0].height * safeHeight * .84f;
-                float minimumTouchHeight = compact ? 40f : 48f;
+                float physicalButtonHeight = actions[0].height * safeHeight * ServerPanelHeightFactor(safeHeight);
+                float minimumTouchHeight = 48f;
                 float contentBottom = compact ? .68f : .60f;
                 if (physicalButtonHeight + .001f < minimumTouchHeight || actions[0].yMax > contentBottom ||
                     actions[2].yMin < 0f)
