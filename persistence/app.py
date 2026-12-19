@@ -26,7 +26,7 @@ from game_server_status import (InvalidGameServerStatusScope,
                                 configured_endpoint_from_environment,
                                 read_status as read_game_server_status,
                                 record_heartbeat as record_game_server_heartbeat)
-from player_profiles import (InvalidPlayerProfile, PlayerProfileConflict,
+from player_profiles import (InvalidPlayerProfile, InvalidStoredPlayerProfile, PlayerProfileConflict,
                              PlayerProfileNotFound,
                              migrate_legacy_player_profile as copy_legacy_player_profile,
                              load_player_profile as read_player_profile,
@@ -313,6 +313,8 @@ def load_server_player_profile(player_id: str, request: Request,
         return read_player_profile(connect, "Island 39", player_id)
     except InvalidPlayerProfile:
         raise HTTPException(404, "Player profile not found")
+    except InvalidStoredPlayerProfile:
+        raise HTTPException(503, "Stored player profile is invalid")
     except PlayerProfileNotFound:
         raise HTTPException(404, "Player profile not found")
 
@@ -417,5 +419,7 @@ def migrate_owned_player_profile(request: Request, owner: str = Depends(authenti
         raise HTTPException(426, "HTTPS required")
     try:
         return copy_legacy_player_profile(connect, GAME_WORLD_ID, owner)
+    except InvalidStoredPlayerProfile:
+        raise HTTPException(422, "Legacy player profile is invalid")
     except InvalidPlayerProfile:
         raise HTTPException(422, "Invalid player profile")

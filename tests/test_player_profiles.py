@@ -7,7 +7,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "persistence"))
 
 from admission import GAME_WORLD_ID, SERVER_WORLD_OWNER
-from player_profiles import (InvalidPlayerProfile, PlayerProfileConflict,
+from player_profiles import (InvalidPlayerProfile, InvalidStoredPlayerProfile, PlayerProfileConflict,
                              PlayerProfileNotFound, load_player_profile,
                              migrate_legacy_player_profile, save_player_profile)
 
@@ -129,6 +129,38 @@ class PlayerProfileStorageTests(unittest.TestCase):
         with self.assertRaises(InvalidPlayerProfile):
             self.save(revision=-1)
         self.assertEqual(self.db.queries, [])
+
+    def test_load_rejects_malformed_or_oversized_stored_profiles(self):
+        invalid_rows = (
+            (0, {"version": 1}),
+            (True, {"version": 1}),
+            ((1 << 63), {"version": 1}),
+            (1, []),
+            (1, {"data": "x" * (8 * 1024 * 1024)}),
+        )
+        for row in invalid_rows:
+            with self.subTest(revision=row[0], payload_type=type(row[1]).__name__):
+                self.db.rows[(GAME_WORLD_ID, self.player_id, "player")] = row
+                with self.assertRaises(InvalidStoredPlayerProfile):
+                    load_player_profile(self.connect, GAME_WORLD_ID, self.player_id)
+
+    def test_legacy_migration_validates_source_and_keeps_existing_target_authoritative(self):
+        source_key = ("sandbox-01", self.player_id, "player")
+        target_key = (GAME_WORLD_ID, self.player_id, "player")
+        malformed_source = (0, {"version": 2})
+        self.db.rows[source_key] = malformed_source
+
+        with self.assertRaises(InvalidStoredPlayerProfile):
+            migrate_legacy_player_profile(self.connect, GAME_WORLD_ID, self.player_id)
+        self.assertEqual(self.db.rows[source_key], malformed_source)
+        self.assertNotIn(target_key, self.db.rows)
+
+        existing_target = (3, {"version": 2, "counts": [8]})
+        self.db.rows[target_key] = existing_target
+        self.assertEqual(migrate_legacy_player_profile(self.connect, GAME_WORLD_ID, self.player_id),
+                         {"status": "target_exists", "revision": 3})
+        self.assertEqual(self.db.rows[source_key], malformed_source)
+        self.assertEqual(self.db.rows[target_key], existing_target)
 
     def test_profile_operations_never_target_shared_world_owner(self):
         self.save()

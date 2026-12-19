@@ -19,6 +19,10 @@ class PlayerProfileNotFound(Exception):
     pass
 
 
+class InvalidStoredPlayerProfile(Exception):
+    """A stored account profile is malformed and must not reach the game process."""
+
+
 class PlayerProfileConflict(Exception):
     pass
 
@@ -47,6 +51,15 @@ def _validate_payload(payload):
         raise InvalidPlayerProfile()
 
 
+def _validate_stored_profile(revision, payload):
+    if type(revision) is not int or not 1 <= revision <= MAX_PROFILE_REVISION:
+        raise InvalidStoredPlayerProfile()
+    try:
+        _validate_payload(payload)
+    except InvalidPlayerProfile as error:
+        raise InvalidStoredPlayerProfile() from error
+
+
 def load_player_profile(connect, world_id, player_id):
     """Read only the ticket-authenticated account's profile for Island 39."""
     owner = _validate_scope(world_id, player_id)
@@ -57,6 +70,7 @@ def load_player_profile(connect, world_id, player_id):
         ).fetchone()
     if row is None:
         raise PlayerProfileNotFound()
+    _validate_stored_profile(row[0], row[1])
     return {"revision": row[0], "payload": row[1]}
 
 
@@ -106,6 +120,22 @@ def migrate_legacy_player_profile(connect, world_id, player_id):
     """
     owner = _validate_scope(world_id, player_id)
     with connect() as db:
+        target = db.execute(
+            """SELECT revision FROM game_snapshots
+               WHERE world_id=%s AND owner_id=%s AND kind='player'""",
+            (GAME_WORLD_ID, owner),
+        ).fetchone()
+        if target is not None:
+            return {"status": "target_exists", "revision": target[0]}
+
+        source = db.execute(
+            """SELECT revision, payload FROM game_snapshots
+               WHERE world_id=%s AND owner_id=%s AND kind='player' FOR SHARE""",
+            (LEGACY_AUTHENTICATED_PROFILE_WORLD, owner),
+        ).fetchone()
+        if source is None:
+            return {"status": "source_missing", "revision": 0}
+        _validate_stored_profile(source[0], source[1])
         row = db.execute(
             """INSERT INTO game_snapshots(world_id,owner_id,kind,revision,payload)
                SELECT %s,%s,'player',revision,payload FROM game_snapshots
