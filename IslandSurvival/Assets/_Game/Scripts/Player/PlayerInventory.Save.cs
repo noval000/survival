@@ -1340,7 +1340,8 @@ namespace IslandSurvival.Player
                 databaseUrl = IslandSurvival.UI.LocalSession.Url;
             }
             useDatabase = Authenticated && SandboxNetwork.RequestedMode != 0;
-            if (SandboxNetwork.RequestedMode != 0) databaseWorld = "sandbox-01";
+            if (SandboxNetwork.RequestedMode == 1) databaseWorld = "sandbox-01";
+            else if (SandboxNetwork.RequestedMode == 2) databaseWorld = "Island 39";
         }
 
         private void TickSave()

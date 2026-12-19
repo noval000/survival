@@ -17,7 +17,8 @@ namespace IslandSurvival.Player
         [SerializeField] private string databaseToken = "local-survival-test";
         private bool databaseReady, databaseBusy;
         private long databaseRevision;
-        private bool TrackProfile => Authenticated && databaseWorld == "sandbox-01";
+        private bool TrackProfile => Authenticated &&
+            (databaseWorld == "sandbox-01" || databaseWorld == "Island 39");
         private string profileAttempt, syncedPickups, syncedStations;
         private bool profileConflict;
         private long hostSequence, syncedHostSequence;
@@ -32,6 +33,13 @@ namespace IslandSurvival.Player
         {
             public long revision;
             public SaveData payload;
+        }
+
+        [Serializable]
+        private sealed class LegacyProfileMigrationResponse
+        {
+            public string status;
+            public long revision;
         }
 
         [Serializable]
@@ -742,8 +750,62 @@ namespace IslandSurvival.Player
             databaseBusy = true;
             bool trackedProfile = TrackProfile;
             bool expiredSession = false;
+            bool legacyMigrationFailed = false;
             DatabaseSnapshot profile = null;
             bool missing = false, invalidProfile = false;
+            if (trackedProfile && databaseWorld == "Island 39")
+            {
+                using (var migration = new UnityWebRequest(databaseUrl.TrimEnd('/') +
+                           "/v2/player-profile/migrate-island-39", "POST"))
+                {
+                    IslandSurvival.UI.LocalSession.PreventRedirects(migration);
+                    migration.uploadHandler = new UploadHandlerRaw(Encoding.UTF8.GetBytes("{}"));
+                    migration.downloadHandler = new DownloadHandlerBuffer();
+                    migration.timeout = 10;
+                    migration.SetRequestHeader("Content-Type", "application/json");
+                    migration.SetRequestHeader("Authorization", "Bearer " +
+                        IslandSurvival.UI.LocalSession.Token);
+                    yield return migration.SendWebRequest();
+                    if (migration.result != UnityWebRequest.Result.Success)
+                    {
+                        if (migration.responseCode == 401)
+                            expiredSession = true;
+                        else
+                        {
+                            legacyMigrationFailed = true;
+                            Debug.LogWarning("Не удалось проверить перенос старого профиля: " + migration.error);
+                        }
+                    }
+                    else
+                    {
+                        LegacyProfileMigrationResponse result = null;
+                        try
+                        {
+                            result = JsonUtility.FromJson<LegacyProfileMigrationResponse>(
+                                migration.downloadHandler.text);
+                        }
+                        catch (Exception exception)
+                        {
+                            Debug.LogWarning("Не удалось прочитать результат переноса профиля: " +
+                                exception.GetType().Name);
+                        }
+                        if (result == null ||
+                            (result.status == "source_missing" ? result.revision != 0 :
+                             (result.status != "migrated" && result.status != "target_exists") ||
+                             result.revision < 1))
+                        {
+                            legacyMigrationFailed = true;
+                            Debug.LogWarning("Сервер вернул некорректный результат переноса профиля.");
+                        }
+                    }
+                }
+            }
+            if (expiredSession)
+            {
+                ExpireAuthenticatedProfileSession();
+                databaseBusy = false;
+                yield break;
+            }
             using (var request = UnityWebRequest.Get(DatabaseEndpoint))
             {
                 IslandSurvival.UI.LocalSession.PreventRedirects(request);
@@ -779,12 +841,18 @@ namespace IslandSurvival.Player
                 else if (request.responseCode == 404)
                 {
                     missing = true;
+                    invalidProfile = legacyMigrationFailed;
                 }
                 else if (IsExpiredAuthenticatedProfileResponse(trackedProfile, request.responseCode))
                 {
                     expiredSession = true;
                 }
-                else Debug.LogWarning("База недоступна: " + request.error);
+                else
+                {
+                    if (trackedProfile && databaseWorld == "Island 39")
+                        invalidProfile = true;
+                    Debug.LogWarning("База недоступна: " + request.error);
+                }
             }
             if (expiredSession)
             {

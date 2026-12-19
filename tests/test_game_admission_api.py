@@ -90,6 +90,18 @@ class _AdmissionDatabase:
             return _Result(rows=[(kind, revision, payload)
                                  for (row_world, row_owner, kind), (revision, payload) in self.snapshots.items()
                                  if row_world == world and row_owner == owner and kind in kinds])
+        if normalized.startswith("INSERT INTO game_snapshots") and "SELECT %s,%s,'player',revision,payload" in normalized:
+            target_world, owner, source_world, source_owner = parameters
+            source = self.snapshots.get((source_world, source_owner, "player"))
+            target_key = (target_world, owner, "player")
+            if source is None or target_key in self.snapshots:
+                return _Result()
+            self.snapshots[target_key] = source
+            return _Result((source[0],))
+        if normalized.startswith("SELECT revision FROM game_snapshots"):
+            world, owner = parameters
+            row = self.snapshots.get((world, owner, "player"))
+            return _Result((row[0],) if row else None)
         if normalized.startswith("UPDATE game_snapshots SET payload="):
             payload, world, owner, kind, revision = parameters
             key = (world, owner, kind)
@@ -160,6 +172,32 @@ class GameAdmissionApiTests(unittest.TestCase):
         response = sent[0]
         response_body = next(item["body"] for item in sent if item["type"] == "http.response.body")
         return response["status"], json.loads(response_body or b"{}")
+
+    def test_authenticated_profile_migration_is_https_account_scoped_and_non_destructive(self):
+        source_key = ("sandbox-01", self.owner, "player")
+        target_key = (GAME_WORLD_ID, self.owner, "player")
+        payload = {"version": 2, "counts": [4, 6]}
+        self.db.snapshots[source_key] = (5, payload)
+        headers = [(b"authorization", ("Bearer " + self.token).encode())]
+
+        status, response = self.request("POST", "/v2/player-profile/migrate-island-39",
+                                        headers=headers, scheme="http")
+        self.assertEqual(status, 426)
+
+        status, response = self.request("POST", "/v2/player-profile/migrate-island-39",
+                                        headers=headers)
+        self.assertEqual(status, 200)
+        self.assertEqual(response, {"status": "migrated", "revision": 5})
+        self.assertEqual(self.db.snapshots[source_key], (5, payload))
+        self.assertEqual(self.db.snapshots[target_key], (5, payload))
+
+        self.db.snapshots[target_key] = (6, {"version": 2, "counts": [99]})
+        status, response = self.request("POST", "/v2/player-profile/migrate-island-39",
+                                        headers=headers)
+        self.assertEqual(status, 200)
+        self.assertEqual(response, {"status": "target_exists", "revision": 6})
+        self.assertEqual(self.db.snapshots[target_key], (6, {"version": 2, "counts": [99]}))
+        self.assertEqual(self.db.snapshots[source_key], (5, payload))
 
     def test_ticket_requires_valid_player_session_and_https(self):
         status, _ = self.request("POST", "/v2/game-ticket", {}, scheme="http",

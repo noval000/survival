@@ -9,7 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "persistence"))
 from admission import GAME_WORLD_ID, SERVER_WORLD_OWNER
 from player_profiles import (InvalidPlayerProfile, PlayerProfileConflict,
                              PlayerProfileNotFound, load_player_profile,
-                             save_player_profile)
+                             migrate_legacy_player_profile, save_player_profile)
 
 
 class _Result:
@@ -38,6 +38,18 @@ class _Database:
             world, owner = parameters
             row = self.rows.get((world, owner, "player"))
             return _Result(row)
+        if sql.startswith("INSERT INTO game_snapshots") and "SELECT %s,%s,'player',revision,payload" in sql:
+            target_world, owner, source_world, source_owner = parameters
+            source = self.rows.get((source_world, source_owner, "player"))
+            target_key = (target_world, owner, "player")
+            if source is None or target_key in self.rows:
+                return _Result()
+            self.rows[target_key] = source
+            return _Result((source[0],))
+        if sql.startswith("SELECT revision FROM game_snapshots"):
+            world, owner = parameters
+            row = self.rows.get((world, owner, "player"))
+            return _Result((row[0],) if row else None)
         if sql.startswith("INSERT INTO game_snapshots"):
             world, owner, payload = parameters
             key = (world, owner, "player")
@@ -122,6 +134,34 @@ class PlayerProfileStorageTests(unittest.TestCase):
         self.save()
         self.assertNotEqual(self.db.queries[-1][1][1], SERVER_WORLD_OWNER)
         self.assertIn("'player'", self.db.queries[-1][0])
+
+    def test_legacy_profile_migration_is_idempotent_and_preserves_both_scopes(self):
+        source_payload = {"version": 2, "counts": [3, 5], "profileAttempt": "old-attempt"}
+        self.db.rows[("sandbox-01", self.player_id, "player")] = (7, source_payload)
+
+        result = migrate_legacy_player_profile(self.connect, GAME_WORLD_ID, self.player_id)
+        self.assertEqual(result, {"status": "migrated", "revision": 7})
+        self.assertEqual(self.db.rows[("sandbox-01", self.player_id, "player")], (7, source_payload))
+        self.assertEqual(self.db.rows[(GAME_WORLD_ID, self.player_id, "player")], (7, source_payload))
+
+        self.db.rows[(GAME_WORLD_ID, self.player_id, "player")] = (8, {"version": 2, "counts": [9]})
+        repeated = migrate_legacy_player_profile(self.connect, GAME_WORLD_ID, self.player_id)
+        self.assertEqual(repeated, {"status": "target_exists", "revision": 8})
+        self.assertEqual(self.db.rows[(GAME_WORLD_ID, self.player_id, "player")],
+                         (8, {"version": 2, "counts": [9]}))
+        self.assertEqual(self.db.rows[("sandbox-01", self.player_id, "player")], (7, source_payload))
+
+    def test_legacy_profile_migration_without_source_does_not_create_target(self):
+        self.assertEqual(migrate_legacy_player_profile(self.connect, GAME_WORLD_ID, self.player_id),
+                         {"status": "source_missing", "revision": 0})
+        self.assertNotIn((GAME_WORLD_ID, self.player_id, "player"), self.db.rows)
+
+    def test_legacy_profile_migration_rejects_noncanonical_scope_without_database_access(self):
+        with self.assertRaises(InvalidPlayerProfile):
+            migrate_legacy_player_profile(self.connect, "Other Island", self.player_id)
+        with self.assertRaises(InvalidPlayerProfile):
+            migrate_legacy_player_profile(self.connect, GAME_WORLD_ID, "not-a-uuid")
+        self.assertEqual(self.db.queries, [])
 
 
 if __name__ == "__main__":

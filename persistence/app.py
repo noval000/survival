@@ -28,6 +28,7 @@ from game_server_status import (InvalidGameServerStatusScope,
                                 record_heartbeat as record_game_server_heartbeat)
 from player_profiles import (InvalidPlayerProfile, PlayerProfileConflict,
                              PlayerProfileNotFound,
+                             migrate_legacy_player_profile as copy_legacy_player_profile,
                              load_player_profile as read_player_profile,
                              save_player_profile as write_player_profile)
 
@@ -408,3 +409,13 @@ def load_owned(world: str, kind: Kind, owner: str = Depends(authenticated)):
 @app.put("/v2/saves/{world}/{kind}")
 def save_owned(world: str, kind: Kind, body: Snapshot, owner: str = Depends(authenticated)):
     return save(world, owner, kind, body)
+
+@app.post("/v2/player-profile/migrate-island-39")
+def migrate_owned_player_profile(request: Request, owner: str = Depends(authenticated)):
+    """Copy the caller's legacy sandbox profile once without deleting its source."""
+    if request.url.scheme != "https":
+        raise HTTPException(426, "HTTPS required")
+    try:
+        return copy_legacy_player_profile(connect, GAME_WORLD_ID, owner)
+    except InvalidPlayerProfile:
+        raise HTTPException(422, "Invalid player profile")

@@ -5,6 +5,8 @@ import uuid
 
 from admission import GAME_WORLD_ID
 
+LEGACY_AUTHENTICATED_PROFILE_WORLD = "sandbox-01"
+
 MAX_PLAYER_PROFILE_BYTES = 8 * 1024 * 1024
 MAX_PROFILE_REVISION = (1 << 63) - 1
 
@@ -94,3 +96,32 @@ def save_player_profile(connect, jsonb, world_id, player_id, revision, payload):
                 return {"revision": current[0]}
             raise PlayerProfileConflict()
     return {"revision": row[0]}
+
+
+def migrate_legacy_player_profile(connect, world_id, player_id):
+    """Copy an account's old authenticated profile into Island 39 once.
+
+    The source is intentionally retained. An existing Island 39 profile always
+    wins, and concurrent calls cannot replace it or duplicate a revision.
+    """
+    owner = _validate_scope(world_id, player_id)
+    with connect() as db:
+        row = db.execute(
+            """INSERT INTO game_snapshots(world_id,owner_id,kind,revision,payload)
+               SELECT %s,%s,'player',revision,payload FROM game_snapshots
+               WHERE world_id=%s AND owner_id=%s AND kind='player'
+               ON CONFLICT DO NOTHING RETURNING revision""",
+            (GAME_WORLD_ID, owner, LEGACY_AUTHENTICATED_PROFILE_WORLD, owner),
+        ).fetchone()
+        if row is not None:
+            return {"status": "migrated", "revision": row[0]}
+
+        target = db.execute(
+            """SELECT revision FROM game_snapshots
+               WHERE world_id=%s AND owner_id=%s AND kind='player'""",
+            (GAME_WORLD_ID, owner),
+        ).fetchone()
+        if target is not None:
+            return {"status": "target_exists", "revision": target[0]}
+
+        return {"status": "source_missing", "revision": 0}
