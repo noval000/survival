@@ -206,27 +206,21 @@ namespace IslandSurvival.Editor
         private static bool TryValidateEnabledSceneSelection(EditorBuildSettingsScene[] scenes, out string error)
         {
             error = null;
-            int enabledCount = 0;
             int enabledIslandCount = 0;
             foreach (var scene in scenes)
             {
                 if (!scene.enabled) continue;
-                enabledCount++;
                 if (string.Equals(Path.GetFileNameWithoutExtension(scene.path), RequiredSceneName,
                         StringComparison.Ordinal))
-                {
                     enabledIslandCount++;
-                    continue;
-                }
-
-                error = "В Build Settings включена дополнительная сцена " + scene.path +
-                        ". Для Dedicated-сборки оставьте только подтверждённую исходную сцену Island 39.";
-                return false;
             }
 
-            if (enabledIslandCount != 1 || enabledCount != 1)
+            // Build Settings is shared by mobile and server targets. The mobile
+            // build needs its menu scene enabled, while BuildPlayerOptions below
+            // explicitly selects only Island 39 for the Dedicated target.
+            if (enabledIslandCount != 1)
             {
-                error = "Для Dedicated-сборки включите ровно одну сцену — подтверждённую Island 39 — и выключите остальные.";
+                error = "Для Dedicated-сборки включите ровно одну подтверждённую сцену Island 39. Остальные сцены проекта могут оставаться включёнными для мобильной сборки.";
                 return false;
             }
 
@@ -246,14 +240,28 @@ namespace IslandSurvival.Editor
             if (!TryValidateEnabledSceneSelection(valid, out _))
                 throw new InvalidOperationException("Единственная включённая Island 39 должна приниматься.");
 
-            var extraEnabled = new[]
+            var mobileBuildScenes = new[]
             {
                 new EditorBuildSettingsScene("Assets/Scenes/Island 39.unity", true),
+                new EditorBuildSettingsScene("Assets/_Game/Scenes/MainMenu.unity", true),
                 new EditorBuildSettingsScene("Assets/Scenes/SampleScene.unity", true)
             };
-            if (TryValidateEnabledSceneSelection(extraEnabled, out string error) ||
-                string.IsNullOrEmpty(error) || !error.Contains("дополнительная сцена"))
-                throw new InvalidOperationException("Дополнительная включённая сцена должна блокировать Dedicated-сборку.");
+            if (!TryValidateEnabledSceneSelection(mobileBuildScenes, out string error))
+                throw new InvalidOperationException("Сцены меню и мобильной сборки не должны блокировать Dedicated-сборку: " + error);
+
+            BuildPlayerOptions dedicated = CreateDedicatedBuildOptions(
+                "Assets/Scenes/Island 39.unity", "/tmp/Island39Server.app");
+            if (dedicated.scenes == null || dedicated.scenes.Length != 1 ||
+                dedicated.scenes[0] != "Assets/Scenes/Island 39.unity")
+                throw new InvalidOperationException("Dedicated-сборка должна содержать только Island 39, даже если Build Settings включает мобильные сцены.");
+
+            var duplicateIsland = new[]
+            {
+                new EditorBuildSettingsScene("Assets/Scenes/Island 39.unity", true),
+                new EditorBuildSettingsScene("Assets/Scenes/Island 39.unity", true)
+            };
+            if (TryValidateEnabledSceneSelection(duplicateIsland, out _))
+                throw new InvalidOperationException("Дублирующаяся включённая сцена Island 39 должна блокировать Dedicated-сборку.");
         }
 
         internal static bool TryValidateSceneComponents(EditorBuildSettingsScene[] scenes, out string error) =>
