@@ -114,6 +114,11 @@ def _validate_stored_snapshot(world_id, kind, revision, payload):
     validate_server_world_payload(world_id, kind, payload)
 
 
+def validate_stored_server_world_snapshot(world_id, kind, revision, payload):
+    """Validate a stored row for callers that inspect snapshots in their own query."""
+    _validate_stored_snapshot(world_id, kind, revision, payload)
+
+
 def _validate_drop(record):
     """Match DropPersistence.ValidStack before a snapshot can reach Unity."""
     kind, count, expires_at = record.get("kind"), record.get("count"), record.get("expiresAt")
