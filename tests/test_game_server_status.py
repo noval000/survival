@@ -113,6 +113,7 @@ class GameServerStatusTests(unittest.TestCase):
         self.assertEqual(read_status(self.connect, GAME_WORLD_ID, endpoint)["host"], "island39.local")
         self.assertEqual(read_status(self.connect, GAME_WORLD_ID, endpoint)["port"], 7788)
         for host, port in (("bad..local", 7777), ("https://host", 7777), ("-bad.local", 7777),
+                           ("other-host.local", 7777), ("192.168.0.121", 7777),
                            ("999.999.999.999", 7777),
                            ("island39.local", 0), ("island39.local", 65536),
                            ("island39.local", True)):
@@ -126,6 +127,11 @@ class GameServerStatusTests(unittest.TestCase):
         self.assertEqual(configured_endpoint_from_environment({
             "ISLAND39_GAME_HOST": "island39.local", "ISLAND39_GAME_PORT": "7788",
         }), {"host": "island39.local", "port": 7788})
+        self.assertEqual(configured_endpoint_from_environment({
+            "ISLAND39_GAME_HOST": "Island39.Local.", "ISLAND39_GAME_PORT": "7788",
+        }), {"host": "Island39.Local", "port": 7788})
+        with self.assertRaises(InvalidGameServerStatusScope):
+            configured_endpoint_from_environment({"ISLAND39_GAME_HOST": "192.168.0.121"})
         for port in ("", "0", "65536", "7777;bad", "٧٧٧٧"):
             with self.subTest(port=port), self.assertRaises(InvalidGameServerStatusScope):
                 configured_endpoint_from_environment({"ISLAND39_GAME_PORT": port})

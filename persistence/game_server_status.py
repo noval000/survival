@@ -71,6 +71,11 @@ def configured_endpoint(host=DEFAULT_GAME_HOST, port=DEFAULT_GAME_PORT):
     """Validate the public gameplay endpoint advertised to authenticated clients."""
     if not isinstance(host, str) or not host or len(host) > 253:
         raise InvalidGameServerStatusScope()
+    # Unity pins the gameplay transport certificate to this exact Bonjour
+    # identity. Advertising another syntactically valid host would make the
+    # catalog report a usable endpoint that every current mobile client rejects.
+    if host.rstrip(".").casefold() != DEFAULT_GAME_HOST.casefold():
+        raise InvalidGameServerStatusScope()
     labels = host.rstrip(".").split(".")
     if any(not label or len(label) > 63 or label[0] == "-" or label[-1] == "-" or
            any(not (character.isascii() and (character.isalnum() or character == "-"))
