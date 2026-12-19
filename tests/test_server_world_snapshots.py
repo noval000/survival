@@ -133,6 +133,30 @@ class ServerWorldSnapshotTests(unittest.TestCase):
             self.save("resources", 1, initial)
         self.assertEqual(self.load("resources"), {"revision": 2, "payload": changed})
 
+    def test_single_snapshot_reads_reject_corrupt_stored_revision_or_payload(self):
+        valid_payload = {"scene": "Island 39", "nodes": []}
+        invalid_rows = (
+            (0, valid_payload),
+            (True, valid_payload),
+            (MAX_SNAPSHOT_REVISION + 1, valid_payload),
+            (1, {"scene": "SampleScene", "nodes": []}),
+            (1, {"scene": "Island 39", "nodes": [None]}),
+        )
+        for revision, payload in invalid_rows:
+            with self.subTest(revision=revision, payload=payload):
+                self.database.rows[("Island 39", SERVER_WORLD_OWNER, "resources")] = (revision, payload)
+                with self.assertRaises(InvalidWorldSnapshotPayload):
+                    self.load("resources")
+        self.database.rows.clear()
+
+    def test_snapshot_bundle_rejects_revisions_outside_database_bigint_range(self):
+        payloads = self.migration_payloads()
+        self.assertEqual(self.migrate(payloads), {"created": True})
+        self.database.rows[("Island 39", SERVER_WORLD_OWNER, "drops")] = (
+            MAX_SNAPSHOT_REVISION + 1, payloads["drops"])
+        with self.assertRaises(InvalidWorldSnapshotPayload):
+            self.load_bundle()
+
     def test_building_snapshots_require_v2_records_and_unique_unity_keys(self):
         valid = self.building_piece()
         invalid = (

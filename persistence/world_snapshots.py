@@ -107,6 +107,13 @@ def validate_server_world_payload(world_id, kind, payload):
         raise InvalidWorldSnapshotPayload()
 
 
+def _validate_stored_snapshot(world_id, kind, revision, payload):
+    """Reject corrupt rows before any server-world read reaches a Unity client."""
+    if type(revision) is not int or not 1 <= revision <= MAX_SNAPSHOT_REVISION:
+        raise InvalidWorldSnapshotPayload()
+    validate_server_world_payload(world_id, kind, payload)
+
+
 def _validate_drop(record):
     """Match DropPersistence.ValidStack before a snapshot can reach Unity."""
     kind, count, expires_at = record.get("kind"), record.get("count"), record.get("expiresAt")
@@ -276,6 +283,7 @@ def load_server_world(connect, world_id, kind):
         ).fetchone()
     if row is None:
         raise WorldSnapshotNotFound()
+    _validate_stored_snapshot(world_id, kind, row[0], row[1])
     return {"revision": row[0], "payload": row[1]}
 
 
@@ -304,9 +312,7 @@ def load_server_world_bundle(connect, world_id):
     result = {}
     for kind in MIGRATABLE_SHARED_WORLD_KINDS:
         revision, payload = snapshots[kind]
-        if type(revision) is not int or revision < 1:
-            raise InvalidWorldSnapshotPayload()
-        validate_server_world_payload(world_id, kind, payload)
+        _validate_stored_snapshot(world_id, kind, revision, payload)
         result[kind] = {"revision": revision, "payload": payload}
     return {"world_id": GAME_WORLD_ID, "snapshots": result}
 

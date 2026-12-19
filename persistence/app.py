@@ -253,6 +253,8 @@ def load_server_world(world_id: str, kind: SharedWorldKind, request: Request,
         return read_server_world(connect, world_id, kind)
     except (InvalidWorldSnapshotScope, WorldSnapshotNotFound):
         raise HTTPException(404, "World snapshot not found")
+    except InvalidWorldSnapshotPayload:
+        raise HTTPException(503, "Stored world snapshot is invalid")
 
 @app.get("/internal/v2/world/{world_id}")
 def load_server_world_bundle(world_id: str, request: Request,

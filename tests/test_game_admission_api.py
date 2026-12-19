@@ -90,6 +90,9 @@ class _AdmissionDatabase:
             return _Result(rows=[(kind, revision, payload)
                                  for (row_world, row_owner, kind), (revision, payload) in self.snapshots.items()
                                  if row_world == world and row_owner == owner and kind in kinds])
+        if normalized.startswith("SELECT revision, payload FROM game_snapshots"):
+            world, owner, kind = parameters
+            return _Result(self.snapshots.get((world, owner, kind)))
         if normalized.startswith("INSERT INTO game_snapshots") and "SELECT %s,%s,'player',revision,payload" in normalized:
             target_world, owner, source_world, source_owner = parameters
             source = self.snapshots.get((source_world, source_owner, "player"))
@@ -276,6 +279,15 @@ class GameAdmissionApiTests(unittest.TestCase):
             (b"x-game-server-key", self.server_key.encode())])
         self.assertEqual(status, 404)
         self.assertEqual(payload["detail"], "Complete world snapshot set not found")
+
+    def test_single_world_snapshot_endpoint_rejects_invalid_stored_payload(self):
+        path = "/internal/v2/world/Island 39/resources"
+        owner = "server"
+        self.db.snapshots[(GAME_WORLD_ID, owner, "resources")] = (
+            1, {"scene": "SampleScene", "nodes": []})
+        status, response = self.request("GET", path, headers=[
+            (b"x-game-server-key", self.server_key.encode())])
+        self.assertEqual((status, response["detail"]), (503, "Stored world snapshot is invalid"))
 
     @staticmethod
     def world_payloads():
