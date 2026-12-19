@@ -21,6 +21,8 @@ WORLD_FILES = (
 STATION_KINDS = {4, 5, 8, 9, 14}
 BUILDING_MAX_HEALTH = (50, 250, 500, 1000, 2000)
 MAX_UNITY_FLOAT = 3.4028234663852886e38
+MAX_SNAPSHOT_BYTES = 120_000
+MAX_PROFILE_FILE_BYTES = 8 * 1024 * 1024
 
 
 def _validate_buildings(document):
@@ -318,10 +320,19 @@ def _file_metadata(path: Path) -> dict:
     if not stat.S_ISREG(before.st_mode):
         return {"name": path.name, "present": True, "type": "symlink" if stat.S_ISLNK(before.st_mode) else "non-regular"}
 
+    # Match the guarded migration tool's input limits. The audit runs against
+    # user-owned files on Mac; never let a malformed save make it read an
+    # unbounded amount of data into memory.
+    base_name = path.name.removesuffix(".bak")
+    limit = MAX_PROFILE_FILE_BYTES if base_name.startswith(("player", "sandbox-player")) else MAX_SNAPSHOT_BYTES
+    if before.st_size > limit:
+        return {"name": path.name, "present": True, "bytes": before.st_size,
+                "error": f"file exceeds audit limit ({limit} bytes)"}
+
     try:
         descriptor = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
         with os.fdopen(descriptor, "rb") as source:
-            contents = source.read()
+            contents = source.read(limit + 1)
             opened = os.fstat(source.fileno())
         after = path.lstat()
     except OSError as error:
@@ -333,12 +344,15 @@ def _file_metadata(path: Path) -> dict:
         "name": path.name,
         "present": True,
         "bytes": before.st_size,
-        "sha256": hashlib.sha256(contents).hexdigest(),
         "stable_during_read": stable,
     }
     if not stable:
         result["error"] = "file changed while being read; stop the game and repeat audit"
         return result
+    if len(contents) > limit:
+        result["error"] = f"file exceeds audit limit ({limit} bytes)"
+        return result
+    result["sha256"] = hashlib.sha256(contents).hexdigest()
 
     try:
         document = json.loads(contents.decode("utf-8"))

@@ -77,6 +77,30 @@ class LegacySaveAuditTests(unittest.TestCase):
             self.assertNotIn("0000000000000000000000000000000A", result.stdout)
             self.assertNotIn("station-secret", result.stdout)
 
+    def test_bounds_reads_of_oversized_snapshot_and_profile_files(self):
+        with tempfile.TemporaryDirectory(prefix="island39-audit-size-limit-") as temp_dir:
+            directory = Path(temp_dir)
+            oversized_world = directory / "buildings-Island 39.json"
+            oversized_profile = directory / "player-oversized.json"
+            oversized_world.write_bytes(b"{" + b" " * 120_000)
+            oversized_profile.write_bytes(b"{" + b" " * (8 * 1024 * 1024))
+
+            result = self.run_audit(directory)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            report = json.loads(result.stdout)
+            world = report["world_snapshots"][0]["snapshot"]
+            profile = report["profile_candidates"][0]["snapshot"]
+            self.assertEqual(world["bytes"], 120_001)
+            self.assertEqual(profile["bytes"], 8 * 1024 * 1024 + 1)
+            self.assertIn("exceeds audit limit", world["error"])
+            self.assertIn("exceeds audit limit", profile["error"])
+            self.assertNotIn("sha256", world)
+            self.assertNotIn("sha256", profile)
+            self.assertNotIn("json", world)
+            self.assertNotIn("json", profile)
+            self.assertEqual(oversized_world.stat().st_size, 120_001)
+            self.assertEqual(oversized_profile.stat().st_size, 8 * 1024 * 1024 + 1)
+
     def test_accepts_both_building_versions_supported_by_unity_loader(self):
         with tempfile.TemporaryDirectory(prefix="island39-audit-building-versions-") as temp_dir:
             directory = Path(temp_dir)
