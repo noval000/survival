@@ -52,12 +52,12 @@ class GameServerStatusTests(unittest.TestCase):
 
     def test_missing_and_stale_heartbeats_report_offline_without_player_count(self):
         self.assertEqual(read_status(self.connect, GAME_WORLD_ID), {
-            "world_id": GAME_WORLD_ID, "online": False, "players": None,
+            "world_id": GAME_WORLD_ID, "online": False, "players": None, "players_known": False,
             "host": "island39.local", "port": 7777,
         })
         self.database.row = (2, False, 7788)
         self.assertEqual(read_status(self.connect, GAME_WORLD_ID), {
-            "world_id": GAME_WORLD_ID, "online": False, "players": None,
+            "world_id": GAME_WORLD_ID, "online": False, "players": None, "players_known": False,
             "host": "island39.local", "port": 7777,
         })
         self.assertEqual(self.database.queries[-1][1], (STATUS_TTL_SECONDS, GAME_WORLD_ID))
@@ -69,11 +69,12 @@ class GameServerStatusTests(unittest.TestCase):
         self.assertIn("last_seen <= now()", query)
         self.assertFalse(status["online"])
         self.assertIsNone(status["players"])
+        self.assertFalse(status["players_known"])
 
     def test_fresh_heartbeat_reports_only_server_reported_count(self):
         record_heartbeat(self.connect, GAME_WORLD_ID, 2, "dedicated", 7788)
         self.assertEqual(read_status(self.connect, GAME_WORLD_ID), {
-            "world_id": GAME_WORLD_ID, "online": True, "players": 2,
+            "world_id": GAME_WORLD_ID, "online": True, "players": 2, "players_known": True,
             "host": "island39.local", "port": 7788,
         })
         self.assertIn("now()", self.database.queries[1][0])

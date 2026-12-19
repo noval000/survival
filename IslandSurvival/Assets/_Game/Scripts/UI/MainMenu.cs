@@ -117,13 +117,14 @@ namespace IslandSurvival.UI
         [System.Serializable] private class Credentials {public string username,password;}
         [System.Serializable] private class SessionResponse {public string player_id,token;}
         [System.Serializable] private class GameTicketResponse {public string ticket,world_id; public int expires_in;}
-        [System.Serializable] private class GameServerStatusResponse {public string world_id,host; public bool online; public int players,port;}
+        [System.Serializable] private class GameServerStatusResponse {public string world_id,host; public bool online,players_known; public int players=-1,port;}
         private static bool TryReadGameServerEndpoint(GameServerStatusResponse response, out string host, out ushort port)
         {
             host=null;
             port=0;
             if(response==null || response.world_id!="Island 39" || response.port<=0 || response.port>ushort.MaxValue ||
-                response.players<0 || response.players>64 ||
+                response.players < -1 || response.players > 64 ||
+                (response.online && (!response.players_known || response.players < 0)) ||
                 !TryNormalizeGameHost(response.host,out host,out _) ||
                 !string.Equals(host, IslandSurvival.Player.NetworkTransportSecurity.ServerCommonName,
                     System.StringComparison.OrdinalIgnoreCase))
@@ -990,23 +991,25 @@ namespace IslandSurvival.UI
                 throw new System.InvalidOperationException("Проверка адреса игрового сервера");
 
             if(!TryReadGameServerEndpoint(new GameServerStatusResponse
-                {world_id="Island 39",host="island39.local",port=7777,online=true},out string advertisedHost,out ushort advertisedPort) ||
+                {world_id="Island 39",host="island39.local",port=7777,online=true,players_known=true,players=0},out string advertisedHost,out ushort advertisedPort) ||
                 advertisedHost!="island39.local" || advertisedPort!=7777 ||
                 !TryReadGameServerEndpoint(new GameServerStatusResponse
-                    {world_id="Island 39",host="ISLAND39.LOCAL.",port=7777,online=true},out string normalizedHost,out _) ||
+                    {world_id="Island 39",host="ISLAND39.LOCAL.",port=7777,online=true,players_known=true,players=1},out string normalizedHost,out _) ||
                 normalizedHost!="ISLAND39.LOCAL" ||
                 !TryReadGameServerEndpoint(new GameServerStatusResponse
-                    {world_id="Island 39",host="island39.local",port=7777,online=true,players=64},out _,out _) ||
+                    {world_id="Island 39",host="island39.local",port=7777,online=true,players_known=true,players=64},out _,out _) ||
                 TryReadGameServerEndpoint(null,out _,out _) ||
                 TryReadGameServerEndpoint(new GameServerStatusResponse
                     {world_id="Other",host="island39.local",port=7777},out _,out _) ||
                 TryReadGameServerEndpoint(new GameServerStatusResponse
                     {world_id="Island 39",host="bad..local",port=7777},out _,out _) ||
                 TryReadGameServerEndpoint(new GameServerStatusResponse
-                    {world_id="Island 39",host="island39.local",port=7777,online=true,players=-1},out _,out _) ||
+                    {world_id="Island 39",host="island39.local",port=7777,online=true,players=0},out _,out _) ||
                 TryReadGameServerEndpoint(new GameServerStatusResponse
-                    {world_id="Island 39",host="island39.local",port=7777,online=true,players=65},out _,out _) ||
+                    {world_id="Island 39",host="island39.local",port=7777,online=true,players_known=true,players=-1},out _,out _) ||
                 TryReadGameServerEndpoint(new GameServerStatusResponse
+                    {world_id="Island 39",host="island39.local",port=7777,online=true,players_known=true,players=65},out _,out _) ||
+                !TryReadGameServerEndpoint(new GameServerStatusResponse
                     {world_id="Island 39",host="island39.local",port=7777,online=false,players=-1},out _,out _) ||
                 TryReadGameServerEndpoint(new GameServerStatusResponse
                     {world_id="Island 39",host="island39.local",port=7777,online=false,players=65},out _,out _) ||

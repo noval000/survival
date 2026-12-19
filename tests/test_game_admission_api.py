@@ -346,6 +346,7 @@ class GameAdmissionApiTests(unittest.TestCase):
         status, public = self.request("GET", "/v2/game-server/island-39/status")
         self.assertEqual(status, 200)
         self.assertEqual(public, {"world_id": GAME_WORLD_ID, "online": True, "players": 2,
+                                  "players_known": True,
                                   "host": "island39.local", "port": 7788})
 
 

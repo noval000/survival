@@ -60,9 +60,11 @@ def read_status(connect, world_id, endpoint=None):
 
     endpoint = configured_endpoint() if endpoint is None else configured_endpoint(endpoint["host"], endpoint["port"])
     if row is None or not row[1]:
-        return {"world_id": GAME_WORLD_ID, "online": False, "players": None, **endpoint}
+        return {"world_id": GAME_WORLD_ID, "online": False, "players": None,
+                "players_known": False, **endpoint}
     live_endpoint = configured_endpoint(endpoint["host"], row[2])
-    return {"world_id": GAME_WORLD_ID, "online": True, "players": row[0], **live_endpoint}
+    return {"world_id": GAME_WORLD_ID, "online": True, "players": row[0],
+            "players_known": True, **live_endpoint}
 
 
 def configured_endpoint(host=DEFAULT_GAME_HOST, port=DEFAULT_GAME_PORT):
