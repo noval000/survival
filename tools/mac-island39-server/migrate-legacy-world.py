@@ -32,6 +32,13 @@ class MigrationError(Exception):
     pass
 
 
+class RejectRedirects(urllib.request.HTTPRedirectHandler):
+    """Keep the private migration key bound to the configured HTTPS origin."""
+
+    def redirect_request(self, request, response, code, message, headers, new_url):
+        return None
+
+
 def _normalize_buildings(payload: dict) -> dict:
     """Convert the supported legacy v1 defaults into the v2 LAN snapshot shape."""
     version = payload.get("version")
@@ -427,7 +434,12 @@ def post_migration(api_url: str, secret: str, snapshots: dict, opener=None) -> d
                               allow_nan=False, separators=(",", ":")).encode("utf-8"), method="POST",
                               headers={"Content-Type": "application/json", "X-Game-Server-Key": secret})
     try:
-        response = (opener or urllib.request.urlopen)(request, timeout=15)
+        if opener is None:
+            # urllib's module-level urlopen follows redirects by default. This
+            # request carries the private game-server key, so refuse redirects
+            # before any second request can forward its headers elsewhere.
+            opener = urllib.request.build_opener(RejectRedirects()).open
+        response = opener(request, timeout=15)
         with response:
             result = json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as error:

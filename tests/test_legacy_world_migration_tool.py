@@ -350,6 +350,36 @@ class MigrationToolTests(unittest.TestCase):
         with self.assertRaisesRegex(MIGRATION.MigrationError, "требуется разбор оператором"):
             MIGRATION.post_migration("https://api.example.test", "x" * 32, {}, opener=conflict)
 
+    def test_default_migration_opener_rejects_redirects_for_server_secret_request(self):
+        class Response:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                return False
+
+            def read(self):
+                return b'{"created":true}'
+
+        class Opener:
+            def open(self, request, timeout):
+                self.request = request
+                self.timeout = timeout
+                return Response()
+
+        opener = Opener()
+        with mock.patch.object(MIGRATION.urllib.request, "build_opener", return_value=opener) as build:
+            result = MIGRATION.post_migration("https://api.example.test", "x" * 32, {})
+
+        self.assertEqual(result, {"created": True})
+        handlers = build.call_args.args
+        self.assertEqual(len(handlers), 1)
+        self.assertIsInstance(handlers[0], MIGRATION.RejectRedirects)
+        self.assertEqual(opener.timeout, 15)
+        self.assertEqual(opener.request.get_header("X-game-server-key"), "x" * 32)
+        self.assertIsNone(handlers[0].redirect_request(
+            opener.request, Response(), 302, "Found", {}, "https://other.example.test/steal"))
+
     def test_cli_apply_requires_scene_and_backup_confirmation(self):
         from contextlib import redirect_stderr
         with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as result:
