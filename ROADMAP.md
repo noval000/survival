@@ -1,4 +1,9 @@
-# Текущий статус P0 (19.12.2026, `feature/unity-migration`, проверенный HEAD `79a7d9d`)
+# Текущий статус P0 (19.12.2026, `feature/unity-migration`, проверенный HEAD `6984521`)
+
+- [ ] Проверка этого HEAD: Dedicated Unity runtime и связка API bundle/profile с игровыми loaders по-прежнему отсутствуют; mode 1 ждёт `PlayerInventory`/scene loaders и вызывает `StartHost()`. Backend API/runner сам по себе не запускает корректный playerless мир.
+- [x] Повторно проверены `SandboxNetwork` startup/admission/snapshots, server bundle/CAS/profile endpoints и Mac runner. Не найден безопасный новый runtime-дефект, который можно исправить отдельно от scene/data интеграции.
+- [x] VPS-проверки этой итерации: 168 Python-тестов `OK (skipped=1)` за 85.660 с; пропуск — `fastapi` отсутствует. `py_compile`, `bash -n`, asset validator (14 GLB, LOD-порядок, 111 GUID) и `git diff --check` успешны.
+- [ ] В Unity/Mac/устройствах проверки не выполнялись. P0 остаётся открытым, `.priority-task-done` отсутствует.
 
 - [ ] P0 остаётся единственным приоритетом; `.priority-task-done` отсутствует. В `SandboxNetwork` режим 1 по-прежнему ожидает `PlayerInventory`/scene loaders и запускает host lifecycle через `StartHost()`. Playerless `StartServer()`, загрузка и применение четырёх bundle snapshots в Unity, bundle CAS checkpoint и ticket-bound Unity profile GET/CAS lifecycle не реализованы.
 - [x] По актуальным вызовам подтверждено, что API bundle/CAS, auth/session/ticket, heartbeat-backed каталог и конечные клиентские initial-sync состояния уже существуют. Повторный source review `MainMenu`/`LocalSession`, NGO admission, `SandboxNetwork`, `PlayerInventory`, `HouseBuilder`, `ResourcePersistence`, `DropPersistence` и API не выявил нового независимо воспроизводимого дефекта P0.2–P0.4. Это не Unity/runtime/device acceptance.
