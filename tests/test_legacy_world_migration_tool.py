@@ -373,12 +373,44 @@ class MigrationToolTests(unittest.TestCase):
 
         self.assertEqual(result, {"created": True})
         handlers = build.call_args.args
-        self.assertEqual(len(handlers), 1)
+        self.assertEqual(len(handlers), 2)
         self.assertIsInstance(handlers[0], MIGRATION.RejectRedirects)
+        self.assertIsInstance(handlers[1], MIGRATION.urllib.request.HTTPSHandler)
         self.assertEqual(opener.timeout, 15)
         self.assertEqual(opener.request.get_header("X-game-server-key"), "x" * 32)
         self.assertIsNone(handlers[0].redirect_request(
             opener.request, Response(), 302, "Found", {}, "https://other.example.test/steal"))
+
+    def test_post_uses_configured_api_ca_with_redirect_rejection(self):
+        class Response:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                return False
+
+            def read(self):
+                return b'{"created":true}'
+
+        class Opener:
+            def open(self, request, timeout):
+                self.request = request
+                self.timeout = timeout
+                return Response()
+
+        opener = Opener()
+        context = object()
+        with mock.patch.object(MIGRATION.ssl, "create_default_context", return_value=context) as create_context, \
+                mock.patch.object(MIGRATION.urllib.request, "build_opener", return_value=opener) as build:
+            result = MIGRATION.post_migration(
+                "https://api.example.test", "x" * 32, {}, ca_file="/private/public-ca.pem")
+
+        self.assertEqual(result, {"created": True})
+        create_context.assert_called_once_with(cafile="/private/public-ca.pem")
+        handlers = build.call_args.args
+        self.assertIsInstance(handlers[0], MIGRATION.RejectRedirects)
+        self.assertIsInstance(handlers[1], MIGRATION.urllib.request.HTTPSHandler)
+        self.assertIs(handlers[1]._context, context)
 
     def test_cli_apply_requires_scene_and_backup_confirmation(self):
         from contextlib import redirect_stderr

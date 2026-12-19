@@ -10,6 +10,7 @@ import math
 import os
 import shutil
 import stat
+import ssl
 import struct
 import sys
 import urllib.error
@@ -423,7 +424,7 @@ def prepare(directory: Path, profile: Path, backup_dir: Path) -> tuple[dict, dic
     return snapshots, manifest
 
 
-def post_migration(api_url: str, secret: str, snapshots: dict, opener=None) -> dict:
+def post_migration(api_url: str, secret: str, snapshots: dict, opener=None, ca_file=None) -> dict:
     parsed = urllib.parse.urlsplit(api_url)
     if parsed.scheme != "https" or not parsed.netloc or parsed.username or parsed.password or parsed.query or parsed.fragment:
         raise MigrationError("API должен иметь HTTPS URL без учётных данных, query или fragment")
@@ -438,7 +439,10 @@ def post_migration(api_url: str, secret: str, snapshots: dict, opener=None) -> d
             # urllib's module-level urlopen follows redirects by default. This
             # request carries the private game-server key, so refuse redirects
             # before any second request can forward its headers elsewhere.
-            opener = urllib.request.build_opener(RejectRedirects()).open
+            context = ssl.create_default_context(cafile=ca_file or None)
+            opener = urllib.request.build_opener(
+                RejectRedirects(), urllib.request.HTTPSHandler(context=context)
+            ).open
         response = opener(request, timeout=15)
         with response:
             result = json.loads(response.read().decode("utf-8"))
@@ -461,6 +465,8 @@ def main(argv=None) -> int:
     parser.add_argument("--profile", required=True, help="Явно выбранный legacy player*.json с подтверждёнными станциями Island 39")
     parser.add_argument("--backup-dir", required=True, help="Новый каталог проверенной копии вне исходных сохранений")
     parser.add_argument("--api-url", default=os.environ.get("ISLAND39_API_BASE_URL"))
+    parser.add_argument("--ca-file", default=os.environ.get("ISLAND39_SERVER_CA_FILE"),
+                        help="CA file for the HTTPS Persistence API (defaults to system trust)")
     parser.add_argument("--apply", action="store_true", help="Отправить атомарную миграцию; без флага выполняется только проверка и backup")
     parser.add_argument("--scene-validated", action="store_true", help="Сцена Island 39 проверена в исходном Unity проекте")
     parser.add_argument("--backup-confirmed", action="store_true", help="Отдельная резервная копия оригиналов проверена оператором")
@@ -476,7 +482,8 @@ def main(argv=None) -> int:
             return 0
         if not args.api_url:
             raise MigrationError("Для применения задайте --api-url или ISLAND39_API_BASE_URL")
-        result = post_migration(args.api_url, os.environ.get("ISLAND39_GAME_SERVER_SHARED_SECRET", ""), snapshots)
+        result = post_migration(args.api_url, os.environ.get("ISLAND39_GAME_SERVER_SHARED_SECRET", ""),
+                                snapshots, ca_file=args.ca_file)
         print("API подтвердил атомарную миграцию: " + ("созданы снимки" if result["created"] else "повтор идентичного импорта"))
         return 0
     except (MigrationError, OSError, FileExistsError) as error:
