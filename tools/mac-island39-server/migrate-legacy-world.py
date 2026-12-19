@@ -424,6 +424,43 @@ def prepare(directory: Path, profile: Path, backup_dir: Path) -> tuple[dict, dic
     return snapshots, manifest
 
 
+def verify_sources_unchanged(directory: Path, manifest: dict) -> None:
+    """Refuse to import a staged snapshot if any source changed after backup.
+
+    Island 39 is commonly still launched from the same Mac save directory.
+    A successful backup only proves what was copied at staging time; it does
+    not prove the game stayed stopped while the operator reviewed the dry run.
+    Recheck the exact sources and recovery companions immediately before the
+    API write so a later save cannot be silently replaced by an older import.
+    """
+    if not isinstance(manifest, dict) or not isinstance(manifest.get("files"), list) or \
+            not isinstance(manifest.get("recovery_files"), list):
+        raise MigrationError("Manifest источников миграции имеет неверную схему")
+
+    if any(not isinstance(item, dict) for item in manifest["files"] + manifest["recovery_files"]):
+        raise MigrationError("Manifest источников миграции имеет неверную схему")
+    expected_files = [(item, True) for item in manifest["files"]]
+    expected_files.extend((item, item.get("present") is True) for item in manifest["recovery_files"])
+
+    for item, expected_present in expected_files:
+        name = item.get("name")
+        if not isinstance(name, str) or not name or Path(name).name != name:
+            raise MigrationError("Manifest содержит недопустимое имя исходного файла")
+        path = directory / name
+        try:
+            current, metadata = _read_regular(path, MAX_PROFILE_FILE_BYTES
+                                               if name.startswith(("player", "sandbox-player"))
+                                               else MAX_SNAPSHOT_BYTES)
+        except FileNotFoundError:
+            if expected_present:
+                raise MigrationError(f"Исходный файл исчез после резервного копирования: {name}")
+            continue
+        if not expected_present:
+            raise MigrationError(f"Резервный файл появился после проверки: {name}")
+        if metadata.get("sha256") != item.get("sha256") or len(current) != item.get("bytes"):
+            raise MigrationError(f"Исходный файл изменился после резервного копирования: {name}")
+
+
 def post_migration(api_url: str, secret: str, snapshots: dict, opener=None, ca_file=None) -> dict:
     parsed = urllib.parse.urlsplit(api_url)
     if parsed.scheme != "https" or not parsed.netloc or parsed.username or parsed.password or parsed.query or parsed.fragment:
@@ -482,6 +519,7 @@ def main(argv=None) -> int:
             return 0
         if not args.api_url:
             raise MigrationError("Для применения задайте --api-url или ISLAND39_API_BASE_URL")
+        verify_sources_unchanged(Path(args.save_dir).expanduser(), manifest)
         result = post_migration(args.api_url, os.environ.get("ISLAND39_GAME_SERVER_SHARED_SECRET", ""),
                                 snapshots, ca_file=args.ca_file)
         print("API подтвердил атомарную миграцию: " + ("созданы снимки" if result["created"] else "повтор идентичного импорта"))

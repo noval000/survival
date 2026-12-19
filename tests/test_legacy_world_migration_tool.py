@@ -84,6 +84,33 @@ class MigrationToolTests(unittest.TestCase):
                              json.dumps({"scene": "Island 39", "drops": [{"id": "00000000000000000000000000000001", "kind": 1,
                              "count": 2, "durability": 0, "expiresAt": 2000000000, "position": {"x": 1, "y": 0, "z": 1}, "rotation": {"x": 0, "y": 0, "z": 0, "w": 1}}]}).encode())
 
+    def test_apply_preflight_rejects_source_changes_since_verified_backup(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            saves = root / "saves"
+            saves.mkdir()
+            fixture_files(saves)
+            _, manifest = MIGRATION.prepare(saves, saves / "player-confirmed.json", root / "verified-copy")
+            (saves / "drops-Island 39.json").write_text(json.dumps({
+                "scene": "Island 39", "drops": [{"id": "00000000000000000000000000000002", "kind": 1,
+                "count": 1, "durability": 0, "expiresAt": 2000000000, "position": {"x": 0, "y": 0, "z": 0},
+                "rotation": {"x": 0, "y": 0, "z": 0, "w": 1}}]}), encoding="utf-8")
+
+            with self.assertRaisesRegex(MIGRATION.MigrationError, "изменился после резервного копирования"):
+                MIGRATION.verify_sources_unchanged(saves, manifest)
+
+    def test_apply_preflight_rejects_recovery_file_appearing_after_backup(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            saves = root / "saves"
+            saves.mkdir()
+            fixture_files(saves)
+            _, manifest = MIGRATION.prepare(saves, saves / "player-confirmed.json", root / "verified-copy")
+            (saves / "drops-Island 39.json.bak").write_bytes(b"new recovery state")
+
+            with self.assertRaisesRegex(MIGRATION.MigrationError, "файл появился после проверки"):
+                MIGRATION.verify_sources_unchanged(saves, manifest)
+
     def test_prepare_copies_and_reverifies_present_recovery_companions(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
