@@ -1,4 +1,16 @@
-# Текущая P0-проверка (20.12.2026, `feature/unity-migration`, HEAD `bfe4b49`)
+# Актуальная P0-проверка (20.12.2026, `feature/unity-migration`, HEAD `ad64fab`)
+
+- [ ] P0 остаётся открытым. `.priority-task-done` отсутствует; commit/push не выполнялись.
+- [x] Сверены реальные Unity startup/auth/UI/persistence paths. `SandboxNetwork.StartSession(1)` ждёт scene-bound loaders, `OpenSession(true)` → `Connect(true)` вызывает NGO `StartHost()`. Playerless `StartServer()` и Unity-side apply/CAS checkpoint четырёх shared snapshots отсутствуют. Tracked scenes — только `SampleScene.unity`.
+- [ ] P0.1 безопасно заблокирован фактическим Mac-входом: отсутствуют scene audit настоящей `Island 39` и её wiring/player prefab, текущие metadata-only save/`.bak` audit, station-bearing профиль и подтверждённая отдельная полная копия originals. Сцена и Mac saves не читались и не менялись.
+- [x] P0.2/P0.3 доступные кодовые пути авторизации, server-side one-time ticket, heartbeat-backed каталог и mobile Safe Area/HUD guards повторно проверены статически; нового независимо воспроизводимого дефекта не найдено. Live API/TLS/UDP и Unity/device integration не подтверждены.
+- [x] VPS: `timeout 300s python3 -m unittest discover -s tests -p 'test_*.py' -q` — 179 тестов, OK, 1 skipped за 106.579 с (Persistence API suite пропущен, FastAPI отсутствует). Python `py_compile`, shell `bash -n`, GLB/LOD/meta validator (14 GLB, 111 GUID) и `git diff --check` прошли. Unity/C# compile/runtime не проверялись; Unity и C# компиляторы отсутствуют.
+- [ ] Не выполнены Mac scene audit/build, Dedicated runtime/launchd/UDP, Unity snapshot apply/CAS/migration, live API/TLS/Bonjour/PostgreSQL и приёмка двумя устройствами. Маркер готовности не создавать.
+- **Следующий шаг на Mac, только read-only:** открыть исходный Unity `6000.3.29f1` проект с фактической `Island 39`, не сохраняя сцену; выполнить `Island Survival > Validate Mac Dedicated Server Scene` и передать полный Console report/path с несекретными component references и player prefab. Из `tools/mac-island39-server` выполнить `python3 ./audit-legacy-saves.py "$HOME/Library/Application Support/DefaultCompany/IslandSurvival"`; передать только validity/schema/revision/count/stability и `.bak` metadata, профиль со станциями и подтверждение отдельной полной проверенной копии оригиналов. После review продолжить этим же P0: playerless lifecycle → snapshots/CAS → идемпотентная migration → Mac build/service/runtime → два клиента.
+
+## Историческая запись
+
+# P0-проверка (20.12.2026, `feature/unity-migration`, HEAD `bfe4b49`)
 
 - [ ] P0 открыт; `.priority-task-done` не создан. Commit/push не выполнялись.
 - [x] На `bfe4b49` повторно прослежены `SandboxNetwork.StartSession`/`OpenSession`/`Connect`, client initial sync, `MainMenu` auth/catalog/ticket paths, `DedicatedServerBuildPreflight`, API admission/status/snapshot CAS и Mac runner. В P0.2/P0.3 уже есть auth gate, server-validated one-time ticket, heartbeat-backed каталог, ограниченные состояния initial sync и Safe Area/HUD guards; нового независимо воспроизводимого дефекта в доступном коде не найдено. Это статический анализ, не live integration.
