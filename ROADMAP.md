@@ -1,3 +1,13 @@
+# Актуальная проверка прямого P0 (20.12.2026, `feature/unity-migration`, HEAD `60c1d7a`)
+
+- [ ] P0 остаётся открытым. `.priority-task-done` не создан; commit/push не выполнялись.
+- [x] Сверены актуальные исходники, история и предыдущие проверки. В tracked проекте только `SampleScene.unity`; исходная `Island 39` и её wiring недоступны на VPS.
+- [ ] P0.1 не завершён: Dedicated lifecycle остаётся частью player-bound `SandboxNetwork` с `StartHost()`. Нет подключённого playerless `StartServer()` bootstrap и Unity apply/CAS для четырёх shared snapshots. Runner блокирует старт, пока Dedicated bootstrap не подтверждён.
+- [x] Доступные P0.2/P0.3 auth/session, одноразовый server ticket, heartbeat-backed каталог и Safe Area/layout guards перепроверены статически; отдельного независимо воспроизводимого дефекта не найдено. Это не Unity/API/TLS/UDP/device integration.
+- [x] VPS: весь `tests/test_*.py` — 179 тестов, `OK (skipped=1)` за 113.468 с; пропущен `test_game_admission_api`, поскольку требования Persistence API не установлены. `py_compile`, `bash -n tools/mac-island39-server/*.sh`, `tools/validate_game_models.py` (14 GLB, LOD порядок, 111 валидных уникальных `.meta GUID`) и `git diff --check` прошли. Валидатор не подтверждает Unity import.
+- [ ] Не выполнены C# compile, Unity Editor audit/build настоящей сцены, Mac Dedicated runtime/launchd/UDP, Unity snapshot apply/CAS/migration, live API/TLS/Bonjour/PostgreSQL и приёмка двумя устройствами. На VPS отсутствуют Unity, C# compiler, macOS и устройства.
+- **Следующий точный шаг на Mac, только read-only:** остановить игру; открыть фактическую `Island 39` в Unity `6000.3.29f1`, не сохранять сцену, выполнить `Island Survival > Validate Mac Dedicated Server Scene` и передать полный Console report/path с несекретным wiring обязательных компонентов, NetworkManager/player prefab, Camera и Canvas. Затем выполнить `python3 ./audit-legacy-saves.py "$HOME/Library/Application Support/DefaultCompany/IslandSurvival"` из `tools/mac-island39-server`; передать только validity/schema/revision/count/stability и `.bak` metadata, указать единственный профиль со станциями и подтвердить отдельную проверенную полную копию originals. Передать TLS hostname/SAN и публичный CA без credentials/private keys. После review продолжить этим же P0: playerless lifecycle → четыре loaders/CAS → идемпотентная миграция → Mac build/service → два устройства.
+
 # Актуальное состояние прямого P0 (20.12.2026, `feature/unity-migration`, HEAD `999f231`)
 
 - [ ] P0 остаётся открытым; `.priority-task-done` отсутствует. Коммитов и push нет.
