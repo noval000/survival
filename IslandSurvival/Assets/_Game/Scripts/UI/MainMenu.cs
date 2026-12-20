@@ -478,7 +478,8 @@ namespace IslandSurvival.UI
                                     island39Port=advertisedPort;
                                     island39Online=gameStatus.online;
                                     serverDetails.text=FormatGameServerDetails(advertisedPort);
-                                    serverStatus.text=FormatGameServerStatus(gameStatus.online, gameStatus.players);
+                                    serverStatus.text=FormatGameServerStatus(gameStatus.online,
+                                        gameStatus.players_known, gameStatus.players);
                                 }
                                 else
                                 {
@@ -1027,13 +1028,17 @@ namespace IslandSurvival.UI
                 FormatGameServerDetails(7777)!="Игровой порт UDP: 7777" ||
                 FormatGameServerDetails(24000)!="Игровой порт UDP: 24000" ||
                 FormatGameServerDetails(0)!="Игровой порт не указан" ||
-                FormatGameServerStatus(false, 2)!="Наш остров офлайн" ||
-                FormatGameServerStatus(true, 0)!="Игровой сервер онлайн • 0 игроков" ||
-                FormatGameServerStatus(true, 1)!="Игровой сервер онлайн • 1 игрок" ||
-                FormatGameServerStatus(true, 2)!="Игровой сервер онлайн • 2 игрока" ||
-                FormatGameServerStatus(true, 4)!="Игровой сервер онлайн • 4 игрока" ||
-                FormatGameServerStatus(true, 5)!="Игровой сервер онлайн • 5 игроков" ||
-                FormatGameServerStatus(true, 21)!="Игровой сервер онлайн • 21 игрок")
+                FormatGameServerStatus(false, true, 2)!="Наш остров офлайн" ||
+                FormatGameServerStatus(true, true, 0)!="Игровой сервер онлайн • 0 игроков" ||
+                FormatGameServerStatus(true, true, 1)!="Игровой сервер онлайн • 1 игрок" ||
+                FormatGameServerStatus(true, true, 2)!="Игровой сервер онлайн • 2 игрока" ||
+                FormatGameServerStatus(true, true, 4)!="Игровой сервер онлайн • 4 игрока" ||
+                FormatGameServerStatus(true, true, 5)!="Игровой сервер онлайн • 5 игроков" ||
+                FormatGameServerStatus(true, true, 21)!="Игровой сервер онлайн • 21 игрок" ||
+                FormatGameServerStatus(true, false, 0)!="Игровой сервер онлайн" ||
+                FormatGameServerStatus(true, false, 2)!="Игровой сервер онлайн" ||
+                FormatGameServerStatus(true, true, -1)!="Игровой сервер онлайн" ||
+                FormatGameServerStatus(true, true, 65)!="Игровой сервер онлайн")
                 throw new System.InvalidOperationException("Проверка адреса и порта сервера Island 39 из каталога");
         }
 #endif
@@ -1100,10 +1105,11 @@ namespace IslandSurvival.UI
             ? "Игровой порт не указан"
             : "Игровой порт UDP: " + port.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
-        internal static string FormatGameServerStatus(bool online, int players)
+        internal static string FormatGameServerStatus(bool online, bool playersKnown, int players)
         {
             if (!online) return "Наш остров офлайн";
-            int count = Mathf.Clamp(players, 0, 64);
+            if (!playersKnown || players < 0 || players > 64) return "Игровой сервер онлайн";
+            int count = players;
             int lastTwo = count % 100;
             int last = count % 10;
             string noun = lastTwo >= 11 && lastTwo <= 14 ? "игроков" :
