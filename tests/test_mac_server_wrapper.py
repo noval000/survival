@@ -227,14 +227,23 @@ class MacServerWrapperTests(unittest.TestCase):
     def test_server_lock_prevents_concurrent_authorities_and_releases_after_exit(self):
         with tempfile.TemporaryDirectory(prefix="island39-server-lock-") as temp_dir:
             data_dir = Path(temp_dir) / "server-data"
+            started = Path(temp_dir) / "first-server-started"
+            child_code = (
+                "from pathlib import Path; import time; "
+                "Path(%r).write_text('started'); time.sleep(1)" % str(started)
+            )
             command = [sys.executable, str(LOCK_RUNNER), str(data_dir), sys.executable,
-                       "-c", "import time; time.sleep(1)"]
+                       "-c", child_code]
             first = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             try:
                 lock_file = data_dir / ".island39-server.lock"
                 deadline = time.monotonic() + 5
-                while not lock_file.exists() and time.monotonic() < deadline:
+                # The lock file is created immediately before flock(), so its
+                # existence alone does not prove that the first process owns
+                # the lock yet. Its child starts only after flock succeeds.
+                while not started.exists() and time.monotonic() < deadline:
                     time.sleep(0.02)
+                self.assertTrue(started.exists(), "server did not start after acquiring its singleton lock")
                 self.assertTrue(lock_file.exists(), "server did not create its singleton lock")
 
                 competing = subprocess.run(command, capture_output=True, text=True, timeout=5)
