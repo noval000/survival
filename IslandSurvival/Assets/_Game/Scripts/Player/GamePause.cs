@@ -12,9 +12,7 @@ namespace IslandSurvival.Player
         private Vector2 pauseScroll;
         private Rect SafeGuiArea=>MobileControls.ToGuiSafeArea(Screen.safeArea.width>0f?Screen.safeArea:new Rect(0f,0f,Screen.width,Screen.height),Screen.height);
         private Rect PauseRect=>PausePanelRect(SafeGuiArea);
-        private Rect ButtonRect=>Application.isMobilePlatform
-            ? PauseButtonRect(SafeGuiArea)
-            : MobileControls.FitRectToArea(new Rect(SafeGuiArea.xMax-110,SafeGuiArea.yMin+8,100,36),SafeGuiArea);
+        private Rect ButtonRect=>PauseButtonRect(SafeGuiArea);
         private const string FrameRateKey="game.fps";
         private const string GraphicsKey="game.graphics";
         private void Start()
@@ -57,22 +55,31 @@ namespace IslandSurvival.Player
                 NormalizeVolume(-1f)!=0f||NormalizeVolume(.5f)!=.5f||NormalizeVolume(2f)!=1f||
                 NormalizeVolume(float.NaN)!=1f||NormalizeVolume(float.NegativeInfinity)!=1f)
                 throw new System.InvalidOperationException("Некорректная нормализация графики или частоты кадров");
-            foreach(var safe in new[] { new Rect(0,0,640,900), new Rect(80,40,1080,2250), new Rect(40,20,2300,1060) })
+            foreach(var safe in new[]
+            {
+                new Rect(0,0,320,568), new Rect(48,24,320,568),
+                new Rect(0,0,568,320), new Rect(40,12,844,366),
+                new Rect(0,0,640,900), new Rect(80,40,1080,2250), new Rect(40,20,2300,1060)
+            })
             {
                 var pause=PauseButtonRect(safe);
                 var panel=PausePanelRect(safe);
                 var map=MobileControls.FitRectToArea(new Rect(safe.xMax-158,safe.yMin+8,150,42),safe);
-                if(pause.Overlaps(map)||pause.xMin<safe.xMin||pause.yMin<safe.yMin||
+                float cell=Mathf.Min(safe.height*.105f,safe.width/13f);
+                var inventory=MobileControls.FitRectToArea(new Rect(safe.xMin+16,safe.yMin+16,cell*2,.65f*cell),safe);
+                var craft=MobileControls.FitRectToArea(new Rect(inventory.xMax+8,inventory.y,inventory.width,inventory.height),safe);
+                if(pause.Overlaps(map)||pause.Overlaps(inventory)||pause.Overlaps(craft)||
+                    inventory.Overlaps(craft)||pause.xMin<safe.xMin||pause.yMin<safe.yMin||
                     pause.xMax>safe.xMax||pause.yMax>safe.yMax||panel.xMin<safe.xMin||panel.yMin<safe.yMin||
                     panel.xMax>safe.xMax||panel.yMax>safe.yMax||panel.width>420f||panel.height>safe.height)
-                    throw new System.InvalidOperationException("Панель паузы или кнопка выходит за Safe Area");
+                    throw new System.InvalidOperationException("Кнопки паузы, карты, инвентаря и крафта пересекаются либо панель паузы выходит за Safe Area");
             }
             var compactPanel=PausePanelRect(new Rect(0,0,320,480));
             if(compactPanel.width!=320f||compactPanel.height>384f)
                 throw new System.InvalidOperationException("Панель паузы не адаптируется к компактному экрану");
         }
         internal static Rect PauseButtonRect(Rect safeArea) =>
-            MobileControls.FitRectToArea(new Rect(safeArea.xMin+8,safeArea.yMin+8,100,36),safeArea);
+            MobileControls.FitRectToArea(new Rect(safeArea.xMax-108,safeArea.yMin+58,100,36),safeArea);
         internal static Rect PausePanelRect(Rect safeArea)
         {
             float width=Mathf.Min(420f,safeArea.width);
