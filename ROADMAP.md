@@ -1,3 +1,12 @@
+# Текущее состояние прямого P0 (20.12.2026, `feature/unity-migration`, HEAD `096d917`)
+
+- [ ] P0 остаётся открытым; `.priority-task-done` отсутствует. Коммитов и push нет.
+- [x] Сверены инструкции, актуальные исходники и история. P0.1 по-прежнему заблокирован на Unity integration: `SandboxNetwork` привязан к игровому объекту и запускает LAN через `StartHost()`; нет playerless `StartServer()` и связки четырёх server snapshots с настоящими loaders/CAS. В tracked `Assets/Scenes` есть только `SampleScene.unity`, поэтому проверенную сцену `Island 39` и её wiring подтвердить нельзя.
+- [x] В рамках доступных P0.2/P0.3 повторно проверены MainMenu/LocalSession, admission/status/initial-sync paths и мобильная Safe Area/layout. Новый независимо воспроизводимый дефект по исходникам не найден. Это не подтверждает Unity, API/TLS/UDP или устройства.
+- [x] VPS: весь `tests/test_*.py` набор — 179 тестов, OK, 1 skipped; `py_compile`, `bash -n tools/mac-island39-server/*.sh` и `tools/validate_game_models.py` прошли (14 GLB, LOD порядок, 111 уникальных `.meta GUID`).
+- [ ] Unity, C# compiler, macOS и устройства отсутствуют. Не выполнены C# compilation, аудит/сборка настоящей сцены, Dedicated runtime/launchd/UDP, Unity snapshot apply/CAS/migration, live API/TLS/Bonjour/PostgreSQL и двухклиентская приёмка. Marker готовности не создавать.
+- **Следующий шаг на Mac, только read-only:** остановить игру; открыть исходный проект Unity `6000.3.29f1` с `Island 39`, не сохранять сцену, выполнить `Island Survival > Validate Mac Dedicated Server Scene` и передать полный Console report/path и несекретные связи обязательных компонентов/player prefab/Camera/Canvas. Затем выполнить `python3 ./audit-legacy-saves.py "$HOME/Library/Application Support/DefaultCompany/IslandSurvival"` из `tools/mac-island39-server`; передать только validity/schema/revision/count/stability и `.bak` metadata, профиль со станциями и подтверждение отдельной проверенной полной копии originals. Нужны также API/game TLS hostname/SAN и публичный CA без credentials/private keys. После review продолжить этим же P0 с playerless lifecycle, snapshot apply/CAS и безопасной миграцией.
+
 # Актуальное состояние прямого P0 (20.12.2026, `feature/unity-migration`, HEAD `80a9b6d`)
 
 - [ ] P0 остаётся открытым; `.priority-task-done` не создан, коммитов и push нет.
