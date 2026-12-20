@@ -230,7 +230,9 @@ class MacServerWrapperTests(unittest.TestCase):
             started = Path(temp_dir) / "first-server-started"
             child_code = (
                 "from pathlib import Path; import time; "
-                "Path(%r).write_text('started'); time.sleep(1)" % str(started)
+                # Keep the first authority alive long enough for the competing
+                # launch assertion even when the suite is heavily loaded.
+                "Path(%r).write_text('started'); time.sleep(5)" % str(started)
             )
             command = [sys.executable, str(LOCK_RUNNER), str(data_dir), sys.executable,
                        "-c", child_code]
