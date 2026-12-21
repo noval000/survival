@@ -246,6 +246,8 @@ class GameAdmissionApiTests(unittest.TestCase):
 
         status, issued = self.request("POST", "/v2/game-ticket", {}, headers=login_auth)
         self.assertEqual(status, 200)
+        status, registration_issued = self.request("POST", "/v2/game-ticket", {}, headers=auth)
+        self.assertEqual(status, 200)
         status, _ = self.request("DELETE", "/v2/session", headers=login_auth)
         self.assertEqual(status, 204)
         status, _ = self.request("GET", "/v2/session", headers=login_auth)
@@ -256,6 +258,13 @@ class GameAdmissionApiTests(unittest.TestCase):
         server_auth = [(b"x-game-server-key", self.server_key.encode())]
         status, _ = self.request("POST", "/internal/v2/game-ticket/consume",
                                  {"ticket": issued["ticket"]}, headers=server_auth)
+        self.assertEqual(status, 401)
+        status, admitted = self.request("POST", "/internal/v2/game-ticket/consume",
+                                        {"ticket": registration_issued["ticket"]}, headers=server_auth)
+        self.assertEqual(status, 200)
+        self.assertEqual(admitted, {"player_id": registered["player_id"], "world_id": GAME_WORLD_ID})
+        status, _ = self.request("POST", "/internal/v2/game-ticket/consume",
+                                 {"ticket": registration_issued["ticket"]}, headers=server_auth)
         self.assertEqual(status, 401)
 
     def test_ticket_requires_valid_player_session_and_https(self):

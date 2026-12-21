@@ -2,11 +2,11 @@
 
 ## 2026-12-21 — актуальная сводка
 
-- P0.07: расширен существующий API lifecycle test: ticket/logout теперь проходят через отдельную сессию `/v2/login`, и проверяется, что logout не отзывает сессию регистрации.
+- P0.07: существующий API lifecycle test проверяет независимые registration/login tickets; logout отзывает login ticket, registration ticket остаётся пригодным и погашается один раз.
 - Изменён компонент: `tests/test_game_admission_api.py`; production API и Unity admission не менялись.
-- Проверки: API suite вызван, пропущен unittest из-за отсутствующего FastAPI; `py_compile` и `git diff --check` прошли. Unity runtime не проверялся.
-- Ограничение: статический/тестовый сценарий не исполняется здесь без Persistence API зависимостей; NGO approval не подтверждён.
-- Следующий шаг P0.07: запустить API lifecycle suite с проектными зависимостями, затем проверить NGO approval на Unity для invalid/reused ticket и logout до consume.
+- Проверки: `python3 -m py_compile tests/test_game_admission_api.py` и `git diff --check` прошли. API suite остановился при импорте, поскольку FastAPI отсутствует; тесты не исполнялись. Unity runtime не проверялся.
+- Статическая сверка: ticket связан с bearer-сессией, consume проверяет активную сессию атомарно; NGO закрывает допуск при отказе API и связывает UUID аккаунта. Runtime не подтверждён.
+- Следующий шаг P0.07: выполнить API lifecycle suite с зависимостями Persistence API, затем проверить в Unity invalid/reused ticket и logout до consume.
 
 - P0.04 prerequisite: добавлен `System.Text` для `StringBuilder`; копирование NGO admission payload заменено индексным копированием массива для совместимости с фактическим API `NativeArray`.
 - Проверка: статический diff/поиск подтверждает наличие namespace и отсутствие вызова `request.Payload.CopyTo(payload)`; Unity compile и runtime не выполнялись.
