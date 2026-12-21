@@ -79,6 +79,7 @@ namespace IslandSurvival.Player
 
         private void CloseInventoryKeyboard()
         {
+            CloseCraftSearch();
             containerNameFocused = false;
             if (containerKeyboard == null) return;
             containerKeyboard.active = false;

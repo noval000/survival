@@ -103,16 +103,5 @@ namespace IslandSurvival.Player
                 }
             }
         }
-        private void DrawCraftTile(int row)
-        {
-            int index=craftPage*2+row;
-            var rect=CraftRect(row);
-            Tint(rect,IslandTheme.Panel);
-            if(index>=CraftItems.Length)return;
-            var art=Art(CraftItems[index]);
-            float width=art?rect.height*.8f:0;
-            if(art) GUI.DrawTexture(new Rect(rect.x+4,rect.y+4,width,rect.height-8),art,ScaleMode.ScaleToFit,true);
-            GUI.Label(new Rect(rect.x+width+6,rect.y,rect.width-width-10,rect.height),CraftLabel(row),ItemText);
-        }
     }
 }

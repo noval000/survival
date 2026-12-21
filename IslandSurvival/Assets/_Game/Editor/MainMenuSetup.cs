@@ -57,6 +57,23 @@ namespace IslandSurvival.Editor
                 "Проверены границы панелей, страницы контейнеров, порог перетаскивания и отмена касания. Реальные переносы и клавиатура проверяются на физических устройствах.", "ОК");
         }
 
+        [MenuItem("Island Survival/Проверить крафт и станции")]
+        public static void CheckCraftPresentation()
+        {
+            var root = new GameObject("Проверка крафта и станций");
+            root.SetActive(false);
+            try
+            {
+                var inventory = root.AddComponent<IslandSurvival.Player.PlayerInventory>();
+                inventory.CheckResearchUiSafeArea();
+                inventory.CheckCraftPresentation();
+                IslandSurvival.Player.PlayerInventory.CheckCraftSearch();
+            }
+            finally { UnityEngine.Object.DestroyImmediate(root); }
+            EditorUtility.DisplayDialog("Проверка крафта и станций",
+                "Проверены геометрия, поиск, количество, доступность рецептов и выбор задания. Отображение и управление проверяются на телефонах.", "ОК");
+        }
+
         [MenuItem("Island Survival/Check Responsive Menu Layout")]
         public static void CheckResponsiveLayout()
         {

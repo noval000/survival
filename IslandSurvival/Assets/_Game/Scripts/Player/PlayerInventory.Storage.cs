@@ -1935,7 +1935,7 @@ namespace IslandSurvival.Player
                     if (storage.counts[i] == 0)
                     {
                         GameplayHud.Panel(tile, fits);
-                        GameplayHud.WrappedLabel(tile, i == 0 ? "Руда или ягоды" : i == 1 ? "Дерево" : i == 2 ? "Металл или ягоды" : "Древесный уголь", layout.Cell * .22f);
+                        GameplayHud.WrappedLabel(tile, i == 0 ? "Руда или ягоды" : i == 1 ? "Дерево" : i == 2 ? "Слиток или запечённые ягоды" : "Древесный уголь", layout.Cell * .22f);
                         if (hovered) GameplayHud.Fill(new Rect(tile.x, tile.y, tile.width, layout.Cell * .045f), fits ? IslandTheme.Success : IslandTheme.Health);
                         continue;
                     }
@@ -1946,9 +1946,11 @@ namespace IslandSurvival.Player
             }
             if (furnace)
             {
-                InventoryButton(FurnaceToggleRect, state.enabled ? "Остановить печь" : "Запустить печь", LocalInventoryEditable);
-                GameplayHud.Label(layout.Row(layout.Side, 6.16f, .72f), state.running ? $"Обработка: {state.remaining:F0} сек." : state.enabled ? "Печь включена" : "Печь выключена",
-                    layout.Cell * .27f, IslandTheme.MutedText);
+                GameplayHud.Label(layout.Row(layout.Side, 4.28f, .29f),
+                    "10 сырья + 5 дерева → 5 продукта + 2 угля", layout.Cell * .23f, IslandTheme.MutedText);
+                InventoryButton(FurnaceToggleRect, SandboxNetwork.RequestedMode == 2 ? "Режим меняет хост" :
+                    state.enabled ? "Остановить печь" : "Запустить печь", LocalInventoryEditable, state.enabled);
+                DrawFurnaceProgress(layout, state);
             }
             else
             {
@@ -1964,6 +1966,32 @@ namespace IslandSurvival.Player
             InventoryButton(QuickStorageTransferRect, "Перенести в контейнер", HasSelection || pointerDragged && pointerSlot >= 0,
                 pointerDragged && pointerSlot >= 0 && QuickStorageTransferRect.Contains(pointerPosition));
         }
+        private static void DrawFurnaceProgress(InventoryLayout layout, FurnaceState state)
+        {
+            var slots = state.storage;
+            bool cooking = slots.kinds[0] == ResourceKind.Berries;
+            ResourceKind product = cooking ? ResourceKind.CookedBerries : ResourceKind.Metal;
+            bool productFits = (slots.counts[2] == 0 || slots.kinds[2] == product) &&
+                Limit(product) - slots.counts[2] >= 5 && Limit(ResourceKind.Charcoal) - slots.counts[3] >= 2;
+            string status;
+            if (state.running && state.remaining > 0f)
+                status = (state.enabled ? "Обработка" : "Завершение партии") + $": {Mathf.CeilToInt(state.remaining)} с";
+            else if (state.running)
+                status = productFits ? "Завершение обработки" : "Освободите выходные ячейки";
+            else if (!state.enabled) status = "Печь выключена";
+            else if (slots.counts[0] < 10) status = "Нужно 10 единиц сырья";
+            else if (slots.counts[1] < 5) status = "Нужно 5 единиц дерева";
+            else status = productFits ? "Ожидание запуска" : "Освободите выходные ячейки";
+            Rect rect = layout.Row(layout.Side, 6.16f, .72f);
+            GameplayHud.Panel(rect);
+            GameplayHud.Label(new Rect(rect.x, rect.y, rect.width, rect.height * .76f),
+                status, layout.Cell * .25f, IslandTheme.TextColor);
+            Rect bar = new Rect(rect.x + 2, rect.yMax - rect.height * .19f, rect.width - 4, rect.height * .12f);
+            GameplayHud.Fill(bar, IslandTheme.Border);
+            bar.width *= state.running ? Mathf.Clamp01(1f - state.remaining / 30f) : 0f;
+            GameplayHud.Fill(bar, IslandTheme.Success);
+        }
+
         private static GameObject CreateStorageVisual()
         {
             var root = new GameObject("Деревянный ящик");

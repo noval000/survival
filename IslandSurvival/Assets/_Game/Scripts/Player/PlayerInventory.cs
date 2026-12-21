@@ -427,8 +427,7 @@ namespace IslandSurvival.Player
         private readonly Queue<CraftRecipe> jobs = new Queue<CraftRecipe>();
         private float craftRemaining;
         private bool outputBlocked;
-        private int selectedCraftJob;
-        private CraftRecipe selectedCraftRecipe;
+        private int selectedCraftJob = -1;
         private const int QueueLimit = 5;
         public static bool IsTool(ResourceKind kind) => ItemCatalog.Get(kind).Durability > 0;
         public void WearTool()
@@ -1886,7 +1885,20 @@ namespace IslandSurvival.Player
         private int craftPage;
         private bool craftOpen;
         private Rect CraftToggleRect => GameplayHudLayout.Current.Tab(HudTab.Craft);
-        private void ToggleCraft() { CancelInventoryPointer(); CloseInventoryKeyboard(); grantOpen=false; researchOpen=false; if (expanded && craftOpen) { Toggle(); return; } if (!expanded) Toggle(); activeStorage = null; moveFrom = -1; craftOpen = true; }
+        private void ToggleCraft()
+        {
+            CancelInventoryPointer();
+            CloseInventoryKeyboard();
+            ClearCraftJobSelection();
+            grantOpen = false;
+            researchOpen = false;
+            if (expanded && craftOpen) { Toggle(); return; }
+            if (!expanded) Toggle();
+            activeStorage = null;
+            moveFrom = -1;
+            inventoryMessage = "";
+            craftOpen = true;
+        }
         private static readonly ResourceKind[] AllCraftItems = {
             ResourceKind.StoneAxe, ResourceKind.StonePickaxe,
             ResourceKind.ResearchTable, ResourceKind.WeaponForge,
@@ -1897,7 +1909,7 @@ namespace IslandSurvival.Player
         private static readonly ResourceKind[][] CategoryItems = {
             AllCraftItems,
             new[] { ResourceKind.StoneAxe, ResourceKind.StonePickaxe, ResourceKind.BuildingHammer },
-            new[] { ResourceKind.WoodenSpear },
+            new[] { ResourceKind.WoodenSpear, ResourceKind.RaidGrenade, ResourceKind.RaidCharge },
             new[] { ResourceKind.ResearchTable, ResourceKind.WeaponForge, ResourceKind.Furnace },
             new[] { ResourceKind.WoodenStorage },
             new[] { ResourceKind.ClaimCore, ResourceKind.Lockpick, ResourceKind.Bandage, ResourceKind.SleepingBag }
@@ -1908,9 +1920,14 @@ namespace IslandSurvival.Player
         private int cachedCraftCategory = -1;
         private ResourceKind[] cachedCraftItems = AllCraftItems;
         private ResourceKind[] CraftItems => GetCraftItems(craftCategory, craftSearch);
-        private int CraftPages => Mathf.Max(1,(CraftItems.Length + 1) / 2);
-        private Rect CraftCategoryRect(int i) => ResearchSafeRect(.08f+i*.14f,.11f,.135f,.075f);
-        private void SelectCraftCategory(int i) { craftCategory=i; craftPage=0; }
+        private int CraftPages => Mathf.Max(1, (CraftItems.Length + RecipesPerPage - 1) / RecipesPerPage);
+        private void SelectCraftCategory(int i)
+        {
+            craftCategory = i;
+            craftPage = 0;
+            craftSelection = 0;
+            craftQuantity = 1;
+        }
         private static ResourceKind[] FilterCraftItems(int category, string query)
         {
             var source = CategoryItems[Mathf.Clamp(category, 0, CategoryItems.Length - 1)];
@@ -1945,30 +1962,11 @@ namespace IslandSurvival.Player
             var absent = FilterCraftItems(0, "нет такого рецепта");
             if (all.Length != AllCraftItems.Length || weapon.Length != 1 || weapon[0] != ResourceKind.StoneAxe ||
                 insensitive.Length != 1 || insensitive[0] != ResourceKind.Bandage || absent.Length != 0 ||
-                FilterCraftItems(99, "").Length != AllCraftItems.Length)
+                FilterCraftItems(2, "граната").Length != 1 ||
+                FilterCraftItems(2, "заряд").Length != 1 || FilterCraftItems(99, "").Length != AllCraftItems.Length)
                 throw new System.InvalidOperationException("Проверка поиска рецептов крафта");
         }
 #endif
-        private void CraftVisible(int row)
-        {
-            int index = craftPage * 2 + row;
-            if (index >= CraftItems.Length) return;
-            var recipe = RecipeCatalog.Get(CraftItems[index]);
-            if (!IsLearned(recipe)) { inventoryMessage="Изучите рецепт за исследовательским столом"; return; }
-            if (recipe.Station == CraftStation.Forge && !CanUseForge) { inventoryMessage = "Подойдите к кузнице"; return; }
-            inventoryMessage = Craft(recipe.Output) ? "Добавлено в очередь" :
-                jobs.Count >= QueueLimit ? "Очередь заполнена" : "Недостаточно ресурсов или не удалось сохранить";
-        }
-        private string CraftLabel(int row)
-        {
-            int index = craftPage * 2 + row;
-            if (index >= CraftItems.Length) return "";
-            var recipe = RecipeCatalog.Get(CraftItems[index]);
-            string requirement = !IsLearned(recipe) ? "\nИзучить: 50 Д / 25 К" : "";
-            if (recipe.Station == CraftStation.Forge) requirement += "\nКузница";
-            return $"{ItemCatalog.Get(recipe.Output).Name}\nД: {recipe.Wood} / К: {recipe.Stone} / М: {recipe.Metal}\n{recipe.Seconds:F0} сек.{requirement}";
-        }
-        private Rect CraftPageRect => new Rect(CraftRect(0).x, CraftRect(0).y - Cell * .55f, CraftRect(0).width, Cell * .5f);
         private void Awake() => InitializeSave();
         public void GrantStarterTool() { if (Count(ResourceKind.StoneAxe) == 0) Add(ResourceKind.StoneAxe, 1); }
         public bool IsOpen => expanded;
@@ -2500,7 +2498,6 @@ namespace IslandSurvival.Player
         private Rect SortRect => InventoryPanel.Action(2);
         private Rect EquipmentRect(int i) => InventoryPanel.EquipmentSlot(i);
         private Rect SplitRect => InventoryPanel.Action(0);
-        private Rect CraftRect(int i) => new Rect(Screen.width * .25f, Screen.height * .32f + i * Cell * 1.15f, Screen.width * .5f, Cell * 1.1f);
         public int FreeFor(ResourceKind kind)
         {
             int free = 0;
@@ -2772,9 +2769,10 @@ namespace IslandSurvival.Player
             if (GameplayMapOpen) return true;
             var hud = GameplayHudLayout.Current;
             if (!expanded && SandboxNetwork.RequestedMode == 0 && hud.Tab(HudTab.Map).Contains(point)) return true;
-            if (ToggleRect.Contains(point)) { if (expanded && (craftOpen || researchOpen)) { craftOpen = false; researchOpen=false; } else Toggle(); return true; }
+            if (ToggleRect.Contains(point)) { if (expanded && (craftOpen || researchOpen)) { CloseCraftSearch(); craftOpen = false; researchOpen=false; } else Toggle(); return true; }
             if (CraftToggleRect.Contains(point)) { ToggleCraft(); return true; }
-            if(!expanded && ResearchEntry.Contains(point) && NearStation(researchStations)){OpenResearch();return true;}
+            if (!expanded && NearStation(researchStations) && ResearchEntry.Contains(point)) { OpenResearch(); return true; }
+            if (!expanded && NearStation(forgeStations) && ForgeEntry.Contains(point)) { OpenForgeCraft(); return true; }
             if(expanded && researchOpen){ResearchTouch(point);return true;}
             if(expanded && craftOpen && !activeStorage){CraftGridTouch(point);return true;}
             if (InventoryPanelOpen) return HandleInventoryPanelTap(point);
@@ -2805,6 +2803,7 @@ namespace IslandSurvival.Player
         private void Update()
         {
             UpdateInventoryKeyboard();
+            UpdateCraftSearch();
             if (SandboxNetwork.RequestedMode == 2 && (!GetComponent<SandboxNetwork>() || !GetComponent<SandboxNetwork>().InitialSyncReady) || GamePause.Paused)
             {
                 CancelInventoryPointer();
@@ -2813,6 +2812,7 @@ namespace IslandSurvival.Player
             }
             RefreshStationGhost();
             TickCraft();
+            if (selectedCraftQueue != null && !CraftJobSelectionValid()) ClearCraftJobSelection();
             TickSmelt(Time.deltaTime, Time.unscaledTime);
             TickPicking();
             TickUpkeep();
@@ -2820,15 +2820,15 @@ namespace IslandSurvival.Player
             UpdateInventoryMouse();
             if (!Application.isMobilePlatform && Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame && expanded && !InventoryPanelOpen)
                 HandleTouch(Mouse.current.position.ReadValue());
+            if (researchOpen && !NearStation(researchStations)) { Toggle(); return; }
             var keyboard = Keyboard.current;
-            if (keyboard == null || containerKeyboard != null || containerNameFocused) return;
-            if(researchOpen && !NearStation(researchStations)){Toggle();return;}
+            if (keyboard == null || containerKeyboard != null || containerNameFocused || craftKeyboard != null || craftSearchFocused) return;
             if(!expanded && keyboard.nKey.wasPressedThisFrame)OpenResearch();
             if(researchOpen && keyboard.escapeKey.wasPressedThisFrame){Toggle();return;}
             if (!expanded && keyboard.iKey.wasPressedThisFrame) UpgradeLock();
             if (!expanded && keyboard.lKey.wasPressedThisFrame) LockAction();
             if (!expanded && keyboard.yKey.wasPressedThisFrame) StartSmelt();
-            if (keyboard.tabKey.wasPressedThisFrame) { if (expanded && (craftOpen || researchOpen)) { craftOpen=false; researchOpen=false; } else Toggle(); }
+            if (keyboard.tabKey.wasPressedThisFrame) { if (expanded && (craftOpen || researchOpen)) { CloseCraftSearch(); craftOpen=false; researchOpen=false; } else Toggle(); }
             if (keyboard.cKey.wasPressedThisFrame) ToggleCraft();
             if(!expanded && StationSelected && keyboard.mKey.wasPressedThisFrame)stationMagnet=!stationMagnet;
             if (!expanded && StationSelected && keyboard.rKey.wasPressedThisFrame) stationYaw = (stationYaw + 90f) % 360f;
@@ -2838,8 +2838,8 @@ namespace IslandSurvival.Player
             if (!expanded && keyboard.fKey.wasPressedThisFrame) { var item = FindDropped(); if (item) item.Take(this); }
             if (expanded && !craftOpen && !researchOpen && inventoryPointer == -1 && keyboard.deleteKey.wasPressedThisFrame) DropSelected();
             if (expanded && !craftOpen && !researchOpen && inventoryPointer == -1 && keyboard.hKey.wasPressedThisFrame) SplitSelected();
-            if (expanded && craftOpen && keyboard.zKey.wasPressedThisFrame) Craft(ResourceKind.StoneAxe);
-            if (expanded && craftOpen && keyboard.xKey.wasPressedThisFrame) Craft(ResourceKind.StonePickaxe);
+            if (expanded && craftOpen && keyboard.zKey.wasPressedThisFrame) { ClearCraftJobSelection(); Craft(ResourceKind.StoneAxe); }
+            if (expanded && craftOpen && keyboard.xKey.wasPressedThisFrame) { ClearCraftJobSelection(); Craft(ResourceKind.StonePickaxe); }
             Key[] keys = { Key.Digit1, Key.Digit2, Key.Digit3, Key.Digit4, Key.Digit5, Key.Digit6 };
             for (int i = 0; i < HotbarSize; i++)
                 if (keyboard[keys[i]].wasPressedThisFrame) selected = i;
@@ -2964,12 +2964,14 @@ namespace IslandSurvival.Player
             if (!expanded) { DrawLock(); DrawPicking(); }
             if (expanded) Tint(new Rect(0,0,Screen.width,Screen.height),IslandTheme.Overlay);
             GameplayHud.Tab(ToggleRect, InventoryPanelOpen ? "Закрыть" : "Инвентарь", expanded && !craftOpen && !researchOpen);
-            GameplayHud.Tab(CraftToggleRect, "Крафт", craftOpen);
+            GameplayHud.Tab(CraftToggleRect, craftOpen ? "Закрыть крафт" : "Крафт", craftOpen);
             var builder = GetComponent<HouseBuilder>();
             if (!expanded && (!builder || !builder.Active)) DrawQueueStrip(false);
             if(expanded && researchOpen){DrawResearch();return;}
             if(expanded && craftOpen && !activeStorage){DrawCraftGrid();return;}
-            if(!expanded && NearStation(researchStations))GUI.Box(ResearchEntry,Application.isMobilePlatform ? "Исследования" : "Исследования [N]");
+            if (!expanded && NearStation(researchStations))
+                InventoryButton(ResearchEntry, NearStation(forgeStations) ? "Исследования" : "Исследовательский стол", true);
+            if (!expanded && NearStation(forgeStations)) InventoryButton(ForgeEntry, "Кузница", true);
             if (!expanded)
             {
                 var storage = FindStorage();

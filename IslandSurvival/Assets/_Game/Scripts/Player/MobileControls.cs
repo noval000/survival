@@ -404,7 +404,7 @@ namespace IslandSurvival.Player
                 if (inventory && inventory.HandleTouch(point))
                 {
                     consumedStarts.Add(touch.touchId);
-                    if (inventory.IsOpen != inventoryOpen)
+                    if (inventoryOpen || inventory.IsOpen != inventoryOpen)
                     {
                         ResetInput();
                         return;
