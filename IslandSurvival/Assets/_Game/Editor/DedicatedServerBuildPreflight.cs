@@ -480,6 +480,10 @@ namespace IslandSurvival.Editor
                 ", HouseBuilder=" + CountComponents<HouseBuilder>(roots) +
                 ", ResourcePersistence=" + CountComponents<ResourcePersistence>(roots) +
                 ", DropPersistence=" + CountComponents<DropPersistence>(roots));
+            report.AppendLine("Full scene hierarchy (active state and component types):");
+            foreach (var root in roots)
+                AppendHierarchyAudit(report, root.transform, 0);
+
             report.Append("Components on SandboxNetwork object: ");
             var components = networkObject.GetComponents<Component>();
             for (int i = 0; i < components.Length; i++)
@@ -520,6 +524,32 @@ namespace IslandSurvival.Editor
             report.AppendLine("Scene totals: cameras=" + cameraCount + ", canvases=" + canvasCount +
                 ", NetworkManagers=" + networkManagerCount + ". Отчёт только читает сцену; saves не затрагиваются.");
             return report.ToString();
+        }
+
+        private static void AppendHierarchyAudit(StringBuilder report, Transform transform, int depth)
+        {
+            if (!transform) return;
+            report.Append(' ', Math.Min(depth, 64) * 2);
+            report.Append(transform.gameObject.activeSelf ? "[active] " : "[inactive] ");
+            report.Append(HierarchyPath(transform));
+            report.Append(" | ");
+            var components = transform.GetComponents<Component>();
+            if (components.Length == 0)
+            {
+                report.AppendLine("<no components>");
+            }
+            else
+            {
+                for (int i = 0; i < components.Length; i++)
+                {
+                    if (i > 0) report.Append(", ");
+                    report.Append(components[i] ? components[i].GetType().Name : "Missing Script");
+                }
+                report.AppendLine();
+            }
+
+            for (int i = 0; i < transform.childCount; i++)
+                AppendHierarchyAudit(report, transform.GetChild(i), depth + 1);
         }
 
         private static string HierarchyPath(Transform transform)
