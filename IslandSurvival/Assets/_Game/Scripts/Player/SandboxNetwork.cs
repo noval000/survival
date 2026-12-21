@@ -1115,10 +1115,10 @@ namespace IslandSurvival.Player
         {
             if(!IsWorldChangeSender(sender))return;
             if (!TryReadWorldMessage(reader, out string json)) return;
-            if (!resources) return;
+            if (!resources || !peerPositions.TryGetValue(sender, out var peerPosition)) return;
             try
             {
-                if (!resources.ApplyNetworkResourceChanges(json)) return;
+                if (!resources.ApplyNetworkResourceChanges(json, peerPosition)) return;
                 // Sending the accepted authoritative snapshot back to the owner acts as
                 // an application receipt. Transport dispatch alone is not a commit.
                 var accepted = resources.NetworkResources();

@@ -456,19 +456,43 @@ namespace IslandSurvival.Player
         // resources. Commit the matching world depletion before acknowledging it.
         // If persistence fails, restore the exact prior node state so the guest can
         // retry without losing the resource or receiving a premature receipt.
-        internal bool ApplyNetworkResourceChanges(string json)
+        // A guest can report depleted nodes only while close enough to have
+        // harvested them. The host still owns persistence and applies decreases
+        // monotonically; this check prevents remote depletion through forged snapshots.
+        internal bool ApplyNetworkResourceChanges(string json, Vector3? peerPosition)
         {
-            if (SandboxNetwork.RequestedMode != 1 || !Startup.CanWrite || !ready) return false;
-            return ApplyNetworkResourceChanges(json, SaveLocal);
+            if (SandboxNetwork.RequestedMode != 1 || !Startup.CanWrite || !ready || !peerPosition.HasValue)
+                return false;
+            return ApplyNetworkResourceChanges(json, peerPosition, SaveLocal);
         }
 
-        private bool ApplyNetworkResourceChanges(string json, Func<string> persist)
+        private bool ApplyNetworkResourceChanges(string json, Vector3? peerPosition, Func<string> persist)
         {
+            if (peerPosition.HasValue && !CanAcceptHarvestChanges(json, peerPosition.Value)) return false;
             var previous = Capture();
             if (!ApplyNetworkResources(json, true)) return false;
             if (persist() != null) return true;
             if (previous != null) ApplyNetworkResources(previous, false);
             return false;
+        }
+
+        private bool CanAcceptHarvestChanges(string json, Vector3 peerPosition)
+        {
+            State state;
+            try { state = ReadResources(json, true); }
+            catch (ArgumentException) { return false; }
+            catch (InvalidDataException) { return false; }
+            if (!Finite(peerPosition)) return false;
+            const float harvestRange = 5f;
+            foreach (var entry in state.nodes)
+            {
+                var node = nodes[entry.id];
+                if (!node || entry.remaining >= node.Remaining) continue;
+                if (!Finite(node.transform.position) ||
+                    (node.transform.position - peerPosition).sqrMagnitude > harvestRange * harvestRange)
+                    return false;
+            }
+            return true;
         }
 
 #if UNITY_EDITOR
@@ -488,14 +512,17 @@ namespace IslandSurvival.Player
                     scene = gameObject.scene.name,
                     nodes = new List<Entry> { new Entry { id = "guest-check", remaining = 2 } }
                 });
+                if (!CanAcceptHarvestChanges(changed, node.transform.position) ||
+                    CanAcceptHarvestChanges(changed, node.transform.position + Vector3.right * 6f))
+                    throw new InvalidOperationException("Проверка близости добычи приняла удалённый или отклонила близкий узел");
                 int writes = 0;
-                if (ApplyNetworkResourceChanges(changed, () => { writes++; return null; }) ||
+                if (ApplyNetworkResourceChanges(changed, null, () => { writes++; return null; }) ||
                     writes != 1 || node.Remaining != 3 || node.RespawnAt != 0)
                     throw new InvalidOperationException("Отказ записи гостевой добычи не восстановил ресурс");
-                if (!ApplyNetworkResourceChanges(changed, () => { writes++; return changed; }) ||
+                if (!ApplyNetworkResourceChanges(changed, null, () => { writes++; return changed; }) ||
                     writes != 2 || node.Remaining != 2 || node.RespawnAt != 0)
                     throw new InvalidOperationException("Успешная запись гостевой добычи не сохранила истощение");
-                if (ApplyNetworkResourceChanges("{", () => { writes++; return changed; }) ||
+                if (ApplyNetworkResourceChanges("{", null, () => { writes++; return changed; }) ||
                     writes != 2 || node.Remaining != 2)
                     throw new InvalidOperationException("Некорректная гостевая дельта изменила ресурс");
             }
