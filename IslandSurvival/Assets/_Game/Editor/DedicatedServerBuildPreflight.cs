@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Text;
 using UnityEditor;
 using UnityEditor.SceneManagement;
@@ -31,24 +32,30 @@ namespace IslandSurvival.Editor
                 return;
             }
 
-            if (TryValidateBuildScenes(EditorBuildSettings.scenes, out string error))
+            string[] scenePaths = AssetDatabase.FindAssets("t:Scene")
+                .Select(AssetDatabase.GUIDToAssetPath)
+                .Where(path => string.Equals(Path.GetFileNameWithoutExtension(path), RequiredSceneName,
+                    StringComparison.Ordinal))
+                .OrderBy(path => path, StringComparer.Ordinal)
+                .ToArray();
+            if (!TryResolveUniqueIslandScenePath(scenePaths, out string scenePath, out string error))
             {
-                if (!TryValidateSceneComponents(EditorBuildSettings.scenes, out error, out string audit))
-                {
-                    Debug.LogError("Dedicated Server scene preflight: " + error);
-                    EditorUtility.DisplayDialog("Проверка сцены не пройдена", error, "ОК");
-                    return;
-                }
-
-                Debug.Log("Dedicated Server scene audit (read-only):\n" + audit);
-                EditorUtility.DisplayDialog("Проверка Dedicated Server",
-                    "Сцена Island 39 найдена и содержит обязательные компоненты. Отчёт иерархии записан в Console. Это только preflight: Dedicated lifecycle и миграция данных требуют отдельной реализации и проверки.",
-                    "ОК");
+                Debug.LogError("Dedicated Server scene preflight: " + error);
+                EditorUtility.DisplayDialog("Проверка сцены не пройдена", error, "ОК");
                 return;
             }
 
-            Debug.LogError("Dedicated Server build preflight: " + error);
-            EditorUtility.DisplayDialog("Сборка остановлена", error, "ОК");
+            if (!TryValidateSceneComponents(scenePath, out error, out string audit))
+            {
+                Debug.LogError("Dedicated Server scene preflight: " + error);
+                EditorUtility.DisplayDialog("Проверка сцены не пройдена", error, "ОК");
+                return;
+            }
+
+            Debug.Log("Dedicated Server scene audit (read-only; Build Settings не изменялись):\n" + audit);
+            EditorUtility.DisplayDialog("Проверка Dedicated Server",
+                "Сцена Island 39 найдена и содержит обязательные компоненты. Отчёт иерархии записан в Console. Проверка не меняет Build Settings. Для сборки сцену нужно отдельно включить в Build Settings.",
+                "ОК");
         }
 
         [MenuItem("Island Survival/Build Mac Dedicated Server")]
@@ -229,6 +236,7 @@ namespace IslandSurvival.Editor
 
         private static void CheckEnabledSceneSelectionContract()
         {
+            CheckIslandSceneResolutionContract();
             CheckRuntimeNetworkManagerSelectionContract();
             CheckUniqueRuntimeComponentsContract();
 
@@ -264,14 +272,24 @@ namespace IslandSurvival.Editor
                 throw new InvalidOperationException("Дублирующаяся включённая сцена Island 39 должна блокировать Dedicated-сборку.");
         }
 
+        private static void CheckIslandSceneResolutionContract()
+        {
+            string[] candidates = { "Assets/Island 39.unity", "Assets/Island 39.unity.meta",
+                "Assets/Other.unity", "Assets/Scenes/Island 39 Copy.unity" };
+            if (!TryResolveUniqueIslandScenePath(candidates, out string path, out _) ||
+                path != "Assets/Island 39.unity" ||
+                TryResolveUniqueIslandScenePath(new[] { "Assets/Island 39.unity", "Assets/Scenes/Island 39.unity" }, out _, out _) ||
+                TryResolveUniqueIslandScenePath(Array.Empty<string>(), out _, out _) ||
+                TryResolveUniqueIslandScenePath(null, out _, out _))
+                throw new InvalidOperationException("Поиск единственной исходной сцены Island 39 без изменения Build Settings");
+        }
+
         internal static bool TryValidateSceneComponents(EditorBuildSettingsScene[] scenes, out string error) =>
             TryValidateSceneComponents(scenes, out error, out _);
 
         internal static bool TryValidateSceneComponents(EditorBuildSettingsScene[] scenes, out string error,
             out string audit)
         {
-            error = null;
-            audit = null;
             string path = null;
             if (scenes != null)
                 foreach (var scene in scenes)
@@ -282,9 +300,22 @@ namespace IslandSurvival.Editor
                         break;
                     }
 
+            return TryValidateSceneComponents(path, out error, out audit);
+        }
+
+        internal static bool TryValidateSceneComponents(string path, out string error, out string audit)
+        {
+            error = null;
+            audit = null;
             if (string.IsNullOrEmpty(path))
             {
-                error = "Сначала включите существующую сцену Island 39 в Build Settings.";
+                error = "Не указан путь к исходной сцене Island 39.";
+                return false;
+            }
+            if (!string.Equals(Path.GetFileNameWithoutExtension(path), RequiredSceneName,
+                    StringComparison.Ordinal) || !AssetDatabase.LoadAssetAtPath<SceneAsset>(path))
+            {
+                error = "Путь должен указывать на существующую исходную сцену Island 39.";
                 return false;
             }
 
@@ -350,6 +381,34 @@ namespace IslandSurvival.Editor
                 if (openedForValidation && loaded.IsValid() && loaded.isLoaded)
                     EditorSceneManager.CloseScene(loaded, true);
             }
+        }
+
+        internal static bool TryResolveUniqueIslandScenePath(string[] paths, out string path, out string error)
+        {
+            path = null;
+            error = null;
+            if (paths == null)
+            {
+                error = "Unity не вернула список сцен проекта. Откройте исходный проект Island Survival.";
+                return false;
+            }
+
+            var matches = paths.Where(candidate => !string.IsNullOrWhiteSpace(candidate) &&
+                string.Equals(Path.GetFileNameWithoutExtension(candidate), RequiredSceneName,
+                    StringComparison.Ordinal)).Distinct(StringComparer.Ordinal).ToArray();
+            if (matches.Length == 0)
+            {
+                error = "В открытом проекте не найдена исходная сцена Island 39. Получите её на Mac; не создавайте пустую сцену и не заменяйте существующий мир.";
+                return false;
+            }
+            if (matches.Length != 1)
+            {
+                error = "Найдено несколько файлов сцены с именем Island 39. Устраните неоднозначность и повторите read-only проверку.";
+                return false;
+            }
+
+            path = matches[0];
+            return true;
         }
 
         private static int CountSceneNetworkManagers(GameObject[] roots)

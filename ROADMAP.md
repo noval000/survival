@@ -1,3 +1,13 @@
+# Актуальное состояние прямого P0 (21.12.2026, HEAD `ba91eed`)
+
+- [ ] P0 остаётся открытым; `.priority-task-done` отсутствует. Рабочая ветка `feature/unity-migration`, checkout был чистым до этой итерации. Commit/push не выполнялись.
+- [x] Исправлена проверка сцены Dedicated Server: `Island Survival > Validate Mac Dedicated Server Scene` теперь ищет ровно одну сцену `Island 39` через AssetDatabase и проверяет её hierarchy/components read-only без предварительного изменения Build Settings. Сборка по-прежнему требует явного корректного Build Settings.
+- [x] Прослежены реальные `SandboxNetwork.StartSession(1)`/`Connect(true)` и scene/profile loaders. Текущий режим 1 всё ещё ждёт profile-bound загрузчики и использует `StartHost()`; `InitialSyncReady` не подтверждает серверную загрузку и применение четырёх shared snapshots. Не делать изолированную замену старта.
+- [ ] P0.1 остаётся заблокирован точной интеграцией: в checkout tracked только `IslandSurvival/Assets/Scenes/SampleScene.unity`; Mac `Island 39`, её hierarchy/wiring/player prefab и подтверждённые snapshot bindings отсутствуют. Нет свежего read-only audit saves/`.bak`, station-bearing профиля и подтверждения отдельной полной проверенной копии originals. Не менять сцену или сохранения.
+- [x] VPS-проверка: `timeout 300s python3 -m unittest discover -s tests -p 'test_*.py' -q` — **179 тестов, OK (skipped=1), 103.726 с**. Пропущен API-тест при отсутствующих зависимостях Persistence API.
+- [ ] Не выполнены Unity import/C# compile, macOS Dedicated build/runtime/launchd/UDP, Unity snapshot apply/CAS/migration, live API/TLS/PostgreSQL и два клиента. Проверки Python не являются Unity или интеграционным результатом. `.priority-task-done` не создавать.
+- **Следующий точный шаг пользователя на Mac:** при остановленной игре открыть исходный Unity `6000.3.29f1` проект с фактической `Island 39`, ничего не сохранять и не менять Build Settings; запустить `Island Survival > Validate Mac Dedicated Server Scene`, передать полный Console report. Затем из `tools/mac-island39-server` выполнить `python3 ./audit-legacy-saves.py "$HOME/Library/Application Support/DefaultCompany/IslandSurvival"`; передать только validity/schema/revision/count/stability и `.bak` metadata, указать профиль со станциями и подтвердить отдельную полную проверенную копию originals. Не передавать credentials/private keys. После получения продолжить этим же P0: playerless lifecycle → четыре shared snapshot loaders/apply/CAS → резервируемая миграция → Mac build/service/runtime → два клиента.
+
 # Актуальное состояние прямого P0 (21.12.2026, HEAD `9e94813`)
 
 - [ ] P0 остаётся открытым; `.priority-task-done` отсутствует. Рабочая ветка `feature/unity-migration`, исходное дерево было чистым. Commit/push не выполнялись.
