@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using IslandSurvival.UI;
 using UnityEngine;
 
 namespace IslandSurvival.Player
@@ -22,8 +23,8 @@ namespace IslandSurvival.Player
         private int activeStoragePage;
         private GameObject nameDraftStorage;
         private string containerNameDraft = "";
-        private Rect ContainerNameRect => ScreenRect(new Rect(PanelRect.xMax + 8 + Cell, PanelRect.y - Cell * .48f, Cell, Cell * .45f));
-        private Rect ContainerNameSaveRect => ScreenRect(new Rect(PanelRect.xMax + 8 + Cell * 2.05f, PanelRect.y - Cell * .48f, Cell * .55f, Cell * .45f));
+        private Rect ContainerNameRect => InventoryPanel.NameField;
+        private Rect ContainerNameSaveRect => InventoryPanel.NameSave;
         private static string DefaultContainerName(ResourceKind kind) => kind == ResourceKind.ClaimCore ? "Сердце дома" : kind == ResourceKind.Furnace ? "Печь" : "Деревянный ящик";
         private static string NormalizeContainerName(string value, string fallback)
         {
@@ -44,31 +45,30 @@ namespace IslandSurvival.Player
             }
             return null;
         }
-        private Rect StorageOpenRect => ScreenRect(new Rect(Screen.width * .68f, Screen.height * .35f, Cell * 2.6f, Cell * .6f));
-        private Rect QuickStorageTransferRect => ScreenRect(new Rect(PanelRect.xMax + 8, PanelRect.y - Cell * .48f, Cell * .95f, Cell * .45f));
-        private Rect StorageUpgradeRect => ScreenRect(new Rect(PanelRect.xMax + 8 + Cell * 2.7f, PanelRect.y - Cell * .48f, Cell * 1.15f, Cell * .45f));
-        private Rect StoragePageBackRect => ScreenRect(new Rect(PanelRect.xMax + 8, PanelRect.y + Cell * 4.1f, Cell * .55f, Cell * .45f));
-        private Rect StoragePageNextRect => ScreenRect(new Rect(PanelRect.xMax + 8 + Cell * .62f, PanelRect.y + Cell * 4.1f, Cell * .55f, Cell * .45f));
+        private Rect StorageOpenRect => StorageOpenButton(GameplayHudLayout.Current);
+        private static Rect StorageOpenButton(GameplayHudLayout hud) => new Rect(hud.Safe.xMin + hud.Safe.width * .35f,
+            hud.Safe.yMin + hud.Safe.height * .29f, hud.Safe.width * .30f, hud.Safe.height * .09f);
+        private Rect QuickStorageTransferRect => InventoryPanel.Transfer;
+        private Rect StorageUpgradeRect => InventoryPanel.Upgrade;
+        private Rect StoragePageBackRect => InventoryPanel.Page(0);
+        private Rect StoragePageNextRect => InventoryPanel.Page(2);
         private bool TryContainer(GameObject root, out StorageData storage)
         {
             if (storages.TryGetValue(root,out storage) || claimContainers.TryGetValue(root,out storage)) return true;
             if (furnaceStates.TryGetValue(root,out var furnace)) { storage=furnace.storage; return true; }
             return false;
         }
-        private Rect StorageSlotRect(int i)
-        {
-            bool claim = activeStorage && claimContainers.ContainsKey(activeStorage);
-            int columns = claim ? 4 : 3;
-            float size = Mathf.Min(Cell, (Screen.width - PanelRect.xMax - 12) / columns);
-            int local = i - activeStoragePage * 12;
-            return ScreenRect(new Rect(PanelRect.xMax + 8 + (local % columns) * size, PanelRect.y + (local / columns) * size, size - 3, size - 3));
-        }
+        private Rect StorageSlotRect(int i) => InventoryPanel.StorageSlot(i - activeStoragePage * 12,
+            activeStorage && furnaceStates.ContainsKey(activeStorage));
         private void OpenStorage(GameObject root)
         {
             if (!root || !TryContainer(root, out _)) return;
-            if (claimContainers.ContainsKey(root) && !CanAccessClaim(root)) { inventoryMessage = "Нет доступа к сердцу"; return; }
-            if (!CanOpenLock(root)) { inventoryMessage = "Заперто"; return; }
+            if (claimContainers.ContainsKey(root) && !CanAccessClaim(root)) { inventoryMessage = "Нет доступа к сердцу"; lockNoticeUntil = Time.unscaledTime + 3f; return; }
+            if (!CanOpenLock(root)) { inventoryMessage = "Заперто"; lockNoticeUntil = Time.unscaledTime + 3f; return; }
             if (!expanded) Toggle();
+            CancelInventoryPointer();
+            CloseInventoryKeyboard();
+            grantOpen = false;
             activeStorage = root;
             activeStoragePage = 0;
             nameDraftStorage = root;
@@ -80,7 +80,14 @@ namespace IslandSurvival.Player
             if (claimContainers.ContainsKey(activeStorage) && !CanAccessClaim(activeStorage)) return false;
             if (!CanOpenLock(activeStorage)) return false;
             bool furnace = furnaceStates.TryGetValue(activeStorage, out var state);
-            if (ContainerNameSaveRect.Contains(point))
+            if (SandboxNetwork.RequestedMode != 2 && ContainerNameRect.Contains(point))
+            {
+                if (Application.isMobilePlatform && containerKeyboard == null)
+                    containerKeyboard = TouchScreenKeyboard.Open(containerNameDraft ?? "", TouchScreenKeyboardType.Default,
+                        false, false, false, false, "Имя контейнера", 24);
+                return true;
+            }
+            if (SandboxNetwork.RequestedMode != 2 && ContainerNameSaveRect.Contains(point))
             {
                 SaveActiveContainerName();
                 return true;
@@ -88,7 +95,7 @@ namespace IslandSurvival.Player
             if (storages.ContainsKey(activeStorage) && StorageUpgradeRect.Contains(point))
             {
                 if (SandboxNetwork.RequestedMode == 2) { inventoryMessage = "Вместимость ящика меняет хост"; return true; }
-                UpgradeStorage(storage, SaveNow);
+                if (storage.counts.Length < 48) UpgradeStorage(storage, SaveNow);
                 return true;
             }
             int pages = Mathf.Max(1, (storage.counts.Length + 11) / 12);
@@ -96,7 +103,7 @@ namespace IslandSurvival.Player
             if (pages > 1 && StoragePageNextRect.Contains(point)) { activeStoragePage = Mathf.Min(pages - 1, activeStoragePage + 1); return true; }
             if (QuickStorageTransferRect.Contains(point))
             {
-                QuickTransferToStorage(storage, furnace, SaveNow);
+                if (HasSelection) QuickTransferToStorage(storage, furnace, SaveNow);
                 return true;
             }
             if (furnace && FurnaceToggleRect.Contains(point))
@@ -149,6 +156,7 @@ namespace IslandSurvival.Player
                     }
                     return true;
                 }
+                inventoryMessage = "Перенос недоступен: проверьте свободное место и тип предмета";
                 TransferStorage(storage, i, furnace, SaveNow);
                 return true;
             }
@@ -1881,42 +1889,80 @@ namespace IslandSurvival.Player
             }
         }
 #endif
-        private Rect FurnaceToggleRect => ScreenRect(new Rect(PanelRect.xMax+8, PanelRect.y+Cell*2.2f, Cell*2.6f, Cell*.7f));
+        private Rect FurnaceToggleRect => InventoryPanel.FurnaceToggle;
         private void DrawStorage()
         {
-            if (!activeStorage || !TryContainer(activeStorage, out var storage)) return;
+            var layout = InventoryPanel;
+            if (!StorageAccessible || !TryContainer(activeStorage, out var storage))
+            {
+                GameplayHud.WrappedLabel(layout.Row(layout.Side, .7f, 2f), "Контейнер недоступен", layout.Cell * .3f);
+                return;
+            }
             bool editableName = SandboxNetwork.RequestedMode != 2;
             if (nameDraftStorage != activeStorage)
             {
                 nameDraftStorage = activeStorage;
                 containerNameDraft = NormalizeContainerName(activeStorage.name, DefaultContainerName(claimContainers.ContainsKey(activeStorage) ? ResourceKind.ClaimCore : furnaceStates.ContainsKey(activeStorage) ? ResourceKind.Furnace : ResourceKind.WoodenStorage));
             }
-            GUI.Label(ScreenRect(new Rect(PanelRect.xMax + 8, PanelRect.y - Cell * .5f, Cell * 2.6f, Cell * .45f)), activeStorage.name + (claimContainers.ContainsKey(activeStorage) ? " • 20 слотов" : furnaceStates.ContainsKey(activeStorage) ? " • печь" : $" • {storage.counts.Length} слотов"));
-            GUI.Box(QuickStorageTransferRect, "Перенести");
-            if (storages.ContainsKey(activeStorage))
-            {
-                string upgrade = SandboxNetwork.RequestedMode == 2 ? "Меняет хост" : storage.counts.Length == 12 ? "Увеличить до 30" : storage.counts.Length == 30 ? "Увеличить до 48" : "Максимум слотов";
-                GUI.Box(StorageUpgradeRect, upgrade);
-            }
+            bool furnace = furnaceStates.TryGetValue(activeStorage, out var state);
+            int occupied = 0;
+            foreach (int count in storage.counts) if (count > 0) occupied++;
+            GameplayHud.Label(layout.Row(layout.Side, 0, .58f), $"{activeStorage.name}  •  {occupied}/{storage.counts.Length}",
+                layout.Cell * .29f, IslandTheme.Accent, emphasis: true);
             if (editableName)
             {
-                containerNameDraft = GUI.TextField(ContainerNameRect, containerNameDraft ?? "");
-                if (GUI.Button(ContainerNameSaveRect, "ОК")) SaveActiveContainerName();
+                DrawContainerNameField();
+                InventoryButton(ContainerNameSaveRect, "Сохранить", true);
             }
-            if (furnaceStates.TryGetValue(activeStorage,out var state))
-            {
-                GUI.Box(FurnaceToggleRect, (state.enabled ? "Остановить загрузку" : "Запустить") + (state.running ? $" | {state.remaining:F0} сек." : ""));
-                for (int i=0;i<4;i++) DrawItemTile(StorageSlotRect(i),storage.counts[i] > 0 ? storage.kinds[i] : FurnaceKinds[i],storage.counts[i],0,true);
-                return;
-            }
+            else GameplayHud.Label(layout.Row(layout.Side, .68f, .66f), "Имя меняет хост", layout.Cell * .25f, IslandTheme.MutedText);
+
             int pages = Mathf.Max(1, (storage.counts.Length + 11) / 12);
-            if (pages > 1)
-            {
-                GUI.Box(StoragePageBackRect, "‹"); GUI.Box(StoragePageNextRect, "›");
-                GUI.Label(ScreenRect(new Rect(StoragePageNextRect.xMax + 4, StoragePageNextRect.y, Cell, Cell * .45f)), $"{activeStoragePage + 1}/{pages}");
-            }
             for (int i = activeStoragePage * 12; i < Mathf.Min(storage.counts.Length, activeStoragePage * 12 + 12); i++)
-                DrawItemTile(StorageSlotRect(i),storage.kinds[i],storage.counts[i],storage.durability[i],storage.counts[i]>0);
+            {
+                Rect rect = StorageSlotRect(i);
+                bool source = pointerDragged && pointerStorageSlot == i && pointerCount > 0;
+                bool hovered = pointerDragged && pointerSlot >= 0 && pointerCount > 0 && rect.Contains(pointerPosition);
+                bool fits = hovered && storage.counts[i] < Limit(pointerKind) &&
+                    (storage.counts[i] == 0 || storage.kinds[i] == pointerKind && !IsTool(pointerKind)) &&
+                    (!furnace || i < 2 && FurnaceKindFits(i, pointerKind));
+                var tile = rect;
+                if (furnace)
+                {
+                    string role = i == 0 ? "Сырьё" : i == 1 ? "Топливо" : i == 2 ? "Продукт" : "Уголь";
+                    var label = new Rect(rect.x, rect.y, rect.width, layout.Cell * .3f);
+                    GameplayHud.Label(label, role, layout.Cell * .25f, IslandTheme.MutedText);
+                    tile.yMin = label.yMax;
+                    if (storage.counts[i] == 0)
+                    {
+                        GameplayHud.Panel(tile, fits);
+                        GameplayHud.WrappedLabel(tile, i == 0 ? "Руда или ягоды" : i == 1 ? "Дерево" : i == 2 ? "Металл или ягоды" : "Древесный уголь", layout.Cell * .22f);
+                        if (hovered) GameplayHud.Fill(new Rect(tile.x, tile.y, tile.width, layout.Cell * .045f), fits ? IslandTheme.Success : IslandTheme.Health);
+                        continue;
+                    }
+                }
+                DrawItemTile(tile, storage.kinds[i], storage.counts[i], storage.durability[i], storage.counts[i] > 0,
+                    moving: source || fits);
+                if (hovered && !fits) GameplayHud.Fill(new Rect(tile.x, tile.y, tile.width, layout.Cell * .045f), IslandTheme.Health);
+            }
+            if (furnace)
+            {
+                InventoryButton(FurnaceToggleRect, state.enabled ? "Остановить печь" : "Запустить печь", LocalInventoryEditable);
+                GameplayHud.Label(layout.Row(layout.Side, 6.16f, .72f), state.running ? $"Обработка: {state.remaining:F0} сек." : state.enabled ? "Печь включена" : "Печь выключена",
+                    layout.Cell * .27f, IslandTheme.MutedText);
+            }
+            else
+            {
+                InventoryButton(StoragePageBackRect, "‹", activeStoragePage > 0);
+                InventoryButton(StoragePageNextRect, "›", activeStoragePage + 1 < pages);
+                GameplayHud.Label(layout.Page(1), $"{activeStoragePage + 1}/{pages}", layout.Cell * .29f, IslandTheme.TextColor);
+                if (storages.ContainsKey(activeStorage))
+                {
+                    string upgrade = SandboxNetwork.RequestedMode == 2 ? "Улучшает хост" : storage.counts.Length == 12 ? "До 30: 30 дерева, 15 камня" : storage.counts.Length == 30 ? "До 48: 60 дерева, 30 камня" : "Максимальная вместимость";
+                    InventoryButton(StorageUpgradeRect, upgrade, LocalInventoryEditable && storage.counts.Length < 48);
+                }
+            }
+            InventoryButton(QuickStorageTransferRect, "Перенести в контейнер", HasSelection || pointerDragged && pointerSlot >= 0,
+                pointerDragged && pointerSlot >= 0 && QuickStorageTransferRect.Contains(pointerPosition));
         }
         private static GameObject CreateStorageVisual()
         {

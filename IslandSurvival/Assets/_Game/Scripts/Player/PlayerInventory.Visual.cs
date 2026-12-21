@@ -8,7 +8,6 @@ namespace IslandSurvival.Player
     {
         private readonly Dictionary<ResourceKind,Texture2D> itemArt = new Dictionary<ResourceKind,Texture2D>();
         private GUIStyle itemText;
-        private float highlightPulse => .85f + .15f * Mathf.Sin(Time.unscaledTime * 5f);
         private Texture2D Art(ResourceKind kind)
         {
             if (!itemArt.TryGetValue(kind,out var texture))
@@ -32,25 +31,34 @@ namespace IslandSurvival.Player
                 return itemText;
             }
         }
-        private void DrawItemTile(Rect rect,ResourceKind kind,int count,int condition,bool occupied,bool highlighted=false,bool moving=false)
+        private void DrawItemTile(Rect rect, ResourceKind kind, int count, int condition, bool occupied, bool highlighted = false, bool moving = false)
         {
-            Tint(rect,moving?IslandTheme.Success:highlighted?IslandTheme.Accent*highlightPulse:IslandTheme.Border);
-            var inner=new Rect(rect.x+2,rect.y+2,rect.width-4,rect.height-4);
-            Tint(inner,IslandTheme.Surface);
-            Tint(new Rect(inner.x,inner.y,inner.width,2),IslandTheme.WithAlpha(IslandTheme.Border,.65f));
-            Tint(new Rect(inner.x,inner.yMax-2,inner.width,2),IslandTheme.Overlay);
-            if(!occupied)return;
-            Tint(new Rect(inner.x+2,inner.y+inner.height*.68f,inner.width-4,inner.height*.30f),IslandTheme.Panel);
-            var art=Art(kind);
-            var definition=ItemCatalog.Get(kind);
-            if(art) GUI.DrawTexture(new Rect(inner.x+3,inner.y+3,inner.width-6,inner.height*.67f),art,ScaleMode.ScaleToFit,true);
-            else GUI.Label(new Rect(inner.x,inner.y,inner.width,inner.height*.65f),definition.Name,ItemText);
-            GUI.Label(new Rect(inner.x,inner.y+inner.height*.68f,inner.width,inner.height*.28f),IsTool(kind)?condition+"/"+definition.Durability:count.ToString(),ItemText);
-            if(IsTool(kind))
+            if (Event.current.type != EventType.Repaint) return;
+            GameplayHud.Panel(rect, highlighted || moving);
+            float pad = rect.height * .065f;
+            if (!occupied)
             {
-                Tint(new Rect(inner.x+3,inner.yMax-4,inner.width-6,3),IslandTheme.SecondaryPressed);
-                Tint(new Rect(inner.x+3,inner.yMax-4,(inner.width-6)*Mathf.Clamp01((float)condition/definition.Durability),3),IslandTheme.Success);
+                GameplayHud.Label(rect, "—", rect.height * .23f, IslandTheme.MutedText);
+                return;
             }
+            var definition = ItemCatalog.Get(kind);
+            var art = Art(kind);
+            var picture = new Rect(rect.x + pad, rect.y + rect.height * .18f, rect.width - 2f * pad, rect.height * .53f);
+            if (art) GUI.DrawTexture(picture, art, ScaleMode.ScaleToFit, true);
+            else GameplayHud.WrappedLabel(picture, definition.Name, rect.height * .21f);
+            bool tool = IsTool(kind);
+            var amount = new Rect(rect.x + pad, rect.y + rect.height * .72f, rect.width - 2f * pad, rect.height * .21f);
+            GameplayHud.Label(amount, tool ? condition + "/" + definition.Durability : "×" + count,
+                rect.height * .21f, IslandTheme.TextColor, TextAnchor.MiddleRight, emphasis: true);
+            if (tool)
+            {
+                var wear = new Rect(amount.x, rect.yMax - pad, amount.width, rect.height * .045f);
+                float fraction = Mathf.Clamp01((float)condition / definition.Durability);
+                GameplayHud.Fill(wear, IslandTheme.SecondaryPressed);
+                wear.width *= fraction;
+                GameplayHud.Fill(wear, fraction <= .25f ? IslandTheme.Health : IslandTheme.Success);
+            }
+            if (moving) GameplayHud.Fill(new Rect(rect.x, rect.y, rect.width, Mathf.Max(1f, rect.height * .045f)), IslandTheme.Success);
         }
         private void DrawGameplayHotbar()
         {

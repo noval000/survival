@@ -15,7 +15,7 @@ namespace IslandSurvival.Player
     public static class ItemCatalog
     {
         private static readonly ItemDefinition RaidGrenade = new ItemDefinition("raid_grenade", "Рейдовая граната", 5);
-        private static readonly ItemDefinition RaidCharge = new ItemDefinition("raid_charge", "Заряд C4", 3);
+        private static readonly ItemDefinition RaidCharge = new ItemDefinition("raid_charge", "Заряд С-4", 3);
         private static readonly ItemDefinition SleepingBag = new ItemDefinition("sleeping_bag", "Спальный мешок", 1);
         private static readonly ItemDefinition Berries = new ItemDefinition("berries", "Ягоды", 20);
         private static readonly ItemDefinition CookedBerries = new ItemDefinition("cooked_berries", "Запечённые ягоды", 20);

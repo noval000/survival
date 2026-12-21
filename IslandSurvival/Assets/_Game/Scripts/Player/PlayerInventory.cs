@@ -1886,7 +1886,7 @@ namespace IslandSurvival.Player
         private int craftPage;
         private bool craftOpen;
         private Rect CraftToggleRect => GameplayHudLayout.Current.Tab(HudTab.Craft);
-        private void ToggleCraft() { researchOpen=false; if (expanded && craftOpen) { Toggle(); return; } if (!expanded) Toggle(); activeStorage = null; moveFrom = -1; craftOpen = true; }
+        private void ToggleCraft() { CancelInventoryPointer(); CloseInventoryKeyboard(); grantOpen=false; researchOpen=false; if (expanded && craftOpen) { Toggle(); return; } if (!expanded) Toggle(); activeStorage = null; moveFrom = -1; craftOpen = true; }
         private static readonly ResourceKind[] AllCraftItems = {
             ResourceKind.StoneAxe, ResourceKind.StonePickaxe,
             ResourceKind.ResearchTable, ResourceKind.WeaponForge,
@@ -2496,10 +2496,10 @@ namespace IslandSurvival.Player
             return null;
         }
         private Rect PickupRect => ScreenRect(new Rect(Screen.width * .68f, Screen.height * .45f, Cell * 1.6f, Cell));
-        private Rect DropRect => ScreenRect(new Rect(PanelRect.x + Cell * 2 + 4, SplitRect.y, Cell * 2, SplitRect.height));
-        private Rect SortRect => ScreenRect(new Rect(PanelRect.x + Cell * 4 + 8, SplitRect.y, Cell * 2, SplitRect.height));
-        private Rect EquipmentRect(int i) => ScreenRect(new Rect(PanelRect.xMin - Cell * 2 - 8 + (i % 2) * Cell, PanelRect.y + (i / 2) * Cell, Cell - 3, Cell - 3));
-        private Rect SplitRect => ScreenRect(new Rect(PanelRect.x, PanelRect.yMax + 4, Cell * 2, Cell * .65f));
+        private Rect DropRect => InventoryPanel.Action(1);
+        private Rect SortRect => InventoryPanel.Action(2);
+        private Rect EquipmentRect(int i) => InventoryPanel.EquipmentSlot(i);
+        private Rect SplitRect => InventoryPanel.Action(0);
         private Rect CraftRect(int i) => new Rect(Screen.width * .25f, Screen.height * .32f + i * Cell * 1.15f, Screen.width * .5f, Cell * 1.1f);
         public int FreeFor(ResourceKind kind)
         {
@@ -2578,7 +2578,7 @@ namespace IslandSurvival.Player
             oldKinds.CopyTo(kinds, 0); oldCounts.CopyTo(counts, 0); oldDurability.CopyTo(durability, 0);
             return false;
         }
-        public void Toggle() { expanded = !expanded; craftOpen = false; researchOpen=false; if (!expanded) activeStorage = null; moveFrom = -1; if (!Application.isMobilePlatform) { Cursor.lockState = expanded ? CursorLockMode.None : CursorLockMode.Locked; Cursor.visible = expanded; } }
+        public void Toggle() { CancelInventoryPointer(); CloseInventoryKeyboard(); grantOpen=false; expanded = !expanded; craftOpen = false; researchOpen=false; if (!expanded) activeStorage = null; moveFrom = -1; if (!Application.isMobilePlatform) { Cursor.lockState = expanded ? CursorLockMode.None : CursorLockMode.Locked; Cursor.visible = expanded; } }
         private bool ConsumableSelected=>Equipped==ResourceKind.RaidGrenade||Equipped==ResourceKind.RaidCharge||Equipped==ResourceKind.SleepingBag||Equipped==ResourceKind.Berries||Equipped==ResourceKind.CookedBerries||Equipped==ResourceKind.DrinkingWater||Equipped==ResourceKind.Bandage;
         private Rect ConsumeRect => UsesTouchHud
             ? GameplayHudLayout.Current.StationAction(1, true, MirroredHud)
@@ -2777,6 +2777,7 @@ namespace IslandSurvival.Player
             if(!expanded && ResearchEntry.Contains(point) && NearStation(researchStations)){OpenResearch();return true;}
             if(expanded && researchOpen){ResearchTouch(point);return true;}
             if(expanded && craftOpen && !activeStorage){CraftGridTouch(point);return true;}
+            if (InventoryPanelOpen) return HandleInventoryPanelTap(point);
             for (int i = 0; i < HotbarSize; i++)
                 if (SlotRect(i, false).Contains(point)) { SelectSlot(i); return true; }
             if (!expanded)
@@ -2795,22 +2796,6 @@ namespace IslandSurvival.Player
             if (!expanded && LockUpgradeRect.Contains(point) && CanOfferUpgrade(FindLockTarget())) { UpgradeLock(); return true; }
             if (!expanded && LockRect.Contains(point) && FindLockTarget()) { LockAction(); return true; }
             if (!expanded && StorageOpenRect.Contains(point)) { var storage = FindStorage(); if (storage) { OpenStorage(storage); return true; } }
-            if (expanded)
-            {
-                if (!craftOpen && !researchOpen && !activeStorage && SortRect.Contains(point))
-                {
-                    bool sorted = CanEditLocalStorage() && SortInventory(SaveNow);
-                    if (sorted) moveFrom = -1;
-                    inventoryMessage = sorted ? "Инвентарь отсортирован" : "Не удалось сохранить сортировку";
-                    return true;
-                }
-                if (StorageTouch(point)) return true;
-                if (DropRect.Contains(point)) { DropSelected(); return true; }
-                if (SplitRect.Contains(point)) { SplitSelected(); return true; }
-                for (int i = HotbarSize; i < Capacity; i++)
-                    if (SlotRect(i, true).Contains(point)) { SelectSlot(i); return true; }
-                return true;
-            }
             if(!expanded && StationSelected && MagnetRect.Contains(point)){stationMagnet=!stationMagnet;return true;}
             if(!expanded && StationSelected && StationRotateRect.Contains(point)){stationYaw=(stationYaw+90)%360;return true;}
             if (!expanded && StationSelected && StationRect.Contains(point)) { PlaceStation(); return true; }
@@ -2819,17 +2804,24 @@ namespace IslandSurvival.Player
         }
         private void Update()
         {
-            if(SandboxNetwork.RequestedMode==2 && (!GetComponent<SandboxNetwork>() || !GetComponent<SandboxNetwork>().InitialSyncReady))return;
-            if(GamePause.Paused)return;
+            UpdateInventoryKeyboard();
+            if (SandboxNetwork.RequestedMode == 2 && (!GetComponent<SandboxNetwork>() || !GetComponent<SandboxNetwork>().InitialSyncReady) || GamePause.Paused)
+            {
+                CancelInventoryPointer();
+                CloseInventoryKeyboard();
+                return;
+            }
             RefreshStationGhost();
             TickCraft();
             TickSmelt(Time.deltaTime, Time.unscaledTime);
             TickPicking();
             TickUpkeep();
             TickSave();
-            if (!Application.isMobilePlatform && Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame && expanded) HandleTouch(Mouse.current.position.ReadValue());
+            UpdateInventoryMouse();
+            if (!Application.isMobilePlatform && Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame && expanded && !InventoryPanelOpen)
+                HandleTouch(Mouse.current.position.ReadValue());
             var keyboard = Keyboard.current;
-            if (keyboard == null) return;
+            if (keyboard == null || containerKeyboard != null || containerNameFocused) return;
             if(researchOpen && !NearStation(researchStations)){Toggle();return;}
             if(!expanded && keyboard.nKey.wasPressedThisFrame)OpenResearch();
             if(researchOpen && keyboard.escapeKey.wasPressedThisFrame){Toggle();return;}
@@ -2844,8 +2836,8 @@ namespace IslandSurvival.Player
             if (!expanded && keyboard.pKey.wasPressedThisFrame) PlaceStation();
             if(!expanded&&keyboard.vKey.wasPressedThisFrame)ConsumeSelected();
             if (!expanded && keyboard.fKey.wasPressedThisFrame) { var item = FindDropped(); if (item) item.Take(this); }
-            if (expanded && !craftOpen && !researchOpen && keyboard.deleteKey.wasPressedThisFrame) DropSelected();
-            if (expanded && !craftOpen && !researchOpen && keyboard.hKey.wasPressedThisFrame) SplitSelected();
+            if (expanded && !craftOpen && !researchOpen && inventoryPointer == -1 && keyboard.deleteKey.wasPressedThisFrame) DropSelected();
+            if (expanded && !craftOpen && !researchOpen && inventoryPointer == -1 && keyboard.hKey.wasPressedThisFrame) SplitSelected();
             if (expanded && craftOpen && keyboard.zKey.wasPressedThisFrame) Craft(ResourceKind.StoneAxe);
             if (expanded && craftOpen && keyboard.xKey.wasPressedThisFrame) Craft(ResourceKind.StonePickaxe);
             Key[] keys = { Key.Digit1, Key.Digit2, Key.Digit3, Key.Digit4, Key.Digit5, Key.Digit6 };
@@ -2886,20 +2878,11 @@ namespace IslandSurvival.Player
             else if (GameplayHud.Button(rect, title)) ToggleSoloMap();
         }
 
-        private Rect PanelRect => ScreenRect(new Rect(Screen.width / 2f - Cell * 3 - 8, Screen.height / 2f - Cell * 2 - 8, Cell * 6 + 16, Cell * 4 + 16));
-        private Rect SlotRect(int i, bool grid)
-        {
-            if (!grid && !expanded)
-                return GameplayHudLayout.Current.QuickSlot(i, MirroredHud, UsesTouchHud);
-            int index = grid ? i - HotbarSize : i;
-            float x = Screen.width / 2f - Cell * 3 + (index % 6) * Cell;
-            float y = grid ? Screen.height / 2f - Cell * 2 + (index / 6) * Cell : Screen.height - Cell - 12;
-            return ScreenRect(new Rect(x, y, Cell - 3, Cell - 3));
-        }
+        private Rect SlotRect(int i, bool grid) => !grid && !expanded
+            ? GameplayHudLayout.Current.QuickSlot(i, MirroredHud, UsesTouchHud)
+            : InventoryPanel.InventorySlot(i);
         private bool grantOpen;
-        private Vector2 grantScroll;
-        private int grantQuantity=100;
-        private Rect GrantRect => ScreenRect(new Rect(Screen.width*.73f,Screen.height*.12f,Screen.width*.25f,Screen.height*.76f));
+        private int grantQuantity = 100;
         private bool TryGrantSandboxItem(ResourceKind kind, int amount)
         {
             if (!saveReady || amount <= 0) return false;
@@ -2953,30 +2936,6 @@ namespace IslandSurvival.Player
             }
         }
 #endif
-        private void DrawSandboxGrant()
-        {
-            if((SandboxNetwork.RequestedMode==2 && (!GetComponent<SandboxNetwork>() || !GetComponent<SandboxNetwork>().InitialSyncReady))||SandboxNetwork.RequestedMode==0||!expanded||!saveReady){grantOpen=false;return;}
-            var rect=GrantRect;
-            GUILayout.BeginArea(rect,GUI.skin.box);
-            if(GUILayout.Button(grantOpen?"Закрыть выдачу":"Выдать предметы",GUILayout.Height(36)))grantOpen=!grantOpen;
-            if(grantOpen)
-            {
-                GUILayout.Label("Количество: "+grantQuantity);
-                GUILayout.BeginHorizontal();
-                foreach(int n in new[]{1,10,100,1000})if(GUILayout.Button(n.ToString()))grantQuantity=n;
-                GUILayout.EndHorizontal();
-                grantScroll=GUILayout.BeginScrollView(grantScroll);
-                foreach(ResourceKind kind in System.Enum.GetValues(typeof(ResourceKind)))
-                {
-                    if(GUILayout.Button(ItemCatalog.Get(kind).Name+"  +"+Mathf.Min(grantQuantity,Limit(kind)),GUILayout.Height(36)))
-                    {
-                        TryGrantSandboxItem(kind, Mathf.Min(grantQuantity, Limit(kind)));
-                    }
-                }
-                GUILayout.EndScrollView();
-            }
-            GUILayout.EndArea();
-        }
         private void OnGUI()
         {
             using var theme = IslandTheme.UseGuiSkin();
@@ -2990,7 +2949,6 @@ namespace IslandSurvival.Player
                     recoveryFailed ? "Профиль не восстановлен. Запись и подбор отключены.\nПроверьте соединение и войдите снова." :
                     "Конфликт сохранений. Игра идёт локально.\nПодбор и синхронизация профиля приостановлены.", hud.Unit * .024f);
             }
-            DrawSandboxGrant();
             if(GamePause.Paused)return;
             if (GameplayMapOpen)
             {
@@ -3000,20 +2958,30 @@ namespace IslandSurvival.Player
             }
             var network = GetComponent<SandboxNetwork>();
             if (network && network.GameplayMapOpen) return;
-            DrawClaimStatus();
+            if (!expanded) DrawClaimStatus();
             if (!expanded && Time.unscaledTime < lockNoticeUntil)
                 GUI.Label(ScreenRect(new Rect(Screen.width * .25f, Screen.height * .15f, Screen.width * .6f, Cell)), inventoryMessage);
-            DrawLock();
-            DrawPicking();
+            if (!expanded) { DrawLock(); DrawPicking(); }
             if (expanded) Tint(new Rect(0,0,Screen.width,Screen.height),IslandTheme.Overlay);
-            GameplayHud.Tab(ToggleRect, Application.isMobilePlatform ? "Инвентарь" : "Инвентарь [Tab]", expanded && !craftOpen && !researchOpen);
-            GameplayHud.Tab(CraftToggleRect, Application.isMobilePlatform ? "Крафт" : "Крафт [C]", craftOpen);
+            GameplayHud.Tab(ToggleRect, InventoryPanelOpen ? "Закрыть" : "Инвентарь", expanded && !craftOpen && !researchOpen);
+            GameplayHud.Tab(CraftToggleRect, "Крафт", craftOpen);
             var builder = GetComponent<HouseBuilder>();
             if (!expanded && (!builder || !builder.Active)) DrawQueueStrip(false);
             if(expanded && researchOpen){DrawResearch();return;}
             if(expanded && craftOpen && !activeStorage){DrawCraftGrid();return;}
             if(!expanded && NearStation(researchStations))GUI.Box(ResearchEntry,Application.isMobilePlatform ? "Исследования" : "Исследования [N]");
-            if (!expanded && FindStorage()) GUI.Box(StorageOpenRect, (claimContainers.ContainsKey(FindStorage()) ? "Открыть сердце" : "Открыть ящик") + (Application.isMobilePlatform ? "" : " [O]"));
+            if (!expanded)
+            {
+                var storage = FindStorage();
+                if (storage)
+                {
+                    bool claim = claimContainers.ContainsKey(storage);
+                    bool allowed = (!claim || CanAccessClaim(storage)) && CanOpenLock(storage);
+                    string caption = !allowed ? (claim && !CanAccessClaim(storage) ? "Нет доступа к сердцу" : "Заперто") :
+                        claim ? "Открыть сердце" : furnaceStates.ContainsKey(storage) ? "Открыть печь" : "Открыть ящик";
+                    InventoryButton(StorageOpenRect, caption, allowed);
+                }
+            }
             if (!expanded && StationSelected)
             {
                 if (UsesTouchHud)
@@ -3038,12 +3006,7 @@ namespace IslandSurvival.Player
                 else GUI.Box(ConsumeRect, action + " [V]");
             }
             if (!expanded) { var item = FindDropped(); if (item) GUI.Box(PickupRect, $"{ItemCatalog.Get(item.Kind).Name} ×{item.Count}\nПоднять" + (Application.isMobilePlatform ? "" : " [F]")); }
-            if (expanded) { GUI.Box(PanelRect, ""); for (int i = 0; i < EquipmentNames.Length; i++) GUI.Box(EquipmentRect(i), EquipmentNames[i] + "\nЗакрыто"); GUI.Box(SplitRect, "Разделить [H]"); GUI.Box(DropRect, "Выбросить [Del]"); GUI.Box(SortRect, "Сортировать"); GUI.Label(ScreenRect(new Rect(PanelRect.x, PanelRect.y - Cell * .5f, Cell * 6, Cell * .5f)), inventoryMessage); if (activeStorage) DrawStorage(); }
-            if (expanded)
-            {
-                for (int i = HotbarSize; i < Capacity; i++) DrawSlot(i, true);
-                for (int i = 0; i < HotbarSize; i++) DrawSlot(i, false);
-            }
+            if (expanded) DrawInventoryPanel();
             else DrawGameplayHotbar();
             if (SandboxNetwork.RequestedMode == 0)
             {
@@ -3053,7 +3016,13 @@ namespace IslandSurvival.Player
         }
         private void DrawSlot(int i, bool grid)
         {
-            DrawItemTile(SlotRect(i,grid),kinds[i],counts[i],durability[i],counts[i]>0,i==selected,i==moveFrom);
+            Rect rect = SlotRect(i, grid);
+            bool source = pointerDragged && pointerSlot == i && pointerCount > 0;
+            bool target = pointerDragged && pointerSlot >= 0 && pointerSlot != i && rect.Contains(pointerPosition) && LocalInventoryEditable;
+            DrawItemTile(rect, kinds[i], counts[i], durability[i], counts[i] > 0, i == selected, i == moveFrom || source || target);
+            if (i < HotbarSize)
+                GameplayHud.Label(new Rect(rect.x + rect.width * .06f, rect.y, rect.width * .25f, rect.height * .18f),
+                    (i + 1).ToString(), rect.height * .16f, i == selected ? IslandTheme.Accent : IslandTheme.MutedText);
         }
     }
 }

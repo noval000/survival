@@ -1890,7 +1890,13 @@ namespace IslandSurvival.Player
             catch (Exception e) { Debug.LogWarning("Player save failed: " + e.Message); return false; }
         }
 
-        private void OnApplicationPause(bool paused) { if (paused) SaveNow(); }
+        private void OnApplicationPause(bool paused)
+        {
+            if (!paused) return;
+            CancelInventoryPointer();
+            CloseInventoryKeyboard();
+            SaveNow();
+        }
         private void OnApplicationQuit() => SaveNow();
     }
 }

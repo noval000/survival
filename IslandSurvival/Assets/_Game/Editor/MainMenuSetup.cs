@@ -42,10 +42,26 @@ namespace IslandSurvival.Editor
                 "Проверены геометрия сенсорных зон, расчёт джойстика и обзора, сброс команд и настройки. Одновременные касания и гироскоп проверяются на физических устройствах.", "ОК");
         }
 
+        [MenuItem("Island Survival/Проверить инвентарь")]
+        public static void CheckInventoryPresentation()
+        {
+            IslandSurvival.Player.PlayerInventory.CheckInventoryPanelLayout();
+            var root = new GameObject("Проверка жестов инвентаря");
+            try
+            {
+                root.SetActive(false);
+                root.AddComponent<IslandSurvival.Player.PlayerInventory>().CheckInventoryPointerCancellation();
+            }
+            finally { UnityEngine.Object.DestroyImmediate(root); }
+            EditorUtility.DisplayDialog("Проверка инвентаря",
+                "Проверены границы панелей, страницы контейнеров, порог перетаскивания и отмена касания. Реальные переносы и клавиатура проверяются на физических устройствах.", "ОК");
+        }
+
         [MenuItem("Island Survival/Check Responsive Menu Layout")]
         public static void CheckResponsiveLayout()
         {
             MainMenu.CheckResponsiveLayout();
+            IslandSurvival.Player.PlayerInventory.CheckInventoryPanelLayout();
             GameplayHudLayout.CheckLayout();
             IslandSurvival.Player.MobileControls.CheckMobileInputValidation();
             IslandSurvival.Player.MobileControls.CheckSafeAreaLayout();

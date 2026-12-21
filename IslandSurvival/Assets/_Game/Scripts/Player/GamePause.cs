@@ -115,7 +115,20 @@ namespace IslandSurvival.Player
         private void Toggle()
         {
             if(!Paused){oldScale=Time.timeScale;Paused=true;Time.timeScale=0;Cursor.lockState=CursorLockMode.None;Cursor.visible=true;}
-            else {Paused=false;confirm=false;Time.timeScale=oldScale;PlayerPrefs.Save();if(!Application.isMobilePlatform){Cursor.lockState=CursorLockMode.Locked;Cursor.visible=false;}}
+            else
+            {
+                Paused = false;
+                confirm = false;
+                Time.timeScale = oldScale;
+                PlayerPrefs.Save();
+                if (!Application.isMobilePlatform)
+                {
+                    var inventory = GetComponent<PlayerInventory>();
+                    bool inventoryOpen = inventory && inventory.IsOpen;
+                    Cursor.lockState = inventoryOpen ? CursorLockMode.None : CursorLockMode.Locked;
+                    Cursor.visible = inventoryOpen;
+                }
+            }
         }
         private void PreparePauseStyles(float height)
         {

@@ -119,8 +119,8 @@ namespace IslandSurvival.Player
             CheckRect(LockRect, "панель замка");
             CheckRect(LockUpgradeRect, "улучшение замка");
             CheckRect(PickupRect, "подбор предмета");
-            CheckRect(PanelRect, "панель инвентаря");
-            CheckRect(GrantRect, "панель выдачи песочницы");
+            CheckRect(InventoryPanel.Pack, "панель инвентаря");
+            CheckRect(InventoryPanel.Side, "панель выдачи песочницы");
             CheckRect(SplitRect, "разделение стека");
             CheckRect(DropRect, "выброс предмета");
             CheckRect(SortRect, "сортировка инвентаря");

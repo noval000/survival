@@ -179,12 +179,13 @@ namespace IslandSurvival.Player
             if (paused) ResetInput();
         }
 
-        private void ResetInput()
+        private void ResetInput(bool cancelInventoryPointer = true)
         {
             moveId = lookId = sprintId = attackId = jumpId = -1;
             movement = Vector2.zero;
             blockedThisFrame = true;
             if (player) player.ClearMobileInput();
+            if (cancelInventoryPointer && inventory) inventory.CancelInventoryPointer();
         }
 
         internal static bool IsValidLookDelta(Vector2 delta, float screenHeight)
@@ -357,6 +358,36 @@ namespace IslandSurvival.Player
                         return;
                     }
                 }
+            }
+
+            if (inventoryOpen && inventory.InventoryPanelOpen)
+            {
+                // A single finger owns the inventory gesture through release. All other
+                // contacts are consumed by the open panel, including those outside it.
+                int owner = inventory.InventoryPointerId;
+                if (owner >= 0)
+                {
+                    bool found = false;
+                    foreach (var touch in touches)
+                    {
+                        if (touch.touchId != owner || touch.phase == TouchPhase.Began) continue;
+                        found = true;
+                        inventory.HandleInventoryPointer(owner, touch.screenPosition, touch.phase);
+                        break;
+                    }
+                    if (!found) inventory.CancelInventoryPointer();
+                }
+                else
+                {
+                    foreach (var touch in touches)
+                    {
+                        if (touch.phase != TouchPhase.Began || !layout.Safe.Contains(touch.screenPosition)) continue;
+                        inventory.HandleInventoryPointer(touch.touchId, touch.screenPosition, touch.phase);
+                        break;
+                    }
+                }
+                ResetInput(false);
+                return;
             }
 
             // Remaining UI contacts claim their starts before game contacts are assigned.
