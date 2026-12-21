@@ -2,6 +2,12 @@
 
 ## 2026-12-21 — актуальная сводка
 
+- P0.07: добавлен integration test существующих `/v2/register`, `/v2/login`, `/v2/session`, logout и серверного consume: повторная регистрация/неверный пароль отклоняются, logout отзывает сессию и делает её ранее выданный игровой билет непригодным.
+- Изменён компонент: `tests/test_game_admission_api.py`; API/Unity код не менялся, параллельная система авторизации не добавлялась.
+- Проверки: admission storage suite — 5 passed; `py_compile` теста и `git diff --check` прошли. API integration suite не исполнился: `fastapi` отсутствует. Unity approval/runtime не проверялись.
+- Ограничение: тестовый fake DB для новых account/session SQL путей добавлен, но фактические API маршруты не прогнаны без FastAPI; P0.07 остаётся открытой.
+- Следующий шаг: запустить `python3 -m unittest discover -s tests -p test_game_admission_api.py -v` в окружении с Persistence API dependencies, затем проверить NGO approval на Unity host/server.
+
 - P0.04 prerequisite: добавлен `System.Text` для `StringBuilder`; копирование NGO admission payload заменено индексным копированием массива для совместимости с фактическим API `NativeArray`.
 - Проверка: статический diff/поиск подтверждает наличие namespace и отсутствие вызова `request.Payload.CopyTo(payload)`; Unity compile и runtime не выполнялись.
 - Следующая задача P0.04: реализовать playerless dedicated startup, не зависящий от локального `PlayerInventory`/`HostProfileReady`; общий revision-CAS четырёх snapshot типов остаётся незавершённым.

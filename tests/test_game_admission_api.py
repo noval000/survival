@@ -50,6 +50,7 @@ class _AdmissionDatabase:
 
     def __init__(self):
         self.sessions = {}
+        self.accounts = {}
         self.tickets = {}
         self.game_status = None
         self.shared_snapshot_kinds = set(SHARED_WORLD_KINDS)
@@ -69,6 +70,22 @@ class _AdmissionDatabase:
             session_hash = parameters[0]
             account = self.sessions.get(session_hash)
             return _Result((account,) if account else None)
+        if normalized.startswith("INSERT INTO accounts("):
+            account_id, username, password_hash = parameters
+            if username in self.accounts:
+                return _Result()
+            self.accounts[username] = (account_id, password_hash)
+            return _Result((account_id,))
+        if normalized.startswith("SELECT id,password_hash FROM accounts"):
+            row = self.accounts.get(parameters[0])
+            return _Result((row[0], row[1]) if row else None)
+        if normalized.startswith("INSERT INTO sessions(token_hash,account_id)"):
+            token_hash, account_id = parameters
+            self.sessions[token_hash] = account_id
+            return _Result()
+        if normalized.startswith("DELETE FROM sessions WHERE token_hash="):
+            self.sessions.pop(parameters[0], None)
+            return _Result()
         if normalized.startswith("INSERT INTO game_admission_tickets"):
             digest, account, session_hash, world = parameters
             if digest in self.tickets:
@@ -201,6 +218,38 @@ class GameAdmissionApiTests(unittest.TestCase):
         self.assertEqual(response, {"status": "target_exists", "revision": 6})
         self.assertEqual(self.db.snapshots[target_key], (6, {"version": 2, "counts": [99]}))
         self.assertEqual(self.db.snapshots[source_key], (5, payload))
+
+    def test_registration_login_session_logout_and_ticket_revocation(self):
+        credentials = {"username": "survivor_01", "password": "correct-horse-battery"}
+        status, registered = self.request("POST", "/v2/register", credentials)
+        self.assertEqual(status, 201)
+        self.assertEqual(registered["player_id"], self.db.accounts["survivor_01"][0])
+        self.assertTrue(registered["token"])
+
+        auth = [(b"authorization", ("Bearer " + registered["token"]).encode())]
+        status, session = self.request("GET", "/v2/session", headers=auth)
+        self.assertEqual(status, 200)
+        self.assertEqual(session["player_id"], registered["player_id"])
+
+        status, _ = self.request("POST", "/v2/register", credentials)
+        self.assertEqual(status, 409)
+        status, logged_in = self.request("POST", "/v2/login", credentials)
+        self.assertEqual(status, 200)
+        self.assertEqual(logged_in["player_id"], registered["player_id"])
+        status, _ = self.request("POST", "/v2/login", {
+            "username": credentials["username"], "password": "incorrect-password"})
+        self.assertEqual(status, 401)
+
+        status, issued = self.request("POST", "/v2/game-ticket", {}, headers=auth)
+        self.assertEqual(status, 200)
+        status, _ = self.request("DELETE", "/v2/session", headers=auth)
+        self.assertEqual(status, 204)
+        status, _ = self.request("GET", "/v2/session", headers=auth)
+        self.assertEqual(status, 401)
+        server_auth = [(b"x-game-server-key", self.server_key.encode())]
+        status, _ = self.request("POST", "/internal/v2/game-ticket/consume",
+                                 {"ticket": issued["ticket"]}, headers=server_auth)
+        self.assertEqual(status, 401)
 
     def test_ticket_requires_valid_player_session_and_https(self):
         status, _ = self.request("POST", "/v2/game-ticket", {}, scheme="http",
