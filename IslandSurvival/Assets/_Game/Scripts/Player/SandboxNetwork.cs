@@ -980,7 +980,14 @@ namespace IslandSurvival.Player
             if (!TryReadWorldMessage(reader, out string json)) return;
             if(!drops)drops=GetComponent<DropPersistence>();
             if(!drops||!drops.Ready)return;
-            try{if(drops.ApplyNetworkDrops(json))dropBaseline=json;}
+            try
+            {
+                if (drops.ApplyNetworkDrops(json))
+                    // Reconcile may normalize identifiers, retire stale local drops,
+                    // or preserve an in-flight creation. Compare future deltas against
+                    // the state that now exists locally, not the wire representation.
+                    dropBaseline = drops.NetworkDrops();
+            }
             catch(System.Exception e){Debug.LogWarning("LAN drops: "+e.Message);}
         }
         private void ReceiveDropDelta(ulong sender,FastBufferReader reader)
