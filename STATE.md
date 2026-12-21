@@ -3,12 +3,12 @@
 - Ветка проекта: `feature/unity-migration`.
 - P0 открыт; завершённым не считать.
 - На Mac есть `Assets/_Game/Generated/Island 39.unity`; Git исключает её правилом `Generated`, поэтому сцены нет в доступном checkout.
-- Текущая итерация P0.07: lifecycle test расширен проверкой независимых registration/login tickets; logout отзывается только login ticket, registration ticket погашается один раз.
-- Проверка: запуск `python3 -m unittest tests.test_game_admission_api -v` заблокирован отсутствующим FastAPI; тесты не исполнялись. Unity runtime не проверялся.
-- Статическая сверка: API ticket привязан к session hash, consume атомарно проверяет активную сессию; NGO отклоняет admission при ошибке API. Это не подтверждает runtime.
-- P0.07 остаётся открытой: API integration и NGO admission runtime не подтверждены.
+- Текущая итерация P0.09: статическая проверка мобильного HUD дополнена проверкой пересечения джойстика с кнопками прыжка, бега и удара; обе ориентации и раскладки рук уже включены в набор геометрических случаев.
+- Изменён `IslandSurvival/Assets/_Game/Scripts/Player/MobileControls.cs`; проверки рассчитывают экранные прямоугольники, Unity Editor/runtime недоступны на VPS, устройства не проверялись.
+- Проверка `git diff --check` прошла; лимиты документации соблюдены.
+- P0.09 остаётся открытой до проверки Unity/mobile runtime и фактического отсутствия перекрытий на устройствах.
 - Для сцено-зависимой интеграции нужен read-only audit фактической сцены и подтверждение её wiring; не подменять её `SampleScene`.
 - Unity compile/runtime, Dedicated runtime и двухклиентская приёмка не подтверждены.
 - Mac save migration и запись мира не считать проверенными.
-- Следующий шаг P0.07: запустить `test_game_admission_api.py` с Persistence API dependencies; затем проверить в Unity invalid/reused ticket и logout до consume.
+- Следующий шаг P0.09: выполнить `MobileControls.CheckMobileInputValidation` через Unity Editor и проверить Safe Area/перекрытия на iOS и Android, включая обе ориентации и раскладки рук.
 - Не отмечать P0 завершённым до подтверждения всех блокирующих интеграционных проверок.

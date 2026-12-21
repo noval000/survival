@@ -232,14 +232,22 @@ namespace IslandSurvival.Player
                         .05f, radius);
                     Rect gather = SafeAreaPointRect(safeArea, 2400f, 2400f, right ? .14f : .86f,
                         .43f, radius);
+                    Vector2 joystickCenter = ClampJoystickCenter(new Vector2(
+                        safeArea.xMin + safeArea.width * (right ? .85f : .15f),
+                        safeArea.yMin + safeArea.height * .22f), safeArea, radius);
+                    Rect joystick = new Rect(joystickCenter.x - radius, joystickCenter.y - radius,
+                        radius * 2f, radius * 2f);
                     if (jump.Overlaps(sprint) || jump.Overlaps(gather) || sprint.Overlaps(gather) ||
+                        joystick.Overlaps(jump) || joystick.Overlaps(sprint) || joystick.Overlaps(gather) ||
                         jump.xMin < safeArea.xMin || jump.yMin < safeArea.yMin ||
                         jump.xMax > safeArea.xMax || jump.yMax > safeArea.yMax ||
                         sprint.xMin < safeArea.xMin || sprint.yMin < safeArea.yMin ||
                         sprint.xMax > safeArea.xMax || sprint.yMax > safeArea.yMax ||
                         gather.xMin < safeArea.xMin || gather.yMin < safeArea.yMin ||
-                        gather.xMax > safeArea.xMax || gather.yMax > safeArea.yMax)
-                        throw new System.InvalidOperationException("Мобильные кнопки действия перекрываются или выходят за Safe Area");
+                        gather.xMax > safeArea.xMax || gather.yMax > safeArea.yMax ||
+                        joystick.xMin < safeArea.xMin || joystick.yMin < safeArea.yMin ||
+                        joystick.xMax > safeArea.xMax || joystick.yMax > safeArea.yMax)
+                        throw new System.InvalidOperationException("Мобильные кнопки или джойстик перекрываются либо выходят за Safe Area");
                 }
             }
         }
