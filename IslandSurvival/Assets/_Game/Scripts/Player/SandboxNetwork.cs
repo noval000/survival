@@ -3889,10 +3889,13 @@ namespace IslandSurvival.Player
                 avatar.name="Игрок "+id;
                 peers[id]=avatar;
                 avatar.transform.SetPositionAndRotation(position+Vector3.up,rotation);
+                avatar.AddComponent<PeerItemView>();
             }
             peerPositions[id]=position+Vector3.up;peerRotations[id]=rotation;
             peerHealth[id] = MergePeerHealth(peerHealth.TryGetValue(id, out float acceptedHealth), acceptedHealth, pose.health);
             peerEquipment[id] = pose.equipment;
+            var itemView = avatar.GetComponent<PeerItemView>();
+            if (itemView) itemView.SetItem(pose.equipment < 0 ? (ResourceKind?)null : (ResourceKind)pose.equipment);
         }
 
         // Client poses may report damage, but they must never restore health after

@@ -1,4 +1,5 @@
 using UnityEngine;
+using UnityEngine.Rendering;
 
 namespace IslandSurvival.Player
 {
@@ -7,123 +8,167 @@ namespace IslandSurvival.Player
         [SerializeField] private GameObject axeModel;
         [SerializeField] private GameObject pickaxeModel;
         private PlayerInventory inventory;
-        private Transform pivot;
-        private GameObject axe, pick, fist;
-        private Material wood, stone, rope, skin;
-        private float start = -10f, duration = .55f;
-        private Vector3 previousPosition;
-        private float bobPhase, movementBlend;
-        private bool positionReady;
-        private float equipAt = -10f;
-        private ResourceKind? previousItem;
+        private SandboxNetwork network;
+        private HouseBuilder builder;
+        private SurvivalVitals vitals;
+        private Transform pivot, cameraTransform;
+        private GameObject fist;
+        private Material skin;
+        private HeldItemVisual itemView;
+        private readonly CarryMotion motion = new CarryMotion();
+        private float start = -10f, duration = .55f, equipAt = -10f;
+        private ResourceKind? previousItem, swingItem;
+        private Vector3 previousCameraAngles;
+        private Vector2 lookSway;
+        private bool visible;
+
         private void Start()
         {
             inventory = GetComponent<PlayerInventory>();
+            network = GetComponent<SandboxNetwork>();
+            builder = GetComponent<HouseBuilder>();
+            vitals = GetComponent<SurvivalVitals>();
             var camera = GetComponentInChildren<Camera>();
             if (!camera) return;
+            cameraTransform = camera.transform;
             pivot = new GameObject("Held item").transform;
-            pivot.SetParent(camera.transform, false);
-            wood = Make(new Color(.34f,.19f,.09f));
-            stone = Make(new Color(.36f,.39f,.41f));
-            rope = Make(new Color(.58f,.46f,.28f));
-            skin = Make(new Color(.65f,.43f,.30f));
-            axe = BuildImported(axeModel ? axeModel : ItemVisuals.Model(ResourceKind.StoneAxe), "Stone axe") ?? Build("Stone axe", false);
-            pick = BuildImported(pickaxeModel ? pickaxeModel : ItemVisuals.Model(ResourceKind.StonePickaxe), "Stone pickaxe") ?? Build("Stone pickaxe", true);
-            fist = new GameObject("Fist"); fist.transform.SetParent(pivot,false);
-            Part(fist.transform, PrimitiveType.Sphere, skin, Vector3.zero, new Vector3(.15f,.13f,.19f), 0);
+            pivot.SetParent(cameraTransform, false);
+            itemView = new HeldItemVisual(pivot, true);
+
+            // Retain the original empty-hand representation until a real hand
+            // mesh with suitable grip poses is available.
+            fist = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            fist.name = "Fist";
+            var collider = fist.GetComponent<Collider>();
+            collider.enabled = false;
+            Destroy(collider);
+            fist.transform.SetParent(pivot, false);
+            fist.transform.localScale = new Vector3(.15f, .13f, .19f);
+            skin = new Material(Shader.Find("Universal Render Pipeline/Lit")) { color = new Color(.65f, .43f, .30f) };
+            var renderer = fist.GetComponent<Renderer>();
+            renderer.sharedMaterial = skin;
+            renderer.shadowCastingMode = ShadowCastingMode.Off;
+            pivot.gameObject.SetActive(false);
         }
-        private GameObject BuildImported(GameObject asset, string label)
+
+        public void Swing(float seconds)
         {
-            if (!asset) return null;
-            var root = new GameObject(label);
-            root.transform.SetParent(pivot,false);
-            var model = Instantiate(asset,root.transform,false);
-            var renderers = model.GetComponentsInChildren<Renderer>();
-            if (renderers.Length == 0) { Destroy(root); return null; }
-            var bounds = renderers[0].bounds;
-            foreach (var renderer in renderers)
+            start = Time.time;
+            duration = Mathf.Max(.001f, seconds);
+            swingItem = inventory ? inventory.Equipped : null;
+        }
+
+        // Continuous wind-up, contact and recovery. ResourceGatherer applies
+        // the existing hit at 0.16s in the 0.55s swing; only the view samples it.
+        internal static Vector2 SwingPose(float elapsed, float seconds)
+        {
+            float contact = Mathf.Min(.16f, seconds * .85f);
+            float windup = contact * .55f;
+            if (elapsed <= 0f || elapsed >= seconds) return Vector2.zero;
+            if (elapsed < windup)
+                return new Vector2(Mathf.SmoothStep(0f, 1f, elapsed / windup), 0f);
+            if (elapsed < contact)
             {
-                bounds.Encapsulate(renderer.bounds);
-                renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                float progress = Mathf.SmoothStep(0f, 1f, (elapsed - windup) / (contact - windup));
+                return new Vector2(1f - progress, progress);
             }
-            foreach (var collider in model.GetComponentsInChildren<Collider>())
-                collider.enabled = false;
-            // Measure in the model root coordinate system, independent of camera rotation.
-            var localBounds = new Bounds();
-            bool first = true;
-            foreach (var filter in model.GetComponentsInChildren<MeshFilter>())
-            {
-                if (!filter.sharedMesh) continue;
-                var b = filter.sharedMesh.bounds;
-                for (int i=0;i<8;i++)
-                {
-                    var corner = b.center + Vector3.Scale(b.extents,new Vector3(
-                        (i&1)==0?-1:1,(i&2)==0?-1:1,(i&4)==0?-1:1));
-                    var p = root.transform.InverseTransformPoint(filter.transform.TransformPoint(corner));
-                    if (first) { localBounds = new Bounds(p,Vector3.zero); first=false; }
-                    else localBounds.Encapsulate(p);
-                }
-            }
-            float extent = Mathf.Max(localBounds.size.x,localBounds.size.y,localBounds.size.z);
-            if (first || extent < .001f) { Destroy(root); return null; }
-            float scale = .48f/extent;
-            model.transform.localScale *= scale;
-            model.transform.localPosition = model.transform.localPosition*scale -
-                new Vector3(localBounds.center.x,localBounds.min.y,localBounds.center.z)*scale;
-            Part(root.transform,PrimitiveType.Sphere,skin,new Vector3(0,-.04f,0),new Vector3(.14f,.13f,.17f),0);
-            return root;
+            return new Vector2(0f, 1f - Mathf.SmoothStep(0f, 1f, (elapsed - contact) / (seconds - contact)));
         }
-        private static Material Make(Color color) => new Material(Shader.Find("Universal Render Pipeline/Lit")) { color = color };
-        private GameObject Build(string label, bool pickaxe)
-        {
-            var root = new GameObject(label); root.transform.SetParent(pivot,false);
-            Part(root.transform, PrimitiveType.Cylinder, wood, new Vector3(0,.13f,0), new Vector3(.055f,.27f,.055f), 0);
-            Part(root.transform, PrimitiveType.Cube, stone, new Vector3(.045f,.36f,0), new Vector3(pickaxe?.32f:.18f,.10f,.065f), pickaxe?15:0);
-            if (pickaxe) Part(root.transform, PrimitiveType.Cube, stone, new Vector3(-.12f,.32f,0), new Vector3(.13f,.065f,.055f), -35);
-            for (int i=0;i<3;i++) Part(root.transform, PrimitiveType.Cylinder, rope, new Vector3(0,.30f+i*.025f,0), new Vector3(.085f,.012f,.085f), 0);
-            Part(root.transform, PrimitiveType.Sphere, skin, new Vector3(0,-.04f,0), new Vector3(.14f,.13f,.17f), 0);
-            return root;
-        }
-        private static void Part(Transform parent, PrimitiveType type, Material material, Vector3 position, Vector3 scale, float angle)
-        {
-            var obj = GameObject.CreatePrimitive(type);
-            var collider = obj.GetComponent<Collider>(); collider.enabled = false; Destroy(collider);
-            obj.transform.SetParent(parent,false); obj.transform.localPosition = position;
-            obj.transform.localScale = scale; obj.transform.localRotation = Quaternion.Euler(0,0,angle);
-            var renderer = obj.GetComponent<Renderer>(); renderer.sharedMaterial = material;
-            renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-        }
-        public void Swing(float seconds) { start = Time.time; duration = seconds; }
+
         private void LateUpdate()
         {
             if (!pivot || !inventory) return;
             var item = inventory.Equipped;
-            if (item != previousItem) { previousItem = item; equipAt = Time.time; }
-            float dt = Mathf.Max(Time.deltaTime,.001f);
-            var displacement = transform.position - previousPosition;
-            displacement.y = 0;
-            float speed = positionReady ? Mathf.Min(displacement.magnitude/dt,8f) : 0f;
-            previousPosition = transform.position; positionReady = true;
-            movementBlend = Mathf.Lerp(movementBlend,Mathf.Clamp01(speed/4f),1-Mathf.Exp(-dt*10f));
-            bobPhase += dt*(5f+speed*1.4f);
-            axe.SetActive(item == ResourceKind.StoneAxe);
-            pick.SetActive(item == ResourceKind.StonePickaxe);
-            fist.SetActive(!axe.activeSelf && !pick.activeSelf);
-            pivot.gameObject.SetActive(!inventory.IsOpen);
-            float t = Mathf.Clamp01((Time.time-start)/duration);
-            float windup = t < .18f ? Mathf.SmoothStep(0,1,t/.18f) : 0f;
-            float strike = t < .18f ? 0f : t < .30f ? Mathf.SmoothStep(0,1,(t-.18f)/.12f) : 1-Mathf.SmoothStep(0,1,(t-.30f)/.70f);
-            float equip = 1-Mathf.SmoothStep(0,1,Mathf.Clamp01((Time.time-equipAt)/.28f));
-            float bobX = Mathf.Sin(bobPhase)*.018f*movementBlend;
-            float bobY = Mathf.Cos(bobPhase*2f)*.016f*movementBlend;
-            float idle = Mathf.Sin(Time.time*1.8f)*.004f;
-            pivot.localPosition = new Vector3(.27f+bobX-.06f*strike,-.27f+bobY+idle-.22f*equip,.55f+.16f*strike-.08f*windup);
-            pivot.localRotation = Quaternion.Euler(15-32*windup+72*strike+35*equip,-12-25*strike,-18+Mathf.Sin(bobPhase)*2f*movementBlend);
+            bool show = inventory.LocalWorldReady && !inventory.IsOpen && !GamePause.Paused &&
+                !inventory.GameplayMapOpen && (!network || !network.GameplayMapOpen) &&
+                (!builder || (!builder.IsPickerOpen && (!builder.Active || item == ResourceKind.BuildingHammer))) &&
+                (!vitals || vitals.Health > 0f);
+            if (!show)
+            {
+                ResetMotion();
+                return;
+            }
+
+            if (!visible || item != previousItem)
+            {
+                // A slot switch or a reopened view cannot resume an old attack.
+                if (item != swingItem) start = -10f;
+                previousItem = item;
+                equipAt = Time.time;
+                var fallback = item == ResourceKind.StoneAxe ? axeModel :
+                    item == ResourceKind.StonePickaxe ? pickaxeModel : null;
+                itemView.Select(item, fallback);
+                fist.SetActive(!item.HasValue || HeldItemVisual.TryGrip(item.Value, out _, out _));
+                bool handle = item == ResourceKind.StoneAxe || item == ResourceKind.StonePickaxe ||
+                    item == ResourceKind.BuildingHammer || item == ResourceKind.WoodenSpear;
+                // Keep the existing grip visual behind small objects so it
+                // does not cover the identifiable item mesh.
+                fist.transform.localPosition = itemView.Model && !handle
+                    ? new Vector3(.025f, -.07f, .055f) : Vector3.zero;
+                fist.transform.localScale = itemView.Model
+                    ? new Vector3(.10f, .11f, .13f) : new Vector3(.15f, .13f, .19f);
+            }
+            if (!visible)
+            {
+                previousCameraAngles = cameraTransform.eulerAngles;
+                visible = true;
+                pivot.gameObject.SetActive(true);
+            }
+
+            float dt = Time.deltaTime;
+            motion.Step(transform.position, dt);
+            var angles = cameraTransform.eulerAngles;
+            var delta = new Vector2(Mathf.DeltaAngle(previousCameraAngles.y, angles.y),
+                Mathf.DeltaAngle(previousCameraAngles.x, angles.x));
+            previousCameraAngles = angles;
+            var targetSway = dt > 0f && dt <= .2f
+                ? Vector2.ClampMagnitude(delta * .35f / Mathf.Max(dt * 60f, .25f), 7f)
+                : Vector2.zero;
+            lookSway = Vector2.Lerp(lookSway, targetSway, 1f - Mathf.Exp(-dt * 14f));
+
+            Vector2 swing = SwingPose(Time.time - start, duration);
+            float equip = 1f - Mathf.SmoothStep(0f, 1f, (Time.time - equipAt) / .28f);
+            float bobX = Mathf.Sin(motion.Phase) * .017f * motion.Blend;
+            float bobY = Mathf.Cos(motion.Phase * 2f) * .018f * motion.Blend;
+            float idle = Mathf.Sin(Time.time * 1.8f) * .004f;
+            bool spear = item == ResourceKind.WoodenSpear && itemView.Model;
+            bool chopping = item == ResourceKind.StoneAxe || item == ResourceKind.StonePickaxe ||
+                item == ResourceKind.BuildingHammer;
+
+            var position = new Vector3(.29f + bobX, -.30f + bobY + idle - .22f * equip, spear ? .94f : .65f);
+            var rotation = new Vector3(spear ? 68f : 12f, -10f, -12f);
+            if (chopping)
+            {
+                position += new Vector3(-.06f * swing.y, .04f * swing.x, .13f * swing.y - .07f * swing.x);
+                rotation += new Vector3(-35f * swing.x + 82f * swing.y, -22f * swing.y, 0f);
+            }
+            else
+            {
+                // Spear thrust and the existing unarmed strike travel forward
+                // instead of rotating through the axe's overhead arc.
+                position += new Vector3(-.07f * swing.y, 0f, .24f * swing.y - .12f * swing.x);
+                rotation += new Vector3(-8f * swing.x + 6f * swing.y, -10f * swing.y, 0);
+            }
+            pivot.localPosition = position;
+            pivot.localRotation = Quaternion.Euler(rotation + new Vector3(lookSway.y + 22f * equip,
+                -lookSway.x, Mathf.Sin(motion.Phase) * motion.Blend * 2f));
         }
+
+        private void ResetMotion()
+        {
+            if (pivot) pivot.gameObject.SetActive(false);
+            visible = false;
+            start = -10f;
+            motion.Reset();
+            lookSway = Vector2.zero;
+        }
+
+        private void OnDisable() => ResetMotion();
+
         private void OnDestroy()
         {
             if (pivot) Destroy(pivot.gameObject);
-            Destroy(wood); Destroy(stone); Destroy(rope); Destroy(skin);
+            if (skin) Destroy(skin);
         }
     }
 }
