@@ -484,10 +484,17 @@ namespace IslandSurvival.Player
             catch (InvalidDataException) { return false; }
             if (!Finite(peerPosition)) return false;
             const float harvestRange = 5f;
+            const int maximumHarvestPerAction = 25;
+            int changedNodes = 0;
             foreach (var entry in state.nodes)
             {
                 var node = nodes[entry.id];
                 if (!node || entry.remaining >= node.Remaining) continue;
+                // ResourceGatherer commits a single hit at a time. Do not let a
+                // guest snapshot batch multiple nodes or claim more than the
+                // largest legitimate yield from one hit.
+                if (++changedNodes > 1 || node.Remaining - entry.remaining > maximumHarvestPerAction)
+                    return false;
                 if (!Finite(node.transform.position) ||
                     (node.transform.position - peerPosition).sqrMagnitude > harvestRange * harvestRange)
                     return false;
@@ -515,6 +522,38 @@ namespace IslandSurvival.Player
                 if (!CanAcceptHarvestChanges(changed, node.transform.position) ||
                     CanAcceptHarvestChanges(changed, node.transform.position + Vector3.right * 6f))
                     throw new InvalidOperationException("Проверка близости добычи приняла удалённый или отклонила близкий узел");
+                string excessive = JsonUtility.ToJson(new State
+                {
+                    scene = gameObject.scene.name,
+                    nodes = new List<Entry> { new Entry { id = "guest-check", remaining = 0 } }
+                });
+                if (CanAcceptHarvestChanges(excessive, node.transform.position))
+                    throw new InvalidOperationException("Принято истощение ресурса больше максимальной добычи за удар");
+                var secondObject = new GameObject("Проверка пакетной добычи");
+                var secondNode = secondObject.AddComponent<ResourceNode>();
+                try
+                {
+                    secondNode.Configure(ResourceKind.Stone, 3);
+                    nodes.Add("guest-check-second", secondNode);
+                    initial.Add("guest-check-second", 5);
+                    string batched = JsonUtility.ToJson(new State
+                    {
+                        scene = gameObject.scene.name,
+                        nodes = new List<Entry>
+                        {
+                            new Entry { id = "guest-check", remaining = 2 },
+                            new Entry { id = "guest-check-second", remaining = 2 }
+                        }
+                    });
+                    if (CanAcceptHarvestChanges(batched, node.transform.position))
+                        throw new InvalidOperationException("Принята добыча нескольких узлов одним снимком");
+                }
+                finally
+                {
+                    nodes.Remove("guest-check-second");
+                    initial.Remove("guest-check-second");
+                    DestroyImmediate(secondObject);
+                }
                 int writes = 0;
                 if (ApplyNetworkResourceChanges(changed, null, () => { writes++; return null; }) ||
                     writes != 1 || node.Remaining != 3 || node.RespawnAt != 0)
