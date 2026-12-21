@@ -1546,6 +1546,11 @@ namespace IslandSurvival.Player
             if (Put(Vector3.zero) != null || storage.counts[3] != limit - 1 ||
                 Put(Vector3.zero)?.Count != 2 || storage.counts[3] != limit)
                 throw new InvalidOperationException("Ошибка частичного внесения");
+            // A retry after the host persisted its result must return the journaled
+            // refund without applying the deposit to the station a second time.
+            int writesAfterCommit = writes;
+            if (Put(Vector3.zero)?.Count != 2 || writes != writesAfterCommit || storage.counts[3] != limit)
+                throw new InvalidOperationException("Повтор внесения повторно изменил хранилище");
             ReloadJournal();
             pending = PickupToSend(endpoint);
             if (Put(null)?.Count != 2 || writes != 2 || storage.counts[3] != limit)
