@@ -259,7 +259,11 @@ class MacServerWrapperTests(unittest.TestCase):
             marker = Path(temp_dir) / "restarted"
             restart_command = [sys.executable, str(LOCK_RUNNER), str(data_dir), sys.executable,
                                "-c", "from pathlib import Path; Path(%r).write_text('started')" % str(marker)]
-            deadline = time.monotonic() + 5
+            # The first wrapper is terminated above, but its server child
+            # intentionally inherited the lock descriptor. Allow that child
+            # to finish its five-second lifetime plus loaded-CI scheduling
+            # delay before treating a still-held lock as a regression.
+            deadline = time.monotonic() + 15
             while not marker.exists() and time.monotonic() < deadline:
                 restarted = subprocess.run(restart_command, capture_output=True, text=True, timeout=5)
                 self.assertEqual(restarted.returncode, 0, restarted.stderr)
