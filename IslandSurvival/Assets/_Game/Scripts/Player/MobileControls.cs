@@ -390,6 +390,22 @@ namespace IslandSurvival.Player
                 return;
             }
 
+            // Construction tabs switch the entire context panel before other touches act.
+            if (!inventoryOpen && !mapOpen && builder)
+            {
+                foreach (var touch in touches)
+                {
+                    if (touch.phase != TouchPhase.Began || !layout.Safe.Contains(touch.screenPosition)) continue;
+                    Vector2 guiPoint = new Vector2(touch.screenPosition.x, Screen.height - touch.screenPosition.y);
+                    if ((hud.Tab(HudTab.Build).Contains(guiPoint) || builder.Active && hud.Tab(HudTab.Maintenance).Contains(guiPoint)) &&
+                        builder.HandleTouch(touch.screenPosition))
+                    {
+                        ResetInput();
+                        return;
+                    }
+                }
+            }
+
             // Remaining UI contacts claim their starts before game contacts are assigned.
             foreach (var touch in touches)
             {

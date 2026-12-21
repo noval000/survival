@@ -30,14 +30,12 @@ namespace IslandSurvival.Player
         private static readonly string[] TierNames = { "Ветки", "Дерево", "Камень", "Металл", "Железобетон" };
         private Material twig, stone, metal, concrete;
         private bool maintenance;
-        private Rect ScreenRect(Rect rect) => MobileControls.FitRectToSafeArea(rect,
-            Screen.safeArea.width > 0f && Screen.safeArea.height > 0f ? Screen.safeArea : new Rect(0f,0f,Screen.width,Screen.height), Screen.height);
         private Rect MaintenanceRect => GameplayHudLayout.Current.Tab(HudTab.Maintenance);
         private bool CanEdit => buildingsReady && inventory && inventory.LocalWorldReady;
         private bool HammerSelected => inventory && inventory.Equipped == ResourceKind.BuildingHammer;
-        private Rect UpgradeRect => ScreenRect(new Rect(Screen.width*.70f, Screen.height*.22f, Screen.width*.25f, Screen.height*.08f));
-        private Rect RepairRect => ScreenRect(new Rect(Screen.width*.70f, Screen.height*.31f, Screen.width*.25f, Screen.height*.08f));
-        private Rect DemolishRect => ScreenRect(new Rect(Screen.width*.70f, Screen.height*.40f, Screen.width*.25f, Screen.height*.08f));
+        internal bool UsesCompactVitals => CanEdit && (Active || HammerSelected);
+        private ConstructionHudLayout BuildHud => new ConstructionHudLayout(GameplayHudLayout.Current);
+        private int lastBuildTouchFrame = -1;
         private Placed demolitionTarget;
         private float demolitionUntil;
         private Placed HammerTarget()
@@ -499,84 +497,32 @@ namespace IslandSurvival.Player
         private readonly Key[] keys = { Key.Digit1, Key.Digit2, Key.Digit3, Key.Digit4, Key.Digit5 };
         private Vector3 position;
         public bool Active { get; private set; }
-        private static readonly string[] BuildCategories = { "Все", "Фундаменты", "Стены", "Перекрытия", "Двери" };
-        private static readonly int[][] BuildCategoryItems = { new[]{0,1,2,3,4}, new[]{0}, new[]{1,2}, new[]{4}, new[]{3} };
-        private int buildCategory;
-        private Rect BuildCategoryRect(int i) => ScreenRect(new Rect(Screen.width*.015f,Screen.height*(.13f+i*.083f),Screen.width*.12f,Screen.height*.075f));
-        private Rect Button(int i) => ScreenRect(new Rect(Screen.width*.142f,Screen.height*(.13f+i*.083f),Screen.width*.14f,Screen.height*.075f));
-        private Rect PickerRect => ScreenRect(new Rect(Screen.width*.38f,Screen.height*.10f,Screen.width*.24f,Screen.height*.085f));
+        private static readonly string[] PieceHints =
+            { "На грунте", "На краю фундамента", "На краю фундамента", "В дверном проёме", "Над фундаментом" };
         public bool IsPickerOpen => Active && !Application.isMobilePlatform && (menu || (Keyboard.current != null && (Keyboard.current.leftAltKey.isPressed || Keyboard.current.rightAltKey.isPressed)));
         private Rect ToggleRect => GameplayHudLayout.Current.Tab(HudTab.Build);
-        private Rect PlaceRect => Application.isMobilePlatform
-            ? MobileBuildActionRect(Screen.safeArea.width > 0f && Screen.safeArea.height > 0f
-                ? Screen.safeArea : new Rect(0f, 0f, Screen.width, Screen.height), Screen.height, true)
-            : ScreenRect(new Rect(Screen.width * .84f, Screen.height * .45f, Screen.width * .13f, Screen.height * .09f));
-        private Rect RotateRect => Application.isMobilePlatform
-            ? MobileBuildActionRect(Screen.safeArea.width > 0f && Screen.safeArea.height > 0f
-                ? Screen.safeArea : new Rect(0f, 0f, Screen.width, Screen.height), Screen.height, false)
-            : ScreenRect(new Rect(Screen.width * .84f, Screen.height * .34f, Screen.width * .13f, Screen.height * .09f));
+        private Rect PlaceRect => BuildHud.Right(3);
+        private Rect RotateRect => BuildHud.Right(2);
 
         internal static Rect MobileBuildActionRect(Rect screenSafeArea, float screenHeight, bool place)
         {
-            Rect safe = MobileControls.ToGuiSafeArea(screenSafeArea, screenHeight);
-            bool landscape = screenSafeArea.width >= screenSafeArea.height;
-            float x = landscape ? .55f : .75f;
-            float y = place ? (landscape ? .43f : .20f) : (landscape ? .32f : .10f);
-            float width = landscape ? .15f : .14f;
-            return MobileControls.FitRectToArea(new Rect(safe.xMin + safe.width * x,
-                safe.yMin + safe.height * y, safe.width * width, safe.height * .09f), safe);
+            var hud = new GameplayHudLayout(MobileControls.ToGuiSafeArea(screenSafeArea, screenHeight));
+            return new ConstructionHudLayout(hud).Right(place ? 3 : 2);
         }
 
 #if UNITY_EDITOR
         internal static void CheckMobileBuildActionLayout()
         {
-            foreach (var screen in new[]
+            ConstructionHudLayout.CheckLayout();
+            var expectedUpgradeMaterial = new[] { ResourceKind.Wood, ResourceKind.Stone, ResourceKind.Metal, ResourceKind.Metal };
+            var expectedRepairMaterial = new[] { ResourceKind.Wood, ResourceKind.Wood, ResourceKind.Stone, ResourceKind.Metal, ResourceKind.Metal };
+            for (int kind = 0; kind < Names.Length; kind++)
+            for (int tier = 0; tier < MaxHealth.Length; tier++)
             {
-                new Rect(0f, 0f, 640f, 900f),
-                new Rect(0f, 0f, 320f, 568f),
-                new Rect(48f, 24f, 640f, 900f),
-                new Rect(0f, 0f, 568f, 320f),
-                new Rect(40f, 12f, 844f, 366f),
-                new Rect(40f, 20f, 2300f, 1060f)
-            })
-            {
-                float height = screen.height + screen.yMin * 2f;
-                var guiSafe = MobileControls.ToGuiSafeArea(screen, height);
-                var place = MobileBuildActionRect(screen, height, true);
-                var rotate = MobileBuildActionRect(screen, height, false);
-                var hud = new GameplayHudLayout(guiSafe);
-                var pause = hud.Tab(HudTab.Pause);
-                var map = hud.Tab(HudTab.Map);
-                float screenWidth = screen.width + screen.xMin * 2f;
-                var picker = MobileControls.FitRectToSafeArea(new Rect(screenWidth * .38f,
-                    height * .10f, screenWidth * .24f, height * .085f), screen, height);
-                var buildStatus = MobileControls.FitRectToSafeArea(new Rect(screenWidth * .30f,
-                    height * .21f, screenWidth * .40f, height * .09f), screen, height);
-                var toggle = hud.Tab(HudTab.Build);
-                var maintenance = hud.Tab(HudTab.Maintenance);
-                if (place.Overlaps(rotate) || place.Overlaps(pause) || rotate.Overlaps(pause) ||
-                    place.Overlaps(map) || rotate.Overlaps(map) ||
-                    place.Overlaps(picker) || rotate.Overlaps(picker) ||
-                    place.Overlaps(buildStatus) || rotate.Overlaps(buildStatus) ||
-                    place.Overlaps(toggle) || rotate.Overlaps(toggle) ||
-                    place.Overlaps(maintenance) || rotate.Overlaps(maintenance) ||
-                    place.xMin < guiSafe.xMin || place.yMin < guiSafe.yMin ||
-                    place.xMax > guiSafe.xMax || place.yMax > guiSafe.yMax ||
-                    rotate.xMin < guiSafe.xMin || rotate.yMin < guiSafe.yMin ||
-                    rotate.xMax > guiSafe.xMax || rotate.yMax > guiSafe.yMax)
-                    throw new System.InvalidOperationException("Кнопки строительства перекрываются с интерфейсом/картой или выходят за Safe Area");
-
-                foreach (bool rightHanded in new[] { false, true })
-                foreach (float scale in new[] { .75f, 1f, 1.4f })
-                {
-                    var controls = new MobileControls.ControlLayout(screen, rightHanded, scale);
-                    foreach (Rect touchRect in new[] { controls.MoveZone, controls.Jump, controls.Attack, controls.Sprint })
-                    {
-                        Rect action = MobileControls.ToGuiSafeArea(touchRect, height);
-                        if (place.Overlaps(action) || rotate.Overlaps(action))
-                            throw new System.InvalidOperationException("Кнопка строительства перекрывается с мобильным управлением");
-                    }
-                }
+                var piece = new Placed { Kind = (Piece)kind, Tier = tier, Health = MaxHealth[tier] / 2 };
+                if (MaintenanceCost(piece, 1) != (Costs[kind] + 1) / 2 || MaintenanceMaterial(piece, 1) != expectedRepairMaterial[tier] ||
+                    tier < 4 && (MaintenanceCost(piece, 0) != Costs[kind] * 2 || MaintenanceMaterial(piece, 0) != expectedUpgradeMaterial[tier]))
+                    throw new System.InvalidOperationException("Стоимость обслуживания не соответствует действующей механике");
             }
         }
 #endif
@@ -609,7 +555,6 @@ namespace IslandSurvival.Player
             Active = !Active;
             maintenance=false;
             CloseMenu();
-            if (Active) buildCategory=0;
             if (!Active && preview) { Destroy(preview); preview = null; }
         }
         private void OpenPicker() { menu=true; if (!Application.isMobilePlatform) { Cursor.lockState=CursorLockMode.None; Cursor.visible=true; } }
@@ -621,23 +566,46 @@ namespace IslandSurvival.Player
             if (preview) { Destroy(preview); preview = null; }
         }
         public void Interact() { if (CanEdit && view && Physics.Raycast(view.transform.position, view.transform.forward, out var hit, 4f)) { var door = hit.collider.GetComponentInParent<WoodDoor>(); if (door && inventory.CanOpenLock(door.gameObject)) { door.Toggle(); SaveBuildings(); } } }
+        // Match the existing interaction ray exactly for the door caption.
+        internal WoodDoor DoorTarget()
+        {
+            if (!CanEdit || Active || !view || !Physics.Raycast(view.transform.position, view.transform.forward, out var hit, 4f)) return null;
+            return hit.collider.GetComponentInParent<WoodDoor>();
+        }
+
         public bool HandleTouch(Vector2 p)
         {
-            if (!CanEdit) return false;
+            if (!CanEdit || !inventory || inventory.IsOpen || inventory.GameplayMapOpen || GamePause.Paused) return false;
+            var network = GetComponent<SandboxNetwork>();
+            if (network && network.GameplayMapOpen) return false;
             p.y = Screen.height - p.y;
-            if (!inventory || inventory.IsOpen) return false;
-            if (ToggleRect.Contains(p)) { Toggle(); return true; }
-            if (Active && MaintenanceRect.Contains(p)) { maintenance=!maintenance; return true; }
-            if ((!Active || maintenance) && HammerSelected) { if (UpgradeRect.Contains(p)) { HammerAction(0); return true; } if (RepairRect.Contains(p)) { HammerAction(1); return true; } if (DemolishRect.Contains(p)) { HammerAction(2); return true; } }
-            if (Active && maintenance) return false;
-            if (!Active) { if (Application.isMobilePlatform && RotateRect.Contains(p)) { Interact(); return true; } return false; }
-            for(int i=0;i<BuildCategories.Length;i++) if(BuildCategoryRect(i).Contains(p)) { buildCategory=i; return true; }
-            var items=BuildCategoryItems[buildCategory];
-            for(int i=0;i<items.Length;i++) if(Button(i).Contains(p)) { Select(items[i]); return true; }
-            if(PickerRect.Contains(p)) return true;
-            if (PlaceRect.Contains(p)) { Place(); return true; }
-            if (RotateRect.Contains(p)) { rotation = (rotation+1)%4; return true; }
-            return false;
+            var layout = BuildHud;
+            bool hammerPanel = Active ? maintenance : HammerSelected;
+            var target = hammerPanel && HammerSelected ? HammerTarget() : null;
+            if (!Active && !HammerSelected && layout.Target.Contains(p) && HammerTarget() != null) return true;
+            bool inPanel = Active && (layout.LeftPanel.Contains(p) || (!maintenance && layout.RightPanel.Contains(p))) ||
+                !Active && target != null && layout.LeftPanel.Contains(p);
+            bool buildTab = ToggleRect.Contains(p);
+            bool maintenanceTab = Active && MaintenanceRect.Contains(p);
+            if (!buildTab && !maintenanceTab && !inPanel) return false;
+            // Two fingers on the same frame must not confirm demolition or place twice.
+            if (lastBuildTouchFrame == Time.frameCount) return true;
+            lastBuildTouchFrame = Time.frameCount;
+            if (buildTab) { Toggle(); return true; }
+            if (maintenanceTab) { maintenance = !maintenance; return true; }
+            if (hammerPanel)
+            {
+                if (target == null) return true;
+                for (int action = 0; action < 3; action++)
+                    if (layout.Left(action + 2).Contains(p) && MaintenanceBlockReason(target, action, inventory.CanBuildAt(target.Position)).Length == 0)
+                    { HammerAction(action); break; }
+                return true;
+            }
+            for (int i = 0; i < Names.Length; i++)
+                if (layout.Left(i).Contains(p)) { Select(i); return true; }
+            if (PlaceRect.Contains(p) && valid && preview && preview.activeSelf) Place();
+            if (RotateRect.Contains(p)) rotation = (rotation + 1) % 4;
+            return true;
         }
         private void Update()
         {
@@ -829,62 +797,111 @@ namespace IslandSurvival.Player
             }
             return root;
         }
-        private GUIStyle buildLabel;
-        private void Fill(Rect r,Color color)
+        private static int MaintenanceCost(Placed piece, int action) => action == 0
+            ? Costs[(int)piece.Kind] * 2
+            : Mathf.Max(1, Mathf.CeilToInt(Costs[(int)piece.Kind] * (MaxHealth[piece.Tier] - piece.Health) / (float)MaxHealth[piece.Tier]));
+
+        private static ResourceKind MaintenanceMaterial(Placed piece, int action)
         {
-            var old=GUI.color;GUI.color=color;GUI.DrawTexture(r,Texture2D.whiteTexture);GUI.color=old;
+            int tier = piece.Tier + (action == 0 ? 1 : 0);
+            return tier >= 3 ? ResourceKind.Metal : tier == 2 ? ResourceKind.Stone : ResourceKind.Wood;
         }
-        private void Card(Rect r,string label,bool accent=false)
+
+        private bool HasMaintenanceMaterials(Placed piece, int action)
         {
-            Fill(r,accent?IslandTheme.Accent:IslandTheme.Border);
-            var inner=new Rect(r.x+2,r.y+2,r.width-4,r.height-4);
-            Fill(inner,IslandTheme.Panel);
-            if(buildLabel==null)buildLabel=IslandTheme.CenteredLabel(true);
-            buildLabel.fontSize=Mathf.Max(12,Mathf.RoundToInt(Screen.height*.025f));
-            GUI.Label(inner,label,buildLabel);
+            if (SandboxNetwork.RequestedMode != 0) return true;
+            int cost = MaintenanceCost(piece, action);
+            bool concreteCost = piece.Tier + (action == 0 ? 1 : 0) == 4;
+            return inventory.Count(MaintenanceMaterial(piece, action)) >= cost &&
+                (!concreteCost || inventory.Count(ResourceKind.Stone) >= cost);
         }
+
+        private string MaintenanceBlockReason(Placed piece, int action, bool allowed)
+        {
+            if (!allowed) return "Нет права строительства";
+            if (action == 0 && piece.Tier >= 4) return "Максимальный уровень";
+            if (action == 1 && piece.Health >= MaxHealth[piece.Tier]) return "Ремонт не требуется";
+            if (action != 2 && !HasMaintenanceMaterials(piece, action)) return "Не хватает материалов";
+            return "";
+        }
+
+        private string MaintenancePrice(Placed piece, int action)
+        {
+            if (SandboxNetwork.RequestedMode != 0) return "Без расхода материалов";
+            int cost = MaintenanceCost(piece, action);
+            string Stock(ResourceKind resource) => (resource == ResourceKind.Metal ? "Металл" : ItemCatalog.Get(resource).Name) +
+                " " + inventory.Count(resource) + "/" + cost;
+            if (piece.Tier + (action == 0 ? 1 : 0) == 4) return Stock(ResourceKind.Stone) + " • " + Stock(ResourceKind.Metal);
+            return Stock(MaintenanceMaterial(piece, action));
+        }
+
+        private static void DrawCondition(Rect rect, Placed piece)
+        {
+            ConstructionHudLayout.Card(rect, Names[(int)piece.Kind] + " • " + TierNames[piece.Tier],
+                "Прочность " + piece.Health + "/" + MaxHealth[piece.Tier]);
+            float fraction = Mathf.Clamp01((float)piece.Health / MaxHealth[piece.Tier]);
+            GameplayHud.Fill(new Rect(rect.x + 2, rect.yMax - rect.height * .07f,
+                (rect.width - 4) * fraction, rect.height * .07f), fraction > .35f ? IslandTheme.Success : IslandTheme.Health);
+        }
+
+        private void DrawMaintenance(ConstructionHudLayout layout, Placed piece)
+        {
+            GameplayHud.Panel(layout.LeftPanel);
+            if (piece == null)
+            {
+                ConstructionHudLayout.Card(layout.Left(0), "Обслуживание", HammerSelected ? "Наведитесь на постройку" : "Возьмите молоток в руки");
+                return;
+            }
+            DrawCondition(layout.Left(0), piece);
+            bool allowed = inventory.CanBuildAt(piece.Position);
+            ConstructionHudLayout.Card(layout.Left(1), allowed ? "Доступ к постройке" : "Нет права строительства",
+                allowed ? "Молоток в руках" : "Обслуживание недоступно", allowed);
+            for (int action = 0; action < 3; action++)
+            {
+                string block = MaintenanceBlockReason(piece, action, allowed);
+                bool confirm = action == 2 && demolitionTarget == piece && Time.unscaledTime <= demolitionUntil;
+                string title = action == 0 ? (piece.Tier < 4 ? "До: " + TierNames[piece.Tier + 1] : "Улучшение") :
+                    action == 1 ? "Ремонт" : confirm ? "Подтвердить снос" : "Демонтаж";
+                if (!inventory.UsesTouchHud) title += action == 0 ? " [U]" : action == 1 ? " [J]" : " [K]";
+                bool noCost = action == 0 && piece.Tier >= 4 || action == 1 && piece.Health >= MaxHealth[piece.Tier];
+                string detail = action == 2 ? (confirm ? "Осталось " + Mathf.CeilToInt(demolitionUntil - Time.unscaledTime) + " с" : "Два нажатия • возможен обвал") :
+                    noCost ? (action == 0 ? "Максимальный уровень" : "Ремонт не требуется") : MaintenancePrice(piece, action);
+                ConstructionHudLayout.Card(layout.Left(action + 2), title, detail, block.Length == 0, confirm);
+            }
+        }
+
         private void OnGUI()
         {
-            if(GamePause.Paused)return;
-            if(!CanEdit || inventory.IsOpen || inventory.GameplayMapOpen)return;
+            if (Event.current.type != EventType.Repaint || GamePause.Paused || !CanEdit || inventory.IsOpen || inventory.GameplayMapOpen) return;
             var network = GetComponent<SandboxNetwork>();
             if (network && network.GameplayMapOpen) return;
             using var theme = IslandTheme.UseGuiSkin();
-            GameplayHud.Tab(ToggleRect, (Active ? "Выйти" : "Строить") + (Application.isMobilePlatform ? "" : " [B]"), Active);
-            if(Active) GameplayHud.Tab(MaintenanceRect, maintenance ? "Строительство" : "Улучшение / ремонт", maintenance);
-            if(!Active || maintenance)
+            var layout = BuildHud;
+            GameplayHud.Tab(ToggleRect, (Active ? "Выйти" : "Строить") + (inventory.UsesTouchHud ? "" : " [B]"), Active);
+            if (Active) GameplayHud.Tab(MaintenanceRect, maintenance ? "К строительству" : "Улучшение / ремонт", maintenance);
+            if (!Active || maintenance)
             {
-                if(maintenance && !HammerSelected) Card(new Rect(Screen.width*.30f,Screen.height*.32f,Screen.width*.40f,Screen.height*.08f),"Возьмите молоток в руки");
-                var p=HammerTarget();
-                if(p!=null)
-                {
-                    var r=new Rect(Screen.width*.35f,Screen.height*.16f,Screen.width*.30f,Screen.height*.08f);
-                    Card(r,Names[(int)p.Kind]+" • "+TierNames[p.Tier]+" | "+p.Health+"/"+MaxHealth[p.Tier]);
-                    Fill(new Rect(r.x+3,r.yMax-5,(r.width-6)*Mathf.Clamp01((float)p.Health/MaxHealth[p.Tier]),3),IslandTheme.Success);
-                    if (HammerSelected)
-                    {
-                        bool touch = inventory.UsesTouchHud;
-                        Card(UpgradeRect, p.Tier >= 4 ? "Максимальный уровень" : TierNames[p.Tier + 1] +
-                            (touch ? " • " : " [U] • ") + (Costs[(int)p.Kind] * 2) +
-                            (p.Tier == 0 ? " дерева" : p.Tier == 1 ? " камня" : p.Tier == 2 ? " металла" : " камня + металла"));
-                        Card(RepairRect, touch ? "Ремонт" : "Ремонт [J]");
-                        Card(DemolishRect, (demolitionTarget == p && Time.unscaledTime <= demolitionUntil ? "Подтвердить" : "Демонтаж") + (touch ? "" : " [K]"));
-                    }
-                }
-                if(!Active && Application.isMobilePlatform)Card(RotateRect,"Дверь");
+                var piece = HammerTarget();
+                if (maintenance || HammerSelected && piece != null) DrawMaintenance(layout, HammerSelected ? piece : null);
+                else if (piece != null) DrawCondition(layout.Target, piece);
                 return;
             }
-            for(int i=0;i<BuildCategories.Length;i++) Card(BuildCategoryRect(i),BuildCategories[i],i==buildCategory);
-            var items=BuildCategoryItems[buildCategory];
-            for(int i=0;i<items.Length;i++)
+            GameplayHud.Panel(layout.LeftPanel);
+            GameplayHud.Panel(layout.RightPanel);
+            bool free = SandboxNetwork.RequestedMode != 0;
+            for (int i = 0; i < Names.Length; i++)
             {
-                int piece=items[i];
-                Card(Button(i),Names[piece]+"  "+Costs[piece],piece==selected);
+                string price = free ? "Без расхода" : Costs[i] + " дерева";
+                ConstructionHudLayout.Card(layout.Left(i), Names[i], price, true, i == selected);
             }
-            Card(PickerRect,Names[selected],true);
-            Card(new Rect(Screen.width*.30f,Screen.height*.21f,Screen.width*.40f,Screen.height*.09f),"Дерево: "+inventory.Count(ResourceKind.Wood)+" / "+Costs[selected]+"\n"+reason,valid);
-            Card(PlaceRect,"Установить",valid);Card(RotateRect,"Повернуть");
-            if(!Application.isMobilePlatform) GUI.Label(new Rect(Screen.width*.35f,Screen.height*.31f,Screen.width*.5f,30),"Alt / G — курсор | E — поставить | R — поворот");
+            bool canPlace = valid && preview && preview.activeSelf;
+            ConstructionHudLayout.Card(layout.Right(0), Names[selected], PieceHints[selected], true, true);
+            string stock = free ? "Свободное строительство" : "Дерево " + inventory.Count(ResourceKind.Wood) + "/" + Costs[selected];
+            ConstructionHudLayout.Card(layout.Right(1), string.IsNullOrEmpty(reason) ? "Наведитесь на место" : reason, stock, canPlace);
+            ConstructionHudLayout.Card(RotateRect, inventory.UsesTouchHud ? "Повернуть" : "Повернуть [R]", "Шаг 90° • " + rotation * 90 + "°");
+            ConstructionHudLayout.Card(PlaceRect, inventory.UsesTouchHud ? "Установить" : "Установить [E]", "Начальная прочность 50", canPlace, canPlace);
+            if (!inventory.UsesTouchHud)
+                ConstructionHudLayout.Card(layout.Right(4), "Alt / G — курсор", "1–5 — выбор конструкции");
         }
         [System.Serializable]
         private sealed class BuildingRecord

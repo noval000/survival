@@ -74,6 +74,22 @@ namespace IslandSurvival.Editor
                 "Проверены геометрия, поиск, количество, доступность рецептов и выбор задания. Отображение и управление проверяются на телефонах.", "ОК");
         }
 
+        [MenuItem("Island Survival/Проверить строительство и замки")]
+        public static void CheckConstructionPresentation()
+        {
+            IslandSurvival.Player.HouseBuilder.CheckMobileBuildActionLayout();
+            var root = new GameObject("Проверка интерфейса замков");
+            try
+            {
+                root.SetActive(false);
+                root.AddComponent<IslandSurvival.Player.HouseBuilder>();
+                root.AddComponent<IslandSurvival.Player.PlayerInventory>().CheckLockPresentation();
+            }
+            finally { UnityEngine.Object.DestroyImmediate(root); }
+            EditorUtility.DisplayDialog("Проверка строительства и замков",
+                "Проверены границы панелей, стоимость обслуживания и доступность операций с замками. Реальные действия и отображение требуют проверки на телефонах.", "ОК");
+        }
+
         [MenuItem("Island Survival/Check Responsive Menu Layout")]
         public static void CheckResponsiveLayout()
         {

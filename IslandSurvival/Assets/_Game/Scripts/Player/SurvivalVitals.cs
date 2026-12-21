@@ -301,7 +301,7 @@ namespace IslandSurvival.Player
             using var theme = IslandTheme.UseGuiSkin();
             var hud = GameplayHudLayout.Current;
             var builder = GetComponent<HouseBuilder>();
-            if (builder && builder.Active)
+            if (builder && builder.UsesCompactVitals)
             {
                 var compact = hud.CompactVitals(PlayerPrefs.GetInt("game.mobileRightHanded", 0) != 0,
                     inventory.UsesTouchHud);

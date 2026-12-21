@@ -812,13 +812,16 @@ namespace IslandSurvival.Player
             }
             return null;
         }
-        private Rect LockRect => ScreenRect(new Rect(Screen.width*.68f, Screen.height*.23f, Cell*2.6f, Cell*.8f));
+        private ConstructionHudLayout AccessHud => new ConstructionHudLayout(GameplayHudLayout.Current);
+        private Rect LockRect => AccessHud.Right(1);
+        private int lastAccessTouchFrame = -1;
         private GameObject pickingTarget;
         private Vector3 pickingOrigin;
         private int pickingHits, pickingErrors;
         private float pickingStart, pickingZone;
         private string pickingMessage = "";
-        private Rect PickRect => ScreenRect(new Rect(Screen.width*.35f, Screen.height*.40f, Screen.width*.30f, Screen.height*.10f));
+        private GameObject lockMessageRoot;
+        private Rect PickRect => AccessHud.Right(2);
         private float PickPhase => Mathf.Repeat((Time.unscaledTime - pickingStart)*.7f, 1f);
         private enum BoxLockAction { Install, Toggle, Upgrade, BeginPicking, FinishPicking }
 
@@ -933,22 +936,22 @@ namespace IslandSurvival.Player
             }
             pickingZone = UnityEngine.Random.Range(.15f,.75f);
         }
-        private void DrawPicking()
+        private void DrawPicking(ConstructionHudLayout layout, LockData data)
         {
-            if (!pickingTarget) return;
-            var data = GetLock(pickingTarget);
-            if (data == null) return;
-            var rect = PickRect;
-            GUI.Box(rect, $"Взлом: {pickingHits}/{data.tier*2+1} | Ошибки: {pickingErrors}/2" + (UsesTouchHud ? "" : " [L]"));
+            ConstructionHudLayout.Card(layout.Right(0), "Взлом замка • уровень " + data.tier,
+                $"Успехи {pickingHits}/{data.tier * 2 + 1} • Ошибки {pickingErrors}/2");
             float width = data.tier == 1 ? .20f : data.tier == 2 ? .14f : .10f;
-            var bar = new Rect(rect.x,rect.yMax+4,rect.width,18);
-            GUI.Box(bar,"");
-            var old = GUI.color;
-            GUI.color = IslandTheme.Success;
-            GUI.DrawTexture(new Rect(bar.x+(pickingZone-width*.5f)*bar.width,bar.y,width*bar.width,bar.height),Texture2D.whiteTexture);
-            GUI.color = Color.white;
-            GUI.DrawTexture(new Rect(bar.x+PickPhase*bar.width-2,bar.y,4,bar.height),Texture2D.whiteTexture);
-            GUI.color = old;
+            Rect row = layout.Right(1);
+            GameplayHud.Panel(row);
+            Rect bar = new Rect(row.x + row.width * .04f, row.y + row.height * .18f, row.width * .92f, row.height * .64f);
+            GameplayHud.Fill(bar, IslandTheme.Surface);
+            GameplayHud.Fill(new Rect(bar.x + (pickingZone - width * .5f) * bar.width, bar.y, width * bar.width, bar.height), IslandTheme.Success);
+            float marker = Mathf.Max(2f, bar.width * .012f);
+            GameplayHud.Fill(new Rect(Mathf.Clamp(bar.x + PickPhase * bar.width - marker * .5f, bar.x, bar.xMax - marker),
+                bar.y, marker, bar.height), IslandTheme.TextColor);
+            ConstructionHudLayout.Card(PickRect, UsesTouchHud ? "Нажать" : "Нажать [L]", "Когда метка в зелёной зоне", true, true);
+            ConstructionHudLayout.Card(layout.Right(3), "Не двигайтесь", "Удерживайте замок в прицеле");
+            ConstructionHudLayout.Card(layout.Right(4), "Время попытки", Mathf.Max(0, Mathf.CeilToInt(60f - (Time.unscaledTime - pickingStart))) + " с");
         }
         private void LockAction()
         {
@@ -957,6 +960,7 @@ namespace IslandSurvival.Player
             if (!root) return;
             var builder = GetComponent<HouseBuilder>();
             if (!builder || builder.Active) return;
+            lockMessageRoot = root;
             var data = GetLock(root);
             bool claim = claimContainers.ContainsKey(root);
             if (SandboxNetwork.RequestedMode == 2)
@@ -974,7 +978,7 @@ namespace IslandSurvival.Player
             else if (data.owner == databasePlayer) SaveLocalLock(root, BoxLockAction.Toggle);
             else if (data.locked) StartPicking(root);
         }
-        private Rect LockUpgradeRect => ScreenRect(new Rect(LockRect.x, LockRect.yMax+32, LockRect.width, LockRect.height));
+        private Rect LockUpgradeRect => AccessHud.Right(2);
         // FindLockTarget already filters remote boxes by verified owner.
         private bool CanOfferUpgrade(GameObject root)
         {
@@ -996,6 +1000,7 @@ namespace IslandSurvival.Player
             var root=FindLockTarget();
             var data=GetLock(root);
             if (!CanOfferUpgrade(root)) return;
+            lockMessageRoot = root;
             int cost = UpgradeCost(data.tier);
             bool claim = claimContainers.ContainsKey(root);
             if (SandboxNetwork.RequestedMode == 2 && (claim || storages.ContainsKey(root)))
@@ -1009,21 +1014,183 @@ namespace IslandSurvival.Player
             SaveLocalLock(root, BoxLockAction.Upgrade);
         }
         private float lockNoticeUntil;
-        private void DrawLock()
+        private GameObject AccessTarget(HouseBuilder builder, out WoodDoor door, out bool manageable)
         {
-            var builder = GetComponent<HouseBuilder>();
-            if (!builder || builder.Active) return;
+            door = builder.DoorTarget();
             var root = FindLockTarget();
-            if (!root) return;
+            manageable = root;
+            if (root)
+            {
+                if (door && door.gameObject != root) door = null;
+                return root;
+            }
+            if (door) return door.gameObject;
+            var storage = FindStorage();
+            return GetLock(storage) != null ? storage : null;
+        }
+
+        private string MetalStock(int cost) => "Металл " + Count(ResourceKind.Metal) + "/" + cost;
+
+        private bool LockPrimary(GameObject root, bool manageable, out string title, out string detail)
+        {
             var data = GetLock(root);
-            bool remoteContainer = SandboxNetwork.RequestedMode == 2 && (storages.ContainsKey(root) || claimContainers.ContainsKey(root));
-            string actionHint = UsesTouchHud ? "" : " [L]";
-            GUI.Box(LockRect, data == null ? "Замок: 30 металла" + actionHint :
-                remoteContainer || data.owner == databasePlayer ? (data.locked ? "Отпереть" : "Запереть") + actionHint :
-                data.locked ? "Взломать" + actionHint : "Открыто");
-            if (CanOfferUpgrade(root))
-                GUI.Box(LockUpgradeRect, $"Улучшить до {data.tier+1}" + (UsesTouchHud ? "" : " [I]") + $": {UpgradeCost(data.tier)} металла");
-            if (!string.IsNullOrEmpty(pickingMessage)) GUI.Label(ScreenRect(new Rect(LockRect.x, LockRect.yMax, LockRect.width, 30)), pickingMessage);
+            bool remote = SandboxNetwork.RequestedMode == 2;
+            bool claim = claimContainers.ContainsKey(root);
+            bool mine = data != null && (remote ? manageable : data.owner == databasePlayer);
+            title = data == null ? "Установить замок" : mine ? (data.locked ? "Отпереть замок" : "Запереть замок") :
+                data.locked ? "Взломать замок" : "Замок открыт";
+            detail = data == null ? MetalStock(BoxLockCost) : mine ? "Вы управляете замком" :
+                data.locked ? "Отмычка " + Count(ResourceKind.Lockpick) + "/1" : "Замок отперт";
+            if (!manageable)
+            {
+                title = "Управление замком недоступно";
+                detail = root.GetComponent<WoodDoor>() ? (remote ? "Замком двери управляет хост" : "Подойдите ближе к замку") : "Нет доступа к управлению";
+                return false;
+            }
+            if (!LocalWorldReady || !HostProfileReady || !remote && string.IsNullOrWhiteSpace(databasePlayer))
+            { detail = "Ожидание готовности профиля"; return false; }
+            if (claim && mine && !remote && !OwnsClaim(root, databasePlayer))
+            { detail = "Нет прав владельца сердца"; return false; }
+            if (remote)
+            {
+                var network = GetComponent<SandboxNetwork>();
+                if (!(claim ? HostSupportsClaimLock : HostSupportsBoxLock))
+                { detail = "Хост не поддерживает операцию"; return false; }
+                if (!network || network.VerifiedBoxOwner == null)
+                { detail = "Ожидание проверки ключа"; return false; }
+            }
+            if (data == null)
+            {
+                if (!remote && !CanBuildAt(root.transform.position)) { detail = "Нет права строительства"; return false; }
+                return Count(ResourceKind.Metal) >= BoxLockCost;
+            }
+            if (mine) return true;
+            return data.locked && Count(ResourceKind.Lockpick) > 0;
+        }
+
+        private bool LockUpgradeAvailable(GameObject root, bool manageable, out string detail)
+        {
+            var data = GetLock(root);
+            detail = data != null && data.tier >= 3 ? "Максимальный уровень" : "Нет доступа к улучшению";
+            if (!manageable || !CanOfferUpgrade(root)) return false;
+            detail = MetalStock(UpgradeCost(data.tier));
+            if (!LocalWorldReady || !HostProfileReady) { detail = "Ожидание готовности профиля"; return false; }
+            if (SandboxNetwork.RequestedMode != 2 && !CanBuildAt(root.transform.position))
+            { detail = "Нет права строительства"; return false; }
+            return Count(ResourceKind.Metal) >= UpgradeCost(data.tier);
+        }
+
+#if UNITY_EDITOR
+        internal void CheckLockPresentation()
+        {
+            var root = new GameObject("Проверка замка двери");
+            int oldMode = SandboxNetwork.RequestedMode;
+            try
+            {
+                root.SetActive(false);
+                root.AddComponent<WoodDoor>();
+                SandboxNetwork.RequestedMode = 0;
+                saveReady = true;
+                kinds[0] = ResourceKind.Metal;
+                counts[0] = BoxLockCost - 1;
+                if (LockPrimary(root, true, out _, out _)) throw new System.InvalidOperationException("Доступна установка без металла");
+                counts[0] = BoxLockCost;
+                if (!LockPrimary(root, true, out _, out _)) throw new System.InvalidOperationException("Недоступна установка замка");
+                RestoreLock(root, new LockData { owner = databasePlayer, tier = 1 });
+                if (!LockPrimary(root, true, out _, out _) || LockUpgradeAvailable(root, true, out _))
+                    throw new System.InvalidOperationException("Неверное состояние замка владельца");
+                counts[0] = UpgradeCost(1);
+                if (!LockUpgradeAvailable(root, true, out _)) throw new System.InvalidOperationException("Недоступно улучшение замка");
+                RestoreLock(root, new LockData { owner = databasePlayer, tier = 3 });
+                if (LockUpgradeAvailable(root, true, out _)) throw new System.InvalidOperationException("Доступно улучшение замка третьего уровня");
+                RestoreLock(root, new LockData { owner = "other", locked = true });
+                if (LockPrimary(root, true, out _, out _) || CanOpenLock(root))
+                    throw new System.InvalidOperationException("Чужой замок доступен без отмычки");
+                kinds[1] = ResourceKind.Lockpick;
+                counts[1] = 1;
+                if (!LockPrimary(root, true, out _, out _) || LockUpgradeAvailable(root, true, out _))
+                    throw new System.InvalidOperationException("Неверное состояние доступности взлома");
+                RestoreLock(root, new LockData { owner = "other", locked = false });
+                if (LockPrimary(root, true, out _, out _) || !CanOpenLock(root))
+                    throw new System.InvalidOperationException("Неверное состояние отпертой двери");
+                SandboxNetwork.RequestedMode = 2;
+                if (LockPrimary(root, false, out _, out _) || LockUpgradeAvailable(root, false, out _))
+                    throw new System.InvalidOperationException("Гостю доступно изменение замка двери");
+            }
+            finally
+            {
+                SandboxNetwork.RequestedMode = oldMode;
+                ForgetLock(root);
+                DestroyImmediate(root);
+                counts[0] = counts[1] = 0;
+                saveReady = false;
+            }
+        }
+#endif
+
+        private bool HandleAccessTouch(Vector2 point, HouseBuilder builder)
+        {
+            if (!builder || builder.Active || !AccessHud.RightPanel.Contains(point)) return false;
+            var root = AccessTarget(builder, out var door, out bool manageable);
+            if (!root && !pickingTarget) return Time.unscaledTime < lockNoticeUntil && AccessHud.Right(4).Contains(point);
+            if (lastAccessTouchFrame == Time.frameCount) return true;
+            lastAccessTouchFrame = Time.frameCount;
+            if (pickingTarget)
+            {
+                if (PickRect.Contains(point)) PickAction();
+                return true;
+            }
+            if (LockRect.Contains(point) && LockPrimary(root, manageable, out _, out _)) LockAction();
+            if (LockUpgradeRect.Contains(point) && LockUpgradeAvailable(root, manageable, out _)) UpgradeLock();
+            if (door && AccessHud.Right(3).Contains(point) && CanOpenLock(door.gameObject)) builder.Interact();
+            return true;
+        }
+
+        private void DrawLock(HouseBuilder builder)
+        {
+            if (!builder || builder.Active || Event.current.type != EventType.Repaint) return;
+            var layout = AccessHud;
+            if (pickingTarget && GetLock(pickingTarget) is LockData pickingData)
+            {
+                GameplayHud.Panel(layout.RightPanel);
+                DrawPicking(layout, pickingData);
+                return;
+            }
+            var root = AccessTarget(builder, out var door, out bool manageable);
+            if (!root)
+            {
+                if (Time.unscaledTime < lockNoticeUntil) DrawAccessNotice(layout.Right(4), inventoryMessage);
+                return;
+            }
+            var data = GetLock(root);
+            GameplayHud.Panel(layout.RightPanel);
+            var targetDoor = root.GetComponent<WoodDoor>();
+            string targetName = targetDoor ? "Дверь" : claimContainers.ContainsKey(root) ? "Сердце дома" : "Ящик";
+            string state = data == null ? "Без замка" : $"Замок {data.tier}/3 • " + (data.locked ? "Заперт" : "Отперт");
+            if (targetDoor) targetName += targetDoor.IsOpen ? " открыта" : " закрыта";
+            ConstructionHudLayout.Card(layout.Right(0), targetName, state);
+            bool primary = LockPrimary(root, manageable, out string title, out string detail);
+            ConstructionHudLayout.Card(LockRect, title + (UsesTouchHud ? "" : " [L]"), detail, primary);
+            if (data != null)
+            {
+                bool upgrade = LockUpgradeAvailable(root, manageable, out detail);
+                ConstructionHudLayout.Card(LockUpgradeRect, (data.tier < 3 ? "Улучшить до " + (data.tier + 1) : "Улучшение") +
+                    (UsesTouchHud ? "" : " [I]"), detail, upgrade);
+            }
+            if (targetDoor)
+            {
+                bool allowed = door && CanOpenLock(root);
+                ConstructionHudLayout.Card(layout.Right(3), (targetDoor.IsOpen ? "Закрыть дверь" : "Открыть дверь") + (UsesTouchHud ? "" : " [F]"),
+                    !door ? "Наведитесь на дверь" : allowed ? "Доступ разрешён" : "Дверь заперта", allowed, allowed);
+            }
+            if (Time.unscaledTime < lockNoticeUntil) DrawAccessNotice(layout.Right(4), inventoryMessage);
+            else if (lockMessageRoot == root && !string.IsNullOrEmpty(pickingMessage)) DrawAccessNotice(layout.Right(4), pickingMessage);
+        }
+
+        private static void DrawAccessNotice(Rect rect, string message)
+        {
+            GameplayHud.Panel(rect);
+            GameplayHud.WrappedLabel(rect, message, rect.height * .43f);
         }
         private readonly List<GameObject> claimCores = new List<GameObject>();
         private readonly Dictionary<GameObject, int> claimHealth = new Dictionary<GameObject, int>();
@@ -2493,7 +2660,7 @@ namespace IslandSurvival.Player
                 return hit.collider.GetComponentInParent<DroppedItem>();
             return null;
         }
-        private Rect PickupRect => ScreenRect(new Rect(Screen.width * .68f, Screen.height * .45f, Cell * 1.6f, Cell));
+        private Rect PickupRect => AccessHud.Pickup;
         private Rect DropRect => InventoryPanel.Action(1);
         private Rect SortRect => InventoryPanel.Action(2);
         private Rect EquipmentRect(int i) => InventoryPanel.EquipmentSlot(i);
@@ -2771,8 +2938,10 @@ namespace IslandSurvival.Player
             if (!expanded && SandboxNetwork.RequestedMode == 0 && hud.Tab(HudTab.Map).Contains(point)) return true;
             if (ToggleRect.Contains(point)) { if (expanded && (craftOpen || researchOpen)) { CloseCraftSearch(); craftOpen = false; researchOpen=false; } else Toggle(); return true; }
             if (CraftToggleRect.Contains(point)) { ToggleCraft(); return true; }
-            if (!expanded && NearStation(researchStations) && ResearchEntry.Contains(point)) { OpenResearch(); return true; }
-            if (!expanded && NearStation(forgeStations) && ForgeEntry.Contains(point)) { OpenForgeCraft(); return true; }
+            var builder = GetComponent<HouseBuilder>();
+            bool worldContext = !expanded && (!builder || !builder.Active);
+            if (worldContext && NearStation(researchStations) && ResearchEntry.Contains(point)) { OpenResearch(); return true; }
+            if (worldContext && NearStation(forgeStations) && ForgeEntry.Contains(point)) { OpenForgeCraft(); return true; }
             if(expanded && researchOpen){ResearchTouch(point);return true;}
             if(expanded && craftOpen && !activeStorage){CraftGridTouch(point);return true;}
             if (InventoryPanelOpen) return HandleInventoryPanelTap(point);
@@ -2780,8 +2949,7 @@ namespace IslandSurvival.Player
                 if (SlotRect(i, false).Contains(point)) { SelectSlot(i); return true; }
             if (!expanded)
             {
-                var builder = GetComponent<HouseBuilder>();
-                bool building = builder && builder.Active;
+                bool building = builder && builder.UsesCompactVitals;
                 bool mirrored = MirroredHud;
                 bool mobile = UsesTouchHud;
                 if ((!building && hud.Vitals.Contains(point)) ||
@@ -2789,15 +2957,13 @@ namespace IslandSurvival.Player
                     hud.EquippedLabel(mirrored, mobile).Contains(point) ||
                     ((building || jobs.Count > 0) && hud.CompactVitals(mirrored, mobile).Contains(point))) return true;
             }
-            if(!expanded&&ConsumableSelected&&ConsumeRect.Contains(point)){ConsumeSelected();return true;}
-            if (pickingTarget && PickRect.Contains(point)) { PickAction(); return true; }
-            if (!expanded && LockUpgradeRect.Contains(point) && CanOfferUpgrade(FindLockTarget())) { UpgradeLock(); return true; }
-            if (!expanded && LockRect.Contains(point) && FindLockTarget()) { LockAction(); return true; }
-            if (!expanded && StorageOpenRect.Contains(point)) { var storage = FindStorage(); if (storage) { OpenStorage(storage); return true; } }
-            if(!expanded && StationSelected && MagnetRect.Contains(point)){stationMagnet=!stationMagnet;return true;}
-            if(!expanded && StationSelected && StationRotateRect.Contains(point)){stationYaw=(stationYaw+90)%360;return true;}
-            if (!expanded && StationSelected && StationRect.Contains(point)) { PlaceStation(); return true; }
-            if (!expanded && PickupRect.Contains(point)) { var item = FindDropped(); if (item) { item.Take(this); return true; } }
+            if (worldContext && HandleAccessTouch(point, builder)) return true;
+            if (worldContext && ConsumableSelected && ConsumeRect.Contains(point)) { ConsumeSelected(); return true; }
+            if (worldContext && StorageOpenRect.Contains(point)) { var storage = FindStorage(); if (storage) { OpenStorage(storage); return true; } }
+            if(worldContext && StationSelected && MagnetRect.Contains(point)){stationMagnet=!stationMagnet;return true;}
+            if(worldContext && StationSelected && StationRotateRect.Contains(point)){stationYaw=(stationYaw+90)%360;return true;}
+            if (worldContext && StationSelected && StationRect.Contains(point)) { PlaceStation(); return true; }
+            if (worldContext && PickupRect.Contains(point)) { var item = FindDropped(); if (item) { item.Take(this); return true; } }
             return expanded;
         }
         private void Update()
@@ -2958,21 +3124,20 @@ namespace IslandSurvival.Player
             }
             var network = GetComponent<SandboxNetwork>();
             if (network && network.GameplayMapOpen) return;
-            if (!expanded) DrawClaimStatus();
-            if (!expanded && Time.unscaledTime < lockNoticeUntil)
-                GUI.Label(ScreenRect(new Rect(Screen.width * .25f, Screen.height * .15f, Screen.width * .6f, Cell)), inventoryMessage);
-            if (!expanded) { DrawLock(); DrawPicking(); }
+            var builder = GetComponent<HouseBuilder>();
+            bool worldContext = !expanded && (!builder || !builder.Active);
+            if (worldContext) DrawClaimStatus();
+            if (worldContext) DrawLock(builder);
             if (expanded) Tint(new Rect(0,0,Screen.width,Screen.height),IslandTheme.Overlay);
             GameplayHud.Tab(ToggleRect, InventoryPanelOpen ? "Закрыть" : "Инвентарь", expanded && !craftOpen && !researchOpen);
             GameplayHud.Tab(CraftToggleRect, craftOpen ? "Закрыть крафт" : "Крафт", craftOpen);
-            var builder = GetComponent<HouseBuilder>();
-            if (!expanded && (!builder || !builder.Active)) DrawQueueStrip(false);
+            if (!expanded && (!builder || !builder.UsesCompactVitals)) DrawQueueStrip(false);
             if(expanded && researchOpen){DrawResearch();return;}
             if(expanded && craftOpen && !activeStorage){DrawCraftGrid();return;}
-            if (!expanded && NearStation(researchStations))
+            if (worldContext && NearStation(researchStations))
                 InventoryButton(ResearchEntry, NearStation(forgeStations) ? "Исследования" : "Исследовательский стол", true);
-            if (!expanded && NearStation(forgeStations)) InventoryButton(ForgeEntry, "Кузница", true);
-            if (!expanded)
+            if (worldContext && NearStation(forgeStations)) InventoryButton(ForgeEntry, "Кузница", true);
+            if (worldContext)
             {
                 var storage = FindStorage();
                 if (storage)
@@ -2984,7 +3149,7 @@ namespace IslandSurvival.Player
                     InventoryButton(StorageOpenRect, caption, allowed);
                 }
             }
-            if (!expanded && StationSelected)
+            if (worldContext && StationSelected)
             {
                 if (UsesTouchHud)
                 {
@@ -3001,13 +3166,13 @@ namespace IslandSurvival.Player
                     GUI.Box(StationRotateRect, "Повернуть [R]");
                 }
             }
-            if (!expanded && ConsumableSelected)
+            if (worldContext && ConsumableSelected)
             {
                 string action = Equipped == ResourceKind.SleepingBag ? "Разместить" : "Использовать";
                 if (UsesTouchHud) GameplayHud.Tab(ConsumeRect, action);
                 else GUI.Box(ConsumeRect, action + " [V]");
             }
-            if (!expanded) { var item = FindDropped(); if (item) GUI.Box(PickupRect, $"{ItemCatalog.Get(item.Kind).Name} ×{item.Count}\nПоднять" + (Application.isMobilePlatform ? "" : " [F]")); }
+            if (worldContext) { var item = FindDropped(); if (item) InventoryButton(PickupRect, $"Поднять: {ItemCatalog.Get(item.Kind).Name} ×{item.Count}" + (UsesTouchHud ? "" : " [F]"), true); }
             if (expanded) DrawInventoryPanel();
             else DrawGameplayHotbar();
             if (SandboxNetwork.RequestedMode == 0)

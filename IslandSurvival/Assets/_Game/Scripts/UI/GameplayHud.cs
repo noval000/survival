@@ -43,10 +43,10 @@ namespace IslandSurvival.UI
         internal Rect StationAction(int index, bool mobile = false, bool mirrored = false)
         {
             float height = Safe.height * .0735f;
-            if (mobile && Safe.width >= Safe.height)
+            if (Safe.width >= Safe.height)
             {
                 // Place context actions between the thumb zones, above the quickbar.
-                CenterBounds(mirrored, true, out float left, out float right);
+                CenterBounds(mirrored, mobile, out float left, out float right);
                 float width = Mathf.Min(right - left, Unit * .95f);
                 float x = Mathf.Clamp(Safe.center.x - width * .5f, left, right - width);
                 float cell = (width - 2f * Gap) / 3f;
@@ -175,6 +175,92 @@ namespace IslandSurvival.UI
         }
 #endif
 
+    }
+
+    // The upper side panels leave the reticle, thumb zones and quickbar available.
+    internal readonly struct ConstructionHudLayout
+    {
+        private readonly Rect safe;
+        internal ConstructionHudLayout(GameplayHudLayout hud) => safe = hud.Safe;
+        private Rect R(float x, float y, float width, float height) => new Rect(
+            safe.x + safe.width * x, safe.y + safe.height * y, safe.width * width, safe.height * height);
+        internal Rect LeftPanel => R(.015f, .115f, .305f, .495f);
+        internal Rect RightPanel => R(.68f, .23f, .305f, .39f);
+        internal Rect Left(int index) => R(.022f, .122f + index * .097f, .291f, .09f);
+        internal Rect Right(int index) => R(.687f, .236f + index * .076f, .291f, .07f);
+        internal Rect Target => R(.34f, .235f, .32f, .05f);
+        internal Rect Pickup => R(.35f, .60f, .30f, .045f);
+
+        internal static void Card(Rect rect, string title, string detail, bool enabled = true, bool selected = false)
+        {
+            GameplayHud.Panel(rect, selected);
+            if (!enabled) GameplayHud.Fill(new Rect(rect.x + 1, rect.y + 1, rect.width - 2, rect.height - 2), IslandTheme.SecondaryPressed);
+            GameplayHud.Label(new Rect(rect.x, rect.y, rect.width, rect.height * .55f), title,
+                rect.height * .40f, enabled ? (selected ? IslandTheme.Accent : IslandTheme.TextColor) : IslandTheme.MutedText, emphasis: true);
+            GameplayHud.Label(new Rect(rect.x, rect.y + rect.height * .55f, rect.width, rect.height * .45f), detail,
+                rect.height * .37f, IslandTheme.MutedText);
+        }
+
+#if UNITY_EDITOR
+        internal static void CheckLayout()
+        {
+            foreach (Rect safe in new[]
+            {
+                new Rect(0, 0, 480, 240), new Rect(0, 0, 568, 320),
+                new Rect(40, 12, 844, 366), new Rect(80, 40, 2300, 1060),
+                new Rect(80, 20, 1120, 700), new Rect(160, 40, 1780, 850),
+                new Rect(0, 0, 1024, 768), new Rect(48, 24, 320, 568)
+            })
+            {
+                var hud = new GameplayHudLayout(safe);
+                var layout = new ConstructionHudLayout(hud);
+                void Contained(Rect outer, Rect inner)
+                {
+                    if (inner.width <= 0 || inner.height <= 0 || inner.xMin < outer.xMin - .01f ||
+                        inner.yMin < outer.yMin - .01f || inner.xMax > outer.xMax + .01f || inner.yMax > outer.yMax + .01f)
+                        throw new System.InvalidOperationException("Панель строительства выходит за безопасную область");
+                }
+                void Disjoint(Rect first, Rect second)
+                {
+                    if (first.Overlaps(second)) throw new System.InvalidOperationException("Перекрытие панелей строительства или замков");
+                }
+                Rect[] panels = { layout.LeftPanel, layout.RightPanel, layout.Target, layout.Pickup };
+                for (int i = 0; i < panels.Length; i++)
+                {
+                    Contained(safe, panels[i]);
+                    for (int j = 0; j < i; j++) Disjoint(panels[i], panels[j]);
+                    for (int j = 0; j < 6; j++) Disjoint(panels[i], hud.Tab((HudTab)j));
+                    Disjoint(panels[i], hud.Network);
+                    if (i != 0) Disjoint(panels[i], hud.Vitals);
+                }
+                for (int i = 0; i < 5; i++)
+                {
+                    Contained(layout.LeftPanel, layout.Left(i));
+                    Contained(layout.RightPanel, layout.Right(i));
+                    if (i > 0) { Disjoint(layout.Left(i - 1), layout.Left(i)); Disjoint(layout.Right(i - 1), layout.Right(i)); }
+                }
+                foreach (bool mirrored in new[] { false, true })
+                foreach (float scale in new[] { .75f, 1f, 1.4f })
+                {
+                    float screenHeight = safe.yMax + 27f;
+                    var controls = new MobileControls.ControlLayout(MobileControls.ToGuiSafeArea(safe, screenHeight), mirrored, scale);
+                    foreach (Rect panel in panels)
+                    {
+                        foreach (Rect control in new[] { controls.MoveZone, controls.Jump, controls.Attack, controls.Sprint })
+                            Disjoint(panel, MobileControls.ToGuiSafeArea(control, screenHeight));
+                        foreach (Rect other in new[] { hud.Quickbar(mirrored, true), hud.EquippedLabel(mirrored, true), hud.CompactVitals(mirrored, true) })
+                            Disjoint(panel, other);
+                        if (safe.width >= safe.height)
+                            for (int i = 0; i < 3; i++)
+                            {
+                                Disjoint(panel, hud.StationAction(i, true, mirrored));
+                                Disjoint(panel, hud.StationAction(i, false, mirrored));
+                            }
+                    }
+                }
+            }
+        }
+#endif
     }
 
     internal static class GameplayHud
