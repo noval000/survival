@@ -3813,10 +3813,25 @@ namespace IslandSurvival.Player
                 avatar.transform.SetPositionAndRotation(position+Vector3.up,rotation);
             }
             peerPositions[id]=position+Vector3.up;peerRotations[id]=rotation;
-            peerHealth[id] = peerHealth.TryGetValue(id, out float acceptedHealth)
-                ? Mathf.Min(acceptedHealth, pose.health)
-                : pose.health;
+            peerHealth[id] = MergePeerHealth(peerHealth.TryGetValue(id, out float acceptedHealth), acceptedHealth, pose.health);
         }
+
+        // Client poses may report damage, but they must never restore health after
+        // the host has accepted combat damage. Restoration belongs to an explicit
+        // server-approved respawn path, not to an unreliable pose packet.
+        private static float MergePeerHealth(bool hasAcceptedHealth, float acceptedHealth, float reportedHealth) =>
+            hasAcceptedHealth ? Mathf.Min(acceptedHealth, reportedHealth) : reportedHealth;
+
+#if UNITY_EDITOR
+        internal static void CheckPeerHealthMerge()
+        {
+            if (MergePeerHealth(false, 0, 100) != 100 ||
+                MergePeerHealth(true, 85, 100) != 85 ||
+                MergePeerHealth(true, 85, 70) != 70 ||
+                MergePeerHealth(true, 0, 100) != 0)
+                throw new System.InvalidOperationException("Позы клиента не должны восстанавливать здоровье, принятое хостом");
+        }
+#endif
 
         // Allow short bursts from transport jitter above the normal 10 Hz send rate.
         private const int PoseBurst = 5;
