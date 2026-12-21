@@ -239,6 +239,7 @@ namespace IslandSurvival.Player
         private readonly Dictionary<ulong,Vector3> peerPositions=new();
         private readonly Dictionary<ulong,Quaternion> peerRotations=new();
         private readonly Dictionary<ulong,float> peerHealth=new();
+        private readonly Dictionary<ulong,int> peerEquipment=new();
         private readonly Dictionary<ulong,double> peerRespawnRequests=new();
         private bool respawnGranted;
         private float nextRespawnRequest;
@@ -310,7 +311,7 @@ namespace IslandSurvival.Player
             stationCommandBudgets.Remove(id);
             initialSyncDeadlines.Remove(id);
             peerRespawnRequests.Remove(id);
-            peers.Remove(id);peerPositions.Remove(id);peerRotations.Remove(id);peerHealth.Remove(id);nextMelee.Remove(id);meleeBudgets.Remove(id);nextCombatReceipt.Remove(id);
+            peers.Remove(id);peerPositions.Remove(id);peerRotations.Remove(id);peerHealth.Remove(id);peerEquipment.Remove(id);nextMelee.Remove(id);meleeBudgets.Remove(id);nextCombatReceipt.Remove(id);
         }
         internal bool TryBeginNetworkRespawn()
         {
@@ -2013,7 +2014,7 @@ namespace IslandSurvival.Player
                 int sizeChange = 0)
             {
                 using var writer = new FastBufferWriter(PoseBytes + 1, Allocator.Temp);
-                var sample = new PoseSample { position = position, rotation = rotation, health = health };
+                var sample = new PoseSample { position = position, rotation = rotation, health = health, equipment = (int)ResourceKind.StoneAxe };
                 sample.Write(writer, 73);
                 if (writer.Length != PoseBytes)
                     throw new System.InvalidOperationException("Изменился формат позы LAN");
@@ -2022,7 +2023,7 @@ namespace IslandSurvival.Player
                 if (sizeChange < 0) reader.Seek(1);
                 bool accepted = TryReadPose(reader, out var id, out var decoded);
                 if (accepted != expected || (accepted && (id != 73 || decoded.position != position ||
-                    decoded.health != Mathf.Clamp(health, 0, 100) ||
+                    decoded.health != Mathf.Clamp(health, 0, 100) || decoded.equipment != (int)ResourceKind.StoneAxe ||
                     Mathf.Abs(Quaternion.Dot(decoded.rotation, rotation.normalized) - 1f) > .00001f)))
                     throw new System.InvalidOperationException("Ошибка проверки позы LAN");
             }
@@ -2046,7 +2047,7 @@ namespace IslandSurvival.Player
             bool Submit(ulong sender, float health, bool host = true, double now = 0, ulong subject = 73)
             {
                 using var writer = new FastBufferWriter(PoseBytes, Allocator.Temp);
-                var sample = new PoseSample { position = point, rotation = Quaternion.identity, health = health };
+                var sample = new PoseSample { position = point, rotation = Quaternion.identity, health = health, equipment = -1 };
                 sample.Write(writer, subject);
                 using var reader = new FastBufferReader(writer, Allocator.Temp);
                 return AcceptPose(reader, host, sender, host ? 0UL : 9UL, now, out _, out _);
@@ -3820,21 +3821,22 @@ namespace IslandSurvival.Player
                 throw new System.InvalidOperationException("Допуск не должен создавать NGO PlayerObject: аватары строятся из авторизованных поз");
         }
 #endif
-        // sandbox.pose uses an uncompressed ulong followed by eight floats.
-        private const int PoseBytes = sizeof(ulong) + 8 * sizeof(float);
+        // sandbox.pose carries identity, transform, health, and the selected quickbar item.
+        private const int PoseBytes = sizeof(ulong) + 8 * sizeof(float) + sizeof(int);
         private const float PoseInterval = .1f;
         private struct PoseSample
         {
             public Vector3 position;
             public Quaternion rotation;
             public float health;
+            public int equipment;
 
             public bool Validate()
             {
                 float norm = Quaternion.Dot(rotation, rotation);
                 if (!(norm >= .99f && norm <= 1.01f) ||
                     !(position.sqrMagnitude <= 20000f * 20000f) ||
-                    float.IsNaN(health) || float.IsInfinity(health)) return false;
+                    float.IsNaN(health) || float.IsInfinity(health) || !ValidEquipment(equipment)) return false;
                 rotation = rotation.normalized;
                 health = Mathf.Clamp(health, 0, 100);
                 return true;
@@ -3846,6 +3848,7 @@ namespace IslandSurvival.Player
                 writer.WriteValueSafe(position);
                 writer.WriteValueSafe(rotation);
                 writer.WriteValueSafe(health);
+                writer.WriteValueSafe(equipment);
             }
         }
 
@@ -3860,8 +3863,12 @@ namespace IslandSurvival.Player
             reader.ReadValueSafe(out pose.position);
             reader.ReadValueSafe(out pose.rotation);
             reader.ReadValueSafe(out pose.health);
+            reader.ReadValueSafe(out pose.equipment);
             return pose.Validate();
         }
+
+        private static bool ValidEquipment(int value) => value == -1 ||
+            (value >= (int)ResourceKind.Wood && value <= (int)ResourceKind.CookedBerries);
 
         private void Receive(ulong sender, FastBufferReader reader)
         {
@@ -3880,6 +3887,7 @@ namespace IslandSurvival.Player
             }
             peerPositions[id]=position+Vector3.up;peerRotations[id]=rotation;
             peerHealth[id] = MergePeerHealth(peerHealth.TryGetValue(id, out float acceptedHealth), acceptedHealth, pose.health);
+            peerEquipment[id] = pose.equipment;
         }
 
         // Client poses may report damage, but they must never restore health after
@@ -3896,6 +3904,10 @@ namespace IslandSurvival.Player
                 MergePeerHealth(true, 85, 70) != 70 ||
                 MergePeerHealth(true, 0, 100) != 0)
                 throw new System.InvalidOperationException("Позы клиента не должны восстанавливать здоровье, принятое хостом");
+            if (!ValidEquipment(-1) || !ValidEquipment((int)ResourceKind.StoneAxe) ||
+                !ValidEquipment((int)ResourceKind.CookedBerries) || ValidEquipment(-2) ||
+                ValidEquipment((int)ResourceKind.CookedBerries + 1))
+                throw new System.InvalidOperationException("Сетевой снимок экипировки содержит недопустимый предмет");
         }
 #endif
 
@@ -3988,7 +4000,8 @@ namespace IslandSurvival.Player
             }
             var local = new PoseSample
             {
-                position = transform.position, rotation = transform.rotation, health = LocalHealth
+                position = transform.position, rotation = transform.rotation, health = LocalHealth,
+                equipment = GetComponent<PlayerInventory>()?.Equipped is ResourceKind equipped ? (int)equipped : -1
             };
             if (net.IsServer)
             {
