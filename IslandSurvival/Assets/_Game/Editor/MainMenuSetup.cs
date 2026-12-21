@@ -29,6 +29,19 @@ namespace IslandSurvival.Editor
             EditorUtility.DisplayDialog("Проверка игрового HUD", "Проверены границы панелей, быстрых слотов и пересечения с зонами сенсорного управления в альбомной ориентации. Отображение и ввод принимаются на физических устройствах.", "ОК");
         }
 
+        [MenuItem("Island Survival/Проверить сенсорное управление")]
+        public static void CheckTouchControls()
+        {
+            IslandSurvival.Player.MobileControls.CheckMobileInputValidation();
+            IslandSurvival.Player.MobileControls.CheckSafeAreaLayout();
+            IslandSurvival.Player.PlayerController.CheckMobileInputReset();
+            GameplayHudLayout.CheckLayout();
+            IslandSurvival.Player.HouseBuilder.CheckMobileBuildActionLayout();
+            IslandSurvival.Player.GamePause.CheckGraphicsSettings();
+            EditorUtility.DisplayDialog("Проверка сенсорного управления",
+                "Проверены геометрия сенсорных зон, расчёт джойстика и обзора, сброс команд и настройки. Одновременные касания и гироскоп проверяются на физических устройствах.", "ОК");
+        }
+
         [MenuItem("Island Survival/Check Responsive Menu Layout")]
         public static void CheckResponsiveLayout()
         {

@@ -28,9 +28,30 @@ namespace IslandSurvival.UI
         internal Rect Network => new Rect(Safe.xMax - Gap - Mathf.Min(Safe.width * .32f, Unit * .62f),
             Tab(HudTab.Inventory).yMax + Gap, Mathf.Min(Safe.width * .32f, Unit * .62f), Unit * .11f);
 
-        internal Rect StationAction(int index)
+        private void CenterBounds(bool mirrored, bool mobile, out float left, out float right)
+        {
+            left = Safe.xMin + Gap;
+            right = Safe.xMax - Gap;
+            if (mobile && Safe.width >= Safe.height)
+            {
+                var controls = new MobileControls.ControlLayout(Safe, mirrored, 1.4f);
+                left = (mirrored ? controls.Sprint.xMax : controls.MoveZone.xMax) + Gap;
+                right = (mirrored ? controls.MoveZone.xMin : controls.Sprint.xMin) - Gap;
+            }
+        }
+
+        internal Rect StationAction(int index, bool mobile = false, bool mirrored = false)
         {
             float height = Safe.height * .0735f;
+            if (mobile && Safe.width >= Safe.height)
+            {
+                // Place context actions between the thumb zones, above the quickbar.
+                CenterBounds(mirrored, true, out float left, out float right);
+                float width = Mathf.Min(right - left, Unit * .95f);
+                float x = Mathf.Clamp(Safe.center.x - width * .5f, left, right - width);
+                float cell = (width - 2f * Gap) / 3f;
+                return new Rect(x + index * (cell + Gap), Safe.yMin + Safe.height * .65f, cell, height);
+            }
             return new Rect(Safe.xMin + Safe.width * .68f,
                 Safe.yMin + Safe.height * .57f + index * (height + Gap / 3f),
                 Mathf.Min(Safe.height * .231f, Safe.width * .30f), height);
@@ -38,15 +59,7 @@ namespace IslandSurvival.UI
 
         internal Rect Quickbar(bool mirrored, bool mobile)
         {
-            float radius = MobileControls.LayoutRadius(Safe, 1.4f);
-            float left = Safe.xMin + Gap;
-            float right = Safe.xMax - Gap;
-            if (mobile && Safe.width >= Safe.height)
-            {
-                // Leave room for the home joystick and sprint button at maximum control size.
-                left = Safe.xMin + Safe.width * (mirrored ? .26f : .15f) + radius + Gap;
-                right = Safe.xMin + Safe.width * (mirrored ? .85f : .74f) - (mirrored ? radius : 0f) - Gap;
-            }
+            CenterBounds(mirrored, mobile, out float left, out float right);
             float width = Mathf.Min(right - left, Unit * .79f);
             float cell = (width - 5f * Gap) / 6f;
             float x = Mathf.Clamp(Safe.center.x - width * .5f, left, right - width);
@@ -68,7 +81,7 @@ namespace IslandSurvival.UI
         internal Rect CompactVitals(bool mirrored, bool mobile)
         {
             Rect label = EquippedLabel(mirrored, mobile);
-            // The context actions for stations occupy the right side above the slots.
+            // Keep the compact summary on the left side of the equipped label.
             float width = Mathf.Min(label.width, Safe.xMin + Safe.width * .64f - label.x);
             return new Rect(label.x, label.y - Gap - Unit * .05f, width, Unit * .05f);
         }
@@ -133,7 +146,7 @@ namespace IslandSurvival.UI
                     {
                         for (int i = 0; i < 3; i++)
                         {
-                            Rect station = layout.StationAction(i);
+                            Rect station = layout.StationAction(i, mobile, mirrored);
                             CheckContained(station);
                             CheckDisjoint(station, row);
                             CheckDisjoint(station, label);
@@ -147,21 +160,14 @@ namespace IslandSurvival.UI
                     Rect screen = MobileControls.ToGuiSafeArea(safe, screenHeight);
                     foreach (float scale in new[] { .75f, 1f, 1.4f })
                     {
-                        float radius = MobileControls.LayoutRadius(screen, scale);
-                        Vector2 home = MobileControls.ClampJoystickCenter(new Vector2(
-                            screen.xMin + screen.width * (mirrored ? .85f : .15f), screen.yMin + screen.height * .22f), screen, radius);
-                        Rect joystick = new Rect(home.x - radius, home.y - radius, radius * 2f, radius * 2f);
-                        foreach (Rect control in new[]
-                        {
-                            joystick,
-                            MobileControls.SafeAreaPointRect(screen, screen.xMax, screenHeight, mirrored ? .14f : .86f, .43f, radius),
-                            MobileControls.SafeAreaPointRect(screen, screen.xMax, screenHeight, mirrored ? .14f : .86f, .24f, radius),
-                            MobileControls.SafeAreaPointRect(screen, screen.xMax, screenHeight, mirrored ? .26f : .74f, .05f, radius)
-                        })
+                        var controls = new MobileControls.ControlLayout(screen, mirrored, scale);
+                        foreach (Rect control in new[] { controls.MoveZone, controls.Jump, controls.Attack, controls.Sprint })
                         {
                             Rect gui = MobileControls.ToGuiSafeArea(control, screenHeight);
                             foreach (Rect rect in new[] { row, label, compact, layout.Vitals, layout.Network })
                                 CheckDisjoint(rect, gui);
+                            for (int i = 0; i < 3; i++)
+                                CheckDisjoint(layout.StationAction(i, true, mirrored), gui);
                         }
                     }
                 }

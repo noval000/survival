@@ -1,10 +1,13 @@
+using System.Collections.Generic;
 using IslandSurvival.UI;
 using UnityEngine;
 using UnityEngine.InputSystem.EnhancedTouch;
 using Touch = UnityEngine.InputSystem.EnhancedTouch.Touch;
+using TouchPhase = UnityEngine.InputSystem.TouchPhase;
 
 namespace IslandSurvival.Player
 {
+    [DefaultExecutionOrder(-50)]
     [RequireComponent(typeof(PlayerController))]
     public sealed class MobileControls : MonoBehaviour
     {
@@ -12,19 +15,78 @@ namespace IslandSurvival.Player
         private PlayerController player;
         private ResourceGatherer gatherer;
         private PlayerInventory inventory;
-        private bool rightHanded => PlayerPrefs.GetInt("game.mobileRightHanded", 0) != 0;
-        private float layoutScale => GetLayoutScale(PlayerPrefs.GetFloat("game.mobileControlScale", 1f));
-        private Rect GatherRect => SafeRect(rightHanded ? .14f : .86f, .43f);
-        private int moveId = -1, lookId = -1, sprintId = -1, attackId = -1;
-        private Vector2 origin, movement;
-        private bool active;
-        private float Radius => LayoutRadius(SafeArea, layoutScale);
+        private GamePause pause;
+        private HouseBuilder builder;
+        private SandboxNetwork network;
+        private int moveId = -1, lookId = -1, sprintId = -1, attackId = -1, jumpId = -1;
+        private Vector2 origin, joystickCenter, movement, lastLookPosition;
+        private readonly HashSet<int> consumedStarts = new HashSet<int>();
+        private bool active, suspended, unfocused, blockedThisFrame;
+        private ControlLayout lastLayout;
+        private Vector2Int lastScreenSize;
+        private ScreenOrientation lastOrientation;
+        private bool hasLayout;
+
         internal bool UsesTouchHud => active;
+        private bool NetworkLoading => SandboxNetwork.RequestedMode != 0 &&
+            (!network || !network.InitialSyncReady);
+        private bool MapOpen => (inventory && inventory.GameplayMapOpen) ||
+            (network && network.GameplayMapOpen);
+        internal bool GameplayInputBlocked => suspended || unfocused || blockedThisFrame ||
+            GamePause.Paused || NetworkLoading || MapOpen || (inventory && inventory.IsOpen);
+
         internal static float LayoutRadius(Rect area, float scale) =>
             Mathf.Min(Mathf.Min(area.width, area.height) * .115f,
                 Mathf.Min(area.width * .14f, area.height * .18f)) * GetLayoutScale(scale);
+
         private Rect SafeArea => Screen.safeArea.width > 0f && Screen.safeArea.height > 0f
             ? Screen.safeArea : new Rect(0f, 0f, Screen.width, Screen.height);
+
+        private ControlLayout Layout => new ControlLayout(SafeArea,
+            PlayerPrefs.GetInt("game.mobileRightHanded", 0) != 0,
+            GetLayoutScale(PlayerPrefs.GetFloat("game.mobileControlScale", 1f)));
+
+        // Touch coordinates use a bottom-left origin. Hit testing and rendering share
+        // the same geometry, including the space reserved for the floating base.
+        internal readonly struct ControlLayout
+        {
+            internal readonly Rect Safe, MoveZone, Jump, Attack, Sprint;
+            internal readonly Vector2 Home;
+            internal readonly float Radius, Scale;
+            internal readonly bool Mirrored;
+
+            internal ControlLayout(Rect safe, bool mirrored, float scale)
+            {
+                Safe = safe;
+                Mirrored = mirrored;
+                Scale = GetLayoutScale(scale);
+                Radius = LayoutRadius(safe, Scale);
+                float unit = Mathf.Min(safe.height, safe.width * .75f);
+                float envelope = LayoutRadius(safe, 1.4f) + unit * .014f;
+                Home = new Vector2(mirrored ? safe.xMax - unit * .23f : safe.xMin + unit * .23f,
+                    safe.yMin + envelope + unit * .018f);
+                MoveZone = Around(Home, envelope);
+
+                float size = unit * .12f * Scale;
+                float inset = unit * .025f;
+                float gap = unit * .014f;
+                float outer = mirrored ? safe.xMin + inset : safe.xMax - inset - size;
+                float inner = outer + (mirrored ? size + gap : -size - gap);
+                float bottom = safe.yMin + inset;
+                Jump = new Rect(outer, bottom, size, size);
+                Sprint = new Rect(inner, bottom, size, size);
+                Attack = new Rect(outer, bottom + size + gap, size, size);
+            }
+
+            internal Vector2 FloatingCenter(Vector2 start) => ClampJoystickCenter(start, MoveZone, Radius);
+            internal Rect Joystick(Vector2 center) => Around(center, Radius);
+            internal bool Matches(ControlLayout other) =>
+                Safe == other.Safe && Mirrored == other.Mirrored && Scale == other.Scale;
+
+            private static Rect Around(Vector2 center, float radius) =>
+                new Rect(center.x - radius, center.y - radius, radius * 2f, radius * 2f);
+        }
+
         internal static Rect ToGuiSafeArea(Rect safeArea, float screenHeight) =>
             new Rect(safeArea.xMin, screenHeight - safeArea.yMax, safeArea.width, safeArea.height);
 
@@ -58,60 +120,20 @@ namespace IslandSurvival.Player
                 fitted.xMax > guiArea.xMax || fitted.yMin < guiArea.yMin ||
                 oversized != guiArea || FitRectToSafeArea(new Rect(1f, 2f, 30f, 40f),
                     new Rect(0f, 0f, 0f, 0f), 100f).width != 0f)
-                throw new System.InvalidOperationException("Проверка адаптации интерфейса к safe area");
-
-            foreach (var area in new[]
-            {
-                new Rect(0f, 0f, 320f, 568f),
-                new Rect(48f, 24f, 320f, 568f),
-                new Rect(0f, 0f, 568f, 320f),
-                new Rect(40f, 12f, 844f, 366f)
-            })
-            {
-                float radius = Mathf.Min(Mathf.Min(area.width, area.height) * .115f,
-                    Mathf.Min(area.width * .14f, area.height * .18f)) * GetLayoutScale(1.4f);
-                foreach (float x in new[] { .15f, .85f })
-                {
-                    Vector2 center = ClampJoystickCenter(
-                        new Vector2(area.xMin + area.width * x, area.yMin + area.height * .22f), area, radius);
-                    Rect joystick = new Rect(center.x - radius, center.y - radius, radius * 2f, radius * 2f);
-                    if (joystick.xMin < area.xMin || joystick.yMin < area.yMin ||
-                        joystick.xMax > area.xMax || joystick.yMax > area.yMax)
-                        throw new System.InvalidOperationException("Джойстик выходит за Safe Area при максимальном масштабе");
-                }
-            }
+                throw new System.InvalidOperationException("Проверка адаптации интерфейса к безопасной области");
         }
-        private Vector2 Home => SafePoint(rightHanded ? .85f : .15f, .22f);
-        private Rect JumpRect => SafeRect(rightHanded ? .14f : .86f, .24f);
-        private Rect SprintRect => SafeRect(rightHanded ? .26f : .74f, .05f);
 
         internal static float GetLayoutScale(float scale) =>
             float.IsNaN(scale) || float.IsInfinity(scale) ? 1f : Mathf.Clamp(scale, .75f, 1.4f);
 
-        internal static bool IsMovementTouch(Vector2 point, float screenWidth, bool rightHandedLayout) =>
-            screenWidth > 0f && (rightHandedLayout ? point.x >= screenWidth * .55f : point.x < screenWidth * .45f);
-
-        internal static bool IsMovementTouch(Vector2 point, Rect safeArea, bool rightHandedLayout)
+        internal static Vector2 JoystickMovement(Vector2 offset, float radius)
         {
-            if (safeArea.width <= 0f || safeArea.height <= 0f || !safeArea.Contains(point)) return false;
-            return rightHandedLayout ? point.x >= safeArea.center.x : point.x < safeArea.center.x;
-        }
-
-        // Touch coordinates use a bottom-left origin, matching Screen.safeArea.
-        // OnGUI converts the resulting rects back to its top-left origin in Draw.
-        private Vector2 SafePoint(float x, float y)
-        {
-            var area = SafeArea;
-            return new Vector2(area.xMin + area.width * x, area.yMin + area.height * y);
-        }
-
-        private Rect SafeRect(float x, float y)
-        {
-            var point = SafePoint(x, y);
-            var area = SafeArea;
-            float size = Mathf.Min(Radius, Mathf.Min(area.width, area.height));
-            return new Rect(Mathf.Clamp(point.x, area.xMin, area.xMax - size),
-                Mathf.Clamp(point.y, area.yMin, area.yMax - size), size, size);
+            if (radius <= 0f || float.IsNaN(offset.sqrMagnitude) || float.IsInfinity(offset.sqrMagnitude))
+                return Vector2.zero;
+            const float deadZone = .12f;
+            Vector2 normalized = Vector2.ClampMagnitude(offset / radius, 1f);
+            float strength = Mathf.InverseLerp(deadZone, 1f, normalized.magnitude);
+            return normalized.normalized * strength;
         }
 
         internal static Rect SafeAreaPointRect(Rect safeArea, float screenWidth, float screenHeight, float x, float y, float size)
@@ -128,36 +150,49 @@ namespace IslandSurvival.Player
             player = GetComponent<PlayerController>();
             gatherer = GetComponent<ResourceGatherer>();
             inventory = GetComponent<PlayerInventory>();
+            pause = GetComponent<GamePause>();
+            builder = GetComponent<HouseBuilder>();
+            network = GetComponent<SandboxNetwork>();
             active = Application.isMobilePlatform || showInEditor;
-            // Enhanced Touch uses paired Enable/Disable calls for its global
-            // lifetime; each active consumer must own one matching reference.
+            hasLayout = false;
+            unfocused = !Application.isFocused;
+            suspended = false;
             if (active) EnhancedTouchSupport.Enable();
         }
 
         private void OnDisable()
         {
             if (active) EnhancedTouchSupport.Disable();
+            active = false;
             ResetInput();
         }
 
         private void OnApplicationFocus(bool focused)
         {
+            unfocused = !focused;
             if (!focused) ResetInput();
+        }
+
+        private void OnApplicationPause(bool paused)
+        {
+            suspended = paused;
+            if (paused) ResetInput();
         }
 
         private void ResetInput()
         {
-            moveId = lookId = sprintId = attackId = -1;
+            moveId = lookId = sprintId = attackId = jumpId = -1;
             movement = Vector2.zero;
-            if (player) player.ResetMobileLook();
-            if (player) { player.SetMove(Vector2.zero); player.SetSprint(false); }
+            blockedThisFrame = true;
+            if (player) player.ClearMobileInput();
         }
 
         internal static bool IsValidLookDelta(Vector2 delta, float screenHeight)
         {
             return screenHeight > 0f && !float.IsNaN(screenHeight) && !float.IsInfinity(screenHeight) &&
                 !float.IsNaN(delta.x) && !float.IsInfinity(delta.x) &&
-                !float.IsNaN(delta.y) && !float.IsInfinity(delta.y) && delta.sqrMagnitude <= 250000f;
+                !float.IsNaN(delta.y) && !float.IsInfinity(delta.y) &&
+                delta.sqrMagnitude <= screenHeight * screenHeight * .25f;
         }
 
         internal static Vector2 ScaleLookDelta(Vector2 delta, float screenHeight)
@@ -199,123 +234,237 @@ namespace IslandSurvival.Player
                 throw new System.InvalidOperationException("Проверка дельты мобильного обзора");
             if (GetLayoutScale(.1f) != .75f || GetLayoutScale(2f) != 1.4f ||
                 GetLayoutScale(float.NaN) != 1f ||
-                !IsMovementTouch(new Vector2(900f, 300f), 1200f, true) ||
-                IsMovementTouch(new Vector2(300f, 300f), 1200f, true) ||
-                !IsMovementTouch(new Vector2(300f, 300f), 1200f, false) ||
-                IsMovementTouch(new Vector2(900f, 300f), 1200f, false) ||
-                !IsMovementTouch(new Vector2(700f, 400f), insetArea, true) ||
-                IsMovementTouch(new Vector2(500f, 400f), insetArea, true) ||
-                !IsMovementTouch(new Vector2(500f, 400f), insetArea, false) ||
-                IsMovementTouch(new Vector2(40f, 400f), insetArea, false) ||
-                IsMovementTouch(new Vector2(1100f, 400f), insetArea, true) ||
-                IsMovementTouch(new Vector2(500f, 400f), new Rect(0f, 0f, 0f, 0f), false))
-                throw new System.InvalidOperationException("Проверка раскладки сенсорного управления");
+                JoystickMovement(Vector2.zero, 100f) != Vector2.zero ||
+                JoystickMovement(new Vector2(11f, 0f), 100f) != Vector2.zero ||
+                JoystickMovement(new Vector2(200f, 0f), 100f) != Vector2.right ||
+                Mathf.Abs(JoystickMovement(new Vector2(56f, 0f), 100f).x - .5f) > .001f ||
+                JoystickMovement(new Vector2(float.NaN, 0f), 100f) != Vector2.zero ||
+                ScaleLookDelta(new Vector2(60f, -30f), 720f) !=
+                ScaleLookDelta(new Vector2(120f, -60f), 1440f))
+                throw new System.InvalidOperationException("Проверка движения и чувствительности камеры");
 
             foreach (var safeArea in new[]
             {
-                new Rect(0f, 0f, 640f, 900f),
-                new Rect(80f, 40f, 1080f, 2250f),
+                new Rect(0f, 0f, 320f, 568f),
+                new Rect(0f, 0f, 480f, 240f),
+                new Rect(40f, 12f, 844f, 366f),
                 new Rect(40f, 20f, 2300f, 1060f),
-                new Rect(0f, 0f, 854f, 480f)
+                new Rect(0f, 0f, 854f, 480f),
+                new Rect(48f, 12f, 1024f, 768f)
             })
+            foreach (bool mirrored in new[] { false, true })
+            foreach (float scale in new[] { .75f, 1f, 1.4f })
             {
-                foreach (bool right in new[] { false, true })
+                var layout = new ControlLayout(safeArea, mirrored, scale);
+                var controls = new[] { layout.MoveZone, layout.Jump, layout.Sprint, layout.Attack };
+                for (int i = 0; i < controls.Length; i++)
                 {
-                    float radius = Mathf.Min(Mathf.Min(safeArea.width, safeArea.height) * .115f,
-                        Mathf.Min(safeArea.width * .14f, safeArea.height * .18f)) * GetLayoutScale(1.4f);
-                    Rect jump = SafeAreaPointRect(safeArea, 2400f, 2400f, right ? .14f : .86f,
-                        .24f, radius);
-                    Rect sprint = SafeAreaPointRect(safeArea, 2400f, 2400f, right ? .26f : .74f,
-                        .05f, radius);
-                    Rect gather = SafeAreaPointRect(safeArea, 2400f, 2400f, right ? .14f : .86f,
-                        .43f, radius);
-                    Vector2 joystickCenter = ClampJoystickCenter(new Vector2(
-                        safeArea.xMin + safeArea.width * (right ? .85f : .15f),
-                        safeArea.yMin + safeArea.height * .22f), safeArea, radius);
-                    Rect joystick = new Rect(joystickCenter.x - radius, joystickCenter.y - radius,
-                        radius * 2f, radius * 2f);
-                    if (jump.Overlaps(sprint) || jump.Overlaps(gather) || sprint.Overlaps(gather) ||
-                        joystick.Overlaps(jump) || joystick.Overlaps(sprint) || joystick.Overlaps(gather) ||
-                        jump.xMin < safeArea.xMin || jump.yMin < safeArea.yMin ||
-                        jump.xMax > safeArea.xMax || jump.yMax > safeArea.yMax ||
-                        sprint.xMin < safeArea.xMin || sprint.yMin < safeArea.yMin ||
-                        sprint.xMax > safeArea.xMax || sprint.yMax > safeArea.yMax ||
-                        gather.xMin < safeArea.xMin || gather.yMin < safeArea.yMin ||
-                        gather.xMax > safeArea.xMax || gather.yMax > safeArea.yMax ||
-                        joystick.xMin < safeArea.xMin || joystick.yMin < safeArea.yMin ||
-                        joystick.xMax > safeArea.xMax || joystick.yMax > safeArea.yMax)
-                        throw new System.InvalidOperationException("Мобильные кнопки или джойстик перекрываются либо выходят за Safe Area");
+                    Rect control = controls[i];
+                    if (control.xMin < safeArea.xMin - .01f || control.yMin < safeArea.yMin - .01f ||
+                        control.xMax > safeArea.xMax + .01f || control.yMax > safeArea.yMax + .01f)
+                        throw new System.InvalidOperationException("Сенсорная зона выходит за безопасную область");
+                    for (int j = 0; j < i; j++)
+                        if (control.Overlaps(controls[j]))
+                            throw new System.InvalidOperationException("Пересечение сенсорных зон");
+                }
+                foreach (Vector2 startPoint in new[] { layout.MoveZone.min, layout.MoveZone.max, layout.Home })
+                {
+                    Rect joystick = layout.Joystick(layout.FloatingCenter(startPoint));
+                    if (joystick.xMin < layout.MoveZone.xMin - .01f || joystick.yMin < layout.MoveZone.yMin - .01f ||
+                        joystick.xMax > layout.MoveZone.xMax + .01f || joystick.yMax > layout.MoveZone.yMax + .01f)
+                        throw new System.InvalidOperationException("Плавающий джойстик выходит из своей зоны");
                 }
             }
         }
+
+        private static bool IsLiveTouch(Touch touch) =>
+            touch.phase != TouchPhase.Ended && touch.phase != TouchPhase.Canceled;
 
         private void Update()
         {
             if (!active) return;
-            if(GamePause.Paused){ResetInput();return;}
+            blockedThisFrame = false;
             if (!inventory) inventory = GetComponent<PlayerInventory>();
             if (!gatherer) gatherer = GetComponent<ResourceGatherer>();
-            var network = GetComponent<SandboxNetwork>();
-            bool mapOpen = (inventory && inventory.GameplayMapOpen) || (network && network.GameplayMapOpen);
-            bool inventoryWasOpen = inventory && inventory.IsOpen;
-            if (mapOpen || inventoryWasOpen) ResetInput();
-            bool moveSeen = false, lookSeen = false, sprintSeen = false, attackSeen = false;
-            foreach (var touch in Touch.activeTouches)
+            if (!builder) builder = GetComponent<HouseBuilder>();
+            if (!pause) pause = GetComponent<GamePause>();
+            if (!network) network = GetComponent<SandboxNetwork>();
+            ControlLayout layout = Layout;
+            var screenSize = new Vector2Int(Screen.width, Screen.height);
+            if (!hasLayout || !layout.Matches(lastLayout) || lastScreenSize != screenSize ||
+                lastOrientation != Screen.orientation)
             {
+                lastLayout = layout;
+                lastScreenSize = screenSize;
+                lastOrientation = Screen.orientation;
+                hasLayout = true;
+                ResetInput();
+                return;
+            }
+            if (suspended || unfocused || GamePause.Paused)
+            {
+                ResetInput();
+                return;
+            }
+
+            bool inventoryOpen = inventory && inventory.IsOpen;
+            bool mapOpen = MapOpen;
+            var touches = Touch.activeTouches;
+            consumedStarts.Clear();
+
+            // Panel switches are handled before context actions or game input.
+            // A simultaneous contact cannot initiate an attack or place an item
+            // when the same frame opens or closes the map or pause menu.
+            foreach (var touch in touches)
+            {
+                if (touch.phase != TouchPhase.Began || !layout.Safe.Contains(touch.screenPosition)) continue;
+                if (pause && pause.HandleTouch(touch.screenPosition))
+                {
+                    ResetInput();
+                    return;
+                }
+            }
+            if (NetworkLoading)
+            {
+                ResetInput();
+                return;
+            }
+            if (!inventoryOpen)
+            {
+                foreach (var touch in touches)
+                {
+                    if (touch.phase != TouchPhase.Began || !layout.Safe.Contains(touch.screenPosition)) continue;
+                    if ((inventory && inventory.HandleGameplayMapTouch(touch.screenPosition)) ||
+                        (network && network.HandleGameplayMapTouch(touch.screenPosition)))
+                    {
+                        ResetInput();
+                        return;
+                    }
+                }
+            }
+
+            var hud = GameplayHudLayout.Current;
+            if (!mapOpen && inventory)
+            {
+                foreach (var touch in touches)
+                {
+                    if (touch.phase != TouchPhase.Began || !layout.Safe.Contains(touch.screenPosition)) continue;
+                    Vector2 guiPoint = new Vector2(touch.screenPosition.x, Screen.height - touch.screenPosition.y);
+                    if ((hud.Tab(HudTab.Inventory).Contains(guiPoint) || hud.Tab(HudTab.Craft).Contains(guiPoint)) &&
+                        inventory.HandleTouch(touch.screenPosition))
+                    {
+                        ResetInput();
+                        return;
+                    }
+                }
+            }
+
+            // Remaining UI contacts claim their starts before game contacts are assigned.
+            foreach (var touch in touches)
+            {
+                if (touch.phase != TouchPhase.Began || !layout.Safe.Contains(touch.screenPosition)) continue;
+                Vector2 point = touch.screenPosition;
+                if (mapOpen) continue;
+                if (!inventoryOpen && network && network.BlocksMobileHudTouch(point))
+                {
+                    consumedStarts.Add(touch.touchId);
+                    continue;
+                }
+                if (inventory && inventory.HandleTouch(point))
+                {
+                    consumedStarts.Add(touch.touchId);
+                    if (inventory.IsOpen != inventoryOpen)
+                    {
+                        ResetInput();
+                        return;
+                    }
+                    continue;
+                }
+                if (builder && builder.HandleTouch(point))
+                    consumedStarts.Add(touch.touchId);
+            }
+            if (inventoryOpen || mapOpen)
+            {
+                ResetInput();
+                return;
+            }
+
+            // Release old owners before assigning new starts. A finger crossing
+            // another control retains its original role until release.
+            bool StillHeld(int id)
+            {
+                if (id < 0) return false;
+                foreach (var touch in touches)
+                    if (touch.touchId == id && IsLiveTouch(touch) && touch.phase != TouchPhase.Began)
+                        return true;
+                return false;
+            }
+            if (!StillHeld(moveId)) { moveId = -1; movement = Vector2.zero; }
+            if (!StillHeld(lookId))
+            {
+                foreach (var touch in touches)
+                    if (touch.touchId == lookId && touch.phase == TouchPhase.Ended)
+                        player.AddLook(ScaleLookDelta(touch.screenPosition - lastLookPosition, Screen.height));
+                lookId = -1;
+            }
+            if (!StillHeld(sprintId)) sprintId = -1;
+            if (!StillHeld(attackId) || (builder && builder.Active)) attackId = -1;
+            if (!StillHeld(jumpId)) jumpId = -1;
+
+            foreach (var touch in touches)
+            {
+                if (!IsLiveTouch(touch)) continue;
                 int id = touch.touchId;
-                Vector2 p = touch.screenPosition;
-                if (touch.phase == UnityEngine.InputSystem.TouchPhase.Ended ||
-                    touch.phase == UnityEngine.InputSystem.TouchPhase.Canceled) continue;
-                if (touch.phase == UnityEngine.InputSystem.TouchPhase.Began)
+                Vector2 point = touch.screenPosition;
+                if (touch.phase == TouchPhase.Began)
                 {
-                    var pause = GetComponent<GamePause>();
-                    if (pause && pause.HandleTouch(p))
+                    if (consumedStarts.Contains(id) || !layout.Safe.Contains(point) ||
+                        Screen.height - point.y < hud.Tab(HudTab.Inventory).yMax + hud.Gap) continue;
+                    if (layout.Attack.Contains(point) && (!builder || !builder.Active))
                     {
-                        if (GamePause.Paused) { ResetInput(); return; }
-                        continue;
+                        if (attackId < 0) attackId = id;
                     }
-                    if (mapOpen) continue;
-                    if ((!inventory || !inventory.IsOpen) && network && network.BlocksMobileHudTouch(p)) continue;
-                    if (inventory && inventory.HandleTouch(p))
+                    else if (layout.Jump.Contains(point))
                     {
-                        if (!inventoryWasOpen && inventory.IsOpen) { ResetInput(); return; }
-                        continue;
+                        if (jumpId < 0) { jumpId = id; player.Jump(); }
                     }
-                    var builder = GetComponent<HouseBuilder>();
-                    if (builder && builder.HandleTouch(p)) continue;
-                    if (inventory && inventory.IsOpen) continue;
-                    var safeArea = SafeArea;
-                    if (!safeArea.Contains(p)) continue;
-                    if (GatherRect.Contains(p) && (!builder || !builder.Active)) { if (attackId < 0) attackId = id; }
-                    else if (JumpRect.Contains(p)) player.Jump();
-                    else if (SprintRect.Contains(p) && sprintId < 0) sprintId = id;
-                    else if (IsMovementTouch(p, safeArea, rightHanded) && moveId < 0)
-                    { moveId = id; origin = p; }
-                    else if (!IsMovementTouch(p, safeArea, rightHanded) && lookId < 0) lookId = id;
+                    else if (layout.Sprint.Contains(point))
+                    {
+                        if (sprintId < 0) sprintId = id;
+                    }
+                    else if (layout.MoveZone.Contains(point))
+                    {
+                        if (moveId < 0)
+                        {
+                            moveId = id;
+                            origin = point;
+                            joystickCenter = layout.FloatingCenter(point);
+                        }
+                    }
+                    else if (lookId < 0)
+                    {
+                        lookId = id;
+                        lastLookPosition = point;
+                    }
                 }
-                if (id == moveId)
-                {
-                    moveSeen = true;
-                    movement = Vector2.ClampMagnitude((p - origin) / Radius, 1f);
-                }
+                if (id == moveId) movement = JoystickMovement(point - origin, layout.Radius);
                 if (id == lookId)
                 {
-                    lookSeen = true;
-                    player.AddLook(ScaleLookDelta(touch.delta, Screen.height));
+                    player.AddLook(ScaleLookDelta(point - lastLookPosition, Screen.height));
+                    lastLookPosition = point;
                 }
-                if (id == sprintId) sprintSeen = true;
-                if (id == attackId) { attackSeen = true; if (gatherer) gatherer.Gather(); }
             }
-            if (!moveSeen) { moveId = -1; movement = Vector2.zero; }
-            if (!lookSeen) lookId = -1;
-            if (!sprintSeen) sprintId = -1;
-            if (!attackSeen) attackId = -1;
             player.SetMove(movement);
-            player.SetSprint(sprintSeen);
+            player.SetSprint(sprintId >= 0);
+        }
+
+        private void LateUpdate()
+        {
+            // The camera has consumed this frame's look input before aiming the attack.
+            if (active && !GameplayInputBlocked && attackId >= 0 && gatherer) gatherer.Gather();
         }
 
         private Texture2D circle;
-        private GUIStyle actionLabel;
         private Texture2D Circle()
         {
             if(circle) return circle;
@@ -332,32 +481,36 @@ namespace IslandSurvival.Player
         private void OnDestroy(){if(circle) Destroy(circle);}
         private void OnGUI()
         {
-            if (GamePause.Paused || !active || (inventory && (inventory.IsOpen || inventory.GameplayMapOpen))) return;
-            var network = GetComponent<SandboxNetwork>();
-            if (network && network.GameplayMapOpen) return;
+            if (!active || GamePause.Paused || NetworkLoading || MapOpen ||
+                (inventory && inventory.IsOpen) || Event.current.type != EventType.Repaint) return;
             using var theme = IslandTheme.UseGuiSkin();
-            Vector2 center=ClampJoystickCenter(moveId>=0?origin:Home,SafeArea,Radius);
-            Draw(new Rect(center.x-Radius,center.y-Radius,Radius*2,Radius*2),"",false);
-            Vector2 knob=center+movement*Radius*.65f;
-            Draw(new Rect(knob.x-Radius*.35f,knob.y-Radius*.35f,Radius*.7f,Radius*.7f),"",moveId>=0);
-            Draw(JumpRect,"Прыжок",false);
-            var builder=GetComponent<HouseBuilder>();
-            if(!builder || !builder.Active) Draw(GatherRect,"Удар",attackId>=0);
-            Draw(SprintRect,"Бег",sprintId>=0);
+            ControlLayout layout = Layout;
+            Vector2 center = moveId >= 0 ? joystickCenter : layout.Home;
+            Draw(layout.Joystick(center), "", moveId >= 0, true);
+            float knobRadius = layout.Radius * .36f;
+            Vector2 knob = center + movement * layout.Radius * .64f;
+            Draw(new Rect(knob.x - knobRadius, knob.y - knobRadius,
+                knobRadius * 2f, knobRadius * 2f), "", moveId >= 0);
+            Draw(layout.Jump, "Прыжок", jumpId >= 0);
+            if (!builder || !builder.Active) Draw(layout.Attack, "Удар", attackId >= 0);
+            Draw(layout.Sprint, "Бег", sprintId >= 0);
         }
-        private void Draw(Rect rect,string label,bool pressed)
+
+        private void Draw(Rect rect, string label, bool pressed, bool track = false)
         {
-            rect.y=Screen.height-rect.y-rect.height;
-            var old=GUI.color;
-            GUI.color=pressed?IslandTheme.WithAlpha(IslandTheme.Accent,.85f):IslandTheme.WithAlpha(IslandTheme.MutedText,.48f);
-            GUI.DrawTexture(rect,Circle());
-            GUI.color=IslandTheme.WithAlpha(IslandTheme.Panel,.72f);
-            GUI.DrawTexture(new Rect(rect.x+2,rect.y+2,rect.width-4,rect.height-4),Circle());
-            GUI.color=Color.white;
-            if(actionLabel==null) actionLabel=IslandTheme.CenteredLabel(false);
-            actionLabel.fontSize=Mathf.Max(12,Mathf.RoundToInt(rect.height*.20f));
-            GUI.Label(rect,label,actionLabel);
-            GUI.color=old;
+            rect = ToGuiSafeArea(rect, Screen.height);
+            Color old = GUI.color;
+            GUI.color = IslandTheme.WithAlpha(pressed ? IslandTheme.Accent : IslandTheme.MutedText, pressed ? .95f : .65f);
+            GUI.DrawTexture(rect, Circle());
+            float edge = Mathf.Max(1f, rect.width * .035f);
+            GUI.color = IslandTheme.WithAlpha(track ? IslandTheme.Panel :
+                pressed ? IslandTheme.PrimaryPressed : IslandTheme.Surface, track ? .51f : .89f);
+            GUI.DrawTexture(new Rect(rect.x + edge, rect.y + edge,
+                rect.width - edge * 2f, rect.height - edge * 2f), Circle());
+            GUI.color = old;
+            if (label.Length > 0)
+                GameplayHud.Label(new Rect(rect.x + rect.width * .08f, rect.y, rect.width * .84f, rect.height),
+                    label, rect.height * .24f, IslandTheme.TextColor, emphasis: true);
         }
     }
 }

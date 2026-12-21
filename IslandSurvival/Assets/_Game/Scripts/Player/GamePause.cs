@@ -11,7 +11,16 @@ namespace IslandSurvival.Player
         private bool confirm;
         private float oldScale=1;
         private Vector2 pauseScroll;
-        private Rect SafeGuiArea=>MobileControls.ToGuiSafeArea(Screen.safeArea.width>0f?Screen.safeArea:new Rect(0f,0f,Screen.width,Screen.height),Screen.height);
+        private GUIStyle pauseLabel, pauseButton, sliderTrack, sliderThumb;
+        private bool UsesTouchHud
+        {
+            get
+            {
+                var controls = GetComponent<MobileControls>();
+                return Application.isMobilePlatform || (controls && controls.isActiveAndEnabled && controls.UsesTouchHud);
+            }
+        }
+        private Rect SafeGuiArea=>MobileControls.ToGuiSafeArea(Screen.safeArea.width>0f&&Screen.safeArea.height>0f?Screen.safeArea:new Rect(0f,0f,Screen.width,Screen.height),Screen.height);
         private Rect PauseRect=>PausePanelRect(SafeGuiArea);
         private Rect ButtonRect=>PauseButtonRect(SafeGuiArea);
         private const string FrameRateKey="game.fps";
@@ -72,7 +81,7 @@ namespace IslandSurvival.Player
                 if(pause.Overlaps(map)||pause.Overlaps(inventory)||pause.Overlaps(craft)||
                     inventory.Overlaps(craft)||pause.xMin<safe.xMin||pause.yMin<safe.yMin||
                     pause.xMax>safe.xMax||pause.yMax>safe.yMax||panel.xMin<safe.xMin||panel.yMin<safe.yMin||
-                    panel.xMax>safe.xMax||panel.yMax>safe.yMax||panel.width>420f||panel.height>safe.height)
+                    panel.xMax>safe.xMax||panel.yMax>safe.yMax||panel.width>safe.width||panel.height>safe.height)
                     throw new System.InvalidOperationException("Кнопки паузы, карты, инвентаря и крафта пересекаются либо панель паузы выходит за Safe Area");
             }
             var compactPanel=PausePanelRect(new Rect(0,0,320,480));
@@ -83,7 +92,7 @@ namespace IslandSurvival.Player
             new GameplayHudLayout(safeArea).Tab(HudTab.Pause);
         internal static Rect PausePanelRect(Rect safeArea)
         {
-            float width=Mathf.Min(420f,safeArea.width);
+            float width=Mathf.Min(Mathf.Max(320f,safeArea.height*.76f),safeArea.width);
             float height=Mathf.Min(safeArea.height*.8f,safeArea.height);
             return MobileControls.FitRectToArea(new Rect(safeArea.center.x-width*.5f,
                 safeArea.center.y-height*.5f,width,height),safeArea);
@@ -106,62 +115,126 @@ namespace IslandSurvival.Player
         private void Toggle()
         {
             if(!Paused){oldScale=Time.timeScale;Paused=true;Time.timeScale=0;Cursor.lockState=CursorLockMode.None;Cursor.visible=true;}
-            else {Paused=false;confirm=false;Time.timeScale=oldScale;if(!Application.isMobilePlatform){Cursor.lockState=CursorLockMode.Locked;Cursor.visible=false;}}
+            else {Paused=false;confirm=false;Time.timeScale=oldScale;PlayerPrefs.Save();if(!Application.isMobilePlatform){Cursor.lockState=CursorLockMode.Locked;Cursor.visible=false;}}
         }
+        private void PreparePauseStyles(float height)
+        {
+            if (pauseLabel == null) pauseLabel = new GUIStyle(GUI.skin.label) { wordWrap = true };
+            if (pauseButton == null) pauseButton = new GUIStyle(GUI.skin.button);
+            if (sliderTrack == null) sliderTrack = new GUIStyle(GUI.skin.horizontalSlider);
+            if (sliderThumb == null) sliderThumb = new GUIStyle(GUI.skin.horizontalSliderThumb);
+            pauseLabel.fontSize = pauseButton.fontSize = Mathf.Max(14, Mathf.RoundToInt(height * .42f));
+            sliderTrack.fixedHeight = sliderThumb.fixedHeight = height * .60f;
+            sliderThumb.fixedWidth = height * .65f;
+        }
+
+        private float PreferenceSlider(string title, float value, float min, float max, float height, string readout)
+        {
+            GUILayout.Label(title + "  " + readout, pauseLabel);
+            return GUILayout.HorizontalSlider(value, min, max, sliderTrack, sliderThumb, GUILayout.Height(height * .75f));
+        }
+
+        private static string DecimalValue(float value) =>
+            value.ToString("0.00", System.Globalization.CultureInfo.GetCultureInfo("ru-RU"));
+
         private void OnGUI()
         {
             using var theme = IslandTheme.UseGuiSkin();
-            if(!Paused){if(!Application.isMobilePlatform&&GameplayHud.Button(ButtonRect,"Меню"))Toggle();else if(Application.isMobilePlatform)GameplayHud.Tab(ButtonRect,"Меню");return;}
-            var old=GUI.color;GUI.color=IslandTheme.Overlay;GUI.DrawTexture(new Rect(0,0,Screen.width,Screen.height),Texture2D.whiteTexture);GUI.color=old;
-            var panel=PauseRect;
-            const float h=48f;
-            GUILayout.BeginArea(panel,GUI.skin.box);
-            pauseScroll=GUILayout.BeginScrollView(pauseScroll,GUILayout.Width(panel.width),GUILayout.Height(panel.height));
-            GUILayout.BeginVertical();
-            GUILayout.Label("ПАУЗА");
-            if(GUILayout.Button("Продолжить",GUILayout.Height(h)))Toggle();
-            GUILayout.Label("Громкость");
-            float volume=NormalizeVolume(AudioListener.volume);AudioListener.volume=volume;
-            float nextVolume=GUILayout.HorizontalSlider(volume,0,1);if(nextVolume!=volume){AudioListener.volume=nextVolume;PlayerPrefs.SetFloat("menu.volume",nextVolume);}
-            GUILayout.Label("Чувствительность");
-            float sensitivity=NormalizeSensitivity(PlayerPrefs.GetFloat("game.sensitivity",.12f));
-            if(sensitivity!=PlayerPrefs.GetFloat("game.sensitivity",.12f))PlayerPrefs.SetFloat("game.sensitivity",sensitivity);
-            float next=GUILayout.HorizontalSlider(sensitivity,.04f,.35f);if(next!=sensitivity)PlayerPrefs.SetFloat("game.sensitivity",next);
-            if(Application.isMobilePlatform)
+            if (!Paused)
             {
-                GUILayout.Label("Размер сенсорных кнопок");
-                float controlScale=MobileControls.GetLayoutScale(PlayerPrefs.GetFloat("game.mobileControlScale",1f));
-                float nextScale=Mathf.Clamp(GUILayout.HorizontalSlider(controlScale,.75f,1.4f),.75f,1.4f);
-                if(Mathf.Abs(nextScale-controlScale)>.01f)PlayerPrefs.SetFloat("game.mobileControlScale",nextScale);
-                bool rightHanded=PlayerPrefs.GetInt("game.mobileRightHanded",0)!=0;
-                if(GUILayout.Button(rightHanded?"Раскладка: правша":"Раскладка: левша",GUILayout.Height(h)))
-                    PlayerPrefs.SetInt("game.mobileRightHanded",rightHanded?0:1);
-                bool gyro=PlayerPrefs.GetInt("game.gyro",0)!=0;
-                if(GUILayout.Button(gyro?"Гироскопический обзор: включён":"Гироскопический обзор: выключен",GUILayout.Height(h)))
-                    PlayerPrefs.SetInt("game.gyro",gyro?0:1);
-                if(gyro)
+                if (UsesTouchHud) GameplayHud.Tab(ButtonRect, "Меню");
+                else if (GameplayHud.Button(ButtonRect, "Меню")) Toggle();
+                return;
+            }
+
+            var old = GUI.color;
+            GUI.color = IslandTheme.Overlay;
+            GUI.DrawTexture(new Rect(0, 0, Screen.width, Screen.height), Texture2D.whiteTexture);
+            GUI.color = old;
+            Rect panel = PauseRect;
+            float h = Mathf.Clamp(SafeGuiArea.height * .075f, 36f, 96f);
+            PreparePauseStyles(h);
+            GUILayout.BeginArea(panel, GUI.skin.box);
+            pauseScroll = GUILayout.BeginScrollView(pauseScroll, GUILayout.Width(panel.width), GUILayout.Height(panel.height));
+            GUILayout.BeginVertical();
+            GUILayout.Label("Пауза", pauseLabel);
+            if (GUILayout.Button("Продолжить", pauseButton, GUILayout.Height(h))) Toggle();
+
+            float volume = NormalizeVolume(AudioListener.volume);
+            AudioListener.volume = volume;
+            float nextVolume = PreferenceSlider("Громкость", volume, 0f, 1f, h, Mathf.RoundToInt(volume * 100f) + "%");
+            if (nextVolume != volume)
+            {
+                AudioListener.volume = nextVolume;
+                PlayerPrefs.SetFloat("menu.volume", nextVolume);
+            }
+            float sensitivity = NormalizeSensitivity(PlayerPrefs.GetFloat("game.sensitivity", .12f));
+            float next = PreferenceSlider("Чувствительность камеры", sensitivity, .04f, .35f, h, DecimalValue(sensitivity));
+            if (next != PlayerPrefs.GetFloat("game.sensitivity", .12f)) PlayerPrefs.SetFloat("game.sensitivity", next);
+
+            if (UsesTouchHud)
+            {
+                float controlScale = MobileControls.GetLayoutScale(PlayerPrefs.GetFloat("game.mobileControlScale", 1f));
+                float nextScale = PreferenceSlider("Размер управления", controlScale, .75f, 1.4f, h,
+                    Mathf.RoundToInt(controlScale * 100f) + "%");
+                if (nextScale != PlayerPrefs.GetFloat("game.mobileControlScale", 1f))
+                    PlayerPrefs.SetFloat("game.mobileControlScale", nextScale);
+
+                bool mirrored = PlayerPrefs.GetInt("game.mobileRightHanded", 0) != 0;
+                if (GUILayout.Button(mirrored ? "Джойстик справа" : "Джойстик слева", pauseButton, GUILayout.Height(h)))
+                    PlayerPrefs.SetInt("game.mobileRightHanded", mirrored ? 0 : 1);
+
+                bool gyroEnabled = PlayerPrefs.GetInt("game.gyro", 0) != 0;
+                if (UnityEngine.InputSystem.Gyroscope.current == null)
+                    GUILayout.Label("Гироскоп недоступен", pauseLabel);
+                else
                 {
-                    GUILayout.Label("Чувствительность гироскопа");
-                    float gyroSensitivity=NormalizeGyroSensitivity(PlayerPrefs.GetFloat("game.gyroSensitivity",1f));
-                    if(gyroSensitivity!=PlayerPrefs.GetFloat("game.gyroSensitivity",1f))PlayerPrefs.SetFloat("game.gyroSensitivity",gyroSensitivity);
-                    float nextGyro=NormalizeGyroSensitivity(GUILayout.HorizontalSlider(gyroSensitivity,.2f,2f));
-                    if(nextGyro!=gyroSensitivity)PlayerPrefs.SetFloat("game.gyroSensitivity",nextGyro);
+                    if (GUILayout.Button(gyroEnabled ? "Гироскопический обзор: включён" : "Гироскопический обзор: выключен",
+                        pauseButton, GUILayout.Height(h)))
+                        PlayerPrefs.SetInt("game.gyro", gyroEnabled ? 0 : 1);
+                    if (gyroEnabled)
+                    {
+                        float gyroSensitivity = NormalizeGyroSensitivity(PlayerPrefs.GetFloat("game.gyroSensitivity", 1f));
+                        float nextGyro = PreferenceSlider("Чувствительность гироскопа", gyroSensitivity, .2f, 2f, h, DecimalValue(gyroSensitivity));
+                        if (nextGyro != PlayerPrefs.GetFloat("game.gyroSensitivity", 1f))
+                            PlayerPrefs.SetFloat("game.gyroSensitivity", nextGyro);
+                    }
+                }
+                if (GUILayout.Button("Сбросить настройки управления", pauseButton, GUILayout.Height(h)))
+                {
+                    PlayerPrefs.SetFloat("game.sensitivity", .12f);
+                    PlayerPrefs.SetFloat("game.mobileControlScale", 1f);
+                    PlayerPrefs.SetInt("game.mobileRightHanded", 0);
+                    PlayerPrefs.SetInt("game.gyro", 0);
+                    PlayerPrefs.SetFloat("game.gyroSensitivity", 1f);
                 }
             }
-            GUILayout.Label("Качество графики: "+new[]{"низкое","среднее","высокое"}[NormalizeGraphicsLevel(PlayerPrefs.GetInt(GraphicsKey,1))]);
+
+            GUILayout.Label("Качество графики: " + new[] { "низкое", "среднее", "высокое" }[NormalizeGraphicsLevel(PlayerPrefs.GetInt(GraphicsKey, 1))], pauseLabel);
             GUILayout.BeginHorizontal();
-            if(GUILayout.Button("Низкое"))ApplyGraphics(0);
-            if(GUILayout.Button("Среднее"))ApplyGraphics(1);
-            if(GUILayout.Button("Высокое"))ApplyGraphics(2);
+            if (GUILayout.Button("Низкое", pauseButton, GUILayout.Height(h))) ApplyGraphics(0);
+            if (GUILayout.Button("Среднее", pauseButton, GUILayout.Height(h))) ApplyGraphics(1);
+            if (GUILayout.Button("Высокое", pauseButton, GUILayout.Height(h))) ApplyGraphics(2);
             GUILayout.EndHorizontal();
-            GUILayout.Label("Частота кадров");
+
+            GUILayout.Label("Частота кадров", pauseLabel);
             GUILayout.BeginHorizontal();
-            if(GUILayout.Button(NormalizeFrameRate(PlayerPrefs.GetInt(FrameRateKey,30))==30?"✓ 30 кадр/с":"30 кадр/с"))ApplyFrameRate(30);
-            if(GUILayout.Button(NormalizeFrameRate(PlayerPrefs.GetInt(FrameRateKey,30))==60?"✓ 60 кадр/с":"60 кадр/с"))ApplyFrameRate(60);
+            if (GUILayout.Button(NormalizeFrameRate(PlayerPrefs.GetInt(FrameRateKey, 30)) == 30 ? "✓ 30 кадр/с" : "30 кадр/с", pauseButton, GUILayout.Height(h))) ApplyFrameRate(30);
+            if (GUILayout.Button(NormalizeFrameRate(PlayerPrefs.GetInt(FrameRateKey, 30)) == 60 ? "✓ 60 кадр/с" : "60 кадр/с", pauseButton, GUILayout.Height(h))) ApplyFrameRate(60);
             GUILayout.EndHorizontal();
-            if(GUILayout.Button("Сохранить настройки",GUILayout.Height(h)))PlayerPrefs.Save();
-            if(GUILayout.Button("Выйти в главное меню",GUILayout.Height(h)))confirm=true;
-            if(confirm){GUILayout.Label("Локальный прогресс будет сохранён.");if(GUILayout.Button("Подтвердить выход",GUILayout.Height(h))){GetComponent<PlayerInventory>().SaveForExit();GetComponent<HouseBuilder>().SaveBuildings();PlayerPrefs.Save();Toggle();SceneManager.LoadScene(0);}}
+            if (GUILayout.Button("Сохранить настройки", pauseButton, GUILayout.Height(h))) PlayerPrefs.Save();
+            if (GUILayout.Button("Выйти в главное меню", pauseButton, GUILayout.Height(h))) confirm = true;
+            if (confirm)
+            {
+                GUILayout.Label("Локальный прогресс будет сохранён.", pauseLabel);
+                if (GUILayout.Button("Подтвердить выход", pauseButton, GUILayout.Height(h)))
+                {
+                    GetComponent<PlayerInventory>().SaveForExit();
+                    GetComponent<HouseBuilder>().SaveBuildings();
+                    Toggle();
+                    SceneManager.LoadScene(0);
+                }
+            }
             GUILayout.EndVertical();
             GUILayout.EndScrollView();
             GUILayout.EndArea();

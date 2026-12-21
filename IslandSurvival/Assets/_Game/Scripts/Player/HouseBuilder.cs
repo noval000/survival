@@ -548,7 +548,6 @@ namespace IslandSurvival.Player
                 var pause = hud.Tab(HudTab.Pause);
                 var map = hud.Tab(HudTab.Map);
                 float screenWidth = screen.width + screen.xMin * 2f;
-                bool landscape = screen.width >= screen.height;
                 var picker = MobileControls.FitRectToSafeArea(new Rect(screenWidth * .38f,
                     height * .10f, screenWidth * .24f, height * .085f), screen, height);
                 var buildStatus = MobileControls.FitRectToSafeArea(new Rect(screenWidth * .30f,
@@ -567,19 +566,16 @@ namespace IslandSurvival.Player
                     rotate.xMax > guiSafe.xMax || rotate.yMax > guiSafe.yMax)
                     throw new System.InvalidOperationException("Кнопки строительства перекрываются с интерфейсом/картой или выходят за Safe Area");
 
-                float radius = Mathf.Min(Mathf.Min(screen.width, screen.height) * .115f,
-                    Mathf.Min(screen.width * .14f, screen.height * .18f)) * MobileControls.GetLayoutScale(1.4f);
                 foreach (bool rightHanded in new[] { false, true })
-                foreach (var button in rightHanded
-                    ? new[] { new Vector2(.14f, .24f), new Vector2(.14f, .43f), new Vector2(.26f, .05f) }
-                    : new[] { new Vector2(.86f, .24f), new Vector2(.86f, .43f), new Vector2(.74f, .05f) })
+                foreach (float scale in new[] { .75f, 1f, 1.4f })
                 {
-                    var touchRect = MobileControls.SafeAreaPointRect(screen, screenWidth,
-                        height, button.x, button.y, radius * 2f);
-                    var action = new Rect(touchRect.xMin, height - touchRect.yMax,
-                        touchRect.width, touchRect.height);
-                    if (place.Overlaps(action) || rotate.Overlaps(action))
-                        throw new System.InvalidOperationException("Кнопка строительства перекрывается с мобильным управлением");
+                    var controls = new MobileControls.ControlLayout(screen, rightHanded, scale);
+                    foreach (Rect touchRect in new[] { controls.MoveZone, controls.Jump, controls.Attack, controls.Sprint })
+                    {
+                        Rect action = MobileControls.ToGuiSafeArea(touchRect, height);
+                        if (place.Overlaps(action) || rotate.Overlaps(action))
+                            throw new System.InvalidOperationException("Кнопка строительства перекрывается с мобильным управлением");
+                    }
                 }
             }
         }

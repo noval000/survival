@@ -1563,6 +1563,15 @@ namespace IslandSurvival.Player
         private bool mapOpen;
         private Vector2 hudStatusScroll;
         internal bool GameplayMapOpen => net && RequestedMode != 0 && mapOpen && (!stationInventory || !stationInventory.IsOpen);
+        internal bool HandleGameplayMapTouch(Vector2 point)
+        {
+            if (!net || RequestedMode == 0 || !InitialSyncReady || (stationInventory && stationInventory.IsOpen) ||
+                !GameplayHudLayout.Current.Tab(HudTab.Map).Contains(new Vector2(point.x, Screen.height - point.y)))
+                return false;
+            mapOpen = !mapOpen;
+            return true;
+        }
+
         private Texture2D mapTexture;
         private Terrain terrain;
         private readonly Vector3[] mapHomes = new Vector3[32];
@@ -4059,7 +4068,10 @@ namespace IslandSurvival.Player
             if (!terrain) terrain = Terrain.activeTerrain;
             if (mapOpen) DrawMap();
             LayoutGameplayHud(safe, out var mapButton, out var statusPanel);
-            if (GameplayHud.Button(mapButton, mapOpen ? "Закрыть карту" : "Карта • " + Square(transform.position)))
+            string mapTitle = mapOpen ? "Закрыть карту" : "Карта • " + Square(transform.position);
+            if (Application.isMobilePlatform || (stationInventory && stationInventory.UsesTouchHud))
+                GameplayHud.Tab(mapButton, mapTitle, mapOpen);
+            else if (GameplayHud.Button(mapButton, mapTitle))
                 mapOpen = !mapOpen;
             if (!mapOpen) DrawGameplayStatus(statusPanel);
         }

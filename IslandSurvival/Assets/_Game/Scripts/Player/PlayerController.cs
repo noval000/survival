@@ -14,6 +14,7 @@ namespace IslandSurvival.Player
         [SerializeField] private float sensitivity = .12f;
         private CharacterController motor;
         private PlayerInventory inventory;
+        private MobileControls mobileControls;
         private float vertical, pitch;
         private UnityEngine.InputSystem.Gyroscope gyro;
         private Vector3 initialSpawn;
@@ -184,6 +185,7 @@ namespace IslandSurvival.Player
 
         private void Start()
         {
+            mobileControls = GetComponent<MobileControls>();
             SyncGyroscopePreference();
             if (!Application.isMobilePlatform) LockCursor();
         }
@@ -201,6 +203,34 @@ namespace IslandSurvival.Player
         public void SetMove(Vector2 value) => mobileMove = Vector2.ClampMagnitude(value, 1f);
         public void AddLook(Vector2 delta) => mobileLook += delta;
         public void ResetMobileLook() => mobileLook = Vector2.zero;
+        internal void ClearMobileInput()
+        {
+            mobileMove = mobileLook = Vector2.zero;
+            mobileSprint = mobileJump = false;
+        }
+#if UNITY_EDITOR
+        internal static void CheckMobileInputReset()
+        {
+            var root = new GameObject("Проверка сброса сенсорного ввода");
+            root.SetActive(false);
+            try
+            {
+                var controller = root.AddComponent<PlayerController>();
+                controller.SetMove(Vector2.right);
+                controller.AddLook(new Vector2(30f, -15f));
+                controller.SetSprint(true);
+                controller.Jump();
+                controller.ClearMobileInput();
+                if (controller.mobileMove != Vector2.zero || controller.mobileLook != Vector2.zero ||
+                    controller.mobileSprint || controller.mobileJump)
+                    throw new System.InvalidOperationException("После закрытия игрового ввода осталась активная команда");
+            }
+            finally
+            {
+                Object.DestroyImmediate(root);
+            }
+        }
+#endif
         public void SetSprint(bool value) => mobileSprint = value;
         public void Jump() => mobileJump = true;
 
@@ -225,7 +255,9 @@ namespace IslandSurvival.Player
             }
 
             if (!inventory) inventory = GetComponent<PlayerInventory>();
-            bool menu = inventory && inventory.IsOpen;
+            bool menu = (inventory && inventory.IsOpen) ||
+                (mobileControls && mobileControls.isActiveAndEnabled && mobileControls.UsesTouchHud &&
+                 mobileControls.GameplayInputBlocked);
             var keyboard = Keyboard.current;
             var mouse = Mouse.current;
             Vector2 move = mobileMove, look = mobileLook;
@@ -256,18 +288,18 @@ namespace IslandSurvival.Player
                 }
             }
             if (menu) { move = look = Vector2.zero; jump = sprint = false; }
+            float yawDelta = look.x * sensitivity;
+            float pitchDelta = -look.y * sensitivity;
             if (!menu && Application.isMobilePlatform && PlayerPrefs.GetInt("game.gyro", 0) != 0 && gyro != null && gyro.enabled)
             {
                 Vector2 gyroDelta = MobileControls.ScaleGyroDelta(gyro.angularVelocity.ReadValue(), Time.deltaTime,
                     GamePause.NormalizeGyroSensitivity(PlayerPrefs.GetFloat("game.gyroSensitivity", 1f)));
-                transform.Rotate(0f, gyroDelta.x, 0f);
-                pitch = Mathf.Clamp(pitch + gyroDelta.y, -85f, 85f);
+                yawDelta += gyroDelta.x;
+                pitchDelta += gyroDelta.y;
             }
-            if (Mathf.Abs(look.x) > 0.0001f)
-            {
-                transform.Rotate(0, look.x * sensitivity, 0);
-            }
-            pitch = Mathf.Clamp(pitch - look.y * sensitivity, -85f, 85f);
+            if (Mathf.Abs(yawDelta) > .00001f)
+                transform.Rotate(0f, yawDelta, 0f);
+            pitch = Mathf.Clamp(pitch + pitchDelta, -85f, 85f);
             if (view) view.localRotation = Quaternion.Euler(pitch, 0, 0);
             move = Vector2.ClampMagnitude(move, 1f);
             var vitals=GetComponent<SurvivalVitals>();

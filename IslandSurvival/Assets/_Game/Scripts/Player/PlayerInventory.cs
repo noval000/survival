@@ -449,10 +449,10 @@ namespace IslandSurvival.Player
         private bool StationSelected => Equipped == ResourceKind.ResearchTable || Equipped == ResourceKind.WeaponForge || Equipped == ResourceKind.WoodenStorage || Equipped == ResourceKind.ClaimCore || Equipped == ResourceKind.Furnace;
         private Rect ScreenRect(Rect rect) => MobileControls.FitRectToSafeArea(rect,
             Screen.safeArea.width > 0f && Screen.safeArea.height > 0f ? Screen.safeArea : new Rect(0f,0f,Screen.width,Screen.height), Screen.height);
-        private Rect StationRect => GameplayHudLayout.Current.StationAction(0);
+        private Rect StationRect => GameplayHudLayout.Current.StationAction(0, UsesTouchHud, MirroredHud);
         private bool stationMagnet=true;
-        private Rect MagnetRect => GameplayHudLayout.Current.StationAction(1);
-        private Rect StationRotateRect => GameplayHudLayout.Current.StationAction(2);
+        private Rect MagnetRect => GameplayHudLayout.Current.StationAction(1, UsesTouchHud, MirroredHud);
+        private Rect StationRotateRect => GameplayHudLayout.Current.StationAction(2, UsesTouchHud, MirroredHud);
         private GameObject stationGhost;
         private Material stationGhostMaterial;
         private ResourceKind ghostKind;
@@ -2580,7 +2580,9 @@ namespace IslandSurvival.Player
         }
         public void Toggle() { expanded = !expanded; craftOpen = false; researchOpen=false; if (!expanded) activeStorage = null; moveFrom = -1; if (!Application.isMobilePlatform) { Cursor.lockState = expanded ? CursorLockMode.None : CursorLockMode.Locked; Cursor.visible = expanded; } }
         private bool ConsumableSelected=>Equipped==ResourceKind.RaidGrenade||Equipped==ResourceKind.RaidCharge||Equipped==ResourceKind.SleepingBag||Equipped==ResourceKind.Berries||Equipped==ResourceKind.CookedBerries||Equipped==ResourceKind.DrinkingWater||Equipped==ResourceKind.Bandage;
-        private Rect ConsumeRect=>ScreenRect(new Rect(Screen.width*.68f,Screen.height*.68f,Cell*2,Cell));
+        private Rect ConsumeRect => UsesTouchHud
+            ? GameplayHudLayout.Current.StationAction(1, true, MirroredHud)
+            : ScreenRect(new Rect(Screen.width*.68f,Screen.height*.68f,Cell*2,Cell));
         private void ConsumeSelected()
         {
             if(!LocalWorldReady||!ConsumableSelected)return;
@@ -2862,6 +2864,28 @@ namespace IslandSurvival.Player
             }
         }
         internal bool GameplayMapOpen => soloMapOpen && !expanded && SandboxNetwork.RequestedMode == 0;
+        internal bool HandleGameplayMapTouch(Vector2 point)
+        {
+            if (expanded || SandboxNetwork.RequestedMode != 0 ||
+                !GameplayHudLayout.Current.Tab(HudTab.Map).Contains(new Vector2(point.x, Screen.height - point.y)))
+                return false;
+            ToggleSoloMap();
+            return true;
+        }
+
+        private void ToggleSoloMap()
+        {
+            soloMapOpen = !soloMapOpen;
+            if (soloMapOpen) BuildSoloMap();
+        }
+
+        private void DrawMapButton(string title)
+        {
+            Rect rect = GameplayHudLayout.Current.Tab(HudTab.Map);
+            if (UsesTouchHud) GameplayHud.Tab(rect, title, soloMapOpen);
+            else if (GameplayHud.Button(rect, title)) ToggleSoloMap();
+        }
+
         private Rect PanelRect => ScreenRect(new Rect(Screen.width / 2f - Cell * 3 - 8, Screen.height / 2f - Cell * 2 - 8, Cell * 6 + 16, Cell * 4 + 16));
         private Rect SlotRect(int i, bool grid)
         {
@@ -2971,7 +2995,7 @@ namespace IslandSurvival.Player
             if (GameplayMapOpen)
             {
                 DrawSoloMap();
-                if (GameplayHud.Button(GameplayHudLayout.Current.Tab(HudTab.Map), "Закрыть карту")) soloMapOpen = false;
+                DrawMapButton("Закрыть карту");
                 return;
             }
             var network = GetComponent<SandboxNetwork>();
@@ -2990,8 +3014,29 @@ namespace IslandSurvival.Player
             if(expanded && craftOpen && !activeStorage){DrawCraftGrid();return;}
             if(!expanded && NearStation(researchStations))GUI.Box(ResearchEntry,Application.isMobilePlatform ? "Исследования" : "Исследования [N]");
             if (!expanded && FindStorage()) GUI.Box(StorageOpenRect, (claimContainers.ContainsKey(FindStorage()) ? "Открыть сердце" : "Открыть ящик") + (Application.isMobilePlatform ? "" : " [O]"));
-            if (!expanded && StationSelected) { GUI.Box(StationRect, (Application.isMobilePlatform ? "Установить" : "Установить [P]") + "\n" + stationStatus); Tint(MagnetRect,stationMagnet?IslandTheme.Success:IslandTheme.Secondary); GUI.Label(MagnetRect,(stationMagnet?"Магнит: вкл.":"Магнит: выкл.") + (Application.isMobilePlatform ? "" : " [M]"),ItemText); GUI.Box(StationRotateRect,Application.isMobilePlatform ? "Повернуть" : "Повернуть [R]"); }
-            if(!expanded&&ConsumableSelected)GUI.Box(ConsumeRect,(Equipped==ResourceKind.SleepingBag?"Разместить":"Использовать") + (Application.isMobilePlatform ? "" : " [V]"));
+            if (!expanded && StationSelected)
+            {
+                if (UsesTouchHud)
+                {
+                    GameplayHud.Panel(StationRect);
+                    GameplayHud.WrappedLabel(StationRect, "Установить\n" + stationStatus, StationRect.height * .35f);
+                    GameplayHud.Tab(MagnetRect, stationMagnet ? "Магнит: вкл." : "Магнит: выкл.", stationMagnet);
+                    GameplayHud.Tab(StationRotateRect, "Повернуть");
+                }
+                else
+                {
+                    GUI.Box(StationRect, "Установить [P]\n" + stationStatus);
+                    Tint(MagnetRect, stationMagnet ? IslandTheme.Success : IslandTheme.Secondary);
+                    GUI.Label(MagnetRect, (stationMagnet ? "Магнит: вкл." : "Магнит: выкл.") + " [M]", ItemText);
+                    GUI.Box(StationRotateRect, "Повернуть [R]");
+                }
+            }
+            if (!expanded && ConsumableSelected)
+            {
+                string action = Equipped == ResourceKind.SleepingBag ? "Разместить" : "Использовать";
+                if (UsesTouchHud) GameplayHud.Tab(ConsumeRect, action);
+                else GUI.Box(ConsumeRect, action + " [V]");
+            }
             if (!expanded) { var item = FindDropped(); if (item) GUI.Box(PickupRect, $"{ItemCatalog.Get(item.Kind).Name} ×{item.Count}\nПоднять" + (Application.isMobilePlatform ? "" : " [F]")); }
             if (expanded) { GUI.Box(PanelRect, ""); for (int i = 0; i < EquipmentNames.Length; i++) GUI.Box(EquipmentRect(i), EquipmentNames[i] + "\nЗакрыто"); GUI.Box(SplitRect, "Разделить [H]"); GUI.Box(DropRect, "Выбросить [Del]"); GUI.Box(SortRect, "Сортировать"); GUI.Label(ScreenRect(new Rect(PanelRect.x, PanelRect.y - Cell * .5f, Cell * 6, Cell * .5f)), inventoryMessage); if (activeStorage) DrawStorage(); }
             if (expanded)
@@ -3003,11 +3048,7 @@ namespace IslandSurvival.Player
             if (SandboxNetwork.RequestedMode == 0)
             {
                 RevealSoloMap();
-                if (!expanded && GameplayHud.Button(GameplayHudLayout.Current.Tab(HudTab.Map), soloMapOpen ? "Закрыть карту" : "Карта • " + SoloMapSquare(transform.position)))
-                {
-                    soloMapOpen = !soloMapOpen;
-                    if (soloMapOpen) BuildSoloMap();
-                }
+                if (!expanded) DrawMapButton("Карта • " + SoloMapSquare(transform.position));
             }
         }
         private void DrawSlot(int i, bool grid)
