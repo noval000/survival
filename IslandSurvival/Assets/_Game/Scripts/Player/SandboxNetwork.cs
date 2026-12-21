@@ -3658,7 +3658,8 @@ namespace IslandSurvival.Player
             }
 
             var payload = new byte[request.Payload.Length];
-            request.Payload.CopyTo(payload);
+            for (int i = 0; i < payload.Length; i++)
+                payload[i] = request.Payload[i];
             string ticket = Encoding.UTF8.GetString(payload);
             System.Array.Clear(payload, 0, payload.Length);
             if (!IsValidAdmissionTicket(ticket))

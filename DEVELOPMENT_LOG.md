@@ -2,9 +2,13 @@
 
 ## 2026-12-21 — актуальная сводка
 
+- P0.04 prerequisite: добавлен `System.Text` для `StringBuilder`; копирование NGO admission payload заменено индексным копированием массива для совместимости с фактическим API `NativeArray`.
+- Проверка: статический diff/поиск подтверждает наличие namespace и отсутствие вызова `request.Payload.CopyTo(payload)`; Unity compile и runtime не выполнялись.
+- Следующая задача P0.04: реализовать playerless dedicated startup, не зависящий от локального `PlayerInventory`/`HostProfileReady`; общий revision-CAS четырёх snapshot типов остаётся незавершённым.
+
 - Удалены повторяющиеся P0 отчёты и дублирующие записи; уникальные игровые требования собраны в `ROADMAP.md` и распределены по P0–P3.
 - Учтена предоставленная информация: на Mac существует `Assets/_Game/Generated/Island 39.unity`; правило Git `Generated` исключает сцену из checkout.
-- Учтены сообщённые ошибки Unity C#: `NetworkTransportSecurity.cs` CS0246 (`StringBuilder`) и `SandboxNetwork.cs` CS1501 (`CopyTo`). P0 остаётся открытым.
+- Ранее сообщённые причины CS0246 (`StringBuilder`) и CS1501 (`CopyTo`) исправлены в исходниках; Unity compilation не подтверждена.
 - Значимый предыдущий статический анализ: LAN server startup остаётся связан с player/profile loaders и `StartHost()`; playerless Dedicated bootstrap и Unity-side apply/CAS для четырёх shared snapshots не подтверждены.
 - В прежних записях доступные auth/session/ticket/catalog, initial-sync guards и Safe Area/HUD проверялись статически; это не подтверждает Unity runtime, сеть или устройства.
 - Текущая работа ограничена реорганизацией документации. Игровые исходники, сцены, `AGENTS.md` и Git settings не менялись.
