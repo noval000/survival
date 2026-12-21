@@ -8,6 +8,18 @@ namespace IslandSurvival.Editor
 {
     public static class MainMenuSetup
     {
+        [MenuItem("Island Survival/Проверить главное меню")]
+        public static void CheckMainMenuPresentation()
+        {
+            MainMenu.CheckResponsiveLayout();
+            MainMenu.CheckAccountSessionUiState();
+            MainMenu.CheckGameHostConfiguration();
+            MainMenu.CheckServerListLoadingState();
+            MainMenu.CheckServerListSessionGate();
+            EditorUtility.DisplayDialog("Проверка главного меню",
+                "Проверены границы и зоны нажатия экранов, состояния профиля, блокировка действий при запросах и отображение списка серверов. Фактическое отображение и работа сети требуют проверки на устройствах.", "ОК");
+        }
+
         [MenuItem("Island Survival/Check Responsive Menu Layout")]
         public static void CheckResponsiveLayout()
         {
