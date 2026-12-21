@@ -277,7 +277,10 @@ namespace IslandSurvival.Player
             var drops=GetComponent<DropPersistence>();
             if((drops && !drops.Ready) || (!drops && SandboxNetwork.RequestedMode == 1))return;
             var controller=GetComponent<PlayerController>();
-            if(!inventory||!controller||!controller.TryRespawn(inventory.DropOnDeath))
+            var network=GetComponent<SandboxNetwork>();
+            if(!inventory||!controller)return;
+            if(SandboxNetwork.RequestedMode==2&&(!network||!network.TryBeginNetworkRespawn()))return;
+            if(!controller.TryRespawn(inventory.DropOnDeath))
             {
                 deathRetryAt=Time.unscaledTime+1f;
                 return;
@@ -285,6 +288,7 @@ namespace IslandSurvival.Player
             Restore(100,65,65,100);Bleeding=0;
             deathNoticeUntil=Time.unscaledTime+8;
             inventory.SaveForExit();
+            network?.CompleteNetworkRespawn();
         }
         private void OnGUI()
         {

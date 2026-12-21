@@ -106,6 +106,8 @@ namespace IslandSurvival.Player
         internal static bool IsHostStartupExpired(float now,float startedAt) => now-startedAt>=HostStartupTimeout;
         private void ResetClientSync()
         {
+            respawnGranted=false;
+            nextRespawnRequest=0;
             ResetBoxIdentity();
             pendingPoses.Clear();
             poseBudgets.Clear();
@@ -237,6 +239,9 @@ namespace IslandSurvival.Player
         private readonly Dictionary<ulong,Vector3> peerPositions=new();
         private readonly Dictionary<ulong,Quaternion> peerRotations=new();
         private readonly Dictionary<ulong,float> peerHealth=new();
+        private readonly Dictionary<ulong,double> peerRespawnRequests=new();
+        private bool respawnGranted;
+        private float nextRespawnRequest;
         internal bool HasPeerNear(Vector3 position, float radius)
         {
             if (!IsFinite(position) || float.IsNaN(radius) || float.IsInfinity(radius) || radius < 0) return true;
@@ -304,11 +309,70 @@ namespace IslandSurvival.Player
             pickupBudgets.Remove(id);
             stationCommandBudgets.Remove(id);
             initialSyncDeadlines.Remove(id);
+            peerRespawnRequests.Remove(id);
             peers.Remove(id);peerPositions.Remove(id);peerRotations.Remove(id);peerHealth.Remove(id);nextMelee.Remove(id);meleeBudgets.Remove(id);nextCombatReceipt.Remove(id);
         }
+        internal bool TryBeginNetworkRespawn()
+        {
+            if(RequestedMode!=2)return true;
+            if(!net||!net.IsConnectedClient||!InitialSyncReady)return false;
+            if(respawnGranted){respawnGranted=false;return true;}
+            if(Time.unscaledTime>=nextRespawnRequest)
+            {
+                nextRespawnRequest=Time.unscaledTime+1f;
+                using var writer=new FastBufferWriter(sizeof(byte),Allocator.Temp);
+                writer.WriteValueSafe((byte)0);
+                net.CustomMessagingManager.SendNamedMessage("sandbox.respawn1",NetworkManager.ServerClientId,writer,NetworkDelivery.ReliableSequenced);
+            }
+            return false;
+        }
+        internal void CompleteNetworkRespawn()
+        {
+            if(RequestedMode!=2||!net||!net.IsConnectedClient)return;
+            using var writer=new FastBufferWriter(sizeof(byte),Allocator.Temp);
+            writer.WriteValueSafe((byte)2);
+            net.CustomMessagingManager.SendNamedMessage("sandbox.respawn1",NetworkManager.ServerClientId,writer,NetworkDelivery.ReliableSequenced);
+        }
+        private void ReceiveRespawn(ulong sender,FastBufferReader reader)
+        {
+            if(reader.Length-reader.Position!=sizeof(byte))return;
+            reader.ReadValueSafe(out byte operation);
+            if(net.IsServer)
+            {
+                if(!net.ConnectedClients.ContainsKey(sender))return;
+                if(operation==0)
+                {
+                    double now=Time.unscaledTimeAsDouble;
+                    if(peerRespawnRequests.TryGetValue(sender,out double nextRequest)&&now<nextRequest)return;
+                    peerRespawnRequests[sender]=now+1d;
+                    bool alive=peerHealth.TryGetValue(sender,out float health);
+                    if(!CanApprovePeerRespawn(true,alive,health))return;
+                    using var grant=new FastBufferWriter(sizeof(byte),Allocator.Temp);
+                    grant.WriteValueSafe((byte)1);
+                    net.CustomMessagingManager.SendNamedMessage("sandbox.respawn1",sender,grant,NetworkDelivery.ReliableSequenced);
+                }
+                else if(operation==2&&peerHealth.TryGetValue(sender,out float accepted)&&accepted==0f)
+                    peerHealth[sender]=100f;
+                return;
+            }
+            if(operation==1&&sender==NetworkManager.ServerClientId&&net.IsConnectedClient)
+                respawnGranted=true;
+        }
+        private static bool CanApprovePeerRespawn(bool connected,bool hasHealth,float health)=>
+            connected&&hasHealth&&FiniteVital(health)&&health==0f;
+#if UNITY_EDITOR
+        internal static void CheckPeerRespawnApproval()
+        {
+            if(!CanApprovePeerRespawn(true,true,0)||CanApprovePeerRespawn(false,true,0)||
+                CanApprovePeerRespawn(true,false,0)||CanApprovePeerRespawn(true,true,1)||
+                CanApprovePeerRespawn(true,true,float.NaN))
+                throw new System.InvalidOperationException("Возрождение peer требует принятой сервером смерти и активного подключения");
+        }
+#endif
         private void PeerDisconnected(ulong id)
         {
             RemovePeer(id);
+            if(id==net?.LocalClientId){respawnGranted=false;nextRespawnRequest=0;}
             if(!net)return;
             if(RequestedMode==2&&(id==net.LocalClientId||!net.IsConnectedClient))
             {
@@ -3064,6 +3128,7 @@ namespace IslandSurvival.Player
         internal static void CheckStationSync(GameObject root, PlayerInventory inventory)
         {
             CheckCombatReceiptValidation();
+            CheckPeerRespawnApproval();
             var client = root.AddComponent<SandboxNetwork>();
             try
             {
@@ -3523,6 +3588,7 @@ namespace IslandSurvival.Player
                 Register("sandbox.raidFx",ReceiveRaid);
                 Register("sandbox.raidDamage",ReceiveRaidDamage);
                 Register("sandbox.vitals1",ReceiveVitalsState);
+                Register("sandbox.respawn1",ReceiveRespawn);
                 Register("sandbox.leave",ReceiveLeave);
                 net.OnClientDisconnectCallback+=PeerDisconnected;
                 Register("sandbox.melee",ReceiveMelee);
