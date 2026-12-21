@@ -2827,6 +2827,18 @@ namespace IslandSurvival.Player
                 if (client.baseline != empty || client.MissingInitialState() != 0)
                     throw new System.InvalidOperationException("Потерян принятый снимок построек LAN");
 
+                // A reconnect must discard every component from the previous session.
+                // The next authoritative snapshot restores only its own component.
+                client.ResetClientSync();
+                if (client.MissingInitialState() != 15 || client.baseline != null || client.worldReady)
+                    throw new System.InvalidOperationException("Переподключение сохранило старые снимки мира LAN");
+                client.AcceptBuildingSnapshot(empty);
+                if (client.MissingInitialState() != 14 || client.baseline != empty || !client.worldReady)
+                    throw new System.InvalidOperationException("Снимок мира не восстановил часть синхронизации после переподключения LAN");
+                client.resourceBaseline = client.dropBaseline = client.stationBaseline = "{}";
+                if (client.MissingInitialState() != 0)
+                    throw new System.InvalidOperationException("Снимки компонентов не завершили повторную синхронизацию LAN");
+
                 foreach (int count in new[] { 3, MaxBuildingChanges })
                 foreach (BuildingRetry retry in System.Enum.GetValues(typeof(BuildingRetry)))
                 {
