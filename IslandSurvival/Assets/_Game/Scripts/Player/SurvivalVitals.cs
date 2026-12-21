@@ -307,10 +307,10 @@ namespace IslandSurvival.Player
                     inventory.UsesTouchHud);
                 GameplayHud.Panel(compact);
                 float width = compact.width / 4f;
-                Metric(new Rect(compact.x, compact.y, width, compact.height), Bleeding > 0 ? "Кровотеч." : "Здор.", Health, IslandTheme.Health);
-                Metric(new Rect(compact.x + width, compact.y, width, compact.height), "Голод", Hunger, IslandTheme.Hunger);
-                Metric(new Rect(compact.x + width * 2f, compact.y, width, compact.height), "Жажда", Thirst, IslandTheme.Thirst);
-                Metric(new Rect(compact.x + width * 3f, compact.y, width, compact.height), "Силы", Stamina, IslandTheme.Success);
+                Metric(new Rect(compact.x, compact.y, width, compact.height), Bleeding > 0 ? "Кровотеч." : "Здор.", Health, ArtSurface.Health, Bleeding > 0 ? "bleeding" : "heart");
+                Metric(new Rect(compact.x + width, compact.y, width, compact.height), "Голод", Hunger, ArtSurface.Hunger, "food");
+                Metric(new Rect(compact.x + width * 2f, compact.y, width, compact.height), "Жажда", Thirst, ArtSurface.Thirst, "water");
+                Metric(new Rect(compact.x + width * 3f, compact.y, width, compact.height), "Силы", Stamina, ArtSurface.Energy, "energy");
             }
             else
             {
@@ -319,13 +319,13 @@ namespace IslandSurvival.Player
                 float pad = hud.Gap * .6f;
                 float row = (panel.height - pad * 2f) / 7f;
                 var line = new Rect(panel.x + pad, panel.y + pad, panel.width - pad * 2f, row);
-                Metric(line, "Здоровье", Health, IslandTheme.Health);
+                Metric(line, "Здоровье", Health, ArtSurface.Health, Bleeding > 0 ? "bleeding" : "heart");
                 line.y += row;
-                Metric(line, "Голод", Hunger, IslandTheme.Hunger);
+                Metric(line, "Голод", Hunger, ArtSurface.Hunger, "food");
                 line.y += row;
-                Metric(line, "Жажда", Thirst, IslandTheme.Thirst);
+                Metric(line, "Жажда", Thirst, ArtSurface.Thirst, "water");
                 line.y += row;
-                Metric(line, "Выносливость", Stamina, IslandTheme.Success);
+                Metric(line, "Выносливость", Stamina, ArtSurface.Energy, "energy");
                 line.y += row;
                 GameplayHud.Label(line, $"{airTemperature:0} °C • Влажность {relativeHumidity:0}%", row * .70f, IslandTheme.MutedText, TextAnchor.MiddleLeft);
                 line.y += row;
@@ -340,24 +340,24 @@ namespace IslandSurvival.Player
             {
                 var notice = new Rect(hud.Safe.center.x - hud.Safe.width * .21f, hud.Safe.yMin + hud.Unit * .25f,
                     hud.Safe.width * .42f, hud.Unit * .075f);
-                GameplayHud.Panel(notice, true);
+                IslandArt.Draw(notice, ArtSurface.Error);
                 GameplayHud.Label(notice, "Вы погибли. Предметы остались на месте смерти.", notice.height * .45f, IslandTheme.TextColor, emphasis: true);
             }
         }
 
-        private static void Metric(Rect rect, string name, float value, Color color)
+        private static void Metric(Rect rect, string name, float value, ArtSurface fill, string icon)
         {
             float fraction = Mathf.Clamp01(value / 100f);
             var text = new Rect(rect.x, rect.y, rect.width, rect.height * .74f);
-            GameplayHud.Label(new Rect(text.x, text.y, text.width * .70f, text.height), name,
+            float iconSize = Mathf.Min(text.height, text.width * .16f);
+            IslandArt.DrawIcon(new Rect(text.x, text.center.y - iconSize * .5f, iconSize, iconSize), icon, IslandTheme.TextColor);
+            GameplayHud.Label(new Rect(text.x + iconSize, text.y, text.width * .70f - iconSize, text.height), name,
                 rect.height * .58f, IslandTheme.TextColor, TextAnchor.MiddleLeft);
             GameplayHud.Label(new Rect(text.x + text.width * .70f, text.y, text.width * .30f, text.height),
                 Mathf.CeilToInt(value).ToString(), rect.height * .58f, fraction <= .25f ? IslandTheme.Accent : IslandTheme.TextColor,
                 TextAnchor.MiddleRight, true);
             var track = new Rect(rect.x + 2f, rect.y + rect.height * .77f, Mathf.Max(0f, rect.width - 4f), rect.height * .15f);
-            GameplayHud.Fill(track, IslandTheme.SecondaryPressed);
-            track.width *= fraction;
-            GameplayHud.Fill(track, Color.Lerp(color, IslandTheme.TextColor, .18f));
+            IslandArt.Progress(track, fraction, fill);
         }
     }
 }

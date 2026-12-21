@@ -42,10 +42,10 @@ namespace IslandSurvival.Player
                 return itemText;
             }
         }
-        private void DrawItemTile(Rect rect, ResourceKind kind, int count, int condition, bool occupied, bool highlighted = false, bool moving = false)
+        private void DrawItemTile(Rect rect, ResourceKind kind, int count, int condition, bool occupied, bool highlighted = false, bool moving = false, bool pressed = false)
         {
             if (Event.current.type != EventType.Repaint) return;
-            GameplayHud.Panel(rect, highlighted || moving);
+            IslandArt.Draw(rect, ArtSurface.Slot, IslandArt.State(true, highlighted || moving, pressed));
             float pad = rect.height * .065f;
             if (!occupied)
             {
@@ -65,9 +65,7 @@ namespace IslandSurvival.Player
             {
                 var wear = new Rect(amount.x, rect.yMax - pad, amount.width, rect.height * .045f);
                 float fraction = Mathf.Clamp01((float)condition / definition.Durability);
-                GameplayHud.Fill(wear, IslandTheme.SecondaryPressed);
-                wear.width *= fraction;
-                GameplayHud.Fill(wear, fraction <= .25f ? IslandTheme.Health : IslandTheme.Success);
+                IslandArt.Progress(wear, fraction, fraction <= .25f ? ArtSurface.Health : ArtSurface.Energy);
             }
             if (moving) GameplayHud.Fill(new Rect(rect.x, rect.y, rect.width, Mathf.Max(1f, rect.height * .045f)), IslandTheme.Success);
         }
@@ -85,7 +83,7 @@ namespace IslandSurvival.Player
             {
                 Rect rect = layout.QuickSlot(i, mirrored, mobile);
                 bool active = i == selected;
-                GameplayHud.Panel(rect, active);
+                IslandArt.Draw(rect, ArtSurface.Slot, IslandArt.State(true, active));
                 float pad = rect.height * .075f;
                 var number = new Rect(rect.x + pad, rect.y + pad, rect.width - pad * 2f, rect.height * .15f);
                 if (!mobile) GameplayHud.Label(number, (i + 1).ToString(), rect.height * .17f,
@@ -109,9 +107,7 @@ namespace IslandSurvival.Player
                 {
                     var wear = new Rect(rect.x + pad, rect.yMax - pad, rect.width - pad * 2f, rect.height * .04f);
                     float fraction = Mathf.Clamp01((float)durability[i] / definition.Durability);
-                    GameplayHud.Fill(wear, IslandTheme.SecondaryPressed);
-                    wear.width *= fraction;
-                    GameplayHud.Fill(wear, fraction <= .25f ? IslandTheme.Health : IslandTheme.Success);
+                    IslandArt.Progress(wear, fraction, fraction <= .25f ? ArtSurface.Health : ArtSurface.Energy);
                 }
             }
         }

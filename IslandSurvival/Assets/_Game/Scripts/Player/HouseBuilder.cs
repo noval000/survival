@@ -840,8 +840,8 @@ namespace IslandSurvival.Player
             ConstructionHudLayout.Card(rect, Names[(int)piece.Kind] + " • " + TierNames[piece.Tier],
                 "Прочность " + piece.Health + "/" + MaxHealth[piece.Tier]);
             float fraction = Mathf.Clamp01((float)piece.Health / MaxHealth[piece.Tier]);
-            GameplayHud.Fill(new Rect(rect.x + 2, rect.yMax - rect.height * .07f,
-                (rect.width - 4) * fraction, rect.height * .07f), fraction > .35f ? IslandTheme.Success : IslandTheme.Health);
+            IslandArt.Progress(new Rect(rect.x + 2, rect.yMax - rect.height * .07f,
+                rect.width - 4, rect.height * .07f), fraction, fraction > .35f ? ArtSurface.Energy : ArtSurface.Health);
         }
 
         private void DrawMaintenance(ConstructionHudLayout layout, Placed piece)

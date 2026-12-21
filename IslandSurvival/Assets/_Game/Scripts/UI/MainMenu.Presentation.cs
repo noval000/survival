@@ -60,6 +60,7 @@ namespace IslandSurvival.UI
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
             var bg = Panel(root.transform, "Background", background ? Color.white : IslandTheme.Panel);
             bg.sprite = background;
+            bg.color = background ? Color.white : IslandTheme.Panel;
             bg.type = Image.Type.Simple;
             bg.raycastTarget = false;
             if (background)
@@ -122,11 +123,11 @@ namespace IslandSurvival.UI
             homeStatus = MenuText(home.transform, "Одиночная и локальная игра доступны без учётной записи.", 29, false,
                 R(.05f, .11f, .44f, .41f), R(.06f, .645f, .94f, .73f));
             MenuButton(home.transform, "Одиночная игра", true, () => LaunchIsland(0),
-                R(.51f, .74f, .95f, .95f), R(.06f, .48f, .94f, .62f));
+                R(.51f, .74f, .95f, .95f), R(.06f, .48f, .94f, .62f), icon: "play");
             MenuButton(home.transform, "Сетевая игра", false, OpenNetworkServers,
-                R(.51f, .51f, .95f, .72f), R(.06f, .32f, .94f, .46f));
+                R(.51f, .51f, .95f, .72f), R(.06f, .32f, .94f, .46f), icon: "network");
             MenuButton(home.transform, "Локальная песочница", false, () => { home.SetActive(false); lan.SetActive(true); },
-                R(.51f, .28f, .95f, .49f), R(.06f, .16f, .94f, .30f));
+                R(.51f, .28f, .95f, .49f), R(.06f, .16f, .94f, .30f), icon: "lan");
             MenuButton(home.transform, "Настройки", false, () => ShowSettings(true),
                 R(.51f, .05f, .72f, .26f), R(.06f, .02f, .49f, .14f));
             MenuButton(home.transform, "Профиль", false, OpenAuth,
@@ -256,7 +257,7 @@ namespace IslandSurvival.UI
             MenuText(settings.transform, "Качество графики", 32, true,
                 R(.51f, .84f, .95f, .96f), R(.06f, .44f, .94f, .49f));
             var graphics = new[] { "Низкое", "Среднее", "Высокое" };
-            var qualityButtons = new Button[graphics.Length];
+            var qualityButtons = new IslandButton[graphics.Length];
             for (int i = 0; i < graphics.Length; i++)
             {
                 int level = i;
@@ -271,7 +272,7 @@ namespace IslandSurvival.UI
             MenuText(settings.transform, "Частота кадров", 32, true,
                 R(.51f, .50f, .95f, .60f), R(.06f, .26f, .94f, .33f));
             var rates = new[] { "30 кадр/с", "60 кадр/с" };
-            var rateButtons = new Button[rates.Length];
+            var rateButtons = new IslandButton[rates.Length];
             for (int i = 0; i < rates.Length; i++)
             {
                 int index = i;
@@ -290,13 +291,14 @@ namespace IslandSurvival.UI
             settings.SetActive(false);
         }
 
-        private static void SelectOption(Button[] buttons, string[] titles, int selected)
+        private static void SelectOption(IslandButton[] buttons, string[] titles, int selected)
         {
             for (int i = 0; i < buttons.Length; i++)
             {
                 var button = buttons[i];
-                IslandTheme.StyleAction(button, button.GetComponent<Image>(), i == selected);
-                button.GetComponentInChildren<Text>(true).text = (i == selected ? "✓ " : "") + titles[i];
+                var text = button.GetComponentInChildren<Text>(true);
+                text.text = (i == selected ? "✓ " : "") + titles[i];
+                button.ApplyArt(text, ArtSurface.Tab, i == selected);
             }
         }
 
@@ -309,7 +311,9 @@ namespace IslandSurvival.UI
             var track = Panel(root.transform, "Track", IslandTheme.Border);
             SetRect(track.rectTransform, R(.07f, .39f, .93f, .61f));
             track.raycastTarget = false;
+            IslandArt.StyleImage(track, ArtSurface.Track);
             var fill = Panel(track.transform, "Fill", IslandTheme.Accent);
+            IslandArt.StyleImage(fill, ArtSurface.Amber);
             fill.raycastTarget = false;
             var travel = Panel(root.transform, "Travel", Color.clear);
             SetRect(travel.rectTransform, R(.07f, .10f, .93f, .90f));
@@ -341,7 +345,10 @@ namespace IslandSurvival.UI
                 R(.15f, .48f, .85f, .65f), R(.08f, .49f, .92f, .65f), TextAnchor.MiddleCenter);
             var track = Panel(loadingPanel.transform, "Progress", IslandTheme.Surface);
             Place(track.rectTransform, R(.18f, .36f, .82f, .43f), R(.10f, .39f, .90f, .44f));
-            loadingFill = Panel(track.transform, "Fill", IslandTheme.Accent).rectTransform;
+            IslandArt.StyleImage(track, ArtSurface.Track);
+            var fill = Panel(track.transform, "Fill", IslandTheme.Accent);
+            IslandArt.StyleImage(fill, ArtSurface.Amber);
+            loadingFill = fill.rectTransform;
             SetLoadingProgress(0f);
             loadingPanel.SetActive(false);
         }
@@ -400,7 +407,8 @@ namespace IslandSurvival.UI
             var image = obj.GetComponent<Image>();
             SetRect(image.rectTransform, R(0f, 0f, 1f, 1f));
             image.color = color;
-            if (color == IslandTheme.Panel || color == IslandTheme.Surface) IslandTheme.StylePanel(image);
+            if (color == IslandTheme.Panel) IslandTheme.StylePanel(image);
+            else if (color == IslandTheme.Surface) IslandTheme.StylePanel(image, ArtSurface.Card);
             return image;
         }
 
@@ -427,15 +435,23 @@ namespace IslandSurvival.UI
             return text;
         }
 
-        private Button MenuButton(Transform parent, string title, bool primary, UnityAction action, Rect wide, Rect narrow, int size = 36)
+        private IslandButton MenuButton(Transform parent, string title, bool primary, UnityAction action, Rect wide, Rect narrow, int size = 36, string icon = null)
         {
             var image = Panel(parent, title, IslandTheme.Secondary);
             Place(image.rectTransform, wide, narrow, true);
-            var button = image.gameObject.AddComponent<Button>();
-            IslandTheme.StyleAction(button, image, primary);
+            var button = image.gameObject.AddComponent<IslandButton>();
             var text = Label(image.transform, title, size, true, TextAnchor.MiddleCenter);
             text.rectTransform.offsetMin = new Vector2(6f, 2f);
             text.rectTransform.offsetMax = new Vector2(-6f, -2f);
+            Image glyph = null;
+            if (icon != null)
+            {
+                glyph = Panel(image.transform, "Icon", Color.white);
+                SetRect(glyph.rectTransform, R(.06f, .23f, .19f, .77f));
+                IslandArt.StyleIcon(glyph, icon, IslandTheme.TextColor);
+                SetRect(text.rectTransform, R(.20f, .02f, .96f, .98f));
+            }
+            button.ApplyArt(text, primary ? ArtSurface.Primary : ArtSurface.Secondary, glyph: glyph);
             button.onClick.AddListener(action);
             return button;
         }

@@ -14,6 +14,7 @@ namespace IslandSurvival.Player
         [SerializeField] private bool showInEditor;
         private PlayerController player;
         private ResourceGatherer gatherer;
+        private SurvivalVitals vitals;
         private PlayerInventory inventory;
         private GamePause pause;
         private HouseBuilder builder;
@@ -149,6 +150,7 @@ namespace IslandSurvival.Player
         {
             player = GetComponent<PlayerController>();
             gatherer = GetComponent<ResourceGatherer>();
+            vitals = GetComponent<SurvivalVitals>();
             inventory = GetComponent<PlayerInventory>();
             pause = GetComponent<GamePause>();
             builder = GetComponent<HouseBuilder>();
@@ -511,53 +513,37 @@ namespace IslandSurvival.Player
             if (active && !GameplayInputBlocked && attackId >= 0 && gatherer) gatherer.Gather();
         }
 
-        private Texture2D circle;
-        private Texture2D Circle()
-        {
-            if(circle) return circle;
-            const int size=128;
-            circle=new Texture2D(size,size,TextureFormat.RGBA32,false);
-            var pixels=new Color[size*size];
-            for(int y=0;y<size;y++) for(int x=0;x<size;x++)
-            {
-                float d=Vector2.Distance(new Vector2(x,y),new Vector2(63.5f,63.5f))/63.5f;
-                pixels[y*size+x]=new Color(1,1,1,Mathf.Clamp01((1-d)*size*.5f));
-            }
-            circle.SetPixels(pixels);circle.Apply(false,true);return circle;
-        }
-        private void OnDestroy(){if(circle) Destroy(circle);}
         private void OnGUI()
         {
             if (!active || GamePause.Paused || NetworkLoading || MapOpen ||
                 (inventory && inventory.IsOpen) || Event.current.type != EventType.Repaint) return;
             using var theme = IslandTheme.UseGuiSkin();
+            if (!vitals) vitals = GetComponent<SurvivalVitals>();
             ControlLayout layout = Layout;
             Vector2 center = moveId >= 0 ? joystickCenter : layout.Home;
-            Draw(layout.Joystick(center), "", moveId >= 0, true);
+            ArtState joystickState = IslandArt.State(!GameplayInputBlocked, moveId >= 0);
+            IslandArt.Draw(ToGuiSafeArea(layout.Joystick(center), Screen.height), ArtSurface.JoystickTrack, joystickState);
             float knobRadius = layout.Radius * .36f;
             Vector2 knob = center + movement * layout.Radius * .64f;
-            Draw(new Rect(knob.x - knobRadius, knob.y - knobRadius,
-                knobRadius * 2f, knobRadius * 2f), "", moveId >= 0);
-            Draw(layout.Jump, "Прыжок", jumpId >= 0);
-            if (!builder || !builder.Active) Draw(layout.Attack, "Удар", attackId >= 0);
-            Draw(layout.Sprint, "Бег", sprintId >= 0);
+            IslandArt.Draw(ToGuiSafeArea(new Rect(knob.x - knobRadius, knob.y - knobRadius,
+                knobRadius * 2f, knobRadius * 2f), Screen.height), ArtSurface.JoystickKnob,
+                IslandArt.State(!GameplayInputBlocked, pressed: moveId >= 0));
+            DrawAction(layout.Jump, "jump", "Прыжок", jumpId >= 0, !vitals || vitals.Stamina >= 8f);
+            if (!builder || !builder.Active)
+            {
+                bool enabled = gatherer && gatherer.GatherReady && vitals && vitals.Health > 0f &&
+                    vitals.Stamina >= SurvivalVitals.MeleeStaminaCost;
+                float cooldown = gatherer ? gatherer.CooldownRemaining : 0f;
+                DrawAction(layout.Attack, "attack", "Удар", attackId >= 0, enabled, cooldown > 0f);
+                IslandArt.Cooldown(ToGuiSafeArea(layout.Attack, Screen.height), cooldown);
+            }
+            DrawAction(layout.Sprint, "run", "Бег", sprintId >= 0, !vitals || vitals.CanSprint);
         }
 
-        private void Draw(Rect rect, string label, bool pressed, bool track = false)
+        private void DrawAction(Rect rect, string icon, string label, bool pressed, bool enabled, bool activeState = false)
         {
-            rect = ToGuiSafeArea(rect, Screen.height);
-            Color old = GUI.color;
-            GUI.color = IslandTheme.WithAlpha(pressed ? IslandTheme.Accent : IslandTheme.MutedText, pressed ? .95f : .65f);
-            GUI.DrawTexture(rect, Circle());
-            float edge = Mathf.Max(1f, rect.width * .035f);
-            GUI.color = IslandTheme.WithAlpha(track ? IslandTheme.Panel :
-                pressed ? IslandTheme.PrimaryPressed : IslandTheme.Surface, track ? .51f : .89f);
-            GUI.DrawTexture(new Rect(rect.x + edge, rect.y + edge,
-                rect.width - edge * 2f, rect.height - edge * 2f), Circle());
-            GUI.color = old;
-            if (label.Length > 0)
-                GameplayHud.Label(new Rect(rect.x + rect.width * .08f, rect.y, rect.width * .84f, rect.height),
-                    label, rect.height * .24f, IslandTheme.TextColor, emphasis: true);
+            IslandArt.RoundAction(ToGuiSafeArea(rect, Screen.height), icon, label,
+                IslandArt.State(!GameplayInputBlocked && enabled, activeState, pressed));
         }
     }
 }

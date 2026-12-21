@@ -11,9 +11,9 @@ namespace IslandSurvival.UI
         internal static readonly Color Surface = new Color32(35, 44, 45, 250);
         internal static readonly Color Overlay = new Color32(10, 15, 16, 224);
         internal static readonly Color Border = new Color32(77, 89, 88, 255);
-        internal static readonly Color TextColor = new Color32(244, 240, 230, 255);
-        internal static readonly Color MutedText = new Color32(184, 195, 190, 255);
-        internal static readonly Color Accent = new Color32(205, 159, 97, 255);
+        internal static readonly Color TextColor = new Color32(242, 237, 225, 255);
+        internal static readonly Color MutedText = new Color32(183, 194, 187, 255);
+        internal static readonly Color Accent = new Color32(229, 181, 116, 255);
         internal static readonly Color Primary = new Color32(132, 79, 41, 255);
         internal static readonly Color PrimaryHighlight = new Color32(151, 92, 48, 255);
         internal static readonly Color PrimaryPressed = new Color32(101, 59, 32, 255);
@@ -31,7 +31,6 @@ namespace IslandSurvival.UI
         private const int GuiFontSize = 14;
         private static Font regularFont, boldFont;
         private static GUISkin gameSkin;
-        private static Sprite canvasFrame;
 
         internal static Font RegularFont => regularFont ? regularFont : (regularFont = LoadFont(RegularFontPath));
         internal static Font BoldFont => boldFont ? boldFont : (boldFont = LoadFont(BoldFontPath));
@@ -65,50 +64,22 @@ namespace IslandSurvival.UI
             }
         }
 
-        internal static void StylePanel(Image image)
+        internal static void StylePanel(Image image, ArtSurface surface = ArtSurface.Panel)
         {
-            if (!canvasFrame)
-            {
-                Texture2D texture = Frame(Color.white, new Color32(190, 204, 201, 255));
-                canvasFrame = Sprite.Create(texture, new Rect(0, 0, 3, 3), new Vector2(.5f, .5f),
-                    100f, 0, SpriteMeshType.FullRect, Vector4.one);
-                canvasFrame.hideFlags = HideFlags.HideAndDontSave;
-            }
-            image.sprite = canvasFrame;
-            image.type = Image.Type.Sliced;
+            IslandArt.StyleImage(image, surface);
         }
 
         internal static void StyleAction(Selectable control, Image image, bool primary)
         {
-            StyleSelectable(control, image, primary ? Primary : Secondary,
-                primary ? PrimaryHighlight : SecondaryHighlight,
-                primary ? PrimaryPressed : SecondaryPressed);
+            IslandArt.StyleSelectable(control, image, primary ? ArtSurface.Primary : ArtSurface.Secondary);
         }
 
         internal static void StyleField(InputField field, Image image)
         {
-            StyleSelectable(field, image, Surface, SecondaryHighlight, Secondary);
+            IslandArt.StyleSelectable(field, image, ArtSurface.Field);
             field.customCaretColor = true;
             field.caretColor = TextColor;
             field.selectionColor = WithAlpha(Accent, .45f);
-        }
-
-        private static void StyleSelectable(Selectable control, Image image, Color normal, Color highlight, Color pressed)
-        {
-            StylePanel(image);
-            image.color = Color.white;
-            control.targetGraphic = image;
-            control.transition = Selectable.Transition.ColorTint;
-            control.colors = new ColorBlock
-            {
-                normalColor = normal,
-                highlightedColor = highlight,
-                pressedColor = pressed,
-                selectedColor = highlight,
-                disabledColor = Disabled,
-                colorMultiplier = 1f,
-                fadeDuration = .08f
-            };
         }
 
         internal static GUIStyle CenteredLabel(bool wrap)
@@ -143,67 +114,54 @@ namespace IslandSurvival.UI
             var skin = UnityEngine.Object.Instantiate(source);
             skin.hideFlags = HideFlags.HideAndDontSave;
             skin.font = RegularFont;
-            var panel = Frame(Panel, Border);
-            var button = Frame(Secondary, Border);
-            var hover = Frame(SecondaryHighlight, Accent);
-            var pressed = Frame(PrimaryPressed, Accent);
-            var field = Frame(Surface, Border);
-            var focusedField = Frame(Surface, Accent);
-            var track = Frame(Panel, Border);
-            var thumb = Frame(Primary, Accent);
-
-            SetStyle(skin.label, RegularFont, null, null, null);
-            SetStyle(skin.box, RegularFont, panel, panel, panel);
+            SetStyle(skin.label, RegularFont, null);
+            SetStyle(skin.box, RegularFont, ArtSurface.Panel);
             skin.box.wordWrap = true;
-            SetStyle(skin.button, BoldFont, button, hover, pressed);
+            SetStyle(skin.button, BoldFont, ArtSurface.Secondary);
             skin.button.wordWrap = true;
-            SetStyle(skin.textField, RegularFont, field, focusedField, focusedField);
-            SetStyle(skin.textArea, RegularFont, field, focusedField, focusedField);
-            SetStyle(skin.horizontalSlider, RegularFont, track, track, track);
-            SetStyle(skin.horizontalSliderThumb, RegularFont, thumb, hover, pressed);
-            SetStyle(skin.verticalScrollbar, RegularFont, track, track, track);
-            SetStyle(skin.verticalScrollbarThumb, RegularFont, thumb, hover, pressed);
-            SetStyle(skin.horizontalScrollbar, RegularFont, track, track, track);
-            SetStyle(skin.horizontalScrollbarThumb, RegularFont, thumb, hover, pressed);
+            SetStyle(skin.textField, RegularFont, ArtSurface.Field);
+            SetStyle(skin.textArea, RegularFont, ArtSurface.Field);
+            skin.textField.padding = new RectOffset(8, 8, 2, 2);
+            skin.textArea.padding = new RectOffset(8, 8, 2, 2);
+            SetStyle(skin.horizontalSlider, RegularFont, ArtSurface.Track);
+            SetStyle(skin.horizontalSliderThumb, RegularFont, ArtSurface.Secondary);
+            SetStyle(skin.verticalScrollbar, RegularFont, ArtSurface.Field);
+            SetStyle(skin.verticalScrollbarThumb, RegularFont, ArtSurface.Secondary);
+            SetStyle(skin.horizontalScrollbar, RegularFont, ArtSurface.Track);
+            SetStyle(skin.horizontalScrollbarThumb, RegularFont, ArtSurface.Secondary);
             skin.settings.cursorColor = TextColor;
             skin.settings.selectionColor = WithAlpha(Accent, .45f);
             return skin;
         }
 
-        private static void SetStyle(GUIStyle style, Font font, Texture2D normal, Texture2D hover, Texture2D pressed)
+        private static void SetStyle(GUIStyle style, Font font, ArtSurface? surface)
         {
             style.font = font;
             style.fontStyle = FontStyle.Normal;
             style.fontSize = GuiFontSize;
-            style.border = new RectOffset(1, 1, 1, 1);
-            SetState(style.normal, normal);
-            SetState(style.hover, hover);
-            SetState(style.active, pressed);
-            SetState(style.focused, hover);
-            SetState(style.onNormal, hover);
-            SetState(style.onHover, hover);
-            SetState(style.onActive, pressed);
-            SetState(style.onFocused, hover);
-        }
-
-        private static void SetState(GUIStyleState state, Texture2D texture)
-        {
-            state.background = texture;
-            state.textColor = TextColor;
-        }
-
-        private static Texture2D Frame(Color fill, Color border)
-        {
-            var texture = new Texture2D(3, 3, TextureFormat.RGBA32, false)
+            if (surface.HasValue)
             {
-                name = "Island theme frame",
-                hideFlags = HideFlags.HideAndDontSave,
-                filterMode = FilterMode.Point,
-                wrapMode = TextureWrapMode.Clamp
-            };
-            texture.SetPixels(new[] { border, border, border, border, fill, border, border, border, border });
-            texture.Apply(false);
-            return texture;
+                Sprite sprite = IslandArt.Sprite(surface.Value);
+                Vector4 border = sprite ? sprite.border : Vector4.zero;
+                style.border = new RectOffset((int)border.x, (int)border.z, (int)border.w, (int)border.y);
+            }
+            SetState(style.normal, surface, ArtState.Normal);
+            SetState(style.hover, surface, ArtState.Active);
+            SetState(style.active, surface, ArtState.Pressed);
+            SetState(style.focused, surface, ArtState.Active);
+            SetState(style.onNormal, surface, ArtState.Active);
+            SetState(style.onHover, surface, ArtState.Active);
+            SetState(style.onActive, surface, ArtState.Pressed);
+            SetState(style.onFocused, surface, ArtState.Active);
+        }
+
+        private static void SetState(GUIStyleState state, ArtSurface? surface, ArtState visual)
+        {
+            state.background = surface.HasValue ? IslandArt.Texture(surface.Value, visual) : null;
+#if UNITY_EDITOR
+            state.scaledBackgrounds = Array.Empty<Texture2D>();
+#endif
+            state.textColor = surface.HasValue ? IslandArt.Foreground(surface.Value, visual) : TextColor;
         }
     }
 }

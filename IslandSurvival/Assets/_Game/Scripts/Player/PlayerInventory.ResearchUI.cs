@@ -112,7 +112,8 @@ namespace IslandSurvival.Player
                 Rect rect = layout.ResearchNode(i);
                 ResourceKind kind = ResearchNodes[i];
                 bool learned = IsLearned(RecipeCatalog.Get(kind));
-                GameplayHud.Panel(rect, i == researchSelection);
+                IslandArt.Draw(rect, learned && i != researchSelection ? ArtSurface.Success : ArtSurface.Card,
+                    IslandArt.State(true, i == researchSelection));
                 GameplayHud.Label(new Rect(rect.x, rect.y, rect.width, rect.height * .15f),
                     ResearchBranches[i], font, IslandTheme.Accent);
                 var art = Art(kind);
@@ -173,7 +174,7 @@ namespace IslandSurvival.Player
         {
             if (Application.isMobilePlatform)
             {
-                InventoryButton(layout.Search, string.IsNullOrEmpty(craftSearch) ? "Поиск по названию" : craftSearch, true);
+                InventoryButton(layout.Search, string.IsNullOrEmpty(craftSearch) ? "Поиск по названию" : craftSearch, true, surface: ArtSurface.Field);
                 return;
             }
             if (craftSearchStyle == null) craftSearchStyle = new GUIStyle(GUI.skin.textField);
@@ -332,7 +333,7 @@ namespace IslandSurvival.Player
             var recipes = CraftItems;
             if (Event.current.type != EventType.Repaint) return;
             for (int i = 0; i < CraftCategories.Length; i++)
-                InventoryButton(layout.Category(i), CraftCategories[i], true, i == craftCategory);
+                InventoryButton(layout.Category(i), CraftCategories[i], true, i == craftCategory, ArtSurface.Tab);
             InventoryButton(layout.Clear, "Сбросить", !string.IsNullOrEmpty(craftSearch));
             if (recipes.Length == 0)
                 GameplayHud.WrappedLabel(layout.R(.025f, .35f, .52f, .28f), "Рецепты не найдены\nИзмените запрос или категорию", layout.Safe.height * .043f);
@@ -342,7 +343,7 @@ namespace IslandSurvival.Player
                 ResourceKind kind = recipes[start + i];
                 var recipe = RecipeCatalog.Get(kind);
                 Rect rect = layout.Recipe(i);
-                GameplayHud.Panel(rect, start + i == craftSelection);
+                IslandArt.Draw(rect, ArtSurface.Card, IslandArt.State(true, start + i == craftSelection));
                 var art = Art(kind);
                 float left = art ? Mathf.Min(rect.height, rect.width * .25f) : 0f;
                 if (art) GUI.DrawTexture(new Rect(rect.x + 2, rect.y + 2, left - 4, rect.height - 4), art, ScaleMode.ScaleToFit, true);
@@ -548,7 +549,8 @@ namespace IslandSurvival.Player
                 GameplayHud.Label(rect, $"Крафт: {ItemCatalog.Get(job.Output).Name} • {status} • {jobs.Count} из {QueueLimit}",
                     rect.height * .6f, IslandTheme.TextColor);
                 float progress = Mathf.Clamp01(1f - craftRemaining / Mathf.Max(.01f, job.Seconds));
-                GameplayHud.Fill(new Rect(rect.x, rect.yMax - rect.height * .08f, rect.width * progress, rect.height * .08f), IslandTheme.Success);
+                IslandArt.Progress(new Rect(rect.x + 2f, rect.yMax - rect.height * .08f, rect.width - 4f, rect.height * .08f), progress,
+                    outputBlocked ? ArtSurface.ProgressError : ArtSurface.Amber);
                 return;
             }
             var layout = CraftPanel;
@@ -564,7 +566,7 @@ namespace IslandSurvival.Player
             {
                 if (i >= QueueLimit) break;
                 Rect rect = layout.Job(i);
-                GameplayHud.Panel(rect, validSelection && selectedCraftJob == i);
+                IslandArt.Draw(rect, ArtSurface.Card, IslandArt.State(true, validSelection && selectedCraftJob == i));
                 Rect content = DrawInlineItemArt(new Rect(rect.x + 2, rect.y, rect.width - 4, rect.height * .58f), job.Output);
                 GameplayHud.WrappedLabel(content,
                     ItemCatalog.Get(job.Output).Name, rect.height * .24f);
@@ -573,9 +575,7 @@ namespace IslandSurvival.Player
                     state, rect.height * .23f, IslandTheme.MutedText);
                 float progress = i == 0 ? Mathf.Clamp01(1f - craftRemaining / Mathf.Max(.01f, job.Seconds)) : 0f;
                 var bar = new Rect(rect.x + 2, rect.yMax - rect.height * .09f, rect.width - 4, rect.height * .065f);
-                GameplayHud.Fill(bar, IslandTheme.Border);
-                bar.width *= progress;
-                GameplayHud.Fill(bar, IslandTheme.Success);
+                IslandArt.Progress(bar, progress, i == 0 && outputBlocked ? ArtSurface.ProgressError : ArtSurface.Amber);
                 i++;
             }
             InventoryButton(layout.Cancel, validSelection ? "Отменить задание" : $"Очередь: {jobs.Count} / {QueueLimit}", validSelection);

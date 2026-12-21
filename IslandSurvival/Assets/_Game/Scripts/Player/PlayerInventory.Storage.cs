@@ -1920,6 +1920,7 @@ namespace IslandSurvival.Player
             for (int i = activeStoragePage * 12; i < Mathf.Min(storage.counts.Length, activeStoragePage * 12 + 12); i++)
             {
                 Rect rect = StorageSlotRect(i);
+                bool pressed = inventoryPointer != -1 && pointerStorageSlot == i && !pointerDragged;
                 bool source = pointerDragged && pointerStorageSlot == i && pointerCount > 0;
                 bool hovered = pointerDragged && pointerSlot >= 0 && pointerCount > 0 && rect.Contains(pointerPosition);
                 bool fits = hovered && storage.counts[i] < Limit(pointerKind) &&
@@ -1934,14 +1935,14 @@ namespace IslandSurvival.Player
                     tile.yMin = label.yMax;
                     if (storage.counts[i] == 0)
                     {
-                        GameplayHud.Panel(tile, fits);
+                        IslandArt.Draw(tile, ArtSurface.Slot, IslandArt.State(true, fits, pressed));
                         GameplayHud.WrappedLabel(tile, i == 0 ? "Руда или ягоды" : i == 1 ? "Дерево" : i == 2 ? "Слиток или запечённые ягоды" : "Древесный уголь", layout.Cell * .22f);
                         if (hovered) GameplayHud.Fill(new Rect(tile.x, tile.y, tile.width, layout.Cell * .045f), fits ? IslandTheme.Success : IslandTheme.Health);
                         continue;
                     }
                 }
                 DrawItemTile(tile, storage.kinds[i], storage.counts[i], storage.durability[i], storage.counts[i] > 0,
-                    moving: source || fits);
+                    moving: source || fits, pressed: pressed);
                 if (hovered && !fits) GameplayHud.Fill(new Rect(tile.x, tile.y, tile.width, layout.Cell * .045f), IslandTheme.Health);
             }
             if (furnace)
@@ -1987,9 +1988,8 @@ namespace IslandSurvival.Player
             GameplayHud.Label(new Rect(rect.x, rect.y, rect.width, rect.height * .76f),
                 status, layout.Cell * .25f, IslandTheme.TextColor);
             Rect bar = new Rect(rect.x + 2, rect.yMax - rect.height * .19f, rect.width - 4, rect.height * .12f);
-            GameplayHud.Fill(bar, IslandTheme.Border);
-            bar.width *= state.running ? Mathf.Clamp01(1f - state.remaining / 30f) : 0f;
-            GameplayHud.Fill(bar, IslandTheme.Success);
+            IslandArt.Progress(bar, state.running ? Mathf.Clamp01(1f - state.remaining / 30f) : 0f,
+                productFits ? ArtSurface.Amber : ArtSurface.ProgressError);
         }
 
         private static GameObject CreateStorageVisual()

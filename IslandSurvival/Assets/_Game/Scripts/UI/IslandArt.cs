@@ -1,0 +1,209 @@
+using UnityEngine;
+using UnityEngine.UI;
+using System.Collections.Generic;
+
+namespace IslandSurvival.UI
+{
+    internal enum ArtState { Normal, Pressed, Active, Disabled }
+    internal enum ArtSurface { Primary, Secondary, Tab, Field, Slot, Card, Action, JoystickTrack, JoystickKnob,
+        Panel, Notice, Success, Error, Track, Amber, Health, Hunger, Thirst, Energy, ProgressError }
+
+    // Both UI renderers share the imported, full-rect sprites. The caches contain
+    // only resources requested by a screen and live for the duration of the session.
+    internal static class IslandArt
+    {
+        private const string Root = "IslandUI/Art/";
+        private static readonly string[] Families = {
+            "Surfaces/primary", "Surfaces/secondary", "Surfaces/tab", "Surfaces/field", "Surfaces/slot", "Surfaces/card",
+            "Controls/action", "Controls/joystick_track", "Controls/joystick_knob", "Surfaces/panel", "Surfaces/notice",
+            "Surfaces/success", "Surfaces/error", "Progress/track", "Progress/amber", "Progress/health", "Progress/hunger",
+            "Progress/thirst", "Progress/energy", "Progress/error"
+        };
+        private static readonly string[] Suffixes = { "_normal", "_pressed", "_active", "_disabled" };
+        private static readonly Sprite[,] Sprites = new Sprite[Families.Length, Suffixes.Length];
+        private static readonly bool[,] Loaded = new bool[Families.Length, Suffixes.Length];
+        private static readonly GUIStyle[,] Frames = new GUIStyle[Families.Length, Suffixes.Length];
+        private static readonly Dictionary<string, Sprite> Glyphs = new Dictionary<string, Sprite>();
+
+        internal static ArtState State(bool enabled, bool active = false, bool pressed = false) =>
+            !enabled ? ArtState.Disabled : pressed ? ArtState.Pressed : active ? ArtState.Active : ArtState.Normal;
+
+        internal static Color Foreground(ArtSurface surface, ArtState state)
+        {
+            if (state == ArtState.Disabled) return new Color32(154, 167, 160, 255);
+            if (surface == ArtSurface.Primary && (state == ArtState.Normal || state == ArtState.Active))
+                return new Color32(27, 33, 29, 255);
+            return state == ArtState.Active ? IslandTheme.Accent : IslandTheme.TextColor;
+        }
+
+        internal static Sprite Sprite(ArtSurface surface, ArtState state = ArtState.Normal)
+        {
+            int family = (int)surface;
+            int index = (int)surface < (int)ArtSurface.Panel ? (int)state : 0;
+            if (!Loaded[family, index])
+            {
+                Loaded[family, index] = true;
+                string path = Root + Families[family] + ((int)surface < (int)ArtSurface.Panel ? Suffixes[index] : "");
+                Sprites[family, index] = Resources.Load<Sprite>(path);
+                if (!Sprites[family, index]) Debug.LogError("Не найден спрайт интерфейса: " + path);
+            }
+            return Sprites[family, index];
+        }
+
+        internal static Texture2D Texture(ArtSurface surface, ArtState state = ArtState.Normal)
+        {
+            Sprite sprite = Sprite(surface, state);
+            return sprite ? sprite.texture : null;
+        }
+
+        private static Sprite Glyph(string name, string folder = "Icons/")
+        {
+            if (!Glyphs.TryGetValue(name, out Sprite sprite))
+            {
+                string path = Root + folder + name;
+                sprite = Resources.Load<Sprite>(path);
+                Glyphs.Add(name, sprite);
+                if (!sprite) Debug.LogError("Не найден знак интерфейса: " + path);
+            }
+            return sprite;
+        }
+
+        internal static void StyleImage(Image image, ArtSurface surface, ArtState state = ArtState.Normal)
+        {
+            image.overrideSprite = null;
+            image.sprite = Sprite(surface, state);
+            image.type = (int)surface >= (int)ArtSurface.Action && (int)surface <= (int)ArtSurface.JoystickKnob
+                ? Image.Type.Simple : Image.Type.Sliced;
+            image.preserveAspect = image.type == Image.Type.Simple;
+            image.pixelsPerUnitMultiplier = 2f;
+            image.color = Color.white;
+        }
+
+        internal static void StyleSelectable(Selectable control, Image image, ArtSurface surface, bool selected = false)
+        {
+            control.transition = Selectable.Transition.None;
+            StyleImage(image, surface, State(true, selected));
+            control.targetGraphic = image;
+            control.spriteState = new SpriteState
+            {
+                highlightedSprite = Sprite(surface, ArtState.Active),
+                pressedSprite = Sprite(surface, ArtState.Pressed),
+                selectedSprite = Sprite(surface, ArtState.Active),
+                disabledSprite = Sprite(surface, ArtState.Disabled)
+            };
+            control.transition = Selectable.Transition.SpriteSwap;
+            image.CrossFadeColor(Color.white, 0f, true, true);
+        }
+
+        internal static void StyleIcon(Image image, string icon, Color color)
+        {
+            image.sprite = Glyph(icon);
+            image.type = Image.Type.Simple;
+            image.preserveAspect = true;
+            image.color = color;
+            image.raycastTarget = false;
+        }
+
+        // Fixed source edges are preserved at all sizes. A small screen-space
+        // scale keeps both edges visible even on narrow HUD elements.
+        internal static void Draw(Rect rect, ArtSurface surface, ArtState state = ArtState.Normal)
+        {
+            if (Event.current.type != EventType.Repaint || rect.width <= 0f || rect.height <= 0f) return;
+            Sprite sprite = Sprite(surface, state);
+            if (!sprite) return;
+            int family = (int)surface;
+            int index = (int)surface < (int)ArtSurface.Panel ? (int)state : 0;
+            GUIStyle frame = Frames[family, index];
+            if (frame == null)
+            {
+                Vector4 border = sprite.border;
+                frame = new GUIStyle
+                {
+                    border = new RectOffset((int)border.x, (int)border.z, (int)border.w, (int)border.y),
+                    normal = { background = sprite.texture }
+                };
+                Frames[family, index] = frame;
+            }
+            float horizontalBorder = sprite.border.x + sprite.border.z;
+            if (horizontalBorder == 0)
+            {
+                GUI.DrawTexture(rect, sprite.texture, ScaleMode.ScaleToFit, true);
+                return;
+            }
+            float scale = Mathf.Min(1f, Mathf.Min(rect.width / (horizontalBorder * 1.15f),
+                rect.height / sprite.rect.height));
+            if (scale >= 1f)
+            {
+                frame.Draw(rect, GUIContent.none, false, false, false, false);
+                return;
+            }
+            Matrix4x4 previous = GUI.matrix;
+            GUI.matrix = previous * Matrix4x4.TRS(new Vector3(rect.x, rect.y, 0), Quaternion.identity, new Vector3(scale, scale, 1));
+            try
+            {
+                frame.Draw(new Rect(0, 0, rect.width / scale, rect.height / scale), GUIContent.none, false, false, false, false);
+            }
+            finally { GUI.matrix = previous; }
+        }
+
+        internal static void DrawIcon(Rect rect, string icon, Color color) => DrawGlyph(rect, Glyph(icon), color);
+        internal static void DrawReticle(Rect rect, Color color) => DrawGlyph(rect, Glyph("crosshair", "Controls/"), color);
+
+        private static void DrawGlyph(Rect rect, Sprite sprite, Color color)
+        {
+            if (Event.current.type != EventType.Repaint || rect.width <= 0f || rect.height <= 0f) return;
+            if (!sprite) return;
+            Color previous = GUI.color;
+            GUI.color = previous * color;
+            GUI.DrawTexture(rect, sprite.texture, ScaleMode.ScaleToFit, true);
+            GUI.color = previous;
+        }
+
+        internal static void RoundAction(Rect rect, string icon, string label, ArtState state)
+        {
+            Draw(rect, ArtSurface.Action, state);
+            Color color = Foreground(ArtSurface.Action, state);
+            float size = rect.height * .43f;
+            DrawIcon(new Rect(rect.center.x - size / 2f, rect.y + rect.height * .19f, size, size), icon, color);
+            GameplayHud.Label(new Rect(rect.x + rect.width * .12f, rect.y + rect.height * .62f,
+                rect.width * .76f, rect.height * .22f), label, rect.height * .19f, color, emphasis: true);
+        }
+
+        private static Texture2D cooldownAtlas;
+        private static bool cooldownLoaded;
+        internal const int CooldownSteps = 24;
+        internal const int CooldownColumns = 5;
+        internal const int CooldownCell = 132;
+        internal const int CooldownPadding = 2;
+
+        internal static int CooldownFrame(float remaining) => Mathf.CeilToInt(Mathf.Clamp01(remaining) * CooldownSteps);
+
+        internal static Rect CooldownUV(int frame)
+        {
+            float atlasSize = CooldownColumns * CooldownCell;
+            float size = (CooldownCell - 2 * CooldownPadding) / atlasSize;
+            float x = (frame % CooldownColumns * CooldownCell + CooldownPadding) / atlasSize;
+            float y = 1f - (frame / CooldownColumns * CooldownCell + CooldownPadding) / atlasSize - size;
+            return new Rect(x, y, size, size);
+        }
+
+        internal static void Cooldown(Rect rect, float remaining)
+        {
+            if (Event.current.type != EventType.Repaint || remaining <= 0f) return;
+            if (!cooldownLoaded)
+            {
+                cooldownLoaded = true;
+                cooldownAtlas = Resources.Load<Texture2D>("IslandUI/Components/cooldown_atlas");
+                if (!cooldownAtlas) Debug.LogError("Не найден атлас перезарядки интерфейса");
+            }
+            if (cooldownAtlas) GUI.DrawTextureWithTexCoords(rect, cooldownAtlas, CooldownUV(CooldownFrame(remaining)), true);
+        }
+
+        internal static void Progress(Rect rect, float fraction, ArtSurface fill = ArtSurface.Amber)
+        {
+            Draw(rect, ArtSurface.Track);
+            rect.width *= Mathf.Clamp01(fraction);
+            Draw(rect, fill);
+        }
+    }
+}

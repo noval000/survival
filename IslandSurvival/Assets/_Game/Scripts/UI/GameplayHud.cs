@@ -193,8 +193,7 @@ namespace IslandSurvival.UI
 
         internal static void Card(Rect rect, string title, string detail, bool enabled = true, bool selected = false)
         {
-            GameplayHud.Panel(rect, selected);
-            if (!enabled) GameplayHud.Fill(new Rect(rect.x + 1, rect.y + 1, rect.width - 2, rect.height - 2), IslandTheme.SecondaryPressed);
+            IslandArt.Draw(rect, ArtSurface.Card, IslandArt.State(enabled, selected));
             GameplayHud.Label(new Rect(rect.x, rect.y, rect.width, rect.height * .55f), title,
                 rect.height * .40f, enabled ? (selected ? IslandTheme.Accent : IslandTheme.TextColor) : IslandTheme.MutedText, emphasis: true);
             GameplayHud.Label(new Rect(rect.x, rect.y + rect.height * .55f, rect.width, rect.height * .45f), detail,
@@ -279,10 +278,8 @@ namespace IslandSurvival.UI
 
         internal static void Panel(Rect rect, bool active = false)
         {
-            Fill(rect, active ? IslandTheme.Accent : IslandTheme.Border);
-            float edge = Mathf.Max(1f, rect.height * .014f);
-            Fill(new Rect(rect.x + edge, rect.y + edge, rect.width - edge * 2f,
-                rect.height - edge * 2f), IslandTheme.Panel);
+            IslandArt.Draw(rect, active ? ArtSurface.Card : ArtSurface.Panel,
+                IslandArt.State(true, active));
         }
 
         private static GUIStyle Fit(GUIStyle style, Rect rect, string value, float fontSize)
@@ -322,7 +319,7 @@ namespace IslandSurvival.UI
 
         internal static void Tab(Rect rect, string value, bool active = false)
         {
-            Panel(rect, active);
+            IslandArt.Draw(rect, ArtSurface.Tab, IslandArt.State(true, active));
             Label(rect, value, rect.height * .42f, active ? IslandTheme.Accent : IslandTheme.TextColor,
                 emphasis: true);
         }

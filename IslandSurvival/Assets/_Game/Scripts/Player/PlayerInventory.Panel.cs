@@ -106,7 +106,7 @@ namespace IslandSurvival.Player
             Rect rect = InventoryPanel.NameField;
             if (Application.isMobilePlatform)
             {
-                InventoryButton(rect, string.IsNullOrEmpty(containerNameDraft) ? "Имя контейнера" : containerNameDraft, true);
+                InventoryButton(rect, string.IsNullOrEmpty(containerNameDraft) ? "Имя контейнера" : containerNameDraft, true, surface: ArtSurface.Field);
                 return;
             }
             if (containerFieldStyle == null) containerFieldStyle = new GUIStyle(GUI.skin.textField);
@@ -123,11 +123,13 @@ namespace IslandSurvival.Player
         private bool StorageAccessible => activeStorage && TryContainer(activeStorage, out _) && CanOpenLock(activeStorage) &&
             (!claimContainers.ContainsKey(activeStorage) || CanAccessClaim(activeStorage));
 
-        private void InventoryButton(Rect rect, string title, bool enabled, bool active = false)
+        private void InventoryButton(Rect rect, string title, bool enabled, bool active = false, ArtSurface surface = ArtSurface.Secondary)
         {
-            GameplayHud.Panel(rect, active && enabled);
-            if (!enabled) GameplayHud.Fill(new Rect(rect.x + 1, rect.y + 1, rect.width - 2, rect.height - 2), IslandTheme.SecondaryPressed);
-            GameplayHud.Label(rect, title, rect.height * .43f, enabled ? IslandTheme.TextColor : IslandTheme.MutedText,
+            bool pressed = inventoryPointer != -1 && !pointerDragged &&
+                rect.Contains(pointerStart) && rect.Contains(pointerPosition);
+            ArtState state = IslandArt.State(enabled, active, pressed);
+            IslandArt.Draw(rect, surface, state);
+            GameplayHud.Label(rect, title, rect.height * .43f, IslandArt.Foreground(surface, state),
                 emphasis: enabled);
         }
 
@@ -348,8 +350,12 @@ namespace IslandSurvival.Player
             for (int i = 0; i < EquipmentNames.Length; i++)
             {
                 Rect rect = EquipmentRect(i);
-                GameplayHud.Fill(rect, IslandTheme.SecondaryPressed);
-                GameplayHud.WrappedLabel(rect, EquipmentNames[i] + "\n—", layout.Cell * .21f);
+                IslandArt.Draw(rect, ArtSurface.Slot, ArtState.Disabled);
+                float size = rect.height * .27f;
+                IslandArt.DrawIcon(new Rect(rect.center.x - size / 2f, rect.y + rect.height * .14f, size, size),
+                    "lock", IslandArt.Foreground(ArtSurface.Slot, ArtState.Disabled));
+                GameplayHud.WrappedLabel(new Rect(rect.x, rect.y + rect.height * .46f, rect.width, rect.height * .46f),
+                    EquipmentNames[i], layout.Cell * .21f);
             }
             GameplayHud.WrappedLabel(layout.Row(layout.Equipment, 4.72f, 1.24f), "Ячейки экипировки\nпока недоступны", layout.Cell * .24f);
             if (CanShowGrant) InventoryButton(layout.GrantToggle, GrantVisible ? "Закрыть выдачу" : "Выдать предметы", true, GrantVisible);

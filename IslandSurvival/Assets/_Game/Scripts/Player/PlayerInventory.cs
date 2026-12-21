@@ -1189,7 +1189,7 @@ namespace IslandSurvival.Player
 
         private static void DrawAccessNotice(Rect rect, string message)
         {
-            GameplayHud.Panel(rect);
+            IslandArt.Draw(rect, ArtSurface.Notice);
             GameplayHud.WrappedLabel(rect, message, rect.height * .43f);
         }
         private readonly List<GameObject> claimCores = new List<GameObject>();
@@ -3114,7 +3114,7 @@ namespace IslandSurvival.Player
                 var hud = GameplayHudLayout.Current;
                 var notice = new Rect(hud.Vitals.xMax + hud.Gap, hud.Vitals.y,
                     hud.Network.xMin - hud.Vitals.xMax - hud.Gap * 2f, hud.Unit * .115f);
-                GameplayHud.Panel(notice, true);
+                IslandArt.Draw(notice, ArtSurface.Error);
                 GameplayHud.WrappedLabel(notice, stationRecoveryMessage != null ? stationRecoveryMessage :
                     recoveryFailed ? "Профиль не восстановлен. Запись и подбор отключены.\nПроверьте соединение и войдите снова." :
                     "Конфликт сохранений. Игра идёт локально.\nПодбор и синхронизация профиля приостановлены.", hud.Unit * .024f);
@@ -3190,7 +3190,8 @@ namespace IslandSurvival.Player
             Rect rect = SlotRect(i, grid);
             bool source = pointerDragged && pointerSlot == i && pointerCount > 0;
             bool target = pointerDragged && pointerSlot >= 0 && pointerSlot != i && rect.Contains(pointerPosition) && LocalInventoryEditable;
-            DrawItemTile(rect, kinds[i], counts[i], durability[i], counts[i] > 0, i == selected, i == moveFrom || source || target);
+            DrawItemTile(rect, kinds[i], counts[i], durability[i], counts[i] > 0, i == selected, i == moveFrom || source || target,
+                pressed: inventoryPointer != -1 && pointerSlot == i && !pointerDragged);
             if (i < HotbarSize)
                 GameplayHud.Label(new Rect(rect.x + rect.width * .06f, rect.y, rect.width * .25f, rect.height * .18f),
                     (i + 1).ToString(), rect.height * .16f, i == selected ? IslandTheme.Accent : IslandTheme.MutedText);

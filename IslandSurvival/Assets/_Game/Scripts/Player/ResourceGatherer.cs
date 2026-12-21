@@ -9,7 +9,10 @@ namespace IslandSurvival.Player
     {
         private Camera view;
         private ResourceNode target;
+        private const float SwingInterval = .55f;
         private float nextGather, impactAt;
+        internal bool GatherReady => CanGather;
+        internal float CooldownRemaining => Mathf.Clamp01((nextGather - Time.time) / SwingInterval);
         private ResourceNode pending;
         private ResourceKind? attackItem;
         private ToolView toolView;
@@ -214,8 +217,8 @@ namespace IslandSurvival.Player
             var vitals=GetComponent<SurvivalVitals>();
             if(!vitals||!vitals.TrySpendMeleeStamina())return;
             pending = FindTarget(); attackItem = inventory.Equipped;
-            swinging = true; impactAt = Time.time + .16f; nextGather = Time.time + .55f;
-            toolView.Swing(.55f);
+            swinging = true; impactAt = Time.time + .16f; nextGather = Time.time + SwingInterval;
+            toolView.Swing(SwingInterval);
         }
         private void Impact()
         {
@@ -285,12 +288,9 @@ namespace IslandSurvival.Player
             bool resource = target && target.Remaining > 0 && (!builder || !builder.Active);
             float gap = Mathf.Max(2f, hud.Unit * .006f);
             float length = Mathf.Max(3f, hud.Unit * .012f);
-            float stroke = Mathf.Max(1f, hud.Unit * .0025f);
             Color color = resource ? IslandTheme.Accent : IslandTheme.TextColor;
-            DrawReticleLine(new Rect(center.x - gap - length, center.y - stroke * .5f, length, stroke), color);
-            DrawReticleLine(new Rect(center.x + gap, center.y - stroke * .5f, length, stroke), color);
-            DrawReticleLine(new Rect(center.x - stroke * .5f, center.y - gap - length, stroke, length), color);
-            DrawReticleLine(new Rect(center.x - stroke * .5f, center.y + gap, stroke, length), color);
+            float reticle = (gap + length) * 2.56f;
+            IslandArt.DrawReticle(new Rect(center.x - reticle * .5f, center.y - reticle * .5f, reticle, reticle), color);
             if (!resource) return;
             float width = Mathf.Min(hud.Safe.width * .32f, hud.Unit * .48f);
             var hint = MobileControls.FitRectToArea(new Rect(center.x - width * .5f,
@@ -303,10 +303,5 @@ namespace IslandSurvival.Player
                 hint.height * .32f, IslandTheme.MutedText);
         }
 
-        private static void DrawReticleLine(Rect rect, Color color)
-        {
-            GameplayHud.Fill(new Rect(rect.x - 1f, rect.y - 1f, rect.width + 2f, rect.height + 2f), IslandTheme.Overlay);
-            GameplayHud.Fill(rect, color);
-        }
     }
 }
