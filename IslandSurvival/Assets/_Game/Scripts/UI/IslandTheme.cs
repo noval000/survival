@@ -101,6 +101,17 @@ namespace IslandSurvival.UI
             return new GuiScope(previous);
         }
 
+#if UNITY_EDITOR
+        private static GUISkin previewSkin;
+        internal static GuiScope UsePreviewSkin()
+        {
+            var previous = GUI.skin;
+            if (!previewSkin) previewSkin = CreateSkin(previous);
+            GUI.skin = previewSkin;
+            return new GuiScope(previous);
+        }
+#endif
+
         // Every OnGUI restores the caller's skin, including early returns.
         internal readonly struct GuiScope : IDisposable
         {

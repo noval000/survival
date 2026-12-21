@@ -109,6 +109,16 @@ namespace IslandSurvival.UI
         internal static void Draw(Rect rect, ArtSurface surface, ArtState state = ArtState.Normal)
         {
             if (Event.current.type != EventType.Repaint || rect.width <= 0f || rect.height <= 0f) return;
+            float flash = 0f;
+            if ((int)surface < (int)ArtSurface.Panel && surface != ArtSurface.JoystickTrack && surface != ArtSurface.JoystickKnob)
+                rect = IslandMotion.Animate(rect, surface, state, out flash);
+            DrawStill(rect, surface, state);
+            if (flash > 0f) FeedbackSheen(rect, flash);
+        }
+
+        internal static void DrawStill(Rect rect, ArtSurface surface, ArtState state = ArtState.Normal)
+        {
+            if (Event.current.type != EventType.Repaint || rect.width <= 0f || rect.height <= 0f) return;
             Sprite sprite = Sprite(surface, state);
             if (!sprite) return;
             int family = (int)surface;
@@ -159,14 +169,48 @@ namespace IslandSurvival.UI
             GUI.color = previous;
         }
 
-        internal static void RoundAction(Rect rect, string icon, string label, ArtState state)
+        internal static Rect RoundAction(Rect rect, string icon, string label, ArtState state)
         {
-            Draw(rect, ArtSurface.Action, state);
+            if (Event.current.type != EventType.Repaint) return rect;
+            rect = IslandMotion.Animate(rect, ArtSurface.Action, state, out float flash);
+            DrawRoundStill(rect, icon, label, state);
+            if (flash > 0f) FeedbackSheen(rect, flash);
+            return rect;
+        }
+
+        internal static void DrawRoundStill(Rect rect, string icon, string label, ArtState state)
+        {
+            DrawStill(rect, ArtSurface.Action, state);
             Color color = Foreground(ArtSurface.Action, state);
             float size = rect.height * .43f;
             DrawIcon(new Rect(rect.center.x - size / 2f, rect.y + rect.height * .19f, size, size), icon, color);
             GameplayHud.Label(new Rect(rect.x + rect.width * .12f, rect.y + rect.height * .62f,
                 rect.width * .76f, rect.height * .22f), label, rect.height * .19f, color, emphasis: true);
+        }
+
+        private static Sprite feedbackSheen;
+        private static bool feedbackLoaded;
+
+        internal static Sprite FeedbackSprite()
+        {
+            if (!feedbackLoaded)
+            {
+                feedbackLoaded = true;
+                feedbackSheen = Resources.Load<Sprite>("IslandUI/Components/feedback_sheen");
+                if (!feedbackSheen) Debug.LogError("Не найден спрайт подсветки интерфейса");
+            }
+            return feedbackSheen;
+        }
+
+        internal static void FeedbackSheen(Rect rect, float strength)
+        {
+            if (Event.current.type != EventType.Repaint || strength <= 0f || rect.width <= 0f || rect.height <= 0f) return;
+            var sprite = FeedbackSprite();
+            if (!sprite) return;
+            using var fade = new IslandMotion.AlphaScope(strength);
+            float inset = rect.height * .12f;
+            GUI.DrawTexture(new Rect(rect.x + inset, rect.y + inset, Mathf.Max(0f, rect.width - 2f * inset),
+                rect.height * .17f), sprite.texture, ScaleMode.StretchToFill, true);
         }
 
         private static Texture2D cooldownAtlas;
@@ -199,11 +243,20 @@ namespace IslandSurvival.UI
             if (cooldownAtlas) GUI.DrawTextureWithTexCoords(rect, cooldownAtlas, CooldownUV(CooldownFrame(remaining)), true);
         }
 
-        internal static void Progress(Rect rect, float fraction, ArtSurface fill = ArtSurface.Amber)
+        internal static void Progress(Rect rect, float fraction, ArtSurface fill = ArtSurface.Amber, bool flowing = false)
         {
             Draw(rect, ArtSurface.Track);
             rect.width *= Mathf.Clamp01(fraction);
             Draw(rect, fill);
+            if (flowing && fraction > 0f && fraction < 1f && Event.current.type == EventType.Repaint)
+            {
+                float width = Mathf.Min(rect.width, rect.height * 5f);
+                float phase = Mathf.Repeat(Time.unscaledTime / 1.35f, 1f);
+                using var fade = new IslandMotion.AlphaScope(.65f * Mathf.Sin(phase * Mathf.PI));
+                var sprite = FeedbackSprite();
+                if (sprite) GUI.DrawTexture(new Rect(rect.x + (rect.width - width) * phase,
+                    rect.y, width, rect.height), sprite.texture, ScaleMode.StretchToFill, true);
+            }
         }
     }
 }

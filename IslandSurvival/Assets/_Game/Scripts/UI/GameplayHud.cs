@@ -271,7 +271,7 @@ namespace IslandSurvival.UI
         {
             if (Event.current.type != EventType.Repaint) return;
             Color previous = GUI.color;
-            GUI.color = color;
+            GUI.color = previous * color;
             GUI.DrawTexture(rect, Texture2D.whiteTexture);
             GUI.color = previous;
         }
@@ -326,8 +326,20 @@ namespace IslandSurvival.UI
 
         internal static bool Button(Rect rect, string value)
         {
-            if (button == null) button = new GUIStyle(GUI.skin.button) { wordWrap = false };
-            return GUI.Button(rect, value, Fit(button, rect, value, rect.height * .42f));
+            if (button == null) button = new GUIStyle(GUIStyle.none);
+            bool clicked = GUI.Button(rect, GUIContent.none, button);
+            if (Event.current.type == EventType.Repaint)
+            {
+                var mouse = UnityEngine.InputSystem.Mouse.current;
+                bool pressed = rect.Contains(Event.current.mousePosition) &&
+                    (GUIUtility.hotControl != 0 || mouse != null && mouse.leftButton.isPressed);
+                var state = IslandArt.State(GUI.enabled, rect.Contains(Event.current.mousePosition), pressed);
+                Rect visual = IslandMotion.Animate(rect, ArtSurface.Secondary, state, out float flash);
+                IslandArt.DrawStill(visual, ArtSurface.Secondary, state);
+                IslandArt.FeedbackSheen(visual, flash);
+                Label(visual, value, visual.height * .42f, IslandArt.Foreground(ArtSurface.Secondary, state), emphasis: true);
+            }
+            return clicked;
         }
     }
 }

@@ -345,7 +345,9 @@ namespace IslandSurvival.Player
             }
         }
 
-        private static void Metric(Rect rect, string name, float value, ArtSurface fill, string icon)
+        private readonly IslandMotion.Meter[] displayVitals = new IslandMotion.Meter[4];
+
+        private void Metric(Rect rect, string name, float value, ArtSurface fill, string icon)
         {
             float fraction = Mathf.Clamp01(value / 100f);
             var text = new Rect(rect.x, rect.y, rect.width, rect.height * .74f);
@@ -357,7 +359,8 @@ namespace IslandSurvival.Player
                 Mathf.CeilToInt(value).ToString(), rect.height * .58f, fraction <= .25f ? IslandTheme.Accent : IslandTheme.TextColor,
                 TextAnchor.MiddleRight, true);
             var track = new Rect(rect.x + 2f, rect.y + rect.height * .77f, Mathf.Max(0f, rect.width - 4f), rect.height * .15f);
-            IslandArt.Progress(track, fraction, fill);
+            float displayed = displayVitals[(int)fill - (int)ArtSurface.Health].Sample(fraction, Time.unscaledTime);
+            IslandArt.Progress(track, displayed, fill);
         }
     }
 }

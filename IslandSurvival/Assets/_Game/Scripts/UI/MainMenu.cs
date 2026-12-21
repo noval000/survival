@@ -85,7 +85,7 @@ namespace IslandSurvival.UI
                 {
                     if (requireSession)
                     {
-                        if (servers) servers.SetActive(true);
+                        if (servers) SetScreen(servers, true);
                         if (serverStatus) serverStatus.text = hostError;
                     }
                     else if (lanHint) lanHint.text = hostError;
@@ -100,14 +100,14 @@ namespace IslandSurvival.UI
             launchBusy = false;
             IslandSurvival.Player.SandboxNetwork.RequestedMode = 0;
             IslandSurvival.Player.SandboxNetwork.ClearPendingSecureJoin();
-            if (loadingPanel) loadingPanel.SetActive(false);
+            if (loadingPanel) SetScreen(loadingPanel, false);
 
             if (mode == 2 && requireSession)
             {
-                if (home) home.SetActive(false);
-                if (lan) lan.SetActive(false);
-                if (auth) auth.SetActive(false);
-                if (servers) servers.SetActive(true);
+                if (home) SetScreen(home, false);
+                if (lan) SetScreen(lan, false);
+                if (auth) SetScreen(auth, false);
+                if (servers) SetScreen(servers, true);
                 if (serverStatus) serverStatus.text = message;
                 if (connectToIslandButton)
                     connectToIslandButton.interactable = CanConnectToIsland(island39Online, AuthBusy, island39Port) && LocalSession.Active;
@@ -116,18 +116,18 @@ namespace IslandSurvival.UI
 
             if (mode == 1 || mode == 2)
             {
-                if (home) home.SetActive(false);
-                if (servers) servers.SetActive(false);
-                if (auth) auth.SetActive(false);
-                if (lan) lan.SetActive(true);
+                if (home) SetScreen(home, false);
+                if (servers) SetScreen(servers, false);
+                if (auth) SetScreen(auth, false);
+                if (lan) SetScreen(lan, true);
                 if (lanHint) lanHint.text = message;
                 return;
             }
 
-            if (lan) lan.SetActive(false);
-            if (servers) servers.SetActive(false);
-            if (auth) auth.SetActive(false);
-            if (home) home.SetActive(true);
+            if (lan) SetScreen(lan, false);
+            if (servers) SetScreen(servers, false);
+            if (auth) SetScreen(auth, false);
+            if (home) SetScreen(home, true);
             if (homeStatus) homeStatus.text = message;
         }
 
@@ -166,7 +166,7 @@ namespace IslandSurvival.UI
                 PlayerPrefs.Save();
             }
             SetLoadingProgress(0f);
-            loadingPanel.SetActive(true);
+            SetScreen(loadingPanel, true);
             while (!operation.isDone)
             {
                 SetLoadingProgress(Mathf.Clamp01(operation.progress / .9f));
@@ -175,8 +175,8 @@ namespace IslandSurvival.UI
         }
         private void OpenAuth()
         {
-            home.SetActive(false);
-            auth.SetActive(true);
+            SetScreen(home, false);
+            SetScreen(auth, true);
             SetAccountSessionUi(LocalSession.Active);
             if (LocalSession.Active) StartCoroutine(ValidateSession());
             else authStatus.text="Войдите или зарегистрируйтесь для сетевой игры";
@@ -227,11 +227,11 @@ namespace IslandSurvival.UI
 #endif
         private void OpenNetworkServers()
         {
-            home.SetActive(false);
-            servers.SetActive(false);
+            SetScreen(home, false);
+            SetScreen(servers, false);
             if(!LocalSession.Active)
             {
-                auth.SetActive(true);
+                SetScreen(auth, true);
                 SetAccountSessionUi(false);
                 authStatus.text="Для сетевой игры войдите или зарегистрируйтесь";
                 return;
@@ -264,9 +264,9 @@ namespace IslandSurvival.UI
             if(!TryNormalizeSecureApiBase(LocalSession.Url,out string apiBase,out string urlError))
             {
                 LocalSession.Clear();
-                servers.SetActive(false);
+                SetScreen(servers, false);
                 SetAccountSessionUi(false);
-                auth.SetActive(true);
+                SetScreen(auth, true);
                 authStatus.text=urlError;
                 yield break;
             }
@@ -319,23 +319,23 @@ namespace IslandSurvival.UI
                                 serverStatus.text="Состояние игрового сервера недоступно. Обновите список.";
                             }
                         }
-                        servers.SetActive(true);
+                        SetScreen(servers, true);
                     }
                     else
                     {
                         LocalSession.Clear();
-                        servers.SetActive(false);
+                        SetScreen(servers, false);
                         SetAccountSessionUi(false);
-                        auth.SetActive(true);
+                        SetScreen(auth, true);
                         authStatus.text="Ответ сервера некорректен. Войдите снова.";
                     }
                 }
                 else if(req.responseCode==401)
                 {
                     LocalSession.Clear();
-                    servers.SetActive(false);
+                    SetScreen(servers, false);
                     SetAccountSessionUi(false);
-                    auth.SetActive(true);
+                    SetScreen(auth, true);
                     authStatus.text="Сессия истекла. Войдите снова.";
                 }
                 else
@@ -351,7 +351,7 @@ namespace IslandSurvival.UI
         {
             if(!LocalSession.Active)
             {
-                servers.SetActive(false);auth.SetActive(true);
+                SetScreen(servers, false);SetScreen(auth, true);
                 SetAccountSessionUi(false);
                 authStatus.text="Для сетевой игры войдите или зарегистрируйтесь";
                 return;
@@ -363,7 +363,7 @@ namespace IslandSurvival.UI
             if(AuthBusy)return;
             if(!LocalSession.Active)
             {
-                servers.SetActive(false);auth.SetActive(true);
+                SetScreen(servers, false);SetScreen(auth, true);
                 SetAccountSessionUi(false);
                 authStatus.text="Сначала войдите в учётную запись";
                 return;
@@ -382,8 +382,8 @@ namespace IslandSurvival.UI
         }
         private void ReturnToAuthentication(string message)
         {
-            if (servers) servers.SetActive(false);
-            if (auth) auth.SetActive(true);
+            if (servers) SetScreen(servers, false);
+            if (auth) SetScreen(auth, true);
             SetAccountSessionUi(LocalSession.Active);
             if (authStatus) authStatus.text = message;
         }
@@ -497,7 +497,7 @@ namespace IslandSurvival.UI
                 IslandSurvival.Player.SandboxNetwork.RequestedAdmissionTicket = ticket.ticket;
             }
             AuthBusy=false;
-            servers.SetActive(false);
+            SetScreen(servers, false);
             IslandSurvival.Player.SandboxNetwork.RequestedGamePort=gamePort;
             LaunchIsland(2,gameHost,true);
         }
@@ -620,7 +620,7 @@ namespace IslandSurvival.UI
             AuthBusy=false;
             if(sessionCreated)
             {
-                auth.SetActive(false);
+                SetScreen(auth, false);
                 yield return ValidateServerSession();
             }
         }

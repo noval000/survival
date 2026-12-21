@@ -12,6 +12,7 @@ namespace IslandSurvival.Player
         private float oldScale=1;
         private Vector2 pauseScroll;
         private GUIStyle pauseLabel, pauseButton, sliderTrack, sliderThumb;
+        private readonly GuiWindowMotion pauseWindow = new GuiWindowMotion();
         private bool UsesTouchHud
         {
             get
@@ -133,12 +134,42 @@ namespace IslandSurvival.Player
         private void PreparePauseStyles(float height)
         {
             if (pauseLabel == null) pauseLabel = new GUIStyle(GUI.skin.label) { wordWrap = true };
-            if (pauseButton == null) pauseButton = new GUIStyle(GUI.skin.button);
+            if (pauseButton == null)
+            {
+                pauseButton = new GUIStyle(GUI.skin.button);
+                foreach (var state in new[] { pauseButton.normal, pauseButton.hover, pauseButton.active,
+                    pauseButton.focused, pauseButton.onNormal, pauseButton.onHover, pauseButton.onActive, pauseButton.onFocused })
+                {
+                    state.background = null;
+#if UNITY_EDITOR
+                    state.scaledBackgrounds = System.Array.Empty<Texture2D>();
+#endif
+                    state.textColor = Color.clear;
+                }
+            }
             if (sliderTrack == null) sliderTrack = new GUIStyle(GUI.skin.horizontalSlider);
             if (sliderThumb == null) sliderThumb = new GUIStyle(GUI.skin.horizontalSliderThumb);
             pauseLabel.fontSize = pauseButton.fontSize = Mathf.Max(14, Mathf.RoundToInt(height * .42f));
             sliderTrack.fixedHeight = sliderThumb.fixedHeight = height * .60f;
             sliderThumb.fixedWidth = height * .65f;
+        }
+
+        private bool PauseAction(string title, params GUILayoutOption[] options)
+        {
+            bool clicked = GUILayout.Button(title, pauseButton, options);
+            if (Event.current.type == EventType.Repaint)
+            {
+                Rect rect = GUILayoutUtility.GetLastRect();
+                var mouse = Mouse.current;
+                bool over = rect.Contains(Event.current.mousePosition);
+                bool pressed = over && (GUIUtility.hotControl != 0 || mouse != null && mouse.leftButton.isPressed);
+                var state = IslandArt.State(GUI.enabled, over, pressed);
+                Rect visual = IslandMotion.Animate(rect, ArtSurface.Secondary, state, out float flash);
+                IslandArt.DrawStill(visual, ArtSurface.Secondary, state);
+                IslandArt.FeedbackSheen(visual, flash);
+                GameplayHud.Label(visual, title, visual.height * .42f, IslandArt.Foreground(ArtSurface.Secondary, state), emphasis: true);
+            }
+            return clicked;
         }
 
         private float PreferenceSlider(string title, float value, float min, float max, float height, string readout)
@@ -153,15 +184,18 @@ namespace IslandSurvival.Player
         private void OnGUI()
         {
             using var theme = IslandTheme.UseGuiSkin();
+            float alpha = pauseWindow.Sample(Paused ? 1 : 0, PauseRect, Time.unscaledTime);
             if (!Paused)
             {
+                pauseWindow.DrawExit(alpha);
                 if (UsesTouchHud) GameplayHud.Tab(ButtonRect, "Меню");
                 else if (GameplayHud.Button(ButtonRect, "Меню")) Toggle();
                 return;
             }
 
+            using var fade = new IslandMotion.AlphaScope(alpha);
             var old = GUI.color;
-            GUI.color = IslandTheme.Overlay;
+            GUI.color = old * IslandTheme.Overlay;
             GUI.DrawTexture(new Rect(0, 0, Screen.width, Screen.height), Texture2D.whiteTexture);
             GUI.color = old;
             Rect panel = PauseRect;
@@ -171,7 +205,7 @@ namespace IslandSurvival.Player
             pauseScroll = GUILayout.BeginScrollView(pauseScroll, GUILayout.Width(panel.width), GUILayout.Height(panel.height));
             GUILayout.BeginVertical();
             GUILayout.Label("Пауза", pauseLabel);
-            if (GUILayout.Button("Продолжить", pauseButton, GUILayout.Height(h))) Toggle();
+            if (PauseAction("Продолжить", GUILayout.Height(h))) Toggle();
 
             float volume = NormalizeVolume(AudioListener.volume);
             AudioListener.volume = volume;
@@ -194,7 +228,7 @@ namespace IslandSurvival.Player
                     PlayerPrefs.SetFloat("game.mobileControlScale", nextScale);
 
                 bool mirrored = PlayerPrefs.GetInt("game.mobileRightHanded", 0) != 0;
-                if (GUILayout.Button(mirrored ? "Джойстик справа" : "Джойстик слева", pauseButton, GUILayout.Height(h)))
+                if (PauseAction(mirrored ? "Джойстик справа" : "Джойстик слева", GUILayout.Height(h)))
                     PlayerPrefs.SetInt("game.mobileRightHanded", mirrored ? 0 : 1);
 
                 bool gyroEnabled = PlayerPrefs.GetInt("game.gyro", 0) != 0;
@@ -202,8 +236,8 @@ namespace IslandSurvival.Player
                     GUILayout.Label("Гироскоп недоступен", pauseLabel);
                 else
                 {
-                    if (GUILayout.Button(gyroEnabled ? "Гироскопический обзор: включён" : "Гироскопический обзор: выключен",
-                        pauseButton, GUILayout.Height(h)))
+                    if (PauseAction(gyroEnabled ? "Гироскопический обзор: включён" : "Гироскопический обзор: выключен",
+                        GUILayout.Height(h)))
                         PlayerPrefs.SetInt("game.gyro", gyroEnabled ? 0 : 1);
                     if (gyroEnabled)
                     {
@@ -213,7 +247,7 @@ namespace IslandSurvival.Player
                             PlayerPrefs.SetFloat("game.gyroSensitivity", nextGyro);
                     }
                 }
-                if (GUILayout.Button("Сбросить настройки управления", pauseButton, GUILayout.Height(h)))
+                if (PauseAction("Сбросить настройки управления", GUILayout.Height(h)))
                 {
                     PlayerPrefs.SetFloat("game.sensitivity", .12f);
                     PlayerPrefs.SetFloat("game.mobileControlScale", 1f);
@@ -225,22 +259,22 @@ namespace IslandSurvival.Player
 
             GUILayout.Label("Качество графики: " + new[] { "низкое", "среднее", "высокое" }[NormalizeGraphicsLevel(PlayerPrefs.GetInt(GraphicsKey, 1))], pauseLabel);
             GUILayout.BeginHorizontal();
-            if (GUILayout.Button("Низкое", pauseButton, GUILayout.Height(h))) ApplyGraphics(0);
-            if (GUILayout.Button("Среднее", pauseButton, GUILayout.Height(h))) ApplyGraphics(1);
-            if (GUILayout.Button("Высокое", pauseButton, GUILayout.Height(h))) ApplyGraphics(2);
+            if (PauseAction("Низкое", GUILayout.Height(h))) ApplyGraphics(0);
+            if (PauseAction("Среднее", GUILayout.Height(h))) ApplyGraphics(1);
+            if (PauseAction("Высокое", GUILayout.Height(h))) ApplyGraphics(2);
             GUILayout.EndHorizontal();
 
             GUILayout.Label("Частота кадров", pauseLabel);
             GUILayout.BeginHorizontal();
-            if (GUILayout.Button(NormalizeFrameRate(PlayerPrefs.GetInt(FrameRateKey, 30)) == 30 ? "✓ 30 кадр/с" : "30 кадр/с", pauseButton, GUILayout.Height(h))) ApplyFrameRate(30);
-            if (GUILayout.Button(NormalizeFrameRate(PlayerPrefs.GetInt(FrameRateKey, 30)) == 60 ? "✓ 60 кадр/с" : "60 кадр/с", pauseButton, GUILayout.Height(h))) ApplyFrameRate(60);
+            if (PauseAction(NormalizeFrameRate(PlayerPrefs.GetInt(FrameRateKey, 30)) == 30 ? "✓ 30 кадр/с" : "30 кадр/с", GUILayout.Height(h))) ApplyFrameRate(30);
+            if (PauseAction(NormalizeFrameRate(PlayerPrefs.GetInt(FrameRateKey, 30)) == 60 ? "✓ 60 кадр/с" : "60 кадр/с", GUILayout.Height(h))) ApplyFrameRate(60);
             GUILayout.EndHorizontal();
-            if (GUILayout.Button("Сохранить настройки", pauseButton, GUILayout.Height(h))) PlayerPrefs.Save();
-            if (GUILayout.Button("Выйти в главное меню", pauseButton, GUILayout.Height(h))) confirm = true;
+            if (PauseAction("Сохранить настройки", GUILayout.Height(h))) PlayerPrefs.Save();
+            if (PauseAction("Выйти в главное меню", GUILayout.Height(h))) confirm = true;
             if (confirm)
             {
                 GUILayout.Label("Локальный прогресс будет сохранён.", pauseLabel);
-                if (GUILayout.Button("Подтвердить выход", pauseButton, GUILayout.Height(h)))
+                if (PauseAction("Подтвердить выход", GUILayout.Height(h)))
                 {
                     GetComponent<PlayerInventory>().SaveForExit();
                     GetComponent<HouseBuilder>().SaveBuildings();

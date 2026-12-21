@@ -540,7 +540,7 @@ namespace IslandSurvival.Player
             Vector2 point = SoloMapPoint(rect, position);
             if (float.IsNaN(point.x) || float.IsNaN(point.y)) return;
             var previous = GUI.color;
-            GUI.color = color;
+            GUI.color = previous * color;
             GUI.DrawTexture(new Rect(point.x - 5f, point.y - 5f, 10f, 10f), Texture2D.whiteTexture);
             GUI.Label(new Rect(point.x + 7f, point.y - 12f, 180f, 24f), label + " • " + SoloMapSquare(position), ItemText);
             GUI.color = previous;
@@ -611,7 +611,7 @@ namespace IslandSurvival.Player
                 if (!soloMapVisible[y * 10 + x])
                     GUI.DrawTexture(new Rect(rect.x + x * size / 10f, rect.y + y * size / 10f, size / 10f + 1f, size / 10f + 1f), Texture2D.blackTexture);
             var old = GUI.color;
-            GUI.color = new Color(1f, 1f, 1f, .35f);
+            GUI.color = old * new Color(1f, 1f, 1f, .35f);
             for (int i = 0; i <= 10; i++)
             {
                 float offset = i * size / 10f;
@@ -1187,9 +1187,10 @@ namespace IslandSurvival.Player
             else if (lockMessageRoot == root && !string.IsNullOrEmpty(pickingMessage)) DrawAccessNotice(layout.Right(4), pickingMessage);
         }
 
-        private static void DrawAccessNotice(Rect rect, string message)
+        private void DrawAccessNotice(Rect rect, string message)
         {
             IslandArt.Draw(rect, ArtSurface.Notice);
+            lockFeedback.Draw(rect, message);
             GameplayHud.WrappedLabel(rect, message, rect.height * .43f);
         }
         private readonly List<GameObject> claimCores = new List<GameObject>();
@@ -3109,35 +3110,69 @@ namespace IslandSurvival.Player
         private void OnGUI()
         {
             using var theme = IslandTheme.UseGuiSkin();
+            ObserveInventoryFeedback();
+            if (!InventoryPanelOpen || GamePause.Paused) dragVisual = false;
             if (profileConflict)
             {
                 var hud = GameplayHudLayout.Current;
                 var notice = new Rect(hud.Vitals.xMax + hud.Gap, hud.Vitals.y,
                     hud.Network.xMin - hud.Vitals.xMax - hud.Gap * 2f, hud.Unit * .115f);
-                IslandArt.Draw(notice, ArtSurface.Error);
-                GameplayHud.WrappedLabel(notice, stationRecoveryMessage != null ? stationRecoveryMessage :
+                string message = stationRecoveryMessage != null ? stationRecoveryMessage :
                     recoveryFailed ? "Профиль не восстановлен. Запись и подбор отключены.\nПроверьте соединение и войдите снова." :
-                    "Конфликт сохранений. Игра идёт локально.\nПодбор и синхронизация профиля приостановлены.", hud.Unit * .024f);
+                    "Конфликт сохранений. Игра идёт локально.\nПодбор и синхронизация профиля приостановлены.";
+                IslandArt.Draw(notice, ArtSurface.Error);
+                errorFeedback.Draw(notice, message, ArtSurface.Error);
+                GameplayHud.WrappedLabel(notice, message, hud.Unit * .024f);
             }
-            if(GamePause.Paused)return;
+            if(GamePause.Paused) { inventoryWindow.Reset(); mapWindow.Reset(); return; }
+            var mapSafe = GameplayHudLayout.Current.Safe;
+            float mapSize = Mathf.Max(0f, Mathf.Min(Mathf.Min(mapSafe.height * .76f, mapSafe.width * .65f),
+                Mathf.Min(mapSafe.width - 60f, mapSafe.height - 60f))) + 60f;
+            Rect mapFrame = MobileControls.FitRectToArea(new Rect(mapSafe.center - Vector2.one * mapSize * .5f,
+                Vector2.one * mapSize), mapSafe);
             if (GameplayMapOpen)
             {
-                DrawSoloMap();
+                inventoryWindow.Reset();
+                using (new IslandMotion.AlphaScope(mapWindow.Sample(1, mapFrame, Time.unscaledTime)))
+                    DrawSoloMap();
                 DrawMapButton("Закрыть карту");
                 return;
             }
             var network = GetComponent<SandboxNetwork>();
-            if (network && network.GameplayMapOpen) return;
+            if (network && network.GameplayMapOpen) { inventoryWindow.Reset(); mapWindow.Reset(); return; }
+            mapWindow.DrawExit(mapWindow.Sample(0, mapFrame, Time.unscaledTime), shade: false);
             var builder = GetComponent<HouseBuilder>();
             bool worldContext = !expanded && (!builder || !builder.Active);
             if (worldContext) DrawClaimStatus();
             if (worldContext) DrawLock(builder);
-            if (expanded) Tint(new Rect(0,0,Screen.width,Screen.height),IslandTheme.Overlay);
+            var panel = InventoryPanel;
+            Rect windowFrame = Rect.MinMaxRect(panel.Equipment.xMin, panel.Equipment.yMin,
+                panel.Footer.xMax, panel.Footer.yMax);
+            int view = !expanded ? 0 : researchOpen ? 3 : craftOpen && !activeStorage ? 2 : 1;
+            if (view == 2 || view == 3)
+                windowFrame = CraftPanel.R(.025f, .12f, .95f, .855f);
+            float windowAlpha = inventoryWindow.Sample(view, windowFrame, Time.unscaledTime);
+            if (expanded)
+            {
+                using var fade = new IslandMotion.AlphaScope(windowAlpha);
+                Tint(new Rect(0,0,Screen.width,Screen.height),IslandTheme.Overlay);
+            }
+            else inventoryWindow.DrawExit(windowAlpha);
             GameplayHud.Tab(ToggleRect, InventoryPanelOpen ? "Закрыть" : "Инвентарь", expanded && !craftOpen && !researchOpen);
             GameplayHud.Tab(CraftToggleRect, craftOpen ? "Закрыть крафт" : "Крафт", craftOpen);
             if (!expanded && (!builder || !builder.UsesCompactVitals)) DrawQueueStrip(false);
-            if(expanded && researchOpen){DrawResearch();return;}
-            if(expanded && craftOpen && !activeStorage){DrawCraftGrid();return;}
+            if(expanded && researchOpen)
+            {
+                using var fade = new IslandMotion.AlphaScope(windowAlpha);
+                DrawResearch();
+                return;
+            }
+            if(expanded && craftOpen && !activeStorage)
+            {
+                using var fade = new IslandMotion.AlphaScope(windowAlpha);
+                DrawCraftGrid();
+                return;
+            }
             if (worldContext && NearStation(researchStations))
                 InventoryButton(ResearchEntry, NearStation(forgeStations) ? "Исследования" : "Исследовательский стол", true);
             if (worldContext && NearStation(forgeStations)) InventoryButton(ForgeEntry, "Кузница", true);
@@ -3177,8 +3212,16 @@ namespace IslandSurvival.Player
                 else GUI.Box(ConsumeRect, action + " [V]");
             }
             if (worldContext) { var item = FindDropped(); if (item) InventoryButton(PickupRect, $"Поднять: {ItemCatalog.Get(item.Kind).Name} ×{item.Count}" + (UsesTouchHud ? "" : " [F]"), true); }
-            if (expanded) DrawInventoryPanel();
-            else DrawGameplayHotbar();
+            if (expanded)
+            {
+                using var fade = new IslandMotion.AlphaScope(windowAlpha);
+                DrawInventoryPanel();
+            }
+            else
+            {
+                DrawGameplayHotbar();
+                if (worldContext && !profileConflict) DrawGainNotice();
+            }
             if (SandboxNetwork.RequestedMode == 0)
             {
                 RevealSoloMap();
@@ -3191,7 +3234,7 @@ namespace IslandSurvival.Player
             bool source = pointerDragged && pointerSlot == i && pointerCount > 0;
             bool target = pointerDragged && pointerSlot >= 0 && pointerSlot != i && rect.Contains(pointerPosition) && LocalInventoryEditable;
             DrawItemTile(rect, kinds[i], counts[i], durability[i], counts[i] > 0, i == selected, i == moveFrom || source || target,
-                pressed: inventoryPointer != -1 && pointerSlot == i && !pointerDragged);
+                pressed: inventoryPointer != -1 && pointerSlot == i && !pointerDragged, gainFeedback: true);
             if (i < HotbarSize)
                 GameplayHud.Label(new Rect(rect.x + rect.width * .06f, rect.y, rect.width * .25f, rect.height * .18f),
                     (i + 1).ToString(), rect.height * .16f, i == selected ? IslandTheme.Accent : IslandTheme.MutedText);

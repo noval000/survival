@@ -534,15 +534,15 @@ namespace IslandSurvival.Player
                 bool enabled = gatherer && gatherer.GatherReady && vitals && vitals.Health > 0f &&
                     vitals.Stamina >= SurvivalVitals.MeleeStaminaCost;
                 float cooldown = gatherer ? gatherer.CooldownRemaining : 0f;
-                DrawAction(layout.Attack, "attack", "Удар", attackId >= 0, enabled, cooldown > 0f);
-                IslandArt.Cooldown(ToGuiSafeArea(layout.Attack, Screen.height), cooldown);
+                Rect attack = DrawAction(layout.Attack, "attack", "Удар", attackId >= 0, enabled, cooldown > 0f);
+                IslandArt.Cooldown(attack, cooldown);
             }
             DrawAction(layout.Sprint, "run", "Бег", sprintId >= 0, !vitals || vitals.CanSprint);
         }
 
-        private void DrawAction(Rect rect, string icon, string label, bool pressed, bool enabled, bool activeState = false)
+        private Rect DrawAction(Rect rect, string icon, string label, bool pressed, bool enabled, bool activeState = false)
         {
-            IslandArt.RoundAction(ToGuiSafeArea(rect, Screen.height), icon, label,
+            return IslandArt.RoundAction(ToGuiSafeArea(rect, Screen.height), icon, label,
                 IslandArt.State(!GameplayInputBlocked && enabled, activeState, pressed));
         }
     }

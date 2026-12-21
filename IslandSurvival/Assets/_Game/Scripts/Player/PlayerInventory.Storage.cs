@@ -1989,7 +1989,7 @@ namespace IslandSurvival.Player
                 status, layout.Cell * .25f, IslandTheme.TextColor);
             Rect bar = new Rect(rect.x + 2, rect.yMax - rect.height * .19f, rect.width - 4, rect.height * .12f);
             IslandArt.Progress(bar, state.running ? Mathf.Clamp01(1f - state.remaining / 30f) : 0f,
-                productFits ? ArtSurface.Amber : ArtSurface.ProgressError);
+                productFits ? ArtSurface.Amber : ArtSurface.ProgressError, state.running && productFits);
         }
 
         private static GameObject CreateStorageVisual()

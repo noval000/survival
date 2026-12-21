@@ -128,6 +128,8 @@ namespace IslandSurvival.Player
             }
             string reason = researchSelection < 0 ? "Выберите рецепт для исследования" :
                 ResearchBlockReason(RecipeCatalog.Get(ResearchNodes[researchSelection]));
+            messageFeedback.Draw(layout.ResearchStatus, inventoryMessage,
+                reason.Length > 0 ? ArtSurface.Error : ArtSurface.Notice);
             GameplayHud.WrappedLabel(layout.ResearchStatus, string.IsNullOrEmpty(inventoryMessage) ?
                 (reason.Length == 0 ? "Будет потрачено 50 дерева и 25 камня" : reason) : inventoryMessage, font);
             InventoryButton(layout.ResearchConfirm, researchSelection >= 0 &&
@@ -371,6 +373,8 @@ namespace IslandSurvival.Player
             else GameplayHud.WrappedLabel(layout.Detail, "Нет выбранного рецепта", layout.Safe.height * .04f);
             string hint = !string.IsNullOrEmpty(inventoryMessage) ? inventoryMessage : block.Length > 0 ? block :
                 SandboxNetwork.RequestedMode != 0 ? "Предметы выдаются сразу" : $"Очередь: {jobs.Count} / {QueueLimit}";
+            messageFeedback.Draw(layout.Status, inventoryMessage,
+                block.Length > 0 || outputBlocked ? ArtSurface.Error : ArtSurface.Notice);
             GameplayHud.WrappedLabel(layout.Status, hint, layout.Safe.height * .034f);
             DrawQueueStrip(true);
         }
@@ -538,7 +542,11 @@ namespace IslandSurvival.Player
 
         private void DrawQueueStrip(bool full)
         {
-            if (!full && jobs.Count == 0) return;
+            if (jobs.Count == 0)
+            {
+                craftMeter.Sample(0f, Time.unscaledTime, true);
+                if (!full) return;
+            }
             if (!full)
             {
                 if (Event.current.type != EventType.Repaint) return;
@@ -549,8 +557,9 @@ namespace IslandSurvival.Player
                 GameplayHud.Label(rect, $"Крафт: {ItemCatalog.Get(job.Output).Name} • {status} • {jobs.Count} из {QueueLimit}",
                     rect.height * .6f, IslandTheme.TextColor);
                 float progress = Mathf.Clamp01(1f - craftRemaining / Mathf.Max(.01f, job.Seconds));
-                IslandArt.Progress(new Rect(rect.x + 2f, rect.yMax - rect.height * .08f, rect.width - 4f, rect.height * .08f), progress,
-                    outputBlocked ? ArtSurface.ProgressError : ArtSurface.Amber);
+                IslandArt.Progress(new Rect(rect.x + 2f, rect.yMax - rect.height * .08f, rect.width - 4f, rect.height * .08f),
+                    craftMeter.Sample(progress, Time.unscaledTime, true),
+                    outputBlocked ? ArtSurface.ProgressError : ArtSurface.Amber, !outputBlocked);
                 return;
             }
             var layout = CraftPanel;
@@ -575,7 +584,8 @@ namespace IslandSurvival.Player
                     state, rect.height * .23f, IslandTheme.MutedText);
                 float progress = i == 0 ? Mathf.Clamp01(1f - craftRemaining / Mathf.Max(.01f, job.Seconds)) : 0f;
                 var bar = new Rect(rect.x + 2, rect.yMax - rect.height * .09f, rect.width - 4, rect.height * .065f);
-                IslandArt.Progress(bar, progress, i == 0 && outputBlocked ? ArtSurface.ProgressError : ArtSurface.Amber);
+                IslandArt.Progress(bar, i == 0 ? craftMeter.Sample(progress, Time.unscaledTime, true) : 0f,
+                    i == 0 && outputBlocked ? ArtSurface.ProgressError : ArtSurface.Amber, i == 0 && !outputBlocked);
                 i++;
             }
             InventoryButton(layout.Cancel, validSelection ? "Отменить задание" : $"Очередь: {jobs.Count} / {QueueLimit}", validSelection);

@@ -1643,7 +1643,7 @@ namespace IslandSurvival.Player
         {
             var v=p-terrain.transform.position;var s=terrain.terrainData.size;
             float x=rect.x+Mathf.Clamp01(v.x/s.x)*rect.width,y=rect.y+(1-Mathf.Clamp01(v.z/s.z))*rect.height;
-            var old=GUI.color;GUI.color=color;GUI.DrawTexture(new Rect(x-5,y-5,10,10),Texture2D.whiteTexture);GUI.Label(new Rect(x+7,y-12,180,25),label);GUI.color=old;
+            var old=GUI.color;GUI.color=old*color;GUI.DrawTexture(new Rect(x-5,y-5,10,10),Texture2D.whiteTexture);GUI.Label(new Rect(x+7,y-12,180,25),label);GUI.color=old;
         }
         private void DrawMap()
         {
@@ -1657,7 +1657,7 @@ namespace IslandSurvival.Player
                 if (!mapVisible[y * MapCells + x])
                     GUI.DrawTexture(new Rect(rect.x + x * size / MapCells, rect.y + y * size / MapCells,
                         size / MapCells + 1f, size / MapCells + 1f), Texture2D.blackTexture);
-            var old=GUI.color;GUI.color=new Color(1,1,1,.35f);
+            var old=GUI.color;GUI.color=old*new Color(1,1,1,.35f);
             for(int i=0;i<=10;i++){float k=i*size/10;GUI.DrawTexture(new Rect(rect.x+k,rect.y,1,size),Texture2D.whiteTexture);GUI.DrawTexture(new Rect(rect.x,rect.y+k,size,1),Texture2D.whiteTexture);}
             GUI.color=old;
             for(int i=0;i<10;i++){GUI.Label(new Rect(rect.x+(i+.4f)*size/10,rect.y-23,30,22),((char)('A'+i)).ToString());GUI.Label(new Rect(rect.x-25,rect.y+i*size/10,25,22),(i+1).ToString());}
@@ -4025,6 +4025,9 @@ namespace IslandSurvival.Player
                 net.CustomMessagingManager.SendNamedMessage("sandbox.pose",NetworkManager.ServerClientId,writer,NetworkDelivery.UnreliableSequenced);
             }
         }
+        private readonly GuiWindowMotion networkMapMotion = new GuiWindowMotion();
+        private readonly GuiFeedbackMotion startupFeedback = new GuiFeedbackMotion();
+
         private void OnGUI()
         {
             if (RequestedMode == 0) return;
@@ -4034,15 +4037,16 @@ namespace IslandSurvival.Player
             {
                 var panel=MobileControls.FitRectToArea(new Rect(Screen.width*.08f,safe.center.y-115,Screen.width*.84f,230),safe);
                 GUI.Box(panel,"Сетевая игра недоступна\n\n"+clientStartupFailure);
+                startupFeedback.Draw(new Rect(panel.x + panel.width * .32f, panel.y + panel.height * .01f, panel.width * .36f, panel.height * .035f), clientStartupFailure, ArtSurface.Error);
                 var retry=MobileControls.FitRectToArea(new Rect(panel.x+12,panel.yMax-58,panel.width*.48f-18,46),safe);
                 var menu=MobileControls.FitRectToArea(new Rect(panel.x+panel.width*.52f+6,panel.yMax-58,panel.width*.48f-18,46),safe);
-                if(GUI.Button(retry,"Повторить"))
+                if(GameplayHud.Button(retry,"Повторить"))
                 {
                     clientStartupFailure=null;
                     clientStartupDeadline=0f;
                     SceneManager.LoadScene(gameObject.scene.name,LoadSceneMode.Single);
                 }
-                if(GUI.Button(menu,"В меню"))
+                if(GameplayHud.Button(menu,"В меню"))
                 {
                     RequestedMode=0;
                     ClearPendingSecureJoin();
@@ -4055,10 +4059,11 @@ namespace IslandSurvival.Player
                 var panel = MobileControls.FitRectToArea(
                     new Rect(Screen.width * .08f, safe.center.y - 115f, Screen.width * .84f, 230f), safe);
                 GUI.Box(panel, "Локальная песочница: сервер недоступен.\nПроверьте данные острова — " + hostLoadFailure + ".");
+                startupFeedback.Draw(new Rect(panel.x + panel.width * .32f, panel.y + panel.height * .01f, panel.width * .36f, panel.height * .035f), hostLoadFailure, ArtSurface.Error);
                 LayoutStartupFailureActions(panel, safe, out var retry, out var menu);
-                if (GUI.Button(retry, "Повторить"))
+                if (GameplayHud.Button(retry, "Повторить"))
                     SceneManager.LoadScene(gameObject.scene.name, LoadSceneMode.Single);
-                if (GUI.Button(menu, "В меню"))
+                if (GameplayHud.Button(menu, "В меню"))
                 {
                     RequestedMode = 0;
                     RequireSecureGameTransport = false;
@@ -4067,9 +4072,19 @@ namespace IslandSurvival.Player
                 }
                 return;
             }
-            if (!net || GamePause.Paused || (stationInventory && stationInventory.IsOpen)) return;
+            if (!net || GamePause.Paused || (stationInventory && stationInventory.IsOpen))
+            {
+                networkMapMotion.Reset();
+                return;
+            }
             if (!terrain) terrain = Terrain.activeTerrain;
-            if (mapOpen) DrawMap();
+            float mapAlpha = networkMapMotion.Sample(mapOpen ? 1 : 0, GameplayMapPanelRect(safe), Time.unscaledTime);
+            if (mapOpen)
+            {
+                using var fade = new IslandMotion.AlphaScope(mapAlpha);
+                DrawMap();
+            }
+            else networkMapMotion.DrawExit(mapAlpha, shade: false);
             LayoutGameplayHud(safe, out var mapButton, out var statusPanel);
             string mapTitle = mapOpen ? "Закрыть карту" : "Карта • " + Square(transform.position);
             if (Application.isMobilePlatform || (stationInventory && stationInventory.UsesTouchHud))

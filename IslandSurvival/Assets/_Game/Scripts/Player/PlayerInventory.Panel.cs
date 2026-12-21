@@ -128,8 +128,11 @@ namespace IslandSurvival.Player
             bool pressed = inventoryPointer != -1 && !pointerDragged &&
                 rect.Contains(pointerStart) && rect.Contains(pointerPosition);
             ArtState state = IslandArt.State(enabled, active, pressed);
-            IslandArt.Draw(rect, surface, state);
-            GameplayHud.Label(rect, title, rect.height * .43f, IslandArt.Foreground(surface, state),
+            if (Event.current.type != EventType.Repaint) return;
+            Rect visual = IslandMotion.Animate(rect, surface, state, out float flash);
+            IslandArt.DrawStill(visual, surface, state);
+            IslandArt.FeedbackSheen(visual, flash);
+            GameplayHud.Label(visual, title, visual.height * .43f, IslandArt.Foreground(surface, state),
                 emphasis: enabled);
         }
 
@@ -339,8 +342,16 @@ namespace IslandSurvival.Player
             else CancelInventoryPointer();
         }
 
+        private bool dragVisual;
+        private float dragVisualAt;
+
         private void DrawInventoryPanel()
         {
+            if (Event.current.type == EventType.Repaint)
+            {
+                if (pointerDragged && !dragVisual) dragVisualAt = Time.unscaledTime;
+                dragVisual = pointerDragged;
+            }
             var layout = InventoryPanel;
             GameplayHud.Panel(layout.Equipment);
             GameplayHud.Panel(layout.Pack, pointerDragged && pointerStorageSlot >= 0 && InventorySlotAt(pointerPosition) >= 0);
@@ -371,13 +382,17 @@ namespace IslandSurvival.Player
             else if (activeStorage) DrawStorage();
             else DrawInventoryDetails(layout);
             string hint = InventoryHint();
+            messageFeedback.Draw(layout.Footer, inventoryMessage);
             GameplayHud.WrappedLabel(layout.Footer, hint, layout.Cell * .29f);
             if (pointerDragged && pointerCount > 0)
             {
                 float size = layout.Cell * 1.19f;
                 Rect preview = MobileControls.FitRectToArea(new Rect(pointerPosition.x - size * .5f,
                     pointerPosition.y - size - layout.Gap, size, size), layout.Safe);
-                DrawItemTile(preview, pointerKind, pointerCount, pointerWear, true, moving: true);
+                float lift = IslandMotion.Ease((Time.unscaledTime - dragVisualAt) / IslandMotion.ReleaseDuration);
+                using var fade = new IslandMotion.AlphaScope(Mathf.Lerp(.70f, 1f, lift));
+                DrawItemTile(IslandMotion.Scale(preview, Mathf.Lerp(.86f, 1f, lift)),
+                    pointerKind, pointerCount, pointerWear, true, moving: true);
             }
         }
 

@@ -28,7 +28,7 @@ namespace IslandSurvival.Editor
             var fieldObject = new GameObject("Поле", typeof(RectTransform), typeof(Image), typeof(InputField));
             try
             {
-                var image = root.GetComponent<Image>();
+                var hit = root.GetComponent<Image>();
                 var button = root.GetComponent<IslandButton>();
                 var label = labelObject.GetComponent<Text>();
                 var icon = iconObject.GetComponent<Image>();
@@ -43,6 +43,10 @@ namespace IslandSurvival.Editor
                 var pointer = new PointerEventData(EventSystem.current) { button = PointerEventData.InputButton.Left };
                 button.interactable = false;
                 button.ApplyArt(label, ArtSurface.Primary, glyph: icon);
+                var image = button.targetGraphic as Image;
+                if (!image || image == hit || image.raycastTarget || !hit.raycastTarget ||
+                    hit.color.a != 0f || hit.rectTransform.localScale != Vector3.one)
+                    throw new InvalidOperationException("Анимация изменила область нажатия кнопки");
                 CheckButton(button, image, ArtSurface.Primary, ArtState.Normal);
                 CheckVisibleState(image, label, icon, ArtSurface.Primary, ArtState.Disabled);
                 button.OnPointerClick(pointer);
@@ -54,6 +58,9 @@ namespace IslandSurvival.Editor
                 CheckVisibleState(image, label, icon, ArtSurface.Primary, ArtState.Normal);
                 button.OnPointerDown(pointer);
                 CheckVisibleState(image, label, icon, ArtSurface.Primary, ArtState.Pressed);
+                if ((!Application.isPlaying && Mathf.Abs(image.rectTransform.localScale.x - IslandMotion.PressScale) > .001f) ||
+                    hit.rectTransform.localScale != Vector3.one)
+                    throw new InvalidOperationException("Масштаб нажатия должен менять только графику");
                 button.OnPointerUp(pointer);
                 button.OnPointerClick(pointer);
                 if (invocations != 1)

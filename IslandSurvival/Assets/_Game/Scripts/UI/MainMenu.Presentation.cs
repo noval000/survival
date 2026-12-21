@@ -24,6 +24,8 @@ namespace IslandSurvival.UI
         private Rect lastSafe;
         private Vector2Int lastScreenSize;
         private bool launchBusy, requestBusy;
+        private float loadingTarget;
+        private IslandMotion.Meter loadingMeter;
 
         private bool AuthBusy
         {
@@ -86,6 +88,17 @@ namespace IslandSurvival.UI
             BuildAuth();
             BuildSettings();
             BuildLoading();
+            foreach (var screen in new[] { home, settings, lan, servers, auth, loadingPanel })
+                screen.AddComponent<IslandScreenMotion>().Initialize();
+            foreach (var status in new[] { homeStatus, lanHint, serverStatus, authStatus })
+                status.gameObject.AddComponent<IslandStatusMotion>();
+        }
+
+        private static void SetScreen(GameObject screen, bool visible)
+        {
+            if (Application.isPlaying && screen.TryGetComponent<IslandScreenMotion>(out var motion))
+                motion.Show(visible);
+            else screen.SetActive(visible);
         }
 
         private GameObject ScreenPanel(string name)
@@ -126,7 +139,7 @@ namespace IslandSurvival.UI
                 R(.51f, .74f, .95f, .95f), R(.06f, .48f, .94f, .62f), icon: "play");
             MenuButton(home.transform, "Сетевая игра", false, OpenNetworkServers,
                 R(.51f, .51f, .95f, .72f), R(.06f, .32f, .94f, .46f), icon: "network");
-            MenuButton(home.transform, "Локальная песочница", false, () => { home.SetActive(false); lan.SetActive(true); },
+            MenuButton(home.transform, "Локальная песочница", false, () => { SetScreen(home, false); SetScreen(lan, true); },
                 R(.51f, .28f, .95f, .49f), R(.06f, .16f, .94f, .30f), icon: "lan");
             MenuButton(home.transform, "Настройки", false, () => ShowSettings(true),
                 R(.51f, .05f, .72f, .26f), R(.06f, .02f, .49f, .14f));
@@ -151,7 +164,7 @@ namespace IslandSurvival.UI
                 R(.51f, .51f, .95f, .72f), R(.06f, .23f, .94f, .35f));
             MenuButton(lan.transform, "Подключиться", false, () => LaunchIsland(2, lanAddress.text.Trim()),
                 R(.51f, .28f, .95f, .49f), R(.06f, .12f, .94f, .22f));
-            MenuButton(lan.transform, "Назад", false, () => { lan.SetActive(false); home.SetActive(true); },
+            MenuButton(lan.transform, "Назад", false, () => { SetScreen(lan, false); SetScreen(home, true); },
                 R(.51f, .05f, .95f, .26f), R(.06f, .01f, .94f, .11f));
             lan.SetActive(false);
         }
@@ -178,7 +191,7 @@ namespace IslandSurvival.UI
                 R(.51f, .51f, .95f, .95f), R(.06f, .23f, .94f, .48f));
             accountNetworkButton = MenuButton(auth.transform, "Сетевая игра", true, OpenNetworkServers,
                 R(.51f, .28f, .95f, .49f), R(.06f, .12f, .94f, .22f));
-            accountActions.Add(MenuButton(auth.transform, "Назад", false, () => { if (!AuthBusy) { auth.SetActive(false); home.SetActive(true); } },
+            accountActions.Add(MenuButton(auth.transform, "Назад", false, () => { if (!AuthBusy) { SetScreen(auth, false); SetScreen(home, true); } },
                 R(.51f, .05f, .72f, .26f), R(.06f, .01f, .49f, .11f)));
             logoutButton = MenuButton(auth.transform, "Выйти из аккаунта", false, () => StartCoroutine(Logout()),
                 R(.74f, .05f, .95f, .26f), R(.51f, .01f, .94f, .11f));
@@ -210,7 +223,7 @@ namespace IslandSurvival.UI
             serverActions.Add(connectToIslandButton);
             serverActions.Add(MenuButton(servers.transform, "Обновить список", false, RefreshServerList,
                 R(.51f, .37f, .95f, .63f), R(.06f, .19f, .94f, .30f)));
-            serverActions.Add(MenuButton(servers.transform, "Назад", false, () => { if (!AuthBusy) { servers.SetActive(false); home.SetActive(true); } },
+            serverActions.Add(MenuButton(servers.transform, "Назад", false, () => { if (!AuthBusy) { SetScreen(servers, false); SetScreen(home, true); } },
                 R(.51f, .08f, .95f, .34f), R(.06f, .06f, .94f, .17f)));
             servers.SetActive(false);
         }
@@ -334,8 +347,8 @@ namespace IslandSurvival.UI
 
         private void ShowSettings(bool show)
         {
-            home.SetActive(!show);
-            settings.SetActive(show);
+            SetScreen(home, !show);
+            SetScreen(settings, show);
         }
 
         private void BuildLoading()
@@ -356,11 +369,14 @@ namespace IslandSurvival.UI
         private void SetLoadingProgress(float progress)
         {
             if (loadingStatus) loadingStatus.text = "Загрузка острова… " + Mathf.RoundToInt(progress * 100f) + "%";
-            if (loadingFill) SetRect(loadingFill, R(0f, 0f, progress, 1f));
+            loadingTarget = Mathf.Clamp01(progress);
+            if (loadingFill && loadingTarget == 0f) SetRect(loadingFill, R(0f, 0f, 0f, 1f));
         }
 
         private void Update()
         {
+            if (loadingFill && loadingPanel.activeSelf)
+                SetRect(loadingFill, R(0f, 0f, loadingMeter.Sample(loadingTarget, Time.unscaledTime, true), 1f));
             if (safe && (lastScreenSize != new Vector2Int(Screen.width, Screen.height) || lastSafe != Screen.safeArea))
                 UpdateLayout();
         }
