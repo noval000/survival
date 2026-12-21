@@ -1,3 +1,4 @@
+using IslandSurvival.UI;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -944,7 +945,7 @@ namespace IslandSurvival.Player
             var bar = new Rect(rect.x,rect.yMax+4,rect.width,18);
             GUI.Box(bar,"");
             var old = GUI.color;
-            GUI.color = Color.green;
+            GUI.color = IslandTheme.Success;
             GUI.DrawTexture(new Rect(bar.x+(pickingZone-width*.5f)*bar.width,bar.y,width*bar.width,bar.height),Texture2D.whiteTexture);
             GUI.color = Color.white;
             GUI.DrawTexture(new Rect(bar.x+PickPhase*bar.width-2,bar.y,4,bar.height),Texture2D.whiteTexture);
@@ -2927,6 +2928,7 @@ namespace IslandSurvival.Player
         }
         private void OnGUI()
         {
+            using var theme = IslandTheme.UseGuiSkin();
             if (profileConflict)
                 GUI.Box(ScreenRect(new Rect(0, Screen.height - Screen.safeArea.yMax + 8, Screen.width, 48)),
                     stationRecoveryMessage != null ? stationRecoveryMessage :
@@ -2939,7 +2941,7 @@ namespace IslandSurvival.Player
                 GUI.Label(ScreenRect(new Rect(Screen.width * .25f, Screen.height * .15f, Screen.width * .6f, Cell)), inventoryMessage);
             DrawLock();
             DrawPicking();
-            if (expanded) Tint(new Rect(0,0,Screen.width,Screen.height),new Color(.045f,.06f,.07f,.88f));
+            if (expanded) Tint(new Rect(0,0,Screen.width,Screen.height),IslandTheme.Overlay);
             DrawMenuTab(ToggleRect,Application.isMobilePlatform?"Инвентарь":"Инвентарь [Tab]",expanded&&!craftOpen&&!researchOpen);
             DrawMenuTab(CraftToggleRect,Application.isMobilePlatform?"Крафт":"Крафт [C]",craftOpen);
             if(!expanded)DrawQueueStrip(false);
@@ -2947,7 +2949,7 @@ namespace IslandSurvival.Player
             if(expanded && craftOpen && !activeStorage){DrawCraftGrid();return;}
             if(!expanded && NearStation(researchStations))GUI.Box(ResearchEntry,"Исследования [N]");
             if (!expanded && FindStorage()) GUI.Box(StorageOpenRect, claimContainers.ContainsKey(FindStorage()) ? "Открыть сердце [O]" : "Открыть ящик [O]");
-            if (!expanded && StationSelected) { GUI.Box(StationRect, "Установить [P]\n" + stationStatus); Tint(MagnetRect,stationMagnet?new Color(.38f,.50f,.28f):new Color(.25f,.30f,.32f)); GUI.Label(MagnetRect,stationMagnet?"Магнит: вкл. [M]":"Магнит: выкл. [M]",ItemText); GUI.Box(StationRotateRect,"Повернуть [R]"); }
+            if (!expanded && StationSelected) { GUI.Box(StationRect, "Установить [P]\n" + stationStatus); Tint(MagnetRect,stationMagnet?IslandTheme.Success:IslandTheme.Secondary); GUI.Label(MagnetRect,stationMagnet?"Магнит: вкл. [M]":"Магнит: выкл. [M]",ItemText); GUI.Box(StationRotateRect,"Повернуть [R]"); }
             if(!expanded&&ConsumableSelected)GUI.Box(ConsumeRect,Equipped==ResourceKind.SleepingBag?"Разместить [V]":"Использовать [V]");
             if (!expanded) { var item = FindDropped(); if (item) GUI.Box(PickupRect, $"{ItemCatalog.Get(item.Kind).Name} x{item.Count}\nПоднять [F]"); }
             if (expanded) { GUI.Box(PanelRect, ""); for (int i = 0; i < EquipmentNames.Length; i++) GUI.Box(EquipmentRect(i), EquipmentNames[i] + "\nЗакрыто"); GUI.Box(SplitRect, "Разделить [H]"); GUI.Box(DropRect, "Выбросить [Del]"); GUI.Box(SortRect, "Сортировать"); GUI.Label(ScreenRect(new Rect(PanelRect.x, PanelRect.y - Cell * .5f, Cell * 6, Cell * .5f)), inventoryMessage); if (activeStorage) DrawStorage(); }

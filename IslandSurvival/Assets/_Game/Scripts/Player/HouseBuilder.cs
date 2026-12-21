@@ -1,3 +1,4 @@
+using IslandSurvival.UI;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Networking;
@@ -842,10 +843,10 @@ namespace IslandSurvival.Player
         }
         private void Card(Rect r,string label,bool accent=false)
         {
-            Fill(r,accent?new Color(.72f,.52f,.30f):new Color(.30f,.36f,.38f));
+            Fill(r,accent?IslandTheme.Accent:IslandTheme.Border);
             var inner=new Rect(r.x+2,r.y+2,r.width-4,r.height-4);
-            Fill(inner,new Color(.10f,.14f,.15f,.96f));
-            if(buildLabel==null)buildLabel=new GUIStyle(GUI.skin.label){alignment=TextAnchor.MiddleCenter,wordWrap=true,normal={textColor=new Color(.95f,.93f,.87f)}};
+            Fill(inner,IslandTheme.Panel);
+            if(buildLabel==null)buildLabel=IslandTheme.CenteredLabel(true);
             buildLabel.fontSize=Mathf.Max(12,Mathf.RoundToInt(Screen.height*.025f));
             GUI.Label(inner,label,buildLabel);
         }
@@ -853,6 +854,7 @@ namespace IslandSurvival.Player
         {
             if(GamePause.Paused)return;
             if(!CanEdit || inventory.IsOpen)return;
+            using var theme = IslandTheme.UseGuiSkin();
             Card(ToggleRect,Active?"Выйти [B]":"Строить [B]",Active);
             if(Active) Card(MaintenanceRect,maintenance?"Строительство":"Улучшение / ремонт",maintenance);
             if(!Active || maintenance)
@@ -863,7 +865,7 @@ namespace IslandSurvival.Player
                 {
                     var r=new Rect(Screen.width*.35f,Screen.height*.16f,Screen.width*.30f,Screen.height*.08f);
                     Card(r,Names[(int)p.Kind]+" • "+TierNames[p.Tier]+" | "+p.Health+"/"+MaxHealth[p.Tier]);
-                    Fill(new Rect(r.x+3,r.yMax-5,(r.width-6)*Mathf.Clamp01((float)p.Health/MaxHealth[p.Tier]),3),new Color(.48f,.72f,.38f));
+                    Fill(new Rect(r.x+3,r.yMax-5,(r.width-6)*Mathf.Clamp01((float)p.Health/MaxHealth[p.Tier]),3),IslandTheme.Success);
                     if(HammerSelected){Card(UpgradeRect,p.Tier>=4?"Максимальный уровень":TierNames[p.Tier+1]+" [U] • "+(Costs[(int)p.Kind]*2)+(p.Tier==0?" дерева":p.Tier==1?" камня":p.Tier==2?" металла":" камня + металла"));Card(RepairRect,"Ремонт [J]");Card(DemolishRect,demolitionTarget==p && Time.unscaledTime<=demolitionUntil?"Подтвердить [K]":"Демонтаж [K]");}
                 }
                 if(!Active && Application.isMobilePlatform)Card(RotateRect,"Дверь");

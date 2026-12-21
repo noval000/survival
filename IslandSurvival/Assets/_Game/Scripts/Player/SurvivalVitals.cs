@@ -1,3 +1,4 @@
+using IslandSurvival.UI;
 using UnityEngine;
 namespace IslandSurvival.Player
 {
@@ -293,15 +294,16 @@ namespace IslandSurvival.Player
         private void OnGUI()
         {
             if(GamePause.Paused)return;
+            using var theme = IslandTheme.UseGuiSkin();
             var safe=MobileControls.ToGuiSafeArea(Screen.safeArea.width>0f?Screen.safeArea:new Rect(0f,0f,Screen.width,Screen.height),Screen.height);
             if(Time.unscaledTime<deathNoticeUntil)GUI.Box(MobileControls.FitRectToArea(new Rect(Screen.width*.3f,Screen.height*.15f,Screen.width*.4f,45),safe),"Вы погибли. Предметы остались на месте смерти.");
             float w=Mathf.Min(Screen.width*.19f,220),h=Mathf.Max(18,Screen.height*.027f);
             float x=safe.xMin+12,y=safe.yMin+90;
             w=Mathf.Min(w,Mathf.Max(0,safe.width-24));
-            Bar(x,y,w,h,"Здоровье",Health,new Color(.65f,.23f,.22f));
-            Bar(x,y+h+3,w,h,"Голод",Hunger,new Color(.72f,.48f,.23f));
-            Bar(x,y+2*(h+3),w,h,"Жажда",Thirst,new Color(.25f,.53f,.72f));
-            Bar(x,y+3*(h+3),w,h,"Выносливость",Stamina,new Color(.39f,.64f,.35f));
+            Bar(x,y,w,h,"Здоровье",Health,IslandTheme.Health);
+            Bar(x,y+h+3,w,h,"Голод",Hunger,IslandTheme.Hunger);
+            Bar(x,y+2*(h+3),w,h,"Жажда",Thirst,IslandTheme.Thirst);
+            Bar(x,y+3*(h+3),w,h,"Выносливость",Stamina,IslandTheme.Success);
             GUI.Label(MobileControls.FitRectToArea(new Rect(x,y+4*(h+3),w,h),safe),$"Воздух {airTemperature:0} °C · влажность {relativeHumidity:0}%");
             var weather = atmosphere ? atmosphere.WeatherLabel : "Ясно";
             GUI.Label(MobileControls.FitRectToArea(new Rect(x,y+5*(h+3),w,h),safe),$"Погода: {weather}");
@@ -311,7 +313,7 @@ namespace IslandSurvival.Player
         }
         private static void Bar(float x,float y,float w,float h,string label,float value,Color color)
         {
-            var old=GUI.color;GUI.color=new Color(.08f,.11f,.12f,.85f);GUI.DrawTexture(new Rect(x,y,w,h),Texture2D.whiteTexture);
+            var old=GUI.color;GUI.color=IslandTheme.Panel;GUI.DrawTexture(new Rect(x,y,w,h),Texture2D.whiteTexture);
             GUI.color=color;GUI.DrawTexture(new Rect(x,y,w*Mathf.Clamp01(value/100),h),Texture2D.whiteTexture);
             GUI.color=Color.white;GUI.Label(new Rect(x+5,y,w-5,h),label+" "+Mathf.CeilToInt(value));GUI.color=old;
         }

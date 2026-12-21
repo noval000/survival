@@ -1,3 +1,4 @@
+using IslandSurvival.UI;
 using UnityEngine;
 
 namespace IslandSurvival.Player
@@ -168,15 +169,20 @@ namespace IslandSurvival.Player
                 bool learned=IsLearned(RecipeCatalog.Get(kind));
                 bool affordable=Count(ResourceKind.Wood)>=50&&Count(ResourceKind.Stone)>=25;
                 GUI.Label(ResearchBranch(i),ResearchBranches[i],ItemText);
-                Tint(r,i==researchSelection?new Color(.85f,.65f,.35f):learned?new Color(.38f,.58f,.34f):affordable?new Color(.65f,.45f,.25f):new Color(.32f,.36f,.38f));
-                Tint(new Rect(r.x+2,r.y+2,r.width-4,r.height-4),new Color(.12f,.16f,.18f));
+                Tint(r,i==researchSelection?IslandTheme.Accent:learned?IslandTheme.Success:affordable?IslandTheme.Primary:IslandTheme.Border);
+                Tint(new Rect(r.x+2,r.y+2,r.width-4,r.height-4),IslandTheme.Surface);
                 var art=Art(kind);
                 if(art)GUI.DrawTexture(ScreenRect(new Rect(r.x,r.y+4,r.width,r.height*.55f)),art,ScaleMode.ScaleToFit,true);
                 GUI.Label(ScreenRect(new Rect(r.x,r.y+r.height*.56f,r.width,r.height*.18f)),ItemCatalog.Get(kind).Name,ItemText);
                 GUI.Label(ScreenRect(new Rect(r.x,r.y+r.height*.75f,r.width,r.height*.23f)),learned?"Изучено": "Изучить\n50 дерева · 25 камня",ItemText);
             }
             GUI.Label(ResearchStatus,inventoryMessage,ItemText);
-            if(researchSelection>=0){Tint(ResearchConfirm,new Color(.55f,.40f,.24f));GUI.Label(ResearchConfirm,IsLearned(RecipeCatalog.Get(ResearchNodes[researchSelection]))?"Уже изучено":"Изучить выбранное",ItemText);}
+            if(researchSelection>=0)
+            {
+                bool learned=IsLearned(RecipeCatalog.Get(ResearchNodes[researchSelection]));
+                Tint(ResearchConfirm,learned?IslandTheme.Disabled:IslandTheme.Primary);
+                GUI.Label(ResearchConfirm,learned?"Уже изучено":"Изучить выбранное",ItemText);
+            }
         }
         private int craftSelection;
         private int craftQuantity=1;
@@ -240,7 +246,7 @@ namespace IslandSurvival.Player
             for(int i=0;i<CraftCategories.Length;i++)
             {
                 var tab=CraftCategoryRect(i);
-                Tint(tab,i==craftCategory?new Color(.65f,.45f,.25f):new Color(.16f,.21f,.23f));
+                Tint(tab,i==craftCategory?IslandTheme.Primary:IslandTheme.Secondary);
                 GUI.Label(tab,CraftCategories[i],ItemText);
             }
             GUI.SetNextControlName("CraftRecipeSearch");
@@ -251,8 +257,8 @@ namespace IslandSurvival.Player
             for(int i=0;i<visibleRecipes.Length;i++)
             {
                 var r=RecipeTile(i);var kind=visibleRecipes[i];
-                Tint(r,i==craftSelection?new Color(.75f,.55f,.32f):new Color(.3f,.35f,.37f));
-                Tint(ScreenRect(new Rect(r.x+2,r.y+2,r.width-4,r.height-4)),new Color(.13f,.17f,.19f));
+                Tint(r,i==craftSelection?IslandTheme.Accent:IslandTheme.Border);
+                Tint(ScreenRect(new Rect(r.x+2,r.y+2,r.width-4,r.height-4)),IslandTheme.Surface);
                 var art=Art(kind);
                 if(art)GUI.DrawTexture(ScreenRect(new Rect(r.x+3,r.y+3,r.width-6,r.height*.65f)),art,ScaleMode.ScaleToFit,true);
                 GUI.Label(ScreenRect(new Rect(r.x,r.y+r.height*.64f,r.width,r.height*.36f)),ItemCatalog.Get(kind).Name+(IsLearned(RecipeCatalog.Get(kind))?"":" · Закрыто"),ItemText);
@@ -261,11 +267,11 @@ namespace IslandSurvival.Player
             {
                 var recipe=RecipeCatalog.Get(visibleRecipes[Mathf.Clamp(craftSelection,0,visibleRecipes.Length-1)]);
                 var panel=CraftDetailPanel;
-                Tint(panel,new Color(.13f,.17f,.19f));
+                Tint(panel,IslandTheme.Surface);
                 GUI.Label(ScreenRect(new Rect(panel.x,panel.y,panel.width,panel.height*.23f)),ItemCatalog.Get(recipe.Output).Name,ItemText);
                 GUI.Label(ScreenRect(new Rect(panel.x,panel.y+panel.height*.23f,panel.width,panel.height*.32f)),$"Дерево: {Count(ResourceKind.Wood)} / {recipe.Wood*craftQuantity}\nКамень: {Count(ResourceKind.Stone)} / {recipe.Stone*craftQuantity}\nМеталл: {Count(ResourceKind.Metal)} / {recipe.Metal*craftQuantity}\n{recipe.Seconds*craftQuantity:F0} сек."+(recipe.Station==CraftStation.Forge?" · Кузница":""),ItemText);
-                for(int i=0;i<4;i++){Tint(QuantityRect(i),new Color(.25f,.30f,.32f));GUI.Label(QuantityRect(i),i==0?"−":i==1?craftQuantity.ToString():i==2?"+":"Макс.",ItemText);}
-                Tint(CraftAction,IsLearned(recipe)?new Color(.55f,.40f,.24f):new Color(.3f,.33f,.34f));
+                for(int i=0;i<4;i++){Tint(QuantityRect(i),IslandTheme.Secondary);GUI.Label(QuantityRect(i),i==0?"−":i==1?craftQuantity.ToString():i==2?"+":"Макс.",ItemText);}
+                Tint(CraftAction,IsLearned(recipe)?IslandTheme.Primary:IslandTheme.Disabled);
                 GUI.Label(CraftAction,IsLearned(recipe)?"Создать ×"+craftQuantity:"Требуется исследование",ItemText);
             }
             GUI.Label(CraftStatus,inventoryMessage,ItemText);
@@ -273,8 +279,8 @@ namespace IslandSurvival.Player
         }
         private void DrawMenuTab(Rect rect,string label,bool active)
         {
-            Tint(rect,active?new Color(.72f,.52f,.30f):new Color(.34f,.39f,.41f));
-            Tint(new Rect(rect.x+2,rect.y+2,rect.width-4,rect.height-4),new Color(.10f,.14f,.16f,.96f));
+            Tint(rect,active?IslandTheme.Accent:IslandTheme.Border);
+            Tint(new Rect(rect.x+2,rect.y+2,rect.width-4,rect.height-4),IslandTheme.Panel);
             GUI.Label(rect,label,ItemText);
         }
         private void DrawQueueStrip(bool full)
@@ -291,14 +297,14 @@ namespace IslandSurvival.Player
                 var rect=full?QueueJobRect(i):ScreenRect(new Rect(x+i*(size+4),y,size,size));
                 float tileSize=full?Mathf.Min(rect.width,rect.height):size;
                 bool selectedJob=full&&i==selectedCraftJob;
-                Tint(rect,selectedJob?new Color(.82f,.62f,.34f):i==0?new Color(.72f,.52f,.30f):new Color(.30f,.35f,.37f));
-                Tint(new Rect(rect.x+2,rect.y+2,rect.width-4,rect.height-4),new Color(.10f,.14f,.16f,.96f));
+                Tint(rect,selectedJob?IslandTheme.Accent:i==0?IslandTheme.PrimaryHighlight:IslandTheme.Border);
+                Tint(new Rect(rect.x+2,rect.y+2,rect.width-4,rect.height-4),IslandTheme.Panel);
                 var art=Art(job.Output);
                 if(art)GUI.DrawTexture(new Rect(rect.x+3,rect.y+3,rect.width-6,tileSize*.62f),art,ScaleMode.ScaleToFit,true);
                 else GUI.Label(new Rect(rect.x,rect.y,rect.width,tileSize*.62f),ItemCatalog.Get(job.Output).Name,ItemText);
                 float progress=i==0?Mathf.Clamp01(1-craftRemaining/Mathf.Max(.01f,job.Seconds)):0;
-                Tint(new Rect(rect.x+3,rect.yMax-6,rect.width-6,3),new Color(.30f,.35f,.37f));
-                Tint(new Rect(rect.x+3,rect.yMax-6,(rect.width-6)*progress,3),new Color(.48f,.72f,.38f));
+                Tint(new Rect(rect.x+3,rect.yMax-6,rect.width-6,3),IslandTheme.Border);
+                Tint(new Rect(rect.x+3,rect.yMax-6,(rect.width-6)*progress,3),IslandTheme.Success);
                 GUI.Label(new Rect(rect.x,rect.y+tileSize*.62f,rect.width,tileSize*.28f),i==0?(outputBlocked?"Нет места":Mathf.CeilToInt(craftRemaining)+"с"):"Ожид.",ItemText);
                 i++;
             }

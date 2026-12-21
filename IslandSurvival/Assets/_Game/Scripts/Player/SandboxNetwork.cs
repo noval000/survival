@@ -1,3 +1,4 @@
+using IslandSurvival.UI;
 using UnityEngine;
 using Unity.Netcode;
 using Unity.Netcode.Transports.UTP;
@@ -4020,6 +4021,7 @@ namespace IslandSurvival.Player
         private void OnGUI()
         {
             if (RequestedMode == 0) return;
+            using var theme = IslandTheme.UseGuiSkin();
             var safe=MobileControls.ToGuiSafeArea(Screen.safeArea.width>0f?Screen.safeArea:new Rect(0f,0f,Screen.width,Screen.height),Screen.height);
             if(clientStartupFailure!=null)
             {
@@ -4045,7 +4047,7 @@ namespace IslandSurvival.Player
             {
                 var panel = MobileControls.FitRectToArea(
                     new Rect(Screen.width * .08f, safe.center.y - 115f, Screen.width * .84f, 230f), safe);
-                GUI.Box(panel, "Песочница / LAN: сервер недоступен.\nПроверьте данные острова — " + hostLoadFailure + ".");
+                GUI.Box(panel, "Локальная песочница: сервер недоступен.\nПроверьте данные острова — " + hostLoadFailure + ".");
                 LayoutStartupFailureActions(panel, safe, out var retry, out var menu);
                 if (GUI.Button(retry, "Повторить"))
                     SceneManager.LoadScene(gameObject.scene.name, LoadSceneMode.Single);

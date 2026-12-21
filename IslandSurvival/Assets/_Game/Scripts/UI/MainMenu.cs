@@ -34,22 +34,20 @@ namespace IslandSurvival.UI
         private RectTransform settingsSliderTrack;
         private RectTransform settingsSliderHandle;
         private RectTransform authStatusPanel;
-        private Font font;
         private Rect lastSafe;
         private Vector2Int lastScreenSize;
         private Text homeStatus, loadingStatus, serverDetails;
         private RectTransform serverTitleRect, serverNameRect, serverDetailsRect, serverStatusRect;
         private Text lanHint;
         private bool launchBusy;
-        private readonly Color ink = new Color(.09f,.11f,.12f,.94f);
-        private readonly Color gold = new Color(.65f,.38f,.15f);
+        private static readonly Color ink = IslandTheme.Panel;
+        private static readonly Color gold = IslandTheme.Primary;
         private void Start()
         {
             Time.timeScale = 1;
             Cursor.lockState = CursorLockMode.None;
             Cursor.visible = true;
             AudioListener.volume = PlayerPrefs.GetFloat("menu.volume",1);
-            font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
             var root = new GameObject("Menu Canvas",typeof(RectTransform),typeof(Canvas),typeof(CanvasScaler),typeof(GraphicRaycaster));
             root.GetComponent<Canvas>().renderMode = RenderMode.ScreenSpaceOverlay;
             var scaler=root.GetComponent<CanvasScaler>();
@@ -66,10 +64,10 @@ namespace IslandSurvival.UI
             home.GetComponent<Image>().raycastTarget=false;
             var brand=Panel(home.transform,"Logo",new Vector2(.035f,.80f),new Vector2(.32f,.98f),Color.white);
             brand.sprite=logo; brand.preserveAspect=true; brand.color=logo?Color.white:Color.clear;
-            if(!logo) Label(brand.transform,"ISLAND SURVIVAL",64);
+            if(!logo) Label(brand.transform,"ВЫЖИВАНИЕ НА ОСТРОВЕ",64);
             ButtonAt(home.transform,"ОДИНОЧНАЯ ИГРА",.70f,gold,()=>LaunchIsland(0));
             ButtonAt(home.transform,"СЕТЕВАЯ ИГРА",.58f,ink,OpenNetworkServers);
-            ButtonAt(home.transform,"ПЕСОЧНИЦА / LAN",.46f,ink,()=>{home.SetActive(false);lan.SetActive(true);});
+            ButtonAt(home.transform,"ЛОКАЛЬНАЯ ПЕСОЧНИЦА",.46f,ink,()=>{home.SetActive(false);lan.SetActive(true);});
             BuildLan();
             BuildServers();
             ButtonAt(home.transform,"НАСТРОЙКИ",.34f,ink,()=>ShowSettings(true));
@@ -79,23 +77,25 @@ namespace IslandSurvival.UI
             Label(note.transform,"Локальная игра • Альфа",28);
             var status=Panel(home.transform,"Launch status",new Vector2(.04f,.105f),new Vector2(.35f,.15f),Color.clear);
             Label(status.transform,"",22);homeStatus=status.GetComponentInChildren<Text>();
-            loadingPanel=Panel(safe,"Loading",Vector2.zero,Vector2.one,new Color(.07f,.09f,.10f,.96f)).gameObject;
+            loadingPanel=Panel(safe,"Loading",Vector2.zero,Vector2.one,IslandTheme.Panel).gameObject;
             Label(Panel(loadingPanel.transform,"Loading status",new Vector2(.1f,.42f),new Vector2(.9f,.58f),Color.clear).transform,"Загрузка острова…",38);
             loadingStatus=loadingPanel.GetComponentInChildren<Text>();
             loadingPanel.SetActive(false);
             settings=Panel(safe,"Settings",new Vector2(.25f,.18f),new Vector2(.75f,.82f),ink).gameObject;
             Label(Panel(settings.transform,"Title",new Vector2(.05f,.77f),new Vector2(.95f,.97f),Color.clear).transform,"НАСТРОЙКИ",48);
             Label(Panel(settings.transform,"Volume label",new Vector2(.05f,.58f),new Vector2(.95f,.75f),Color.clear).transform,"Общая громкость",36);
-            var sliderRoot=Panel(settings.transform,"Volume",new Vector2(.10f,.40f),new Vector2(.90f,.53f),new Color(.25f,.27f,.28f));
+            var sliderRoot=Panel(settings.transform,"Volume",new Vector2(.10f,.40f),new Vector2(.90f,.53f),IslandTheme.Surface);
             var slider=sliderRoot.gameObject.AddComponent<Slider>();
             var handle=Panel(sliderRoot.transform,"Handle",new Vector2(0,0),new Vector2(0,1),gold);
             handle.rectTransform.sizeDelta=new Vector2(42,0);
-            slider.handleRect=handle.rectTransform; slider.targetGraphic=handle;
+            slider.handleRect=handle.rectTransform;
+            IslandTheme.StyleAction(slider,handle,true);
             slider.minValue=0; slider.maxValue=1; slider.value=AudioListener.volume;
             slider.onValueChanged.AddListener(v=>{ AudioListener.volume=v; PlayerPrefs.SetFloat("menu.volume",v); });
             var back=Panel(settings.transform,"Back",new Vector2(.10f,.10f),new Vector2(.90f,.28f),gold);
-            Label(back.transform,"НАЗАД",36);
+            Label(back.transform,"НАЗАД",36,true);
             settingsBackButton=back.gameObject.AddComponent<Button>();
+            IslandTheme.StyleAction(settingsBackButton,back,true);
             settingsBackButton.onClick.AddListener(()=>{PlayerPrefs.Save();ShowSettings(false);});
             settingsSliderTrack=sliderRoot.rectTransform;
             settingsSliderHandle=handle.rectTransform;
@@ -137,14 +137,17 @@ namespace IslandSurvival.UI
         }
         private InputField Field(string hint,float y,bool secret=false,Transform parent=null)
         {
-            var image=Panel(parent?parent:auth.transform,hint,new Vector2(.08f,y),new Vector2(.92f,y+.095f),new Color(.23f,.27f,.29f));
+            var image=Panel(parent?parent:auth.transform,hint,new Vector2(.08f,y),new Vector2(.92f,y+.095f),IslandTheme.Surface);
             var field=image.gameObject.AddComponent<InputField>();
+            IslandTheme.StyleField(field,image);
             Label(image.transform,"",30);
             var text=image.GetComponentInChildren<Text>();text.alignment=TextAnchor.MiddleLeft;
             text.rectTransform.offsetMin=new Vector2(16,0);text.rectTransform.offsetMax=new Vector2(-16,0);
             field.textComponent=text;
             Label(image.transform,hint,30);
-            var placeholder=image.transform.GetChild(1).GetComponent<Text>();placeholder.color=new Color(.65f,.68f,.68f);
+            var placeholder=image.transform.GetChild(1).GetComponent<Text>();placeholder.color=IslandTheme.MutedText;
+            placeholder.alignment=TextAnchor.MiddleLeft;
+            placeholder.rectTransform.offsetMin=new Vector2(16,0);placeholder.rectTransform.offsetMax=new Vector2(-16,0);
             field.placeholder=placeholder;
             field.contentType=secret?InputField.ContentType.Password:InputField.ContentType.Standard;
             field.lineType=InputField.LineType.SingleLine;
@@ -153,8 +156,9 @@ namespace IslandSurvival.UI
         private Button AuthButton(string title,float x,float y,float width,UnityEngine.Events.UnityAction action)
         {
             var image=Panel(auth.transform,title,new Vector2(x,y),new Vector2(x+width,y+.10f),gold);
-            Label(image.transform,title,32);
+            Label(image.transform,title,32,true);
             var button=image.gameObject.AddComponent<Button>();
+            IslandTheme.StyleAction(button,image,true);
             button.onClick.AddListener(action);
             return button;
         }
@@ -291,11 +295,11 @@ namespace IslandSurvival.UI
         private void BuildLan()
         {
             lan=Panel(safe,"LAN",new Vector2(.20f,.08f),new Vector2(.80f,.92f),ink).gameObject;
-            Label(Panel(lan.transform,"Title",new Vector2(.05f,.82f),new Vector2(.95f,.98f),Color.clear).transform,"ПЕСОЧНИЦА / LAN",48);
+            Label(Panel(lan.transform,"Title",new Vector2(.05f,.82f),new Vector2(.95f,.98f),Color.clear).transform,"ЛОКАЛЬНАЯ ПЕСОЧНИЦА",48);
             var hint=Panel(lan.transform,"Hint",new Vector2(.05f,.73f),new Vector2(.95f,.81f),Color.clear);
-            Label(hint.transform,"IP MacBook • порт 7777",30);lanHint=hint.GetComponentInChildren<Text>();
-            lanAddress=Field("IP сервера",.5925f,false,lan.transform);lanAddress.text=PlayerPrefs.GetString("lan.address","192.168.0.121");
-            lanActionButtons[0]=ButtonAt(lan.transform,"Создать LAN",.40f,gold,()=>LaunchIsland(1));
+            Label(hint.transform,"Адрес устройства • порт 7777",30);lanHint=hint.GetComponentInChildren<Text>();
+            lanAddress=Field("Адрес сервера",.5925f,false,lan.transform);lanAddress.text=PlayerPrefs.GetString("lan.address","192.168.0.121");
+            lanActionButtons[0]=ButtonAt(lan.transform,"Создать игру",.40f,gold,()=>LaunchIsland(1));
             lanActionButtons[1]=ButtonAt(lan.transform,"Подключиться",.27f,gold,()=>LaunchIsland(2,lanAddress.text.Trim()));
             lanActionButtons[2]=ButtonAt(lan.transform,"Назад",.10f,ink,()=>{lan.SetActive(false);home.SetActive(true);});
             lan.SetActive(false);
@@ -305,7 +309,7 @@ namespace IslandSurvival.UI
             auth=Panel(safe,"Account",new Vector2(.20f,.06f),new Vector2(.80f,.94f),ink).gameObject;
             Label(Panel(auth.transform,"Title",new Vector2(.05f,.85f),new Vector2(.95f,.99f),Color.clear).transform,"ПРОФИЛЬ",48);
             Label(Panel(auth.transform,"Api endpoint",new Vector2(.08f,.80f),new Vector2(.92f,.84f),Color.clear).transform,
-                "Защищённое подключение к серверу Island 39",26);
+                "Защищённое подключение к серверу «Остров 39»",26);
             username=Field("Логин",.615f);password=Field("Пароль",.425f,true);
             loginButton=AuthButton("Войти",.08f,.30f,.40f,()=>StartCoroutine(Authenticate(false)));
             registerButton=AuthButton("Регистрация",.52f,.30f,.40f,()=>StartCoroutine(Authenticate(true)));
@@ -388,7 +392,7 @@ namespace IslandSurvival.UI
             var title = Panel(servers.transform,"Title",new Vector2(.05f,.84f),new Vector2(.95f,.98f),Color.clear);
             Label(title.transform,"СЕТЕВАЯ ИГРА",46); serverTitleRect=title.rectTransform;
             var islandName = Panel(servers.transform,"Island name",new Vector2(.06f,.76f),new Vector2(.94f,.84f),Color.clear);
-            Label(islandName.transform,"НАШ ОСТРОВ — ISLAND 39",38); serverNameRect=islandName.rectTransform;
+            Label(islandName.transform,"НАШ ОСТРОВ — ОСТРОВ 39",38); serverNameRect=islandName.rectTransform;
             var details=Panel(servers.transform,"Island details",new Vector2(.08f,.69f),new Vector2(.92f,.75f),Color.clear);
             Label(details.transform,"Проверяем адрес игрового сервера…",26);serverDetails=details.GetComponentInChildren<Text>();serverDetailsRect=details.rectTransform;
             var status=Panel(servers.transform,"Status",new Vector2(.06f,.60f),new Vector2(.94f,.68f),Color.clear);
@@ -1170,7 +1174,7 @@ namespace IslandSurvival.UI
                 rect.offsetMin = rect.offsetMax = Vector2.zero;
                 rect.sizeDelta = new Vector2(0f, target.height * panelHeight / scale);
                 Text label = button.GetComponentInChildren<Text>();
-                if (label) label.fontSize = 40;
+                if (label) SetTextSize(label, 40);
             }
 
             if (compact)
@@ -1209,7 +1213,13 @@ namespace IslandSurvival.UI
         {
             if (!rect) return;
             Text text = rect.GetComponentInChildren<Text>();
-            if (text) text.fontSize = size;
+            if (text) SetTextSize(text, size);
+        }
+
+        private static void SetTextSize(Text text, int size)
+        {
+            text.fontSize = size;
+            if (text.resizeTextForBestFit) text.resizeTextMaxSize = size;
         }
 
         internal static float CanvasScaleFactor(int width, int height)
@@ -1230,7 +1240,7 @@ namespace IslandSurvival.UI
 
         private static readonly string[] HomeActionNames =
         {
-            "ОДИНОЧНАЯ ИГРА", "СЕТЕВАЯ ИГРА", "ПЕСОЧНИЦА / LAN", "НАСТРОЙКИ", "ПРОФИЛЬ"
+            "ОДИНОЧНАЯ ИГРА", "СЕТЕВАЯ ИГРА", "ЛОКАЛЬНАЯ ПЕСОЧНИЦА", "НАСТРОЙКИ", "ПРОФИЛЬ"
         };
 
         internal static Rect[] HomeButtonLayout(bool portrait, int safeHeight)
@@ -1552,13 +1562,16 @@ namespace IslandSurvival.UI
         {
             var g=new GameObject(name,typeof(RectTransform),typeof(Image));g.transform.SetParent(parent,false);
             var r=g.GetComponent<RectTransform>();r.anchorMin=min;r.anchorMax=max;r.offsetMin=r.offsetMax=Vector2.zero;
-            var image=g.GetComponent<Image>();image.color=color;return image;
+            var image=g.GetComponent<Image>();image.color=color;
+            if(color==IslandTheme.Panel || color==IslandTheme.Surface) IslandTheme.StylePanel(image);
+            return image;
         }
-        private void Label(Transform parent,string value,int size)
+        private void Label(Transform parent,string value,int size,bool emphasis=false)
         {
             var g=new GameObject("Label",typeof(RectTransform),typeof(Text));g.transform.SetParent(parent,false);
             var r=g.GetComponent<RectTransform>();r.anchorMin=Vector2.zero;r.anchorMax=Vector2.one;r.offsetMin=r.offsetMax=Vector2.zero;
-            var t=g.GetComponent<Text>();t.font=font;t.text=value;t.fontSize=size;t.alignment=TextAnchor.MiddleCenter;t.color=new Color(.96f,.94f,.89f);t.raycastTarget=false;
+            var t=g.GetComponent<Text>();t.text=value;t.alignment=TextAnchor.MiddleCenter;
+            IslandTheme.StyleText(t,size,emphasis || size>=44);
         }
         private Button ButtonAt(Transform parent,string title,float y,Color color,UnityEngine.Events.UnityAction action)
         {
@@ -1587,8 +1600,9 @@ namespace IslandSurvival.UI
                 int index = System.Array.IndexOf(HomeActionNames, title);
                 if (index >= 0) rect.sizeDelta = new Vector2(0f, layout[index].height * safe.rect.height);
             }
-            var button=image.gameObject.AddComponent<Button>();button.targetGraphic=image;
-            Label(image.transform,action==null?title+" • Скоро":title,40);
+            var button=image.gameObject.AddComponent<Button>();
+            IslandTheme.StyleAction(button,image,color==gold);
+            Label(image.transform,action==null?title+" • Скоро":title,40,true);
             button.interactable=action!=null;if(action!=null)button.onClick.AddListener(action);
             return button;
         }

@@ -1,3 +1,4 @@
+using IslandSurvival.UI;
 using UnityEngine;
 using UnityEngine.InputSystem.EnhancedTouch;
 using Touch = UnityEngine.InputSystem.EnhancedTouch.Touch;
@@ -324,6 +325,7 @@ namespace IslandSurvival.Player
         private void OnGUI()
         {
             if (GamePause.Paused || !active || (inventory && inventory.IsOpen)) return;
+            using var theme = IslandTheme.UseGuiSkin();
             Vector2 center=ClampJoystickCenter(moveId>=0?origin:Home,SafeArea,Radius);
             Draw(new Rect(center.x-Radius,center.y-Radius,Radius*2,Radius*2),"",false);
             Vector2 knob=center+movement*Radius*.65f;
@@ -337,12 +339,12 @@ namespace IslandSurvival.Player
         {
             rect.y=Screen.height-rect.y-rect.height;
             var old=GUI.color;
-            GUI.color=pressed?new Color(.83f,.59f,.30f,.85f):new Color(.75f,.78f,.77f,.48f);
+            GUI.color=pressed?IslandTheme.WithAlpha(IslandTheme.Accent,.85f):IslandTheme.WithAlpha(IslandTheme.MutedText,.48f);
             GUI.DrawTexture(rect,Circle());
-            GUI.color=new Color(.08f,.11f,.12f,.72f);
+            GUI.color=IslandTheme.WithAlpha(IslandTheme.Panel,.72f);
             GUI.DrawTexture(new Rect(rect.x+2,rect.y+2,rect.width-4,rect.height-4),Circle());
             GUI.color=Color.white;
-            if(actionLabel==null) actionLabel=new GUIStyle(GUI.skin.label){alignment=TextAnchor.MiddleCenter,normal={textColor=Color.white}};
+            if(actionLabel==null) actionLabel=IslandTheme.CenteredLabel(false);
             actionLabel.fontSize=Mathf.Max(12,Mathf.RoundToInt(rect.height*.20f));
             GUI.Label(rect,label,actionLabel);
             GUI.color=old;

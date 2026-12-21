@@ -1,3 +1,4 @@
+using IslandSurvival.UI;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
@@ -269,6 +270,7 @@ namespace IslandSurvival.Player
 #endif
         private void OnGUI()
         {
+            using var theme = IslandTheme.UseGuiSkin();
             var safe=MobileControls.ToGuiSafeArea(Screen.safeArea.width>0f?Screen.safeArea:new Rect(0f,0f,Screen.width,Screen.height),Screen.height);
             if (!Application.isMobilePlatform)
                 GUI.Label(MobileControls.FitRectToArea(new Rect(Screen.width / 2f - 5, Screen.height / 2f - 10, 20, 20),safe), "+");

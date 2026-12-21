@@ -1,3 +1,4 @@
+using IslandSurvival.UI;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.SceneManagement;
@@ -109,8 +110,9 @@ namespace IslandSurvival.Player
         }
         private void OnGUI()
         {
+            using var theme = IslandTheme.UseGuiSkin();
             if(!Paused){if(!Application.isMobilePlatform&&GUI.Button(ButtonRect,"Меню"))Toggle();else if(Application.isMobilePlatform)GUI.Box(ButtonRect,"Меню");return;}
-            var old=GUI.color;GUI.color=new Color(0,0,0,.8f);GUI.DrawTexture(new Rect(0,0,Screen.width,Screen.height),Texture2D.whiteTexture);GUI.color=old;
+            var old=GUI.color;GUI.color=IslandTheme.Overlay;GUI.DrawTexture(new Rect(0,0,Screen.width,Screen.height),Texture2D.whiteTexture);GUI.color=old;
             var panel=PauseRect;
             const float h=48f;
             GUILayout.BeginArea(panel,GUI.skin.box);
@@ -154,8 +156,8 @@ namespace IslandSurvival.Player
             GUILayout.EndHorizontal();
             GUILayout.Label("Частота кадров");
             GUILayout.BeginHorizontal();
-            if(GUILayout.Button(NormalizeFrameRate(PlayerPrefs.GetInt(FrameRateKey,30))==30?"✓ 30 FPS":"30 FPS"))ApplyFrameRate(30);
-            if(GUILayout.Button(NormalizeFrameRate(PlayerPrefs.GetInt(FrameRateKey,30))==60?"✓ 60 FPS":"60 FPS"))ApplyFrameRate(60);
+            if(GUILayout.Button(NormalizeFrameRate(PlayerPrefs.GetInt(FrameRateKey,30))==30?"✓ 30 кадр/с":"30 кадр/с"))ApplyFrameRate(30);
+            if(GUILayout.Button(NormalizeFrameRate(PlayerPrefs.GetInt(FrameRateKey,30))==60?"✓ 60 кадр/с":"60 кадр/с"))ApplyFrameRate(60);
             GUILayout.EndHorizontal();
             if(GUILayout.Button("Сохранить настройки",GUILayout.Height(h)))PlayerPrefs.Save();
             if(GUILayout.Button("Выйти в главное меню",GUILayout.Height(h)))confirm=true;
