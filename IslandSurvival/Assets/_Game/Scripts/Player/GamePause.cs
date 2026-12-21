@@ -65,10 +65,10 @@ namespace IslandSurvival.Player
             {
                 var pause=PauseButtonRect(safe);
                 var panel=PausePanelRect(safe);
-                var map=MobileControls.FitRectToArea(new Rect(safe.xMax-158,safe.yMin+8,150,42),safe);
-                float cell=Mathf.Min(safe.height*.105f,safe.width/13f);
-                var inventory=MobileControls.FitRectToArea(new Rect(safe.xMin+16,safe.yMin+16,cell*2,.65f*cell),safe);
-                var craft=MobileControls.FitRectToArea(new Rect(inventory.xMax+8,inventory.y,inventory.width,inventory.height),safe);
+                var layout = new GameplayHudLayout(safe);
+                var map = layout.Tab(HudTab.Map);
+                var inventory = layout.Tab(HudTab.Inventory);
+                var craft = layout.Tab(HudTab.Craft);
                 if(pause.Overlaps(map)||pause.Overlaps(inventory)||pause.Overlaps(craft)||
                     inventory.Overlaps(craft)||pause.xMin<safe.xMin||pause.yMin<safe.yMin||
                     pause.xMax>safe.xMax||pause.yMax>safe.yMax||panel.xMin<safe.xMin||panel.yMin<safe.yMin||
@@ -80,7 +80,7 @@ namespace IslandSurvival.Player
                 throw new System.InvalidOperationException("Панель паузы не адаптируется к компактному экрану");
         }
         internal static Rect PauseButtonRect(Rect safeArea) =>
-            MobileControls.FitRectToArea(new Rect(safeArea.xMax-108,safeArea.yMin+58,100,36),safeArea);
+            new GameplayHudLayout(safeArea).Tab(HudTab.Pause);
         internal static Rect PausePanelRect(Rect safeArea)
         {
             float width=Mathf.Min(420f,safeArea.width);
@@ -111,7 +111,7 @@ namespace IslandSurvival.Player
         private void OnGUI()
         {
             using var theme = IslandTheme.UseGuiSkin();
-            if(!Paused){if(!Application.isMobilePlatform&&GUI.Button(ButtonRect,"Меню"))Toggle();else if(Application.isMobilePlatform)GUI.Box(ButtonRect,"Меню");return;}
+            if(!Paused){if(!Application.isMobilePlatform&&GameplayHud.Button(ButtonRect,"Меню"))Toggle();else if(Application.isMobilePlatform)GameplayHud.Tab(ButtonRect,"Меню");return;}
             var old=GUI.color;GUI.color=IslandTheme.Overlay;GUI.DrawTexture(new Rect(0,0,Screen.width,Screen.height),Texture2D.whiteTexture);GUI.color=old;
             var panel=PauseRect;
             const float h=48f;

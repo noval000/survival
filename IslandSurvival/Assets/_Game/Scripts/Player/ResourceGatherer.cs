@@ -270,13 +270,43 @@ namespace IslandSurvival.Player
 #endif
         private void OnGUI()
         {
+            if (Event.current.type != EventType.Repaint || GamePause.Paused || !view || !CanGather ||
+                inventory.IsOpen || inventory.GameplayMapOpen) return;
+            var network = GetComponent<SandboxNetwork>();
+            if (network && network.GameplayMapOpen) return;
+            var builder = GetComponent<HouseBuilder>();
+            if (builder && builder.IsPickerOpen) return;
             using var theme = IslandTheme.UseGuiSkin();
-            var safe=MobileControls.ToGuiSafeArea(Screen.safeArea.width>0f?Screen.safeArea:new Rect(0f,0f,Screen.width,Screen.height),Screen.height);
-            if (!Application.isMobilePlatform)
-                GUI.Label(MobileControls.FitRectToArea(new Rect(Screen.width / 2f - 5, Screen.height / 2f - 10, 20, 20),safe), "+");
-            if (target && target.Remaining > 0)
-                GUI.Box(MobileControls.FitRectToArea(new Rect(Screen.width / 2f - 110, Screen.height / 2f + 30, 220, 40),safe),
-                    $"{ItemCatalog.Get(target.Kind).Name}: {target.Remaining} | Добывать");
+            var hud = GameplayHudLayout.Current;
+            // Gather ray follows the camera's forward direction. Keep the reticle at
+            // its actual projection centre, even when the safe area is asymmetric.
+            Vector2 center = view.pixelRect.center;
+            center.y = Screen.height - center.y;
+            bool resource = target && target.Remaining > 0 && (!builder || !builder.Active);
+            float gap = Mathf.Max(2f, hud.Unit * .006f);
+            float length = Mathf.Max(3f, hud.Unit * .012f);
+            float stroke = Mathf.Max(1f, hud.Unit * .0025f);
+            Color color = resource ? IslandTheme.Accent : IslandTheme.TextColor;
+            DrawReticleLine(new Rect(center.x - gap - length, center.y - stroke * .5f, length, stroke), color);
+            DrawReticleLine(new Rect(center.x + gap, center.y - stroke * .5f, length, stroke), color);
+            DrawReticleLine(new Rect(center.x - stroke * .5f, center.y - gap - length, stroke, length), color);
+            DrawReticleLine(new Rect(center.x - stroke * .5f, center.y + gap, stroke, length), color);
+            if (!resource) return;
+            float width = Mathf.Min(hud.Safe.width * .32f, hud.Unit * .48f);
+            var hint = MobileControls.FitRectToArea(new Rect(center.x - width * .5f,
+                center.y + gap + length + hud.Gap, width, hud.Unit * .077f), hud.Safe);
+            GameplayHud.Panel(hint);
+            GameplayHud.Label(new Rect(hint.x, hint.y, hint.width, hint.height * .53f),
+                ItemCatalog.Get(target.Kind).Name, hint.height * .39f, IslandTheme.TextColor, emphasis: true);
+            GameplayHud.Label(new Rect(hint.x, hint.y + hint.height * .53f, hint.width, hint.height * .47f),
+                "Осталось: " + target.Remaining + (inventory.UsesTouchHud ? " • Удар" : " • Добывать [E]"),
+                hint.height * .32f, IslandTheme.MutedText);
+        }
+
+        private static void DrawReticleLine(Rect rect, Color color)
+        {
+            GameplayHud.Fill(new Rect(rect.x - 1f, rect.y - 1f, rect.width + 2f, rect.height + 2f), IslandTheme.Overlay);
+            GameplayHud.Fill(rect, color);
         }
     }
 }

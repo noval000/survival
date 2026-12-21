@@ -1,0 +1,244 @@
+using UnityEngine;
+using IslandSurvival.Player;
+
+namespace IslandSurvival.UI
+{
+    internal enum HudTab { Inventory, Craft, Build, Maintenance, Map, Pause }
+
+    // All coordinates are in IMGUI space, including the converted Safe Area.
+    internal readonly struct GameplayHudLayout
+    {
+        internal readonly Rect Safe;
+        internal GameplayHudLayout(Rect safe) => Safe = safe;
+        internal static GameplayHudLayout Current => new GameplayHudLayout(MobileControls.ToGuiSafeArea(
+            Screen.safeArea.width > 0f && Screen.safeArea.height > 0f
+                ? Screen.safeArea : new Rect(0f, 0f, Screen.width, Screen.height), Screen.height));
+
+        internal float Unit => Mathf.Min(Safe.height, Safe.width * .75f);
+        internal float Gap => Unit * .012f;
+        private float TabHeight => Unit * .085f;
+        internal Rect Tab(HudTab tab)
+        {
+            float width = (Safe.width - 7f * Gap) / 6f;
+            return new Rect(Safe.xMin + Gap + (int)tab * (width + Gap), Safe.yMin + Gap, width, TabHeight);
+        }
+
+        internal Rect Vitals => new Rect(Safe.xMin + Gap, Tab(HudTab.Inventory).yMax + Gap,
+            Mathf.Min(Safe.width * .32f, Unit * .62f), Unit * .285f);
+        internal Rect Network => new Rect(Safe.xMax - Gap - Mathf.Min(Safe.width * .32f, Unit * .62f),
+            Tab(HudTab.Inventory).yMax + Gap, Mathf.Min(Safe.width * .32f, Unit * .62f), Unit * .11f);
+
+        internal Rect StationAction(int index)
+        {
+            float height = Safe.height * .0735f;
+            return new Rect(Safe.xMin + Safe.width * .68f,
+                Safe.yMin + Safe.height * .57f + index * (height + Gap / 3f),
+                Mathf.Min(Safe.height * .231f, Safe.width * .30f), height);
+        }
+
+        internal Rect Quickbar(bool mirrored, bool mobile)
+        {
+            float radius = MobileControls.LayoutRadius(Safe, 1.4f);
+            float left = Safe.xMin + Gap;
+            float right = Safe.xMax - Gap;
+            if (mobile && Safe.width >= Safe.height)
+            {
+                // Leave room for the home joystick and sprint button at maximum control size.
+                left = Safe.xMin + Safe.width * (mirrored ? .26f : .15f) + radius + Gap;
+                right = Safe.xMin + Safe.width * (mirrored ? .85f : .74f) - (mirrored ? radius : 0f) - Gap;
+            }
+            float width = Mathf.Min(right - left, Unit * .79f);
+            float cell = (width - 5f * Gap) / 6f;
+            float x = Mathf.Clamp(Safe.center.x - width * .5f, left, right - width);
+            return new Rect(x, Safe.yMax - Gap - cell, width, cell);
+        }
+
+        internal Rect QuickSlot(int index, bool mirrored, bool mobile)
+        {
+            Rect row = Quickbar(mirrored, mobile);
+            return new Rect(row.x + index * (row.height + Gap), row.y, row.height, row.height);
+        }
+
+        internal Rect EquippedLabel(bool mirrored, bool mobile)
+        {
+            Rect row = Quickbar(mirrored, mobile);
+            return new Rect(row.x, row.y - Gap - Unit * .047f, row.width, Unit * .047f);
+        }
+
+        internal Rect CompactVitals(bool mirrored, bool mobile)
+        {
+            Rect label = EquippedLabel(mirrored, mobile);
+            // The context actions for stations occupy the right side above the slots.
+            float width = Mathf.Min(label.width, Safe.xMin + Safe.width * .64f - label.x);
+            return new Rect(label.x, label.y - Gap - Unit * .05f, width, Unit * .05f);
+        }
+
+#if UNITY_EDITOR
+        internal static void CheckLayout()
+        {
+            foreach (Rect safe in new[]
+            {
+                new Rect(0f, 0f, 480f, 240f), new Rect(0f, 0f, 568f, 320f),
+                new Rect(40f, 12f, 844f, 366f), new Rect(80f, 40f, 2300f, 1060f),
+                new Rect(80f, 20f, 1120f, 700f), new Rect(160f, 40f, 1780f, 850f),
+                new Rect(0f, 0f, 1024f, 768f), new Rect(48f, 24f, 320f, 568f)
+            })
+            {
+                var layout = new GameplayHudLayout(safe);
+                void CheckContained(Rect rect)
+                {
+                    const float epsilon = .01f;
+                    if (rect.width <= 0f || rect.height <= 0f || rect.xMin < safe.xMin - epsilon ||
+                        rect.yMin < safe.yMin - epsilon || rect.xMax > safe.xMax + epsilon || rect.yMax > safe.yMax + epsilon)
+                        throw new System.InvalidOperationException("Элемент игрового HUD выходит за безопасную область");
+                }
+                void CheckDisjoint(Rect first, Rect second)
+                {
+                    if (first.Overlaps(second))
+                        throw new System.InvalidOperationException("Перекрытие элементов игрового HUD");
+                }
+                for (int i = 0; i < 6; i++)
+                {
+                    Rect tab = layout.Tab((HudTab)i);
+                    CheckContained(tab);
+                    CheckDisjoint(tab, layout.Vitals);
+                    CheckDisjoint(tab, layout.Network);
+                    if (i > 0) CheckDisjoint(tab, layout.Tab((HudTab)(i - 1)));
+                }
+                CheckContained(layout.Vitals);
+                CheckContained(layout.Network);
+                CheckDisjoint(layout.Vitals, layout.Network);
+                foreach (bool mirrored in new[] { false, true })
+                foreach (bool mobile in new[] { false, true })
+                {
+                    Rect row = layout.Quickbar(mirrored, mobile);
+                    Rect label = layout.EquippedLabel(mirrored, mobile);
+                    Rect compact = layout.CompactVitals(mirrored, mobile);
+                    foreach (Rect rect in new[] { row, label, compact })
+                    {
+                        CheckContained(rect);
+                        CheckDisjoint(rect, layout.Vitals);
+                        CheckDisjoint(rect, layout.Network);
+                    }
+                    CheckDisjoint(row, label);
+                    CheckDisjoint(label, compact);
+                    for (int i = 0; i < 6; i++)
+                    {
+                        Rect slot = layout.QuickSlot(i, mirrored, mobile);
+                        CheckContained(slot);
+                        if (!row.Contains(slot.center) || (i > 0 && slot.Overlaps(layout.QuickSlot(i - 1, mirrored, mobile))))
+                            throw new System.InvalidOperationException("Неверная зона выбора быстрого слота");
+                    }
+                    if (safe.width >= safe.height)
+                    {
+                        for (int i = 0; i < 3; i++)
+                        {
+                            Rect station = layout.StationAction(i);
+                            CheckContained(station);
+                            CheckDisjoint(station, row);
+                            CheckDisjoint(station, label);
+                            CheckDisjoint(station, compact);
+                        }
+                    }
+                    if (!mobile || safe.width < safe.height) continue;
+                    // The game is tested in landscape. Convert the same bottom-left
+                    // control geometry used by MobileControls into GUI coordinates.
+                    float screenHeight = safe.yMax + 27f;
+                    Rect screen = MobileControls.ToGuiSafeArea(safe, screenHeight);
+                    foreach (float scale in new[] { .75f, 1f, 1.4f })
+                    {
+                        float radius = MobileControls.LayoutRadius(screen, scale);
+                        Vector2 home = MobileControls.ClampJoystickCenter(new Vector2(
+                            screen.xMin + screen.width * (mirrored ? .85f : .15f), screen.yMin + screen.height * .22f), screen, radius);
+                        Rect joystick = new Rect(home.x - radius, home.y - radius, radius * 2f, radius * 2f);
+                        foreach (Rect control in new[]
+                        {
+                            joystick,
+                            MobileControls.SafeAreaPointRect(screen, screen.xMax, screenHeight, mirrored ? .14f : .86f, .43f, radius),
+                            MobileControls.SafeAreaPointRect(screen, screen.xMax, screenHeight, mirrored ? .14f : .86f, .24f, radius),
+                            MobileControls.SafeAreaPointRect(screen, screen.xMax, screenHeight, mirrored ? .26f : .74f, .05f, radius)
+                        })
+                        {
+                            Rect gui = MobileControls.ToGuiSafeArea(control, screenHeight);
+                            foreach (Rect rect in new[] { row, label, compact, layout.Vitals, layout.Network })
+                                CheckDisjoint(rect, gui);
+                        }
+                    }
+                }
+            }
+        }
+#endif
+
+    }
+
+    internal static class GameplayHud
+    {
+        private static GUIStyle label, bold, wrapped, button;
+        private static readonly GUIContent content = new GUIContent();
+
+        internal static void Fill(Rect rect, Color color)
+        {
+            if (Event.current.type != EventType.Repaint) return;
+            Color previous = GUI.color;
+            GUI.color = color;
+            GUI.DrawTexture(rect, Texture2D.whiteTexture);
+            GUI.color = previous;
+        }
+
+        internal static void Panel(Rect rect, bool active = false)
+        {
+            Fill(rect, active ? IslandTheme.Accent : IslandTheme.Border);
+            float edge = Mathf.Max(1f, rect.height * .014f);
+            Fill(new Rect(rect.x + edge, rect.y + edge, rect.width - edge * 2f,
+                rect.height - edge * 2f), IslandTheme.Panel);
+        }
+
+        private static GUIStyle Fit(GUIStyle style, Rect rect, string value, float fontSize)
+        {
+            style.fontSize = Mathf.Max(1, Mathf.FloorToInt(fontSize));
+            content.text = value;
+            float available = Mathf.Max(1f, rect.width - style.padding.horizontal);
+            float measured = style.CalcSize(content).x - style.padding.horizontal;
+            if (measured > available)
+                style.fontSize = Mathf.Max(1, Mathf.FloorToInt(style.fontSize * available / measured));
+            return style;
+        }
+
+        internal static void Label(Rect rect, string value, float size, Color color,
+            TextAnchor alignment = TextAnchor.MiddleCenter, bool emphasis = false)
+        {
+            if (Event.current.type != EventType.Repaint) return;
+            if (label == null) label = new GUIStyle(IslandTheme.CenteredLabel(false)) { padding = new RectOffset(2, 2, 0, 0) };
+            if (bold == null) bold = new GUIStyle(label) { font = IslandTheme.BoldFont };
+            GUIStyle style = emphasis ? bold : label;
+            style.alignment = alignment;
+            style.normal.textColor = color;
+            GUI.Label(rect, value, Fit(style, rect, value, size));
+        }
+
+        internal static void WrappedLabel(Rect rect, string value, float size)
+        {
+            if (Event.current.type != EventType.Repaint) return;
+            if (wrapped == null) wrapped = new GUIStyle(IslandTheme.CenteredLabel(true))
+                { padding = new RectOffset(1, 1, 0, 0), clipping = TextClipping.Clip };
+            wrapped.fontSize = Mathf.Max(1, Mathf.FloorToInt(size));
+            content.text = value;
+            while (wrapped.fontSize > 1 && wrapped.CalcHeight(content, rect.width) > rect.height)
+                wrapped.fontSize--;
+            GUI.Label(rect, value, wrapped);
+        }
+
+        internal static void Tab(Rect rect, string value, bool active = false)
+        {
+            Panel(rect, active);
+            Label(rect, value, rect.height * .42f, active ? IslandTheme.Accent : IslandTheme.TextColor,
+                emphasis: true);
+        }
+
+        internal static bool Button(Rect rect, string value)
+        {
+            if (button == null) button = new GUIStyle(GUI.skin.button) { wordWrap = false };
+            return GUI.Button(rect, value, Fit(button, rect, value, rect.height * .42f));
+        }
+    }
+}

@@ -20,10 +20,20 @@ namespace IslandSurvival.Editor
                 "Проверены границы и зоны нажатия экранов, состояния профиля, блокировка действий при запросах и отображение списка серверов. Фактическое отображение и работа сети требуют проверки на устройствах.", "ОК");
         }
 
+        [MenuItem("Island Survival/Проверить игровой HUD")]
+        public static void CheckGameplayHud()
+        {
+            GameplayHudLayout.CheckLayout();
+            IslandSurvival.Player.SandboxNetwork.CheckGameplayHudLayout();
+            IslandSurvival.Player.GamePause.CheckGraphicsSettings();
+            EditorUtility.DisplayDialog("Проверка игрового HUD", "Проверены границы панелей, быстрых слотов и пересечения с зонами сенсорного управления в альбомной ориентации. Отображение и ввод принимаются на физических устройствах.", "ОК");
+        }
+
         [MenuItem("Island Survival/Check Responsive Menu Layout")]
         public static void CheckResponsiveLayout()
         {
             MainMenu.CheckResponsiveLayout();
+            GameplayHudLayout.CheckLayout();
             IslandSurvival.Player.MobileControls.CheckMobileInputValidation();
             IslandSurvival.Player.MobileControls.CheckSafeAreaLayout();
             IslandSurvival.Player.HouseBuilder.CheckMobileBuildActionLayout();

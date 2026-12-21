@@ -52,6 +52,49 @@ namespace IslandSurvival.Player
                 Tint(new Rect(inner.x+3,inner.yMax-4,(inner.width-6)*Mathf.Clamp01((float)condition/definition.Durability),3),IslandTheme.Success);
             }
         }
+        private void DrawGameplayHotbar()
+        {
+            if (Event.current.type != EventType.Repaint) return;
+            var layout = GameplayHudLayout.Current;
+            bool mirrored = MirroredHud;
+            bool mobile = UsesTouchHud;
+            var equipped = layout.EquippedLabel(mirrored, mobile);
+            GameplayHud.Panel(equipped);
+            GameplayHud.Label(equipped, Equipped.HasValue ? ItemCatalog.Get(Equipped.Value).Name : "Пустые руки",
+                equipped.height * .63f, IslandTheme.TextColor, emphasis: true);
+            for (int i = 0; i < HotbarSize; i++)
+            {
+                Rect rect = layout.QuickSlot(i, mirrored, mobile);
+                bool active = i == selected;
+                GameplayHud.Panel(rect, active);
+                float pad = rect.height * .075f;
+                var number = new Rect(rect.x + pad, rect.y + pad, rect.width - pad * 2f, rect.height * .19f);
+                GameplayHud.Label(number, (i + 1).ToString(), rect.height * .17f,
+                    active ? IslandTheme.Accent : IslandTheme.MutedText, TextAnchor.MiddleLeft, true);
+                var picture = new Rect(rect.x + pad, number.yMax, rect.width - pad * 2f, rect.height * .48f);
+                if (counts[i] <= 0)
+                {
+                    GameplayHud.Label(picture, "—", rect.height * .26f, IslandTheme.MutedText);
+                    continue;
+                }
+                var definition = ItemCatalog.Get(kinds[i]);
+                var art = Art(kinds[i]);
+                if (art) GUI.DrawTexture(picture, art, ScaleMode.ScaleToFit, true);
+                else GameplayHud.WrappedLabel(picture, definition.Name, rect.height * .19f);
+                var amount = new Rect(rect.x + pad, picture.yMax, rect.width - pad * 2f, rect.height * .20f);
+                bool tool = IsTool(kinds[i]);
+                GameplayHud.Label(amount, tool ? durability[i] + "/" + definition.Durability : "×" + counts[i],
+                    rect.height * .18f, IslandTheme.TextColor, TextAnchor.MiddleRight, true);
+                if (tool)
+                {
+                    var wear = new Rect(rect.x + pad, rect.yMax - pad, rect.width - pad * 2f, rect.height * .04f);
+                    float fraction = Mathf.Clamp01((float)durability[i] / definition.Durability);
+                    GameplayHud.Fill(wear, IslandTheme.SecondaryPressed);
+                    wear.width *= fraction;
+                    GameplayHud.Fill(wear, fraction <= .25f ? IslandTheme.Health : IslandTheme.Success);
+                }
+            }
+        }
         private void DrawCraftTile(int row)
         {
             int index=craftPage*2+row;

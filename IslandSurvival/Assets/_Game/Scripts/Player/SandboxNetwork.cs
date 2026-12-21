@@ -1561,6 +1561,8 @@ namespace IslandSurvival.Player
                 SendInitialState(id, AllInitialState);
         }
         private bool mapOpen;
+        private Vector2 hudStatusScroll;
+        internal bool GameplayMapOpen => net && RequestedMode != 0 && mapOpen && (!stationInventory || !stationInventory.IsOpen);
         private Texture2D mapTexture;
         private Terrain terrain;
         private readonly Vector3[] mapHomes = new Vector3[32];
@@ -1683,16 +1685,9 @@ namespace IslandSurvival.Player
 
         internal static void LayoutGameplayHud(Rect safeArea, out Rect mapButton, out Rect statusPanel)
         {
-            float mapWidth = Mathf.Min(150f, safeArea.width * .42f);
-            float buttonHeight = Mathf.Min(42f, safeArea.height);
-            mapButton = MobileControls.FitRectToArea(
-                new Rect(safeArea.xMax - mapWidth - 8f, safeArea.yMin + 8f, mapWidth, buttonHeight), safeArea);
-
-            float statusWidth = Mathf.Min(340f, Mathf.Min(safeArea.width * .42f,
-                Mathf.Max(0f, safeArea.width - mapWidth - 32f)));
-            float statusHeight = Mathf.Min(220f, safeArea.height * .55f);
-            statusPanel = MobileControls.FitRectToArea(
-                new Rect(safeArea.xMin + 8f, safeArea.yMin + 8f, statusWidth, statusHeight), safeArea);
+            var layout = new GameplayHudLayout(safeArea);
+            mapButton = layout.Tab(HudTab.Map);
+            statusPanel = layout.Network;
         }
 
         private static Rect GameplayMapPanelRect(Rect safeArea)
@@ -4060,21 +4055,42 @@ namespace IslandSurvival.Player
                 }
                 return;
             }
-            if(!net)return;
-            if(!terrain)terrain=Terrain.activeTerrain;
-            if(mapOpen)DrawMap();
+            if (!net || GamePause.Paused || (stationInventory && stationInventory.IsOpen)) return;
+            if (!terrain) terrain = Terrain.activeTerrain;
+            if (mapOpen) DrawMap();
             LayoutGameplayHud(safe, out var mapButton, out var statusPanel);
-            if (GUI.Button(mapButton, mapOpen ? "Закрыть карту" : "Карта • " + Square(transform.position)))
+            if (GameplayHud.Button(mapButton, mapOpen ? "Закрыть карту" : "Карта • " + Square(transform.position)))
                 mapOpen = !mapOpen;
-            if (!mapOpen)
+            if (!mapOpen) DrawGameplayStatus(statusPanel);
+        }
+        private void DrawGameplayStatus(Rect panel)
+        {
+            GameplayHud.Panel(panel);
+            float pad = panel.height * .05f;
+            float row = panel.height * .30f;
+            var title = new Rect(panel.x + pad, panel.y + pad, panel.width - pad * 2f, row);
+            GameplayHud.Label(title, FormatConnectionStatus(RequestedMode, net.IsConnectedClient, net.IsListening),
+                row * .75f, IslandTheme.TextColor, TextAnchor.MiddleLeft, true);
+            title.y += row;
+            GameplayHud.Label(title, InitialSyncReady ? "Вы: " + Square(transform.position) : "Загрузка состояния острова…",
+                row * .75f, IslandTheme.MutedText, TextAnchor.MiddleLeft);
+            if (!InitialSyncReady || peers.Count == 0) return;
+            // Peer details remain scrollable within the compact status area.
+            var viewport = new Rect(title.x, title.yMax, title.width, panel.yMax - title.yMax - pad);
+            float contentWidth = Mathf.Max(1f, viewport.width - (peers.Count * row > viewport.height ? GUI.skin.verticalScrollbar.fixedWidth + 4f : 0f));
+            hudStatusScroll = GUI.BeginScrollView(viewport, hudStatusScroll,
+                new Rect(0f, 0f, contentWidth, Mathf.Max(viewport.height, peers.Count * row)));
+            var line = new Rect(0f, 0f, contentWidth, row);
+            foreach (var peer in peers)
             {
-                GUILayout.BeginArea(statusPanel, GUI.skin.box);
-                GUILayout.Label(FormatConnectionStatus(RequestedMode, net.IsConnectedClient, net.IsListening));
-                if(!InitialSyncReady)GUILayout.Label("Загрузка состояния острова…");
-                GUILayout.Label("Вы: "+Square(transform.position));
-                foreach(var p in peers)if(p.Value)GUILayout.Label("Игрок "+p.Key+": "+Square(p.Value.transform.position)+" • "+Mathf.RoundToInt(Vector3.Distance(transform.position,p.Value.transform.position))+" м • "+(peerHealth.TryGetValue(p.Key,out var hp)?Mathf.RoundToInt(hp).ToString():"—")+" ОЗ");
-                GUILayout.EndArea();
+                if (!peer.Value) continue;
+                string health = peerHealth.TryGetValue(peer.Key, out var hp) ? Mathf.RoundToInt(hp).ToString() : "—";
+                GameplayHud.Label(line, "Игрок " + peer.Key + ": " + Square(peer.Value.transform.position) + " • " +
+                    Mathf.RoundToInt(Vector3.Distance(transform.position, peer.Value.transform.position)) + " м • " + health + " ОЗ",
+                    row * .7f, IslandTheme.MutedText, TextAnchor.MiddleLeft);
+                line.y += row;
             }
+            GUI.EndScrollView();
         }
         private void OnDestroy()
         {

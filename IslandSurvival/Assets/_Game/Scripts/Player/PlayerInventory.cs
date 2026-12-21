@@ -449,10 +449,10 @@ namespace IslandSurvival.Player
         private bool StationSelected => Equipped == ResourceKind.ResearchTable || Equipped == ResourceKind.WeaponForge || Equipped == ResourceKind.WoodenStorage || Equipped == ResourceKind.ClaimCore || Equipped == ResourceKind.Furnace;
         private Rect ScreenRect(Rect rect) => MobileControls.FitRectToSafeArea(rect,
             Screen.safeArea.width > 0f && Screen.safeArea.height > 0f ? Screen.safeArea : new Rect(0f,0f,Screen.width,Screen.height), Screen.height);
-        private Rect StationRect => ScreenRect(new Rect(Screen.width * .68f, Screen.height * .57f, Cell * 2.2f, Cell * .7f));
+        private Rect StationRect => GameplayHudLayout.Current.StationAction(0);
         private bool stationMagnet=true;
-        private Rect MagnetRect=>new Rect(StationRect.x,StationRect.yMax+4,StationRect.width,StationRect.height);
-        private Rect StationRotateRect=>new Rect(StationRect.x,MagnetRect.yMax+4,StationRect.width,StationRect.height);
+        private Rect MagnetRect => GameplayHudLayout.Current.StationAction(1);
+        private Rect StationRotateRect => GameplayHudLayout.Current.StationAction(2);
         private GameObject stationGhost;
         private Material stationGhostMaterial;
         private ResourceKind ghostKind;
@@ -940,7 +940,7 @@ namespace IslandSurvival.Player
             var data = GetLock(pickingTarget);
             if (data == null) return;
             var rect = PickRect;
-            GUI.Box(rect, $"Взлом: {pickingHits}/{data.tier*2+1} | Ошибки: {pickingErrors}/2 [L]");
+            GUI.Box(rect, $"Взлом: {pickingHits}/{data.tier*2+1} | Ошибки: {pickingErrors}/2" + (UsesTouchHud ? "" : " [L]"));
             float width = data.tier == 1 ? .20f : data.tier == 2 ? .14f : .10f;
             var bar = new Rect(rect.x,rect.yMax+4,rect.width,18);
             GUI.Box(bar,"");
@@ -1018,11 +1018,12 @@ namespace IslandSurvival.Player
             if (!root) return;
             var data = GetLock(root);
             bool remoteContainer = SandboxNetwork.RequestedMode == 2 && (storages.ContainsKey(root) || claimContainers.ContainsKey(root));
-            GUI.Box(LockRect, data == null ? "Замок: 30 металла [L]" :
-                remoteContainer || data.owner == databasePlayer ? (data.locked ? "Отпереть [L]" : "Запереть [L]") :
-                data.locked ? "Взломать [L]" : "Открыто");
+            string actionHint = UsesTouchHud ? "" : " [L]";
+            GUI.Box(LockRect, data == null ? "Замок: 30 металла" + actionHint :
+                remoteContainer || data.owner == databasePlayer ? (data.locked ? "Отпереть" : "Запереть") + actionHint :
+                data.locked ? "Взломать" + actionHint : "Открыто");
             if (CanOfferUpgrade(root))
-                GUI.Box(LockUpgradeRect,$"Улучшить до {data.tier+1} [I]: {UpgradeCost(data.tier)} металла");
+                GUI.Box(LockUpgradeRect, $"Улучшить до {data.tier+1}" + (UsesTouchHud ? "" : " [I]") + $": {UpgradeCost(data.tier)} металла");
             if (!string.IsNullOrEmpty(pickingMessage)) GUI.Label(ScreenRect(new Rect(LockRect.x, LockRect.yMax, LockRect.width, 30)), pickingMessage);
         }
         private readonly List<GameObject> claimCores = new List<GameObject>();
@@ -1884,7 +1885,7 @@ namespace IslandSurvival.Player
 #endif
         private int craftPage;
         private bool craftOpen;
-        private Rect CraftToggleRect => ScreenRect(new Rect(ToggleRect.xMax + 8, ToggleRect.y, ToggleRect.width, ToggleRect.height));
+        private Rect CraftToggleRect => GameplayHudLayout.Current.Tab(HudTab.Craft);
         private void ToggleCraft() { researchOpen=false; if (expanded && craftOpen) { Toggle(); return; } if (!expanded) Toggle(); activeStorage = null; moveFrom = -1; craftOpen = true; }
         private static readonly ResourceKind[] AllCraftItems = {
             ResourceKind.StoneAxe, ResourceKind.StonePickaxe,
@@ -2766,7 +2767,9 @@ namespace IslandSurvival.Player
         {
             if(SandboxNetwork.RequestedMode==2 && (!GetComponent<SandboxNetwork>() || !GetComponent<SandboxNetwork>().InitialSyncReady))return true;
             point.y = Screen.height - point.y;
-            if(!expanded&&ConsumableSelected&&ConsumeRect.Contains(point)){ConsumeSelected();return true;}
+            if (GameplayMapOpen) return true;
+            var hud = GameplayHudLayout.Current;
+            if (!expanded && SandboxNetwork.RequestedMode == 0 && hud.Tab(HudTab.Map).Contains(point)) return true;
             if (ToggleRect.Contains(point)) { if (expanded && (craftOpen || researchOpen)) { craftOpen = false; researchOpen=false; } else Toggle(); return true; }
             if (CraftToggleRect.Contains(point)) { ToggleCraft(); return true; }
             if(!expanded && ResearchEntry.Contains(point) && NearStation(researchStations)){OpenResearch();return true;}
@@ -2774,6 +2777,18 @@ namespace IslandSurvival.Player
             if(expanded && craftOpen && !activeStorage){CraftGridTouch(point);return true;}
             for (int i = 0; i < HotbarSize; i++)
                 if (SlotRect(i, false).Contains(point)) { SelectSlot(i); return true; }
+            if (!expanded)
+            {
+                var builder = GetComponent<HouseBuilder>();
+                bool building = builder && builder.Active;
+                bool mirrored = MirroredHud;
+                bool mobile = UsesTouchHud;
+                if ((!building && hud.Vitals.Contains(point)) ||
+                    hud.Quickbar(mirrored, mobile).Contains(point) ||
+                    hud.EquippedLabel(mirrored, mobile).Contains(point) ||
+                    ((building || jobs.Count > 0) && hud.CompactVitals(mirrored, mobile).Contains(point))) return true;
+            }
+            if(!expanded&&ConsumableSelected&&ConsumeRect.Contains(point)){ConsumeSelected();return true;}
             if (pickingTarget && PickRect.Contains(point)) { PickAction(); return true; }
             if (!expanded && LockUpgradeRect.Contains(point) && CanOfferUpgrade(FindLockTarget())) { UpgradeLock(); return true; }
             if (!expanded && LockRect.Contains(point) && FindLockTarget()) { LockAction(); return true; }
@@ -2836,10 +2851,22 @@ namespace IslandSurvival.Player
                 if (keyboard[keys[i]].wasPressedThisFrame) selected = i;
         }
         private float Cell => Mathf.Min(Screen.height * .105f, Screen.width / 13f);
-        private Rect ToggleRect => ScreenRect(new Rect(16, 16, Cell * 2, Cell * .65f));
+        private Rect ToggleRect => GameplayHudLayout.Current.Tab(HudTab.Inventory);
+        private bool MirroredHud => PlayerPrefs.GetInt("game.mobileRightHanded", 0) != 0;
+        internal bool UsesTouchHud
+        {
+            get
+            {
+                var controls = GetComponent<MobileControls>();
+                return Application.isMobilePlatform || (controls && controls.isActiveAndEnabled && controls.UsesTouchHud);
+            }
+        }
+        internal bool GameplayMapOpen => soloMapOpen && !expanded && SandboxNetwork.RequestedMode == 0;
         private Rect PanelRect => ScreenRect(new Rect(Screen.width / 2f - Cell * 3 - 8, Screen.height / 2f - Cell * 2 - 8, Cell * 6 + 16, Cell * 4 + 16));
         private Rect SlotRect(int i, bool grid)
         {
+            if (!grid && !expanded)
+                return GameplayHudLayout.Current.QuickSlot(i, MirroredHud, UsesTouchHud);
             int index = grid ? i - HotbarSize : i;
             float x = Screen.width / 2f - Cell * 3 + (index % 6) * Cell;
             float y = grid ? Screen.height / 2f - Cell * 2 + (index / 6) * Cell : Screen.height - Cell - 12;
@@ -2930,44 +2957,57 @@ namespace IslandSurvival.Player
         {
             using var theme = IslandTheme.UseGuiSkin();
             if (profileConflict)
-                GUI.Box(ScreenRect(new Rect(0, Screen.height - Screen.safeArea.yMax + 8, Screen.width, 48)),
-                    stationRecoveryMessage != null ? stationRecoveryMessage :
+            {
+                var hud = GameplayHudLayout.Current;
+                var notice = new Rect(hud.Vitals.xMax + hud.Gap, hud.Vitals.y,
+                    hud.Network.xMin - hud.Vitals.xMax - hud.Gap * 2f, hud.Unit * .115f);
+                GameplayHud.Panel(notice, true);
+                GameplayHud.WrappedLabel(notice, stationRecoveryMessage != null ? stationRecoveryMessage :
                     recoveryFailed ? "Профиль не восстановлен. Запись и подбор отключены.\nПроверьте соединение и войдите снова." :
-                    "Конфликт сохранений. Игра идёт локально.\nПодбор и синхронизация профиля приостановлены.");
+                    "Конфликт сохранений. Игра идёт локально.\nПодбор и синхронизация профиля приостановлены.", hud.Unit * .024f);
+            }
             DrawSandboxGrant();
             if(GamePause.Paused)return;
+            if (GameplayMapOpen)
+            {
+                DrawSoloMap();
+                if (GameplayHud.Button(GameplayHudLayout.Current.Tab(HudTab.Map), "Закрыть карту")) soloMapOpen = false;
+                return;
+            }
+            var network = GetComponent<SandboxNetwork>();
+            if (network && network.GameplayMapOpen) return;
             DrawClaimStatus();
             if (!expanded && Time.unscaledTime < lockNoticeUntil)
                 GUI.Label(ScreenRect(new Rect(Screen.width * .25f, Screen.height * .15f, Screen.width * .6f, Cell)), inventoryMessage);
             DrawLock();
             DrawPicking();
             if (expanded) Tint(new Rect(0,0,Screen.width,Screen.height),IslandTheme.Overlay);
-            DrawMenuTab(ToggleRect,Application.isMobilePlatform?"Инвентарь":"Инвентарь [Tab]",expanded&&!craftOpen&&!researchOpen);
-            DrawMenuTab(CraftToggleRect,Application.isMobilePlatform?"Крафт":"Крафт [C]",craftOpen);
-            if(!expanded)DrawQueueStrip(false);
+            GameplayHud.Tab(ToggleRect, Application.isMobilePlatform ? "Инвентарь" : "Инвентарь [Tab]", expanded && !craftOpen && !researchOpen);
+            GameplayHud.Tab(CraftToggleRect, Application.isMobilePlatform ? "Крафт" : "Крафт [C]", craftOpen);
+            var builder = GetComponent<HouseBuilder>();
+            if (!expanded && (!builder || !builder.Active)) DrawQueueStrip(false);
             if(expanded && researchOpen){DrawResearch();return;}
             if(expanded && craftOpen && !activeStorage){DrawCraftGrid();return;}
-            if(!expanded && NearStation(researchStations))GUI.Box(ResearchEntry,"Исследования [N]");
-            if (!expanded && FindStorage()) GUI.Box(StorageOpenRect, claimContainers.ContainsKey(FindStorage()) ? "Открыть сердце [O]" : "Открыть ящик [O]");
-            if (!expanded && StationSelected) { GUI.Box(StationRect, "Установить [P]\n" + stationStatus); Tint(MagnetRect,stationMagnet?IslandTheme.Success:IslandTheme.Secondary); GUI.Label(MagnetRect,stationMagnet?"Магнит: вкл. [M]":"Магнит: выкл. [M]",ItemText); GUI.Box(StationRotateRect,"Повернуть [R]"); }
-            if(!expanded&&ConsumableSelected)GUI.Box(ConsumeRect,Equipped==ResourceKind.SleepingBag?"Разместить [V]":"Использовать [V]");
-            if (!expanded) { var item = FindDropped(); if (item) GUI.Box(PickupRect, $"{ItemCatalog.Get(item.Kind).Name} x{item.Count}\nПоднять [F]"); }
+            if(!expanded && NearStation(researchStations))GUI.Box(ResearchEntry,Application.isMobilePlatform ? "Исследования" : "Исследования [N]");
+            if (!expanded && FindStorage()) GUI.Box(StorageOpenRect, (claimContainers.ContainsKey(FindStorage()) ? "Открыть сердце" : "Открыть ящик") + (Application.isMobilePlatform ? "" : " [O]"));
+            if (!expanded && StationSelected) { GUI.Box(StationRect, (Application.isMobilePlatform ? "Установить" : "Установить [P]") + "\n" + stationStatus); Tint(MagnetRect,stationMagnet?IslandTheme.Success:IslandTheme.Secondary); GUI.Label(MagnetRect,(stationMagnet?"Магнит: вкл.":"Магнит: выкл.") + (Application.isMobilePlatform ? "" : " [M]"),ItemText); GUI.Box(StationRotateRect,Application.isMobilePlatform ? "Повернуть" : "Повернуть [R]"); }
+            if(!expanded&&ConsumableSelected)GUI.Box(ConsumeRect,(Equipped==ResourceKind.SleepingBag?"Разместить":"Использовать") + (Application.isMobilePlatform ? "" : " [V]"));
+            if (!expanded) { var item = FindDropped(); if (item) GUI.Box(PickupRect, $"{ItemCatalog.Get(item.Kind).Name} ×{item.Count}\nПоднять" + (Application.isMobilePlatform ? "" : " [F]")); }
             if (expanded) { GUI.Box(PanelRect, ""); for (int i = 0; i < EquipmentNames.Length; i++) GUI.Box(EquipmentRect(i), EquipmentNames[i] + "\nЗакрыто"); GUI.Box(SplitRect, "Разделить [H]"); GUI.Box(DropRect, "Выбросить [Del]"); GUI.Box(SortRect, "Сортировать"); GUI.Label(ScreenRect(new Rect(PanelRect.x, PanelRect.y - Cell * .5f, Cell * 6, Cell * .5f)), inventoryMessage); if (activeStorage) DrawStorage(); }
-            for (int i = expanded ? HotbarSize : 0; i < (expanded ? Capacity : HotbarSize); i++)
-                DrawSlot(i, expanded);
             if (expanded)
+            {
+                for (int i = HotbarSize; i < Capacity; i++) DrawSlot(i, true);
                 for (int i = 0; i < HotbarSize; i++) DrawSlot(i, false);
+            }
+            else DrawGameplayHotbar();
             if (SandboxNetwork.RequestedMode == 0)
             {
                 RevealSoloMap();
-                var safe = MobileControls.ToGuiSafeArea(Screen.safeArea.width > 0f ? Screen.safeArea : new Rect(0f, 0f, Screen.width, Screen.height), Screen.height);
-                var mapButton = MobileControls.FitRectToArea(new Rect(safe.xMax - 158f, safe.yMin + 8f, 150f, 42f), safe);
-                if (GUI.Button(mapButton, soloMapOpen ? "Закрыть карту" : "Карта • " + SoloMapSquare(transform.position)))
+                if (!expanded && GameplayHud.Button(GameplayHudLayout.Current.Tab(HudTab.Map), soloMapOpen ? "Закрыть карту" : "Карта • " + SoloMapSquare(transform.position)))
                 {
                     soloMapOpen = !soloMapOpen;
                     if (soloMapOpen) BuildSoloMap();
                 }
-                if (soloMapOpen) DrawSoloMap();
             }
         }
         private void DrawSlot(int i, bool grid)

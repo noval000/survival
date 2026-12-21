@@ -286,17 +286,26 @@ namespace IslandSurvival.Player
         private void DrawQueueStrip(bool full)
         {
             if(jobs.Count==0)return;
-            float w=Screen.width,h=Screen.height;
-            float x=full?w*.06f:16f;
-            float y=full?h*.81f:ToggleRect.yMax+8;
-            float size=full?Mathf.Min(w*.115f,h*.15f):Mathf.Min(w*.05f,h*.085f);
+            if (!full)
+            {
+                if (Event.current.type != EventType.Repaint) return;
+                var job = jobs.Peek();
+                Rect rect = GameplayHudLayout.Current.CompactVitals(MirroredHud, UsesTouchHud);
+                GameplayHud.Panel(rect);
+                string status = outputBlocked ? "Нет места" : Mathf.CeilToInt(craftRemaining) + " с";
+                GameplayHud.Label(rect, $"Крафт: {ItemCatalog.Get(job.Output).Name} • {status} • {jobs.Count} из {QueueLimit}",
+                    rect.height * .6f, IslandTheme.TextColor);
+                float progress = Mathf.Clamp01(1f - craftRemaining / Mathf.Max(.01f, job.Seconds));
+                GameplayHud.Fill(new Rect(rect.x, rect.yMax - rect.height * .08f, rect.width * progress, rect.height * .08f), IslandTheme.Success);
+                return;
+            }
             int i=0;
             foreach(var job in jobs)
             {
-                if(full&&i>=Mathf.Min(QueueLimit,Mathf.FloorToInt(ResearchSafeArea.width/Mathf.Max(1f,ResearchSafeArea.height*.09f))))break;
-                var rect=full?QueueJobRect(i):ScreenRect(new Rect(x+i*(size+4),y,size,size));
-                float tileSize=full?Mathf.Min(rect.width,rect.height):size;
-                bool selectedJob=full&&i==selectedCraftJob;
+                if(i>=Mathf.Min(QueueLimit,Mathf.FloorToInt(ResearchSafeArea.width/Mathf.Max(1f,ResearchSafeArea.height*.09f))))break;
+                var rect=QueueJobRect(i);
+                float tileSize=Mathf.Min(rect.width,rect.height);
+                bool selectedJob=i==selectedCraftJob;
                 Tint(rect,selectedJob?IslandTheme.Accent:i==0?IslandTheme.PrimaryHighlight:IslandTheme.Border);
                 Tint(new Rect(rect.x+2,rect.y+2,rect.width-4,rect.height-4),IslandTheme.Panel);
                 var art=Art(job.Output);
@@ -308,12 +317,9 @@ namespace IslandSurvival.Player
                 GUI.Label(new Rect(rect.x,rect.y+tileSize*.62f,rect.width,tileSize*.28f),i==0?(outputBlocked?"Нет места":Mathf.CeilToInt(craftRemaining)+"с"):"Ожид.",ItemText);
                 i++;
             }
-            if(full)
-            {
-                DrawMenuTab(QueueCancel,"Отменить",false);
-                if(selectedCraftJob>=0&&selectedCraftJob<jobs.Count)
-                    GUI.Label(ScreenRect(new Rect(Screen.width*.06f,Screen.height*.91f,Screen.width*.68f,Screen.height*.07f)),"Выбрано: "+ItemCatalog.Get(jobs.ToArray()[selectedCraftJob].Output).Name,ItemText);
-            }
+            DrawMenuTab(QueueCancel,"Отменить",false);
+            if(selectedCraftJob>=0&&selectedCraftJob<jobs.Count)
+                GUI.Label(ScreenRect(new Rect(Screen.width*.06f,Screen.height*.91f,Screen.width*.68f,Screen.height*.07f)),"Выбрано: "+ItemCatalog.Get(jobs.ToArray()[selectedCraftJob].Output).Name,ItemText);
         }
     }
 }

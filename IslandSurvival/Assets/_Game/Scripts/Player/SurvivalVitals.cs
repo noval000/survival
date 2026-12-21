@@ -293,29 +293,71 @@ namespace IslandSurvival.Player
         }
         private void OnGUI()
         {
-            if(GamePause.Paused)return;
+            if (GamePause.Paused || Event.current.type != EventType.Repaint) return;
+            var inventory = GetComponent<PlayerInventory>();
+            var network = GetComponent<SandboxNetwork>();
+            if (!inventory || inventory.IsOpen || inventory.GameplayMapOpen ||
+                (network && network.GameplayMapOpen)) return;
             using var theme = IslandTheme.UseGuiSkin();
-            var safe=MobileControls.ToGuiSafeArea(Screen.safeArea.width>0f?Screen.safeArea:new Rect(0f,0f,Screen.width,Screen.height),Screen.height);
-            if(Time.unscaledTime<deathNoticeUntil)GUI.Box(MobileControls.FitRectToArea(new Rect(Screen.width*.3f,Screen.height*.15f,Screen.width*.4f,45),safe),"Вы погибли. Предметы остались на месте смерти.");
-            float w=Mathf.Min(Screen.width*.19f,220),h=Mathf.Max(18,Screen.height*.027f);
-            float x=safe.xMin+12,y=safe.yMin+90;
-            w=Mathf.Min(w,Mathf.Max(0,safe.width-24));
-            Bar(x,y,w,h,"Здоровье",Health,IslandTheme.Health);
-            Bar(x,y+h+3,w,h,"Голод",Hunger,IslandTheme.Hunger);
-            Bar(x,y+2*(h+3),w,h,"Жажда",Thirst,IslandTheme.Thirst);
-            Bar(x,y+3*(h+3),w,h,"Выносливость",Stamina,IslandTheme.Success);
-            GUI.Label(MobileControls.FitRectToArea(new Rect(x,y+4*(h+3),w,h),safe),$"Воздух {airTemperature:0} °C · влажность {relativeHumidity:0}%");
-            var weather = atmosphere ? atmosphere.WeatherLabel : "Ясно";
-            GUI.Label(MobileControls.FitRectToArea(new Rect(x,y+5*(h+3),w,h),safe),$"Погода: {weather}");
-            GUI.Label(MobileControls.FitRectToArea(new Rect(x,y+6*(h+3),w,h),safe),$"Тепловой комфорт {Mathf.RoundToInt(ThermalComfort*100)}%");
-            if(shelterExposure<1f)GUI.Label(MobileControls.FitRectToArea(new Rect(x,y+7*(h+3),w,h),safe),"Укрытие от осадков");
-            if(Bleeding>0)GUI.Box(MobileControls.FitRectToArea(new Rect(x,y+8*(h+3),w,h+8),safe),"Кровотечение");
+            var hud = GameplayHudLayout.Current;
+            var builder = GetComponent<HouseBuilder>();
+            if (builder && builder.Active)
+            {
+                var compact = hud.CompactVitals(PlayerPrefs.GetInt("game.mobileRightHanded", 0) != 0,
+                    inventory.UsesTouchHud);
+                GameplayHud.Panel(compact);
+                float width = compact.width / 4f;
+                Metric(new Rect(compact.x, compact.y, width, compact.height), Bleeding > 0 ? "Кровотеч." : "Здор.", Health, IslandTheme.Health);
+                Metric(new Rect(compact.x + width, compact.y, width, compact.height), "Голод", Hunger, IslandTheme.Hunger);
+                Metric(new Rect(compact.x + width * 2f, compact.y, width, compact.height), "Жажда", Thirst, IslandTheme.Thirst);
+                Metric(new Rect(compact.x + width * 3f, compact.y, width, compact.height), "Силы", Stamina, IslandTheme.Success);
+            }
+            else
+            {
+                Rect panel = hud.Vitals;
+                GameplayHud.Panel(panel);
+                float pad = hud.Gap * .6f;
+                float row = (panel.height - pad * 2f) / 7f;
+                var line = new Rect(panel.x + pad, panel.y + pad, panel.width - pad * 2f, row);
+                Metric(line, "Здоровье", Health, IslandTheme.Health);
+                line.y += row;
+                Metric(line, "Голод", Hunger, IslandTheme.Hunger);
+                line.y += row;
+                Metric(line, "Жажда", Thirst, IslandTheme.Thirst);
+                line.y += row;
+                Metric(line, "Выносливость", Stamina, IslandTheme.Success);
+                line.y += row;
+                GameplayHud.Label(line, $"{airTemperature:0} °C • Влажность {relativeHumidity:0}%", row * .70f, IslandTheme.MutedText, TextAnchor.MiddleLeft);
+                line.y += row;
+                string weather = atmosphere ? atmosphere.WeatherLabel : "Ясно";
+                GameplayHud.Label(line, $"{weather} • Комфорт {Mathf.RoundToInt(ThermalComfort * 100)}%", row * .70f, IslandTheme.MutedText, TextAnchor.MiddleLeft);
+                line.y += row;
+                string exposure = shelterExposure < 1f ? "Укрытие от осадков" : "Открытая местность";
+                GameplayHud.Label(line, Bleeding > 0 ? "Кровотечение • " + exposure : exposure,
+                    row * .70f, Bleeding > 0 ? IslandTheme.Accent : IslandTheme.MutedText, TextAnchor.MiddleLeft, Bleeding > 0);
+            }
+            if (Time.unscaledTime < deathNoticeUntil)
+            {
+                var notice = new Rect(hud.Safe.center.x - hud.Safe.width * .21f, hud.Safe.yMin + hud.Unit * .25f,
+                    hud.Safe.width * .42f, hud.Unit * .075f);
+                GameplayHud.Panel(notice, true);
+                GameplayHud.Label(notice, "Вы погибли. Предметы остались на месте смерти.", notice.height * .45f, IslandTheme.TextColor, emphasis: true);
+            }
         }
-        private static void Bar(float x,float y,float w,float h,string label,float value,Color color)
+
+        private static void Metric(Rect rect, string name, float value, Color color)
         {
-            var old=GUI.color;GUI.color=IslandTheme.Panel;GUI.DrawTexture(new Rect(x,y,w,h),Texture2D.whiteTexture);
-            GUI.color=color;GUI.DrawTexture(new Rect(x,y,w*Mathf.Clamp01(value/100),h),Texture2D.whiteTexture);
-            GUI.color=Color.white;GUI.Label(new Rect(x+5,y,w-5,h),label+" "+Mathf.CeilToInt(value));GUI.color=old;
+            float fraction = Mathf.Clamp01(value / 100f);
+            var text = new Rect(rect.x, rect.y, rect.width, rect.height * .74f);
+            GameplayHud.Label(new Rect(text.x, text.y, text.width * .70f, text.height), name,
+                rect.height * .58f, IslandTheme.TextColor, TextAnchor.MiddleLeft);
+            GameplayHud.Label(new Rect(text.x + text.width * .70f, text.y, text.width * .30f, text.height),
+                Mathf.CeilToInt(value).ToString(), rect.height * .58f, fraction <= .25f ? IslandTheme.Accent : IslandTheme.TextColor,
+                TextAnchor.MiddleRight, true);
+            var track = new Rect(rect.x + 2f, rect.y + rect.height * .77f, Mathf.Max(0f, rect.width - 4f), rect.height * .15f);
+            GameplayHud.Fill(track, IslandTheme.SecondaryPressed);
+            track.width *= fraction;
+            GameplayHud.Fill(track, Color.Lerp(color, IslandTheme.TextColor, .18f));
         }
     }
 }

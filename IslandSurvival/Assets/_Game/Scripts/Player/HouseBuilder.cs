@@ -32,7 +32,7 @@ namespace IslandSurvival.Player
         private bool maintenance;
         private Rect ScreenRect(Rect rect) => MobileControls.FitRectToSafeArea(rect,
             Screen.safeArea.width > 0f && Screen.safeArea.height > 0f ? Screen.safeArea : new Rect(0f,0f,Screen.width,Screen.height), Screen.height);
-        private Rect MaintenanceRect => ScreenRect(new Rect(Screen.width*.57f,16,Screen.width*.19f,Screen.height*.07f));
+        private Rect MaintenanceRect => GameplayHudLayout.Current.Tab(HudTab.Maintenance);
         private bool CanEdit => buildingsReady && inventory && inventory.LocalWorldReady;
         private bool HammerSelected => inventory && inventory.Equipped == ResourceKind.BuildingHammer;
         private Rect UpgradeRect => ScreenRect(new Rect(Screen.width*.70f, Screen.height*.22f, Screen.width*.25f, Screen.height*.08f));
@@ -506,7 +506,7 @@ namespace IslandSurvival.Player
         private Rect Button(int i) => ScreenRect(new Rect(Screen.width*.142f,Screen.height*(.13f+i*.083f),Screen.width*.14f,Screen.height*.075f));
         private Rect PickerRect => ScreenRect(new Rect(Screen.width*.38f,Screen.height*.10f,Screen.width*.24f,Screen.height*.085f));
         public bool IsPickerOpen => Active && !Application.isMobilePlatform && (menu || (Keyboard.current != null && (Keyboard.current.leftAltKey.isPressed || Keyboard.current.rightAltKey.isPressed)));
-        private Rect ToggleRect => ScreenRect(new Rect(Screen.width * .40f, 16, Screen.width * .16f, Screen.height * .07f));
+        private Rect ToggleRect => GameplayHudLayout.Current.Tab(HudTab.Build);
         private Rect PlaceRect => Application.isMobilePlatform
             ? MobileBuildActionRect(Screen.safeArea.width > 0f && Screen.safeArea.height > 0f
                 ? Screen.safeArea : new Rect(0f, 0f, Screen.width, Screen.height), Screen.height, true)
@@ -544,20 +544,17 @@ namespace IslandSurvival.Player
                 var guiSafe = MobileControls.ToGuiSafeArea(screen, height);
                 var place = MobileBuildActionRect(screen, height, true);
                 var rotate = MobileBuildActionRect(screen, height, false);
-                var pause = MobileControls.FitRectToArea(new Rect(guiSafe.xMin + 8f,
-                    guiSafe.yMin + 8f, 100f, 36f), guiSafe);
-                var map = MobileControls.FitRectToArea(new Rect(guiSafe.xMax - 158f,
-                    guiSafe.yMin + 8f, 150f, 42f), guiSafe);
+                var hud = new GameplayHudLayout(guiSafe);
+                var pause = hud.Tab(HudTab.Pause);
+                var map = hud.Tab(HudTab.Map);
                 float screenWidth = screen.width + screen.xMin * 2f;
                 bool landscape = screen.width >= screen.height;
                 var picker = MobileControls.FitRectToSafeArea(new Rect(screenWidth * .38f,
                     height * .10f, screenWidth * .24f, height * .085f), screen, height);
                 var buildStatus = MobileControls.FitRectToSafeArea(new Rect(screenWidth * .30f,
                     height * .21f, screenWidth * .40f, height * .09f), screen, height);
-                var toggle = MobileControls.FitRectToSafeArea(new Rect(screenWidth * .40f,
-                    16f, screenWidth * .16f, height * .07f), screen, height);
-                var maintenance = MobileControls.FitRectToSafeArea(new Rect(screenWidth * .57f,
-                    16f, screenWidth * .19f, height * .07f), screen, height);
+                var toggle = hud.Tab(HudTab.Build);
+                var maintenance = hud.Tab(HudTab.Maintenance);
                 if (place.Overlaps(rotate) || place.Overlaps(pause) || rotate.Overlaps(pause) ||
                     place.Overlaps(map) || rotate.Overlaps(map) ||
                     place.Overlaps(picker) || rotate.Overlaps(picker) ||
@@ -853,10 +850,12 @@ namespace IslandSurvival.Player
         private void OnGUI()
         {
             if(GamePause.Paused)return;
-            if(!CanEdit || inventory.IsOpen)return;
+            if(!CanEdit || inventory.IsOpen || inventory.GameplayMapOpen)return;
+            var network = GetComponent<SandboxNetwork>();
+            if (network && network.GameplayMapOpen) return;
             using var theme = IslandTheme.UseGuiSkin();
-            Card(ToggleRect,Active?"Выйти [B]":"Строить [B]",Active);
-            if(Active) Card(MaintenanceRect,maintenance?"Строительство":"Улучшение / ремонт",maintenance);
+            GameplayHud.Tab(ToggleRect, (Active ? "Выйти" : "Строить") + (Application.isMobilePlatform ? "" : " [B]"), Active);
+            if(Active) GameplayHud.Tab(MaintenanceRect, maintenance ? "Строительство" : "Улучшение / ремонт", maintenance);
             if(!Active || maintenance)
             {
                 if(maintenance && !HammerSelected) Card(new Rect(Screen.width*.30f,Screen.height*.32f,Screen.width*.40f,Screen.height*.08f),"Возьмите молоток в руки");
@@ -866,7 +865,15 @@ namespace IslandSurvival.Player
                     var r=new Rect(Screen.width*.35f,Screen.height*.16f,Screen.width*.30f,Screen.height*.08f);
                     Card(r,Names[(int)p.Kind]+" • "+TierNames[p.Tier]+" | "+p.Health+"/"+MaxHealth[p.Tier]);
                     Fill(new Rect(r.x+3,r.yMax-5,(r.width-6)*Mathf.Clamp01((float)p.Health/MaxHealth[p.Tier]),3),IslandTheme.Success);
-                    if(HammerSelected){Card(UpgradeRect,p.Tier>=4?"Максимальный уровень":TierNames[p.Tier+1]+" [U] • "+(Costs[(int)p.Kind]*2)+(p.Tier==0?" дерева":p.Tier==1?" камня":p.Tier==2?" металла":" камня + металла"));Card(RepairRect,"Ремонт [J]");Card(DemolishRect,demolitionTarget==p && Time.unscaledTime<=demolitionUntil?"Подтвердить [K]":"Демонтаж [K]");}
+                    if (HammerSelected)
+                    {
+                        bool touch = inventory.UsesTouchHud;
+                        Card(UpgradeRect, p.Tier >= 4 ? "Максимальный уровень" : TierNames[p.Tier + 1] +
+                            (touch ? " • " : " [U] • ") + (Costs[(int)p.Kind] * 2) +
+                            (p.Tier == 0 ? " дерева" : p.Tier == 1 ? " камня" : p.Tier == 2 ? " металла" : " камня + металла"));
+                        Card(RepairRect, touch ? "Ремонт" : "Ремонт [J]");
+                        Card(DemolishRect, (demolitionTarget == p && Time.unscaledTime <= demolitionUntil ? "Подтвердить" : "Демонтаж") + (touch ? "" : " [K]"));
+                    }
                 }
                 if(!Active && Application.isMobilePlatform)Card(RotateRect,"Дверь");
                 return;

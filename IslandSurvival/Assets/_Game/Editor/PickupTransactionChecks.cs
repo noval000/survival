@@ -39,6 +39,7 @@ public static class PickupTransactionChecks
             combatVitalsRoot.GetComponent<SurvivalVitals>().CheckMeleeStaminaSave(inventory);
         }
         finally { Object.DestroyImmediate(combatVitalsRoot); }
+        IslandSurvival.UI.GameplayHudLayout.CheckLayout();
         MobileControls.CheckMobileInputValidation();
         MobileControls.CheckSafeAreaLayout();
         HouseBuilder.CheckMobileBuildActionLayout();

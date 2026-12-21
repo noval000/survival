@@ -18,15 +18,11 @@ namespace IslandSurvival.Player
         private int moveId = -1, lookId = -1, sprintId = -1, attackId = -1;
         private Vector2 origin, movement;
         private bool active;
-        private float Radius
-        {
-            get
-            {
-                var area = SafeArea;
-                return Mathf.Min(Mathf.Min(area.width, area.height) * .115f,
-                    Mathf.Min(area.width * .14f, area.height * .18f)) * layoutScale;
-            }
-        }
+        private float Radius => LayoutRadius(SafeArea, layoutScale);
+        internal bool UsesTouchHud => active;
+        internal static float LayoutRadius(Rect area, float scale) =>
+            Mathf.Min(Mathf.Min(area.width, area.height) * .115f,
+                Mathf.Min(area.width * .14f, area.height * .18f)) * GetLayoutScale(scale);
         private Rect SafeArea => Screen.safeArea.width > 0f && Screen.safeArea.height > 0f
             ? Screen.safeArea : new Rect(0f, 0f, Screen.width, Screen.height);
         internal static Rect ToGuiSafeArea(Rect safeArea, float screenHeight) =>
@@ -259,7 +255,10 @@ namespace IslandSurvival.Player
             if(GamePause.Paused){ResetInput();return;}
             if (!inventory) inventory = GetComponent<PlayerInventory>();
             if (!gatherer) gatherer = GetComponent<ResourceGatherer>();
-            if (inventory && inventory.IsOpen) ResetInput();
+            var network = GetComponent<SandboxNetwork>();
+            bool mapOpen = (inventory && inventory.GameplayMapOpen) || (network && network.GameplayMapOpen);
+            bool inventoryWasOpen = inventory && inventory.IsOpen;
+            if (mapOpen || inventoryWasOpen) ResetInput();
             bool moveSeen = false, lookSeen = false, sprintSeen = false, attackSeen = false;
             foreach (var touch in Touch.activeTouches)
             {
@@ -269,13 +268,22 @@ namespace IslandSurvival.Player
                     touch.phase == UnityEngine.InputSystem.TouchPhase.Canceled) continue;
                 if (touch.phase == UnityEngine.InputSystem.TouchPhase.Began)
                 {
-                    var pause=GetComponent<GamePause>();if(pause&&pause.HandleTouch(p))continue;
-                    if (inventory && inventory.HandleTouch(p)) continue;
+                    var pause = GetComponent<GamePause>();
+                    if (pause && pause.HandleTouch(p))
+                    {
+                        if (GamePause.Paused) { ResetInput(); return; }
+                        continue;
+                    }
+                    if (mapOpen) continue;
+                    if ((!inventory || !inventory.IsOpen) && network && network.BlocksMobileHudTouch(p)) continue;
+                    if (inventory && inventory.HandleTouch(p))
+                    {
+                        if (!inventoryWasOpen && inventory.IsOpen) { ResetInput(); return; }
+                        continue;
+                    }
                     var builder = GetComponent<HouseBuilder>();
                     if (builder && builder.HandleTouch(p)) continue;
                     if (inventory && inventory.IsOpen) continue;
-                    var network = GetComponent<SandboxNetwork>();
-                    if (network && network.BlocksMobileHudTouch(p)) continue;
                     var safeArea = SafeArea;
                     if (!safeArea.Contains(p)) continue;
                     if (GatherRect.Contains(p) && (!builder || !builder.Active)) { if (attackId < 0) attackId = id; }
@@ -324,7 +332,9 @@ namespace IslandSurvival.Player
         private void OnDestroy(){if(circle) Destroy(circle);}
         private void OnGUI()
         {
-            if (GamePause.Paused || !active || (inventory && inventory.IsOpen)) return;
+            if (GamePause.Paused || !active || (inventory && (inventory.IsOpen || inventory.GameplayMapOpen))) return;
+            var network = GetComponent<SandboxNetwork>();
+            if (network && network.GameplayMapOpen) return;
             using var theme = IslandTheme.UseGuiSkin();
             Vector2 center=ClampJoystickCenter(moveId>=0?origin:Home,SafeArea,Radius);
             Draw(new Rect(center.x-Radius,center.y-Radius,Radius*2,Radius*2),"",false);
