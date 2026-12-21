@@ -448,7 +448,10 @@ namespace IslandSurvival.Player
             for (int i = 0; i < GrantPageSize && grantPage * GrantPageSize + i < GrantKinds.Length; i++)
             {
                 ResourceKind kind = GrantKinds[grantPage * GrantPageSize + i];
-                InventoryButton(layout.GrantItem(i), ItemCatalog.Get(kind).Name + "  +" + Mathf.Min(grantQuantity, Limit(kind)), true);
+                Rect rect = layout.GrantItem(i);
+                GameplayHud.Panel(rect);
+                GameplayHud.Label(DrawInlineItemArt(rect, kind), ItemCatalog.Get(kind).Name + "  +" + Mathf.Min(grantQuantity, Limit(kind)),
+                    rect.height * .43f, IslandTheme.TextColor, emphasis: true);
             }
             int pages = (GrantKinds.Length + GrantPageSize - 1) / GrantPageSize;
             InventoryButton(layout.GrantPage(0), "‹", grantPage > 0);

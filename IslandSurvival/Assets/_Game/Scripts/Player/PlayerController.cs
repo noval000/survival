@@ -37,7 +37,21 @@ namespace IslandSurvival.Player
         public long BagReadyAt {get;private set;}
         private GameObject bagVisual;
         public bool PlaceSpawnBag(){if(HasBag||!motor.isGrounded)return false;var p=transform.position+transform.forward*1.5f;if(!Physics.Raycast(p+Vector3.up*2,Vector3.down,out var hit,4f)||hit.normal.y<.85f)return false;RestoreBag(hit.point,0);return true;}
-        public void RestoreBag(Vector3 p,long ready){if(float.IsNaN(p.sqrMagnitude)||float.IsInfinity(p.sqrMagnitude))return;HasBag=true;BagPosition=p;BagReadyAt=ready;if(bagVisual)Destroy(bagVisual);bagVisual=GameObject.CreatePrimitive(PrimitiveType.Cube);bagVisual.name="Спальный мешок";bagVisual.transform.position=p+Vector3.up*.08f;bagVisual.transform.localScale=new Vector3(.8f,.16f,1.8f);Destroy(bagVisual.GetComponent<Collider>());bagVisual.GetComponent<Renderer>().material.color=new Color(.27f,.34f,.19f);}
+        public void RestoreBag(Vector3 p, long ready)
+        {
+            if (float.IsNaN(p.sqrMagnitude) || float.IsInfinity(p.sqrMagnitude)) return;
+            HasBag = true; BagPosition = p; BagReadyAt = ready;
+            if (bagVisual) Destroy(bagVisual);
+            bagVisual = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            bagVisual.name = "Спальный мешок";
+            bagVisual.transform.position = p + Vector3.up * .08f;
+            bagVisual.transform.localScale = new Vector3(.8f, .16f, 1.8f);
+            Destroy(bagVisual.GetComponent<Collider>());
+            var renderer = bagVisual.GetComponent<Renderer>();
+            if (ItemVisuals.Attach(bagVisual.transform, ResourceKind.SleepingBag,
+                new Bounds(Vector3.zero, Vector3.one), false)) renderer.enabled = false;
+            else renderer.material.color = new Color(.27f, .34f, .19f);
+        }
         public void RemoveSpawnBag(){HasBag=false;BagPosition=Vector3.zero;BagReadyAt=0;if(bagVisual)Destroy(bagVisual);bagVisual=null;}
         internal bool TryRespawn(System.Func<bool> commitDeath)
         {

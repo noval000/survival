@@ -15,8 +15,14 @@ namespace IslandSurvival.Player
             go.transform.localScale=heavy?new Vector3(.25f,.16f,.12f):Vector3.one*.16f;
             var projectile=go.AddComponent<RaidProjectile>();
             projectile.builder=owner;projectile.heavy=heavy;projectile.deadline=Time.time+(heavy?5f:3f);
-            projectile.material=go.GetComponent<Renderer>().material;
-            projectile.material.color=new Color(.32f,.38f,.19f);
+            var renderer = go.GetComponent<Renderer>();
+            if (ItemVisuals.Attach(go.transform, heavy ? ResourceKind.RaidCharge : ResourceKind.RaidGrenade,
+                new Bounds(Vector3.zero, Vector3.one), false)) renderer.enabled = false;
+            else
+            {
+                projectile.material = renderer.material;
+                projectile.material.color = new Color(.32f,.38f,.19f);
+            }
             var collider=go.GetComponent<Collider>();
             if(heavy)collider.enabled=false;
             else

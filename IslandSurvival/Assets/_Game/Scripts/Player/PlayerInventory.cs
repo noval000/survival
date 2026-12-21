@@ -1412,6 +1412,8 @@ namespace IslandSurvival.Player
         private GameObject CreateClaimVisual()
         {
             var root = new GameObject("Сердце убежища");
+            if (ItemVisuals.Attach(root.transform, ResourceKind.ClaimCore,
+                new Bounds(Vector3.up * .15f, ClaimSize), false)) return root;
             var body = GameObject.CreatePrimitive(PrimitiveType.Cube);
             body.transform.SetParent(root.transform, false);
             body.transform.localPosition = Vector3.up * .15f;
@@ -1694,6 +1696,8 @@ namespace IslandSurvival.Player
         private GameObject CreateFurnaceVisual()
         {
             var root = new GameObject("Печь");
+            if (ItemVisuals.Attach(root.transform, ResourceKind.Furnace,
+                new Bounds(Vector3.up * .5f, new Vector3(.9f, 1f, .9f)), false)) return root;
             var body = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
             body.transform.SetParent(root.transform, false);
             body.transform.localPosition = Vector3.up*.5f;

@@ -27,8 +27,8 @@ namespace IslandSurvival.Player
             stone = Make(new Color(.36f,.39f,.41f));
             rope = Make(new Color(.58f,.46f,.28f));
             skin = Make(new Color(.65f,.43f,.30f));
-            axe = BuildImported(axeModel, "Stone axe") ?? Build("Stone axe", false);
-            pick = BuildImported(pickaxeModel, "Stone pickaxe") ?? Build("Stone pickaxe", true);
+            axe = BuildImported(axeModel ? axeModel : ItemVisuals.Model(ResourceKind.StoneAxe), "Stone axe") ?? Build("Stone axe", false);
+            pick = BuildImported(pickaxeModel ? pickaxeModel : ItemVisuals.Model(ResourceKind.StonePickaxe), "Stone pickaxe") ?? Build("Stone pickaxe", true);
             fist = new GameObject("Fist"); fist.transform.SetParent(pivot,false);
             Part(fist.transform, PrimitiveType.Sphere, skin, Vector3.zero, new Vector3(.15f,.13f,.19f), 0);
         }

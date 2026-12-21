@@ -78,6 +78,8 @@ namespace IslandSurvival.Player
         public int Durability { get; private set; }
         public long ExpiresAt { get; private set; }
         public bool Expired => System.DateTimeOffset.UtcNow.ToUnixTimeSeconds() >= ExpiresAt;
+        private GameObject itemVisual;
+        private ResourceKind visualKind;
 
         private void Update()
         {
@@ -109,9 +111,35 @@ namespace IslandSurvival.Player
             item.Kind = kind;
             item.Count = count;
             item.Durability = durability;
+            item.RefreshVisual(kind);
             obj.SetActive(true);
             return item;
         }
+
+        private void RefreshVisual(ResourceKind kind)
+        {
+            if (itemVisual && visualKind == kind) return;
+            ItemVisuals.Remove(itemVisual);
+            visualKind = kind;
+            itemVisual = ItemVisuals.Attach(transform, kind, new Bounds(Vector3.zero, Vector3.one), true);
+            // The original cube still defines the physical body and pickup raycast.
+            GetComponent<Renderer>().enabled = !itemVisual;
+        }
+
+#if UNITY_EDITOR
+        internal void CheckVisualReuse()
+        {
+            var original = itemVisual;
+            RefreshVisual(Kind);
+            if (!original || itemVisual != original)
+                throw new System.InvalidOperationException("Повторная выдача того же вида пересоздала модель");
+            var replacement = Kind == ResourceKind.Wood ? ResourceKind.Stone : ResourceKind.Wood;
+            RefreshVisual(replacement);
+            if (!itemVisual || itemVisual == original || transform.childCount != 1 || visualKind != replacement)
+                throw new System.InvalidOperationException("Пул сохранил старую модель предмета");
+            RefreshVisual(Kind);
+        }
+#endif
 
         public void ApplyWorldCount(int count)
         {

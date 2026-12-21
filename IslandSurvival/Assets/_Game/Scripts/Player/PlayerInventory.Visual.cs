@@ -17,6 +17,17 @@ namespace IslandSurvival.Player
             }
             return texture;
         }
+        private Rect DrawInlineItemArt(Rect rect, ResourceKind kind)
+        {
+            var art = Art(kind);
+            if (!art) return rect;
+            float width = Mathf.Min(rect.height, rect.width * .28f);
+            float pad = width * .06f;
+            if (Event.current.type == EventType.Repaint)
+                GUI.DrawTexture(new Rect(rect.x + pad, rect.y + pad, width - 2f * pad, rect.height - 2f * pad),
+                    art, ScaleMode.ScaleToFit, true);
+            return new Rect(rect.x + width, rect.y, rect.width - width, rect.height);
+        }
         private static void Tint(Rect rect,Color color)
         {
             var old=GUI.color; GUI.color=color;
@@ -43,7 +54,7 @@ namespace IslandSurvival.Player
             }
             var definition = ItemCatalog.Get(kind);
             var art = Art(kind);
-            var picture = new Rect(rect.x + pad, rect.y + rect.height * .18f, rect.width - 2f * pad, rect.height * .53f);
+            var picture = new Rect(rect.x + pad, rect.y + rect.height * .055f, rect.width - 2f * pad, rect.height * .65f);
             if (art) GUI.DrawTexture(picture, art, ScaleMode.ScaleToFit, true);
             else GameplayHud.WrappedLabel(picture, definition.Name, rect.height * .21f);
             bool tool = IsTool(kind);
@@ -76,10 +87,11 @@ namespace IslandSurvival.Player
                 bool active = i == selected;
                 GameplayHud.Panel(rect, active);
                 float pad = rect.height * .075f;
-                var number = new Rect(rect.x + pad, rect.y + pad, rect.width - pad * 2f, rect.height * .19f);
-                GameplayHud.Label(number, (i + 1).ToString(), rect.height * .17f,
+                var number = new Rect(rect.x + pad, rect.y + pad, rect.width - pad * 2f, rect.height * .15f);
+                if (!mobile) GameplayHud.Label(number, (i + 1).ToString(), rect.height * .17f,
                     active ? IslandTheme.Accent : IslandTheme.MutedText, TextAnchor.MiddleLeft, true);
-                var picture = new Rect(rect.x + pad, number.yMax, rect.width - pad * 2f, rect.height * .48f);
+                float pictureTop = mobile ? rect.y + pad : number.yMax;
+                var picture = new Rect(rect.x + pad, pictureTop, rect.width - pad * 2f, rect.y + rect.height * .745f - pictureTop);
                 if (counts[i] <= 0)
                 {
                     GameplayHud.Label(picture, "—", rect.height * .26f, IslandTheme.MutedText);
@@ -89,7 +101,7 @@ namespace IslandSurvival.Player
                 var art = Art(kinds[i]);
                 if (art) GUI.DrawTexture(picture, art, ScaleMode.ScaleToFit, true);
                 else GameplayHud.WrappedLabel(picture, definition.Name, rect.height * .19f);
-                var amount = new Rect(rect.x + pad, picture.yMax, rect.width - pad * 2f, rect.height * .20f);
+                var amount = new Rect(rect.x + pad, picture.yMax, rect.width - pad * 2f, rect.height * .17f);
                 bool tool = IsTool(kinds[i]);
                 GameplayHud.Label(amount, tool ? durability[i] + "/" + definition.Durability : "×" + counts[i],
                     rect.height * .18f, IslandTheme.TextColor, TextAnchor.MiddleRight, true);

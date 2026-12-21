@@ -1995,6 +1995,8 @@ namespace IslandSurvival.Player
         private static GameObject CreateStorageVisual()
         {
             var root = new GameObject("Деревянный ящик");
+            if (ItemVisuals.Attach(root.transform, ResourceKind.WoodenStorage,
+                new Bounds(Vector3.up * .35f, new Vector3(1.1f, .7f, .7f)), false)) return root;
             var body = GameObject.CreatePrimitive(PrimitiveType.Cube);
             body.transform.SetParent(root.transform, false);
             body.transform.localPosition = Vector3.up * .35f;

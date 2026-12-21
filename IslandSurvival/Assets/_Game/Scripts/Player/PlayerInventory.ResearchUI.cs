@@ -407,6 +407,7 @@ namespace IslandSurvival.Player
         {
             int available = Count(kind);
             GameplayHud.Panel(rect);
+            rect = DrawInlineItemArt(rect, kind);
             GameplayHud.Label(new Rect(rect.x, rect.y, rect.width, rect.height * .45f), (kind == ResourceKind.Metal ? "Металл" : ItemCatalog.Get(kind).Name),
                 rect.height * .29f, IslandTheme.MutedText);
             GameplayHud.Label(new Rect(rect.x, rect.y + rect.height * .45f, rect.width, rect.height * .52f),
@@ -564,7 +565,8 @@ namespace IslandSurvival.Player
                 if (i >= QueueLimit) break;
                 Rect rect = layout.Job(i);
                 GameplayHud.Panel(rect, validSelection && selectedCraftJob == i);
-                GameplayHud.WrappedLabel(new Rect(rect.x + 2, rect.y, rect.width - 4, rect.height * .58f),
+                Rect content = DrawInlineItemArt(new Rect(rect.x + 2, rect.y, rect.width - 4, rect.height * .58f), job.Output);
+                GameplayHud.WrappedLabel(content,
                     ItemCatalog.Get(job.Output).Name, rect.height * .24f);
                 string state = i == 0 ? (outputBlocked ? "Нет места" : Mathf.CeilToInt(craftRemaining) + " с") : "Ожидает";
                 GameplayHud.Label(new Rect(rect.x, rect.y + rect.height * .6f, rect.width, rect.height * .26f),
