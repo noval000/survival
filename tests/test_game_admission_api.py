@@ -236,16 +236,23 @@ class GameAdmissionApiTests(unittest.TestCase):
         status, logged_in = self.request("POST", "/v2/login", credentials)
         self.assertEqual(status, 200)
         self.assertEqual(logged_in["player_id"], registered["player_id"])
+        login_auth = [(b"authorization", ("Bearer " + logged_in["token"]).encode())]
+        status, login_session = self.request("GET", "/v2/session", headers=login_auth)
+        self.assertEqual(status, 200)
+        self.assertEqual(login_session["player_id"], registered["player_id"])
         status, _ = self.request("POST", "/v2/login", {
             "username": credentials["username"], "password": "incorrect-password"})
         self.assertEqual(status, 401)
 
-        status, issued = self.request("POST", "/v2/game-ticket", {}, headers=auth)
+        status, issued = self.request("POST", "/v2/game-ticket", {}, headers=login_auth)
         self.assertEqual(status, 200)
-        status, _ = self.request("DELETE", "/v2/session", headers=auth)
+        status, _ = self.request("DELETE", "/v2/session", headers=login_auth)
         self.assertEqual(status, 204)
-        status, _ = self.request("GET", "/v2/session", headers=auth)
+        status, _ = self.request("GET", "/v2/session", headers=login_auth)
         self.assertEqual(status, 401)
+        status, still_active = self.request("GET", "/v2/session", headers=auth)
+        self.assertEqual(status, 200)
+        self.assertEqual(still_active["player_id"], registered["player_id"])
         server_auth = [(b"x-game-server-key", self.server_key.encode())]
         status, _ = self.request("POST", "/internal/v2/game-ticket/consume",
                                  {"ticket": issued["ticket"]}, headers=server_auth)
