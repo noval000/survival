@@ -102,6 +102,7 @@ namespace IslandSurvival.Player
             else clientStartupFailure = reason;
         }
         internal static bool IsClientStartupExpired(float now,float deadline) => deadline>0f && now>=deadline;
+        private static float ClientStartupDeadline(float startedAt) => startedAt + ClientStartupTimeout;
         internal static bool IsHostStartupExpired(float now,float startedAt) => now-startedAt>=HostStartupTimeout;
         private void ResetClientSync()
         {
@@ -3147,6 +3148,11 @@ namespace IslandSurvival.Player
             if(IsClientStartupExpired(10f,0f)||IsClientStartupExpired(9.99f,10f)||
                 !IsClientStartupExpired(10f,10f)||!IsClientStartupExpired(11f,10f))
                 throw new System.InvalidOperationException("Ошибка срока подключения клиента LAN");
+            float firstAttemptDeadline = ClientStartupDeadline(10f);
+            float retryAttemptDeadline = ClientStartupDeadline(20f);
+            if (firstAttemptDeadline != 55f || retryAttemptDeadline != 65f ||
+                IsClientStartupExpired(20f, retryAttemptDeadline))
+                throw new System.InvalidOperationException("Повторное подключение LAN унаследовало срок предыдущей попытки");
             if (IsHostStartupExpired(54.99f, 10f) || !IsHostStartupExpired(55f, 10f) ||
                 !IsHostStartupExpired(56f, 10f))
                 throw new System.InvalidOperationException("Ошибка срока запуска LAN-хоста");
@@ -3463,8 +3469,9 @@ namespace IslandSurvival.Player
                 }
                 net.NetworkConfig.ConnectionData = Encoding.UTF8.GetBytes(RequestedAdmissionTicket);
             }
-            if(!host && clientStartupDeadline<=0f)
-                clientStartupDeadline=Time.unscaledTime+ClientStartupTimeout;
+            // Every retry gets a complete admission and initial-sync window.
+            if(!host)
+                clientStartupDeadline=ClientStartupDeadline(Time.unscaledTime);
             bool started = host ? net.StartHost() : net.StartClient();
             if (!started)
             {
