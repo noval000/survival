@@ -938,20 +938,19 @@ namespace IslandSurvival.Player
         }
         private void DrawPicking(ConstructionHudLayout layout, LockData data)
         {
-            ConstructionHudLayout.Card(layout.Right(0), "Взлом замка • уровень " + data.tier,
-                $"Успехи {pickingHits}/{data.tier * 2 + 1} • Ошибки {pickingErrors}/2");
+            int requiredHits = data.tier * 2 + 1;
+            ConstructionArtwork.Card(layout.Right(0), "Взлом замка • уровень " + data.tier,
+                $"Успехи {pickingHits}/{requiredHits} • Ошибки {pickingErrors}/2", "tool_pick",
+                detailColor: pickingErrors > 0 ? ConstructionArtwork.Missing : ConstructionArtwork.Ready,
+                meter: pickingHits / (float)requiredHits);
             float width = data.tier == 1 ? .20f : data.tier == 2 ? .14f : .10f;
-            Rect row = layout.Right(1);
-            GameplayHud.Panel(row);
-            Rect bar = new Rect(row.x + row.width * .04f, row.y + row.height * .18f, row.width * .92f, row.height * .64f);
-            GameplayHud.Fill(bar, IslandTheme.Surface);
-            GameplayHud.Fill(new Rect(bar.x + (pickingZone - width * .5f) * bar.width, bar.y, width * bar.width, bar.height), IslandTheme.Success);
-            float marker = Mathf.Max(2f, bar.width * .012f);
-            GameplayHud.Fill(new Rect(Mathf.Clamp(bar.x + PickPhase * bar.width - marker * .5f, bar.x, bar.xMax - marker),
-                bar.y, marker, bar.height), IslandTheme.TextColor);
-            ConstructionHudLayout.Card(PickRect, UsesTouchHud ? "Нажать" : "Нажать [L]", "Когда метка в зелёной зоне", true, true);
-            ConstructionHudLayout.Card(layout.Right(3), "Не двигайтесь", "Удерживайте замок в прицеле");
-            ConstructionHudLayout.Card(layout.Right(4), "Время попытки", Mathf.Max(0, Mathf.CeilToInt(60f - (Time.unscaledTime - pickingStart))) + " с");
+            ConstructionArtwork.Picking(layout.Right(1), pickingZone, width, PickPhase);
+            ConstructionArtwork.Command(PickRect, UsesTouchHud ? "Нажать" : "Нажать [L]", "Когда метка в зелёной зоне",
+                "tool_pick", ConstructionArtwork.State(PickRect, active: true));
+            ConstructionArtwork.Card(layout.Right(3), "Не двигайтесь", "Удерживайте замок в прицеле", "tool_access");
+            float remaining = Mathf.Max(0f, 60f - (Time.unscaledTime - pickingStart));
+            ConstructionArtwork.Card(layout.Right(4), "Время попытки", Mathf.CeilToInt(remaining) + " с", "tool_clock",
+                detailColor: remaining <= 10f ? ConstructionArtwork.Missing : IslandTheme.MutedText, meter: remaining / 60f, meterWarning: remaining <= 10f);
         }
         private void LockAction()
         {
@@ -1146,42 +1145,56 @@ namespace IslandSurvival.Player
             return true;
         }
 
+        private readonly GuiWindowMotion accessWindow = new GuiWindowMotion();
+
         private void DrawLock(HouseBuilder builder)
         {
             if (!builder || builder.Active || Event.current.type != EventType.Repaint) return;
             var layout = AccessHud;
             if (pickingTarget && GetLock(pickingTarget) is LockData pickingData)
             {
-                GameplayHud.Panel(layout.RightPanel);
+                using var fade = new IslandMotion.AlphaScope(accessWindow.Sample(2, layout.RightPanel, Time.unscaledTime));
+                ConstructionArtwork.Panel(layout.RightPanel);
                 DrawPicking(layout, pickingData);
                 return;
             }
             var root = AccessTarget(builder, out var door, out bool manageable);
             if (!root)
             {
+                accessWindow.DrawExit(accessWindow.Sample(0, layout.RightPanel, Time.unscaledTime), false, ArtSurface.BuildPanel);
                 if (Time.unscaledTime < lockNoticeUntil) DrawAccessNotice(layout.Right(4), inventoryMessage);
                 return;
             }
             var data = GetLock(root);
-            GameplayHud.Panel(layout.RightPanel);
+            using var accessFade = new IslandMotion.AlphaScope(accessWindow.Sample(1, layout.RightPanel, Time.unscaledTime));
+            ConstructionArtwork.Panel(layout.RightPanel);
             var targetDoor = root.GetComponent<WoodDoor>();
             string targetName = targetDoor ? "Дверь" : claimContainers.ContainsKey(root) ? "Сердце дома" : "Ящик";
             string state = data == null ? "Без замка" : $"Замок {data.tier}/3 • " + (data.locked ? "Заперт" : "Отперт");
             if (targetDoor) targetName += targetDoor.IsOpen ? " открыта" : " закрыта";
-            ConstructionHudLayout.Card(layout.Right(0), targetName, state);
+            ConstructionArtwork.Card(layout.Right(0), targetName, state,
+                data == null ? "tool_key" : data.locked ? "tool_locked" : "tool_unlocked",
+                detailColor: data == null ? IslandTheme.MutedText : data.locked ? IslandTheme.Accent : ConstructionArtwork.Ready);
             bool primary = LockPrimary(root, manageable, out string title, out string detail);
-            ConstructionHudLayout.Card(LockRect, title + (UsesTouchHud ? "" : " [L]"), detail, primary);
+            bool mine = data != null && (SandboxNetwork.RequestedMode == 2 ? manageable : data.owner == databasePlayer);
+            string primaryIcon = data == null ? "tool_key" : mine ? (data.locked ? "tool_unlocked" : "tool_locked") :
+                data.locked ? "tool_pick" : "tool_unlocked";
+            ConstructionArtwork.Command(LockRect, title + (UsesTouchHud ? "" : " [L]"), detail, primaryIcon,
+                ConstructionArtwork.State(LockRect, primary), primary ? ConstructionArtwork.Ready : ConstructionArtwork.Missing);
             if (data != null)
             {
                 bool upgrade = LockUpgradeAvailable(root, manageable, out detail);
-                ConstructionHudLayout.Card(LockUpgradeRect, (data.tier < 3 ? "Улучшить до " + (data.tier + 1) : "Улучшение") +
-                    (UsesTouchHud ? "" : " [I]"), detail, upgrade);
+                ConstructionArtwork.Command(LockUpgradeRect, (data.tier < 3 ? "Улучшить до " + (data.tier + 1) : "Улучшение") +
+                    (UsesTouchHud ? "" : " [I]"), detail, "tool_upgrade", ConstructionArtwork.State(LockUpgradeRect, upgrade),
+                    upgrade ? ConstructionArtwork.Ready : ConstructionArtwork.Missing);
             }
             if (targetDoor)
             {
                 bool allowed = door && CanOpenLock(root);
-                ConstructionHudLayout.Card(layout.Right(3), (targetDoor.IsOpen ? "Закрыть дверь" : "Открыть дверь") + (UsesTouchHud ? "" : " [F]"),
-                    !door ? "Наведитесь на дверь" : allowed ? "Доступ разрешён" : "Дверь заперта", allowed, allowed);
+                ConstructionArtwork.Command(layout.Right(3), (targetDoor.IsOpen ? "Закрыть дверь" : "Открыть дверь") + (UsesTouchHud ? "" : " [F]"),
+                    !door ? "Наведитесь на дверь" : allowed ? "Доступ разрешён" : "Дверь заперта",
+                    targetDoor.IsOpen ? "tool_door_closed" : "tool_door_open", ConstructionArtwork.State(layout.Right(3), allowed, allowed),
+                    allowed ? ConstructionArtwork.Ready : ConstructionArtwork.Missing);
             }
             if (Time.unscaledTime < lockNoticeUntil) DrawAccessNotice(layout.Right(4), inventoryMessage);
             else if (lockMessageRoot == root && !string.IsNullOrEmpty(pickingMessage)) DrawAccessNotice(layout.Right(4), pickingMessage);
@@ -1189,9 +1202,13 @@ namespace IslandSurvival.Player
 
         private void DrawAccessNotice(Rect rect, string message)
         {
-            IslandArt.Draw(rect, ArtSurface.Notice);
-            lockFeedback.Draw(rect, message);
-            GameplayHud.WrappedLabel(rect, message, rect.height * .43f);
+            IslandArt.DrawStill(rect, ArtSurface.BuildCard);
+            lockFeedback.Draw(rect, message, ArtSurface.BuildCard);
+            float size = Mathf.Min(rect.height * .64f, rect.width * .16f);
+            float pad = Mathf.Min(rect.height * .1f, rect.width * .04f);
+            IslandArt.DrawBuildIcon(new Rect(rect.x + pad, rect.center.y - size / 2f, size, size), "tool_key", IslandTheme.Accent);
+            GameplayHud.WrappedLabel(Rect.MinMaxRect(rect.x + size + pad * 2f, rect.y + pad, rect.xMax - pad, rect.yMax - pad),
+                message, rect.height * .38f);
         }
         private readonly List<GameObject> claimCores = new List<GameObject>();
         private readonly Dictionary<GameObject, int> claimHealth = new Dictionary<GameObject, int>();
@@ -3124,7 +3141,7 @@ namespace IslandSurvival.Player
                 errorFeedback.Draw(notice, message, ArtSurface.Error);
                 GameplayHud.WrappedLabel(notice, message, hud.Unit * .024f);
             }
-            if(GamePause.Paused) { inventoryWindow.Reset(); mapWindow.Reset(); return; }
+            if(GamePause.Paused) { inventoryWindow.Reset(); mapWindow.Reset(); accessWindow.Reset(); return; }
             var mapSafe = GameplayHudLayout.Current.Safe;
             float mapSize = Mathf.Max(0f, Mathf.Min(Mathf.Min(mapSafe.height * .76f, mapSafe.width * .65f),
                 Mathf.Min(mapSafe.width - 60f, mapSafe.height - 60f))) + 60f;
@@ -3133,18 +3150,20 @@ namespace IslandSurvival.Player
             if (GameplayMapOpen)
             {
                 inventoryWindow.Reset();
+                accessWindow.Reset();
                 using (new IslandMotion.AlphaScope(mapWindow.Sample(1, mapFrame, Time.unscaledTime)))
                     DrawSoloMap();
                 DrawMapButton("Закрыть карту");
                 return;
             }
             var network = GetComponent<SandboxNetwork>();
-            if (network && network.GameplayMapOpen) { inventoryWindow.Reset(); mapWindow.Reset(); return; }
+            if (network && network.GameplayMapOpen) { inventoryWindow.Reset(); mapWindow.Reset(); accessWindow.Reset(); return; }
             mapWindow.DrawExit(mapWindow.Sample(0, mapFrame, Time.unscaledTime), shade: false);
             var builder = GetComponent<HouseBuilder>();
             bool worldContext = !expanded && (!builder || !builder.Active);
             if (worldContext) DrawClaimStatus();
             if (worldContext) DrawLock(builder);
+            else accessWindow.Reset();
             var panel = InventoryPanel;
             Rect windowFrame = Rect.MinMaxRect(panel.Equipment.xMin, panel.Equipment.yMin,
                 panel.Footer.xMax, panel.Footer.yMax);

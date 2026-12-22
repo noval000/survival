@@ -835,27 +835,33 @@ namespace IslandSurvival.Player
             return Stock(MaintenanceMaterial(piece, action));
         }
 
-        private static void DrawCondition(Rect rect, Placed piece)
+        private ConstructionConditionMotion conditionMotion;
+        private readonly GuiWindowMotion constructionLeft = new GuiWindowMotion();
+        private readonly GuiWindowMotion constructionRight = new GuiWindowMotion();
+
+        private void DrawCondition(Rect rect, Placed piece)
         {
-            ConstructionHudLayout.Card(rect, Names[(int)piece.Kind] + " • " + TierNames[piece.Tier],
-                "Прочность " + piece.Health + "/" + MaxHealth[piece.Tier]);
-            float fraction = Mathf.Clamp01((float)piece.Health / MaxHealth[piece.Tier]);
-            IslandArt.Progress(new Rect(rect.x + 2, rect.yMax - rect.height * .07f,
-                rect.width - 4, rect.height * .07f), fraction, fraction > .35f ? ArtSurface.Energy : ArtSurface.Health);
+            float fraction = (float)piece.Health / MaxHealth[piece.Tier];
+            float shown = conditionMotion.Sample(piece, piece.Tier, fraction, Time.unscaledTime);
+            ConstructionArtwork.Card(rect, Names[(int)piece.Kind] + " • " + TierNames[piece.Tier],
+                "Прочность " + piece.Health + "/" + MaxHealth[piece.Tier], ConstructionArtwork.Material(piece.Tier),
+                detailColor: fraction <= .35f ? ConstructionArtwork.Missing : ConstructionArtwork.Ready, meter: shown, meterWarning: fraction <= .35f);
         }
 
         private void DrawMaintenance(ConstructionHudLayout layout, Placed piece)
         {
-            GameplayHud.Panel(layout.LeftPanel);
+            ConstructionArtwork.Panel(layout.LeftPanel);
             if (piece == null)
             {
-                ConstructionHudLayout.Card(layout.Left(0), "Обслуживание", HammerSelected ? "Наведитесь на постройку" : "Возьмите молоток в руки");
+                ConstructionArtwork.Card(layout.Left(0), "Обслуживание", HammerSelected ? "Наведитесь на постройку" : "Возьмите молоток в руки",
+                    "tool_repair", ArtState.Disabled);
                 return;
             }
             DrawCondition(layout.Left(0), piece);
             bool allowed = inventory.CanBuildAt(piece.Position);
-            ConstructionHudLayout.Card(layout.Left(1), allowed ? "Доступ к постройке" : "Нет права строительства",
-                allowed ? "Молоток в руках" : "Обслуживание недоступно", allowed);
+            ConstructionArtwork.Card(layout.Left(1), allowed ? "Доступ к постройке" : "Нет права строительства",
+                allowed ? "Молоток в руках" : "Обслуживание недоступно", allowed ? "tool_access" : "tool_blocked",
+                allowed ? ArtState.Normal : ArtState.Disabled, allowed ? ConstructionArtwork.Ready : ConstructionArtwork.Missing);
             for (int action = 0; action < 3; action++)
             {
                 string block = MaintenanceBlockReason(piece, action, allowed);
@@ -866,42 +872,80 @@ namespace IslandSurvival.Player
                 bool noCost = action == 0 && piece.Tier >= 4 || action == 1 && piece.Health >= MaxHealth[piece.Tier];
                 string detail = action == 2 ? (confirm ? "Осталось " + Mathf.CeilToInt(demolitionUntil - Time.unscaledTime) + " с" : "Два нажатия • возможен обвал") :
                     noCost ? (action == 0 ? "Максимальный уровень" : "Ремонт не требуется") : MaintenancePrice(piece, action);
-                ConstructionHudLayout.Card(layout.Left(action + 2), title, detail, block.Length == 0, confirm);
+                if (!allowed) detail = block;
+                Rect rect = layout.Left(action + 2);
+                string icon = action == 0 && piece.Tier < 4 ? ConstructionArtwork.Material(piece.Tier + 1) :
+                    action == 0 ? "tool_upgrade" : action == 1 ? "tool_repair" : "tool_demolish";
+                ConstructionArtwork.Command(rect, title, detail, icon, ConstructionArtwork.State(rect, block.Length == 0, confirm),
+                    noCost && allowed ? IslandTheme.MutedText : block.Length != 0 || action == 2 ? ConstructionArtwork.Missing : ConstructionArtwork.Ready,
+                    confirm ? Mathf.Clamp01((demolitionUntil - Time.unscaledTime) / 3f) : (float?)null, meterWarning: true);
             }
         }
 
         private void OnGUI()
         {
-            if (Event.current.type != EventType.Repaint || GamePause.Paused || !CanEdit || inventory.IsOpen || inventory.GameplayMapOpen) return;
+            if (Event.current.type != EventType.Repaint) return;
             var network = GetComponent<SandboxNetwork>();
-            if (network && network.GameplayMapOpen) return;
+            if (GamePause.Paused || !CanEdit || inventory.IsOpen || inventory.GameplayMapOpen || network && network.GameplayMapOpen)
+            {
+                constructionLeft.Reset();
+                constructionRight.Reset();
+                conditionMotion = default;
+                return;
+            }
             using var theme = IslandTheme.UseGuiSkin();
             var layout = BuildHud;
             GameplayHud.Tab(ToggleRect, (Active ? "Выйти" : "Строить") + (inventory.UsesTouchHud ? "" : " [B]"), Active, "build");
             if (Active) GameplayHud.Tab(MaintenanceRect, maintenance ? "К строительству" : "Улучшение / ремонт", maintenance, "repair");
+            float now = Time.unscaledTime;
             if (!Active || maintenance)
             {
+                if (Active) constructionRight.DrawExit(constructionRight.Sample(0, layout.RightPanel, now), false, ArtSurface.BuildPanel);
+                else constructionRight.Reset();
                 var piece = HammerTarget();
-                if (maintenance || HammerSelected && piece != null) DrawMaintenance(layout, HammerSelected ? piece : null);
-                else if (piece != null) DrawCondition(layout.Target, piece);
+                if (piece == null) conditionMotion = default;
+                if (maintenance || HammerSelected && piece != null)
+                {
+                    using var fade = new IslandMotion.AlphaScope(constructionLeft.Sample(2, layout.LeftPanel, now));
+                    DrawMaintenance(layout, HammerSelected ? piece : null);
+                }
+                else
+                {
+                    if (HammerSelected) constructionLeft.DrawExit(constructionLeft.Sample(0, layout.LeftPanel, now), false, ArtSurface.BuildPanel);
+                    else constructionLeft.Reset();
+                    if (piece != null) DrawCondition(layout.Target, piece);
+                }
                 return;
             }
-            GameplayHud.Panel(layout.LeftPanel);
-            GameplayHud.Panel(layout.RightPanel);
+            conditionMotion = default;
+            float leftAlpha = constructionLeft.Sample(1, layout.LeftPanel, now);
+            float rightAlpha = constructionRight.Sample(1, layout.RightPanel, now);
             bool free = SandboxNetwork.RequestedMode != 0;
-            for (int i = 0; i < Names.Length; i++)
+            int wood = inventory.Count(ResourceKind.Wood);
+            using (new IslandMotion.AlphaScope(leftAlpha))
             {
-                string price = free ? "Без расхода" : Costs[i] + " дерева";
-                ConstructionHudLayout.Card(layout.Left(i), Names[i], price, true, i == selected);
+                ConstructionArtwork.Panel(layout.LeftPanel);
+                for (int i = 0; i < Names.Length; i++)
+                {
+                    string price = free ? "Без расхода" : Costs[i] + " дерева";
+                    Rect rect = layout.Left(i);
+                    ConstructionArtwork.Card(rect, Names[i], price, ConstructionArtwork.Piece(i), ConstructionArtwork.State(rect, true, i == selected),
+                        free || wood >= Costs[i] ? ConstructionArtwork.Ready : ConstructionArtwork.Missing);
+                }
             }
+            using var rightFade = new IslandMotion.AlphaScope(rightAlpha);
+            ConstructionArtwork.Panel(layout.RightPanel);
             bool canPlace = valid && preview && preview.activeSelf;
-            ConstructionHudLayout.Card(layout.Right(0), Names[selected], PieceHints[selected], true, true);
-            string stock = free ? "Свободное строительство" : "Дерево " + inventory.Count(ResourceKind.Wood) + "/" + Costs[selected];
-            ConstructionHudLayout.Card(layout.Right(1), string.IsNullOrEmpty(reason) ? "Наведитесь на место" : reason, stock, canPlace);
-            ConstructionHudLayout.Card(RotateRect, inventory.UsesTouchHud ? "Повернуть" : "Повернуть [R]", "Шаг 90° • " + rotation * 90 + "°");
-            ConstructionHudLayout.Card(PlaceRect, inventory.UsesTouchHud ? "Установить" : "Установить [E]", "Начальная прочность 50", canPlace, canPlace);
+            ConstructionArtwork.Card(layout.Right(0), Names[selected], PieceHints[selected], ConstructionArtwork.Piece(selected), ArtState.Active);
+            string stock = free ? "Свободное строительство" : "Дерево " + wood + "/" + Costs[selected];
+            ConstructionArtwork.Card(layout.Right(1), string.IsNullOrEmpty(reason) ? "Наведитесь на место" : reason, stock,
+                canPlace ? "tool_access" : "tool_blocked", canPlace ? ArtState.Normal : ArtState.Disabled, canPlace ? ConstructionArtwork.Ready : ConstructionArtwork.Missing);
+            ConstructionArtwork.Command(RotateRect, inventory.UsesTouchHud ? "Повернуть" : "Повернуть [R]", "Шаг 90° • " + rotation * 90 + "°",
+                "tool_rotate", ConstructionArtwork.State(RotateRect));
+            ConstructionArtwork.Command(PlaceRect, inventory.UsesTouchHud ? "Установить" : "Установить [E]", "Начальная прочность 50",
+                "tool_place", ConstructionArtwork.State(PlaceRect, canPlace, canPlace));
             if (!inventory.UsesTouchHud)
-                ConstructionHudLayout.Card(layout.Right(4), "Alt / G — курсор", "1–5 — выбор конструкции");
+                ConstructionArtwork.Card(layout.Right(4), "Alt / G — курсор", "1–5 — выбор конструкции", "tool_key");
         }
         [System.Serializable]
         private sealed class BuildingRecord

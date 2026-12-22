@@ -144,7 +144,7 @@ namespace IslandSurvival.UI
             return opacity.Value(now);
         }
 
-        internal void DrawExit(float alpha, bool shade = true)
+        internal void DrawExit(float alpha, bool shade = true, ArtSurface surface = ArtSurface.Panel)
         {
             if (Event.current.type != EventType.Repaint || alpha <= .001f) return;
             using var fade = new IslandMotion.AlphaScope(alpha);
@@ -153,7 +153,7 @@ namespace IslandSurvival.UI
             Rect clipped = Rect.MinMaxRect(Mathf.Max(lastPanel.xMin, safe.xMin), Mathf.Max(lastPanel.yMin, safe.yMin),
                 Mathf.Min(lastPanel.xMax, safe.xMax), Mathf.Min(lastPanel.yMax, safe.yMax));
             if (clipped.width > 0f && clipped.height > 0f)
-                IslandArt.Draw(IslandMotion.Scale(clipped, Mathf.Lerp(.97f, 1f, alpha)), ArtSurface.Panel);
+                IslandArt.Draw(IslandMotion.Scale(clipped, Mathf.Lerp(.97f, 1f, alpha)), surface);
         }
 
         internal void Reset()
