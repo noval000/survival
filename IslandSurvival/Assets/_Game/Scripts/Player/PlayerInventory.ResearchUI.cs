@@ -116,40 +116,41 @@ namespace IslandSurvival.Player
             if (Event.current.type != EventType.Repaint) return;
             var layout = CraftPanel;
             float font = layout.Safe.height * .035f;
-            GameplayHud.Label(layout.ResearchTitle, "Исследовательский стол", font * 1.3f, IslandTheme.Accent, emphasis: true);
-            InventoryButton(layout.ResearchClose, "Закрыть", true);
+            StationArtwork.Heading(layout.ResearchTitle, "Исследовательский стол", "research", IslandTheme.Accent);
+            InventoryButton(layout.ResearchClose, "Закрыть", true, icon: "close");
             bool sandbox = SandboxNetwork.RequestedMode != 0;
-            GameplayHud.Label(layout.ResearchResources, sandbox ? "Свободный крафт: все рецепты доступны" :
-                $"Дерево: {Count(ResourceKind.Wood)} / 50     Камень: {Count(ResourceKind.Stone)} / 25",
-                font, sandbox || ResearchAffordable ? IslandTheme.TextColor : IslandTheme.Accent);
+            if (sandbox)
+                StationArtwork.Heading(layout.ResearchResources, "Свободный крафт: все рецепты доступны", "learned", CraftArtwork.Ready);
+            else
+            {
+                CraftArtwork.Requirement(StationArtwork.Region(layout.ResearchResources, 0, 0, .49f, 1),
+                    Art(ResourceKind.Wood), "Дерево", Count(ResourceKind.Wood), 50);
+                CraftArtwork.Requirement(StationArtwork.Region(layout.ResearchResources, .51f, 0, .49f, 1),
+                    Art(ResourceKind.Stone), "Камень", Count(ResourceKind.Stone), 25);
+            }
             for (int i = 0; i < ResearchNodes.Length; i++)
             {
                 Rect rect = layout.ResearchNode(i);
                 ResourceKind kind = ResearchNodes[i];
-                bool learned = IsLearned(RecipeCatalog.Get(kind));
-                IslandArt.Draw(rect, learned && i != researchSelection ? ArtSurface.Success : ArtSurface.Card,
-                    IslandArt.State(true, i == researchSelection));
-                GameplayHud.Label(new Rect(rect.x, rect.y, rect.width, rect.height * .15f),
-                    ResearchBranches[i], font, IslandTheme.Accent);
-                var art = Art(kind);
-                var picture = new Rect(rect.x + rect.width * .1f, rect.y + rect.height * .17f, rect.width * .8f, rect.height * .38f);
-                if (art) GUI.DrawTexture(picture, art, ScaleMode.ScaleToFit, true);
-                else GameplayHud.WrappedLabel(picture, ItemDescription(kind), font);
-                GameplayHud.WrappedLabel(new Rect(rect.x, rect.y + rect.height * .56f, rect.width, rect.height * .22f),
-                    ItemCatalog.Get(kind).Name, font * 1.25f);
-                GameplayHud.Label(new Rect(rect.x, rect.y + rect.height * .8f, rect.width, rect.height * .16f),
-                    learned ? "Изучено" : ResearchAffordable ? "Можно изучить" : "Не хватает ресурсов",
-                    font, learned ? IslandTheme.TextColor : IslandTheme.Accent);
+                var recipe = RecipeCatalog.Get(kind);
+                bool learned = IsLearned(recipe);
+                bool available = ResearchBlockReason(recipe).Length == 0;
+                ArtState state = StationArtwork.State(rect, true, i == researchSelection);
+                if (!learned && !available && state == ArtState.Normal) state = ArtState.Disabled;
+                StationArtwork.ResearchCard(rect, Art(kind), ResearchBranches[i], ItemCatalog.Get(kind).Name,
+                    ItemDescription(kind), learned ? "Изучено" : available ? "Можно изучить" : "Недоступно",
+                    learned, available, state);
             }
             string reason = researchSelection < 0 ? "Выберите рецепт для исследования" :
                 ResearchBlockReason(RecipeCatalog.Get(ResearchNodes[researchSelection]));
+            IslandArt.DrawStill(layout.ResearchStatus, ArtSurface.StationPanel);
             messageFeedback.Draw(layout.ResearchStatus, inventoryMessage,
                 reason.Length > 0 ? ArtSurface.Error : ArtSurface.Notice);
             GameplayHud.WrappedLabel(layout.ResearchStatus, string.IsNullOrEmpty(inventoryMessage) ?
                 (reason.Length == 0 ? "Будет потрачено 50 дерева и 25 камня" : reason) : inventoryMessage, font);
-            InventoryButton(layout.ResearchConfirm, researchSelection >= 0 &&
+            StationArtwork.Command(layout.ResearchConfirm, researchSelection >= 0 &&
                 IsLearned(RecipeCatalog.Get(ResearchNodes[researchSelection])) ? "Уже изучено" : "Изучить рецепт",
-                reason.Length == 0, true);
+                "research", StationArtwork.State(layout.ResearchConfirm, reason.Length == 0, true));
         }
 
         private int craftSelection;
@@ -366,8 +367,14 @@ namespace IslandSurvival.Player
             DrawCraftSearch(layout);
             var recipes = CraftItems;
             if (Event.current.type != EventType.Repaint) return;
+            bool forgeNearby = NearStation(forgeStations);
             for (int i = 0; i < CraftCategories.Length; i++)
-                CraftButton(layout.Category(i), CraftCategories[i], active: i == craftCategory, icon: CraftCategoryIcons[i]);
+            {
+                if (i == 2 && forgeNearby)
+                    StationArtwork.Command(layout.Category(i), CraftCategories[i], "forge",
+                        StationArtwork.State(layout.Category(i), active: i == craftCategory));
+                else CraftButton(layout.Category(i), CraftCategories[i], active: i == craftCategory, icon: CraftCategoryIcons[i]);
+            }
             CraftButton(layout.Clear, "Сбросить", !string.IsNullOrEmpty(craftSearch), icon: "close");
             if (recipes.Length == 0)
                 CraftArtwork.Empty(layout.R(.025f, .315f, .52f, .346f), "Нет рецептов • Измените запрос или категорию");
@@ -422,8 +429,10 @@ namespace IslandSurvival.Player
             bool sandbox = SandboxNetwork.RequestedMode != 0;
             string station = sandbox ? "Свободный крафт" : recipe.Station == CraftStation.Hand ? "Изготовление вручную" :
                 CanUseForge ? "Кузница рядом" : "Требуется кузница поблизости";
-            CraftArtwork.Signal(layout.Station, "work", sandbox ? station : station + "  •  Запас / расход",
-                !sandbox && recipe.Station == CraftStation.Forge && !CanUseForge ? CraftArtwork.Missing : IslandTheme.MutedText);
+            if (recipe.Station == CraftStation.Forge && !sandbox)
+                StationArtwork.Heading(layout.Station, station + "  •  Запас / расход", "forge",
+                    CanUseForge ? CraftArtwork.Ready : CraftArtwork.Missing);
+            else CraftArtwork.Signal(layout.Station, "work", sandbox ? station : station + "  •  Запас / расход", IslandTheme.MutedText);
             if (sandbox)
             {
                 Rect free = layout.R(.573f, .423f, .389f, .105f);

@@ -147,7 +147,7 @@ def verify_integration():
     assert len(enums)==len(families)
     for enum_name,family in zip(enums,families):
         states=access.STATES if enums.index(enum_name)<next(i for i,v in enumerate(enums) if v.strip()=='Panel') else ('',)
-        root=concept.ART if family.startswith(('Menu/','Access/','Hud/','Inventory/','Craft/','Construction/')) else resources.ART
+        root=concept.ART if family.startswith(('Menu/','Access/','Hud/','Inventory/','Craft/','Construction/','Stations/')) else resources.ART
         for state in states:
             path=root/(family+('_'+state if state else '')+'.png')
             assert path.exists(),path

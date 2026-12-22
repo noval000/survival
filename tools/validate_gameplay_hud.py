@@ -191,7 +191,7 @@ def integration():
         'SurvivalVitals.cs': ['HudArtwork.VitalRow(', 'displayVitals[(int)fill - (int)ArtSurface.HudHealth].Sample(fraction, Time.unscaledTime)', 'HudArtwork.Metric('],
         'ResourceGatherer.cs': ['Vector2 center = view.pixelRect.center;', 'HudArtwork.Reticle(', 'HudArtwork.TargetHint('],
         'PlayerInventory.Visual.cs': ['HudArtwork.Slot(', 'HudArtwork.Progress('],
-        'PlayerInventory.cs': ['HudArtwork.ContextAction(PickupRect', 'HudArtwork.ContextAction(StorageOpenRect'],
+        'PlayerInventory.cs': ['HudArtwork.ContextAction(PickupRect', 'StationArtwork.Command(StorageOpenRect'],
         'SandboxNetwork.cs': ['IslandArt.DrawStill(panel, ArtSurface.HudPanel)', 'GameplayHud.Tab(mapButton, mapTitle, mapOpen, "map")'],
     }.items():
         source=(SCRIPTS/'Player'/filename).read_text()

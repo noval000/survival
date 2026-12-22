@@ -390,7 +390,7 @@ namespace IslandSurvival.Player
             var layout = InventoryPanel;
             IslandArt.DrawStill(layout.Equipment, ArtSurface.InventoryPanel);
             IslandArt.DrawStill(layout.Pack, ArtSurface.InventoryPanel);
-            IslandArt.DrawStill(layout.Side, ArtSurface.InventoryPanel);
+            IslandArt.DrawStill(layout.Side, activeStorage && !GrantVisible ? ArtSurface.StationPanel : ArtSurface.InventoryPanel);
             IslandArt.DrawStill(layout.Footer, ArtSurface.InventoryPanel);
             GameplayHud.Label(layout.Row(layout.Equipment, .04f, .54f), "Экипировка", layout.Cell * .29f, IslandTheme.Accent, emphasis: true);
             for (int i = 0; i < EquipmentNames.Length; i++)

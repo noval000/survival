@@ -6,7 +6,7 @@ namespace IslandSurvival.UI
 {
     internal enum ArtState { Normal, Pressed, Active, Disabled }
     internal enum ArtSurface { Primary, Secondary, Tab, Field, Slot, Card, Action, JoystickTrack, JoystickKnob,
-        MenuPrimary, MenuSecondary, AccountField, HudAction, HudStickTrack, HudStickKnob, HudNav, HudSlot, InventorySlot, InventoryEquipment, InventoryAction, CraftCard, CraftCommand, CraftDial, BuildCard, BuildCommand, BuildDial, Panel, Notice, Success, Error, Track, Amber, Health, Hunger, Thirst, Energy, ProgressError, AccessPanel, AccessInfo, AccessWaiting, AccessSuccess, AccessOffline, AccessError, HudPanel, HudHint, HudTrack, HudHealth, HudHunger, HudThirst, HudEnergy, InventoryPanel, InventoryDetail, InventoryBadge, InventoryLift, InventoryTarget, InventoryBlocked, CraftPanel, CraftPicture, CraftEnough, CraftMissing, CraftUnused, CraftEmpty, CraftTrack, CraftFill, CraftBlockedFill, BuildPanel, BuildTrack, BuildSafeFill, BuildRiskFill }
+        MenuPrimary, MenuSecondary, AccountField, HudAction, HudStickTrack, HudStickKnob, HudNav, HudSlot, InventorySlot, InventoryEquipment, InventoryAction, CraftCard, CraftCommand, CraftDial, BuildCard, BuildCommand, BuildDial, StationCard, StationCommand, StationDial, Panel, Notice, Success, Error, Track, Amber, Health, Hunger, Thirst, Energy, ProgressError, AccessPanel, AccessInfo, AccessWaiting, AccessSuccess, AccessOffline, AccessError, HudPanel, HudHint, HudTrack, HudHealth, HudHunger, HudThirst, HudEnergy, InventoryPanel, InventoryDetail, InventoryBadge, InventoryLift, InventoryTarget, InventoryBlocked, CraftPanel, CraftPicture, CraftEnough, CraftMissing, CraftUnused, CraftEmpty, CraftTrack, CraftFill, CraftBlockedFill, BuildPanel, BuildTrack, BuildSafeFill, BuildRiskFill, StationPanel, StationTrack, StationFill, StationBlockedFill }
 
     // Both UI renderers share the imported, full-rect sprites. The caches contain
     // only resources requested by a screen and live for the duration of the session.
@@ -16,7 +16,7 @@ namespace IslandSurvival.UI
         private static readonly string[] Families = {
             "Surfaces/primary", "Surfaces/secondary", "Surfaces/tab", "Surfaces/field", "Surfaces/slot", "Surfaces/card",
             "Controls/action", "Controls/joystick_track", "Controls/joystick_knob", "Menu/primary", "Menu/secondary", "Access/field",
-            "Hud/action", "Hud/stick_track", "Hud/stick_knob", "Hud/nav", "Hud/slot", "Inventory/slot", "Inventory/equipment", "Inventory/action", "Craft/card", "Craft/command", "Craft/dial", "Construction/card", "Construction/command", "Construction/dial", "Surfaces/panel", "Surfaces/notice",
+            "Hud/action", "Hud/stick_track", "Hud/stick_knob", "Hud/nav", "Hud/slot", "Inventory/slot", "Inventory/equipment", "Inventory/action", "Craft/card", "Craft/command", "Craft/dial", "Construction/card", "Construction/command", "Construction/dial", "Stations/card", "Stations/command", "Stations/dial", "Surfaces/panel", "Surfaces/notice",
             "Surfaces/success", "Surfaces/error", "Progress/track", "Progress/amber", "Progress/health", "Progress/hunger",
             "Progress/thirst", "Progress/energy", "Progress/error",
             "Access/panel", "Access/notice_info", "Access/notice_waiting", "Access/notice_success",
@@ -24,7 +24,7 @@ namespace IslandSurvival.UI
             "Hud/panel", "Hud/hint", "Hud/track", "Hud/health", "Hud/hunger", "Hud/thirst", "Hud/energy",
             "Inventory/panel", "Inventory/detail", "Inventory/badge", "Inventory/lift", "Inventory/target", "Inventory/blocked",
             "Craft/panel", "Craft/picture", "Craft/enough", "Craft/missing", "Craft/unused", "Craft/empty", "Craft/track", "Craft/fill", "Craft/blocked_fill",
-            "Construction/panel", "Construction/track", "Construction/safe_fill", "Construction/risk_fill"
+            "Construction/panel", "Construction/track", "Construction/safe_fill", "Construction/risk_fill", "Stations/panel", "Stations/track", "Stations/fill", "Stations/blocked_fill"
         };
         private static readonly string[] Suffixes = { "_normal", "_pressed", "_active", "_disabled" };
         private static readonly Sprite[,] Sprites = new Sprite[Families.Length, Suffixes.Length];
@@ -56,7 +56,8 @@ namespace IslandSurvival.UI
                     familyPath.StartsWith("Hud/", System.StringComparison.Ordinal) ||
                     familyPath.StartsWith("Inventory/", System.StringComparison.Ordinal) ||
                     familyPath.StartsWith("Craft/", System.StringComparison.Ordinal) ||
-                    familyPath.StartsWith("Construction/", System.StringComparison.Ordinal) ? "IslandUI/" : Root;
+                    familyPath.StartsWith("Construction/", System.StringComparison.Ordinal) ||
+                    familyPath.StartsWith("Stations/", System.StringComparison.Ordinal) ? "IslandUI/" : Root;
                 string path = prefix + familyPath + ((int)surface < (int)ArtSurface.Panel ? Suffixes[index] : "");
                 Sprites[family, index] = Resources.Load<Sprite>(path);
                 if (!Sprites[family, index]) Debug.LogError("Не найден спрайт интерфейса: " + path);
@@ -84,7 +85,7 @@ namespace IslandSurvival.UI
 
         internal static bool IsRound(ArtSurface surface) =>
             surface == ArtSurface.Action || surface == ArtSurface.JoystickTrack || surface == ArtSurface.JoystickKnob ||
-            surface == ArtSurface.HudAction || surface == ArtSurface.HudStickTrack || surface == ArtSurface.HudStickKnob || surface == ArtSurface.CraftDial || surface == ArtSurface.BuildDial;
+            surface == ArtSurface.HudAction || surface == ArtSurface.HudStickTrack || surface == ArtSurface.HudStickKnob || surface == ArtSurface.CraftDial || surface == ArtSurface.BuildDial || surface == ArtSurface.StationDial;
 
         internal static void StyleImage(Image image, ArtSurface surface, ArtState state = ArtState.Normal)
         {
@@ -188,6 +189,9 @@ namespace IslandSurvival.UI
         internal static Sprite BuildGlyph(string name) => Glyph(name, "Construction/", "IslandUI/");
 
         internal static void DrawBuildIcon(Rect rect, string name, Color color) => DrawGlyph(rect, BuildGlyph(name), color);
+
+        internal static Sprite StationGlyph(string name) => Glyph("station_" + name, "Stations/", "IslandUI/");
+        internal static void DrawStationIcon(Rect rect, string name, Color color) => DrawGlyph(rect, StationGlyph(name), color);
 
         private static void DrawGlyph(Rect rect, Sprite sprite, Color color)
         {
