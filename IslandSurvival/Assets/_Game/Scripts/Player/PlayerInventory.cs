@@ -3149,9 +3149,35 @@ namespace IslandSurvival.Player
             : InventoryPanel.InventorySlot(i);
         private bool grantOpen;
         private int grantQuantity = 100;
+        private Vector2 grantScroll;
+        private void DrawCreativeCatalog()
+        {
+            var safe = GameplayHudLayout.Current.Safe;
+            var panel = new Rect(safe.x + safe.width * .15f, safe.y + safe.height * .13f, safe.width * .70f, safe.height * .78f);
+            GameplayHud.Panel(panel);
+            GUILayout.BeginArea(panel);
+            GUILayout.Label("Каталог песочницы");
+            GUILayout.BeginHorizontal();
+            foreach (int quantity in new[] { 1, 10, 100, 1000 })
+                if (GUILayout.Button((grantQuantity == quantity ? "✓ " : "") + quantity)) grantQuantity = quantity;
+            if (GUILayout.Button("Назад")) grantOpen = false;
+            GUILayout.EndHorizontal();
+            grantScroll = GUILayout.BeginScrollView(grantScroll);
+            foreach (ResourceKind kind in System.Enum.GetValues(typeof(ResourceKind)))
+            {
+                if (System.Convert.ToInt32(kind) == 0) continue;
+                var item = ItemCatalog.Get(kind);
+                if (item == null) continue;
+                if (GUILayout.Button(item.Name + "  +" + grantQuantity, GUILayout.MinHeight(Mathf.Max(28f, safe.height * .075f))))
+                    TryGrantSandboxItem(kind, grantQuantity);
+            }
+            GUILayout.EndScrollView();
+            GUILayout.Label(inventoryMessage ?? "");
+            GUILayout.EndArea();
+        }
         private bool TryGrantSandboxItem(ResourceKind kind, int amount)
         {
-            if (!saveReady || amount <= 0) return false;
+            if (!SandboxNetwork.CreativeMode || !saveReady || amount <= 0) return false;
             var oldKinds = (ResourceKind[])kinds.Clone();
             var oldCounts = (int[])counts.Clone();
             var oldWear = (int[])durability.Clone();
@@ -3265,6 +3291,13 @@ namespace IslandSurvival.Player
             if(expanded && craftOpen && !activeStorage)
             {
                 using var fade = new IslandMotion.AlphaScope(windowAlpha);
+                if (SandboxNetwork.CreativeMode)
+                {
+                    if (grantOpen) { DrawCreativeCatalog(); return; }
+                    var safe = GameplayHudLayout.Current.Safe;
+                    if (GUI.Button(new Rect(safe.x + safe.width * .35f, safe.y + safe.height * .09f, safe.width * .30f, safe.height * .065f), "Бесплатные предметы"))
+                        grantOpen = true;
+                }
                 DrawCraftGrid();
                 return;
             }
