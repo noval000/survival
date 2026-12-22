@@ -305,36 +305,34 @@ namespace IslandSurvival.Player
             {
                 var compact = hud.CompactVitals(PlayerPrefs.GetInt("game.mobileRightHanded", 0) != 0,
                     inventory.UsesTouchHud);
-                GameplayHud.Panel(compact);
-                float width = compact.width / 4f;
-                Metric(new Rect(compact.x, compact.y, width, compact.height), Bleeding > 0 ? "Кровотеч." : "Здор.", Health, ArtSurface.Health, Bleeding > 0 ? "bleeding" : "heart");
-                Metric(new Rect(compact.x + width, compact.y, width, compact.height), "Голод", Hunger, ArtSurface.Hunger, "food");
-                Metric(new Rect(compact.x + width * 2f, compact.y, width, compact.height), "Жажда", Thirst, ArtSurface.Thirst, "water");
-                Metric(new Rect(compact.x + width * 3f, compact.y, width, compact.height), "Силы", Stamina, ArtSurface.Energy, "energy");
+                IslandArt.DrawStill(compact, ArtSurface.HudPanel);
+                Metric(HudArtwork.VitalRow(compact, hud.Gap, 0, true), Bleeding > 0 ? "Кровотеч." : "Здор.", Health, ArtSurface.HudHealth, Bleeding > 0 ? "bleeding" : "heart", compact: true);
+                Metric(HudArtwork.VitalRow(compact, hud.Gap, 1, true), "Голод", Hunger, ArtSurface.HudHunger, "food", compact: true);
+                Metric(HudArtwork.VitalRow(compact, hud.Gap, 2, true), "Жажда", Thirst, ArtSurface.HudThirst, "water", compact: true);
+                Metric(HudArtwork.VitalRow(compact, hud.Gap, 3, true), "Силы", Stamina, ArtSurface.HudEnergy, "energy", compact: true);
             }
             else
             {
                 Rect panel = hud.Vitals;
-                GameplayHud.Panel(panel);
-                float pad = hud.Gap * .6f;
-                float row = (panel.height - pad * 2f) / 7f;
-                var line = new Rect(panel.x + pad, panel.y + pad, panel.width - pad * 2f, row);
-                Metric(line, "Здоровье", Health, ArtSurface.Health, Bleeding > 0 ? "bleeding" : "heart");
+                IslandArt.DrawStill(panel, ArtSurface.HudPanel);
+                Rect line = HudArtwork.VitalRow(panel, hud.Gap, 0, false);
+                float row = line.height;
+                Metric(line, "Здоровье", Health, ArtSurface.HudHealth, Bleeding > 0 ? "bleeding" : "heart");
                 line.y += row;
-                Metric(line, "Голод", Hunger, ArtSurface.Hunger, "food");
+                Metric(line, "Голод", Hunger, ArtSurface.HudHunger, "food");
                 line.y += row;
-                Metric(line, "Жажда", Thirst, ArtSurface.Thirst, "water");
+                Metric(line, "Жажда", Thirst, ArtSurface.HudThirst, "water");
                 line.y += row;
-                Metric(line, "Выносливость", Stamina, ArtSurface.Energy, "energy");
+                Metric(line, "Выносливость", Stamina, ArtSurface.HudEnergy, "energy");
                 line.y += row;
-                GameplayHud.Label(line, $"{airTemperature:0} °C • Влажность {relativeHumidity:0}%", row * .70f, IslandTheme.MutedText, TextAnchor.MiddleLeft);
+                GameplayHud.Label(line, $"{airTemperature:0} °C • Влажность {relativeHumidity:0}%", row * .60f, IslandTheme.MutedText, TextAnchor.MiddleLeft);
                 line.y += row;
                 string weather = atmosphere ? atmosphere.WeatherLabel : "Ясно";
-                GameplayHud.Label(line, $"{weather} • Комфорт {Mathf.RoundToInt(ThermalComfort * 100)}%", row * .70f, IslandTheme.MutedText, TextAnchor.MiddleLeft);
+                GameplayHud.Label(line, $"{weather} • Комфорт {Mathf.RoundToInt(ThermalComfort * 100)}%", row * .60f, IslandTheme.MutedText, TextAnchor.MiddleLeft);
                 line.y += row;
                 string exposure = shelterExposure < 1f ? "Укрытие от осадков" : "Открытая местность";
                 GameplayHud.Label(line, Bleeding > 0 ? "Кровотечение • " + exposure : exposure,
-                    row * .70f, Bleeding > 0 ? IslandTheme.Accent : IslandTheme.MutedText, TextAnchor.MiddleLeft, Bleeding > 0);
+                    row * .60f, Bleeding > 0 ? IslandTheme.Accent : IslandTheme.MutedText, TextAnchor.MiddleLeft, Bleeding > 0);
             }
             if (Time.unscaledTime < deathNoticeUntil)
             {
@@ -347,20 +345,11 @@ namespace IslandSurvival.Player
 
         private readonly IslandMotion.Meter[] displayVitals = new IslandMotion.Meter[4];
 
-        private void Metric(Rect rect, string name, float value, ArtSurface fill, string icon)
+        private void Metric(Rect rect, string name, float value, ArtSurface fill, string icon, bool compact = false)
         {
             float fraction = Mathf.Clamp01(value / 100f);
-            var text = new Rect(rect.x, rect.y, rect.width, rect.height * .74f);
-            float iconSize = Mathf.Min(text.height, text.width * .16f);
-            IslandArt.DrawIcon(new Rect(text.x, text.center.y - iconSize * .5f, iconSize, iconSize), icon, IslandTheme.TextColor);
-            GameplayHud.Label(new Rect(text.x + iconSize, text.y, text.width * .70f - iconSize, text.height), name,
-                rect.height * .58f, IslandTheme.TextColor, TextAnchor.MiddleLeft);
-            GameplayHud.Label(new Rect(text.x + text.width * .70f, text.y, text.width * .30f, text.height),
-                Mathf.CeilToInt(value).ToString(), rect.height * .58f, fraction <= .25f ? IslandTheme.Accent : IslandTheme.TextColor,
-                TextAnchor.MiddleRight, true);
-            var track = new Rect(rect.x + 2f, rect.y + rect.height * .77f, Mathf.Max(0f, rect.width - 4f), rect.height * .15f);
-            float displayed = displayVitals[(int)fill - (int)ArtSurface.Health].Sample(fraction, Time.unscaledTime);
-            IslandArt.Progress(track, displayed, fill);
+            float displayed = displayVitals[(int)fill - (int)ArtSurface.HudHealth].Sample(fraction, Time.unscaledTime);
+            HudArtwork.Metric(rect, name, value, displayed, fill, icon, compact);
         }
     }
 }

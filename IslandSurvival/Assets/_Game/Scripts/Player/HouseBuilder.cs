@@ -877,8 +877,8 @@ namespace IslandSurvival.Player
             if (network && network.GameplayMapOpen) return;
             using var theme = IslandTheme.UseGuiSkin();
             var layout = BuildHud;
-            GameplayHud.Tab(ToggleRect, (Active ? "Выйти" : "Строить") + (inventory.UsesTouchHud ? "" : " [B]"), Active);
-            if (Active) GameplayHud.Tab(MaintenanceRect, maintenance ? "К строительству" : "Улучшение / ремонт", maintenance);
+            GameplayHud.Tab(ToggleRect, (Active ? "Выйти" : "Строить") + (inventory.UsesTouchHud ? "" : " [B]"), Active, "build");
+            if (Active) GameplayHud.Tab(MaintenanceRect, maintenance ? "К строительству" : "Улучшение / ремонт", maintenance, "repair");
             if (!Active || maintenance)
             {
                 var piece = HammerTarget();

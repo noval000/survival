@@ -155,14 +155,14 @@ namespace IslandSurvival.Player
             bool mirrored = MirroredHud;
             bool mobile = UsesTouchHud;
             var equipped = layout.EquippedLabel(mirrored, mobile);
-            GameplayHud.Panel(equipped);
+            IslandArt.DrawStill(equipped, ArtSurface.HudHint);
             GameplayHud.Label(equipped, Equipped.HasValue ? ItemCatalog.Get(Equipped.Value).Name : "Пустые руки",
                 equipped.height * .63f, IslandTheme.TextColor, emphasis: true);
             for (int i = 0; i < HotbarSize; i++)
             {
                 Rect rect = layout.QuickSlot(i, mirrored, mobile);
                 bool active = i == selected;
-                IslandArt.Draw(rect, ArtSurface.Slot, IslandArt.State(true, active));
+                rect = HudArtwork.Slot(rect, IslandArt.State(true, active, mobile && active && HudArtwork.PointerPressed(rect)));
                 float pad = rect.height * .075f;
                 var number = new Rect(rect.x + pad, rect.y + pad, rect.width - pad * 2f, rect.height * .15f);
                 if (!mobile) GameplayHud.Label(number, (i + 1).ToString(), rect.height * .17f,
@@ -187,7 +187,7 @@ namespace IslandSurvival.Player
                 {
                     var wear = new Rect(rect.x + pad, rect.yMax - pad, rect.width - pad * 2f, rect.height * .04f);
                     float fraction = Mathf.Clamp01((float)durability[i] / definition.Durability);
-                    IslandArt.Progress(wear, fraction, fraction <= .25f ? ArtSurface.Health : ArtSurface.Energy);
+                    HudArtwork.Progress(wear, fraction, fraction <= .25f ? ArtSurface.HudHealth : ArtSurface.HudEnergy);
                 }
             }
         }

@@ -105,7 +105,7 @@ namespace IslandSurvival.Editor
                     if (!sprite || !sprite.texture || sprite.texture.mipmapCount != 1 || sprite.texture.isReadable)
                         throw new InvalidOperationException("Некорректный импорт поверхности: " + surface + " / " + state);
                     distinct.Add(sprite);
-                    bool round = surface == ArtSurface.Action || surface == ArtSurface.JoystickTrack || surface == ArtSurface.JoystickKnob;
+                    bool round = IslandArt.IsRound(surface);
                     if (round ? sprite.border != Vector4.zero || sprite.rect.width != sprite.rect.height : sprite.border.x <= 0f)
                         throw new InvalidOperationException("Неверные края поверхности: " + surface);
                 }

@@ -317,14 +317,19 @@ namespace IslandSurvival.UI
             GUI.Label(rect, value, wrapped);
         }
 
-        internal static void Tab(Rect rect, string value, bool active = false)
+        internal static void Tab(Rect rect, string value, bool active = false, string icon = null)
         {
+            if (icon != null)
+            {
+                HudArtwork.Navigation(rect, icon, value, IslandArt.State(GUI.enabled, active, HudArtwork.PointerPressed(rect)));
+                return;
+            }
             IslandArt.Draw(rect, ArtSurface.Tab, IslandArt.State(true, active));
             Label(rect, value, rect.height * .42f, active ? IslandTheme.Accent : IslandTheme.TextColor,
                 emphasis: true);
         }
 
-        internal static bool Button(Rect rect, string value)
+        internal static bool Button(Rect rect, string value, string icon = null, bool active = false)
         {
             if (button == null) button = new GUIStyle(GUIStyle.none);
             bool clicked = GUI.Button(rect, GUIContent.none, button);
@@ -333,7 +338,12 @@ namespace IslandSurvival.UI
                 var mouse = UnityEngine.InputSystem.Mouse.current;
                 bool pressed = rect.Contains(Event.current.mousePosition) &&
                     (GUIUtility.hotControl != 0 || mouse != null && mouse.leftButton.isPressed);
-                var state = IslandArt.State(GUI.enabled, rect.Contains(Event.current.mousePosition), pressed);
+                var state = IslandArt.State(GUI.enabled, active || rect.Contains(Event.current.mousePosition), pressed);
+                if (icon != null)
+                {
+                    HudArtwork.Navigation(rect, icon, value, state);
+                    return clicked;
+                }
                 Rect visual = IslandMotion.Animate(rect, ArtSurface.Secondary, state, out float flash);
                 IslandArt.DrawStill(visual, ArtSurface.Secondary, state);
                 IslandArt.FeedbackSheen(visual, flash);

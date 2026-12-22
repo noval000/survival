@@ -4085,8 +4085,8 @@ namespace IslandSurvival.Player
             LayoutGameplayHud(safe, out var mapButton, out var statusPanel);
             string mapTitle = mapOpen ? "Закрыть карту" : "Карта • " + Square(transform.position);
             if (Application.isMobilePlatform || (stationInventory && stationInventory.UsesTouchHud))
-                GameplayHud.Tab(mapButton, mapTitle, mapOpen);
-            else if (GameplayHud.Button(mapButton, mapTitle))
+                GameplayHud.Tab(mapButton, mapTitle, mapOpen, "map");
+            else if (GameplayHud.Button(mapButton, mapTitle, "map", mapOpen))
                 mapOpen = !mapOpen;
             if (!mapOpen) DrawGameplayStatus(statusPanel);
         }
@@ -4110,7 +4110,7 @@ namespace IslandSurvival.Player
 
         private void DrawGameplayStatus(Rect panel)
         {
-            GameplayHud.Panel(panel);
+            IslandArt.DrawStill(panel, ArtSurface.HudPanel);
             float pad = panel.height * .05f;
             float row = panel.height * .30f;
             var title = new Rect(panel.x + pad, panel.y + pad, panel.width - pad * 2f, row);

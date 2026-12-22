@@ -3045,8 +3045,8 @@ namespace IslandSurvival.Player
         private void DrawMapButton(string title)
         {
             Rect rect = GameplayHudLayout.Current.Tab(HudTab.Map);
-            if (UsesTouchHud) GameplayHud.Tab(rect, title, soloMapOpen);
-            else if (GameplayHud.Button(rect, title)) ToggleSoloMap();
+            if (UsesTouchHud) GameplayHud.Tab(rect, title, soloMapOpen, "map");
+            else if (GameplayHud.Button(rect, title, "map", soloMapOpen)) ToggleSoloMap();
         }
 
         private Rect SlotRect(int i, bool grid) => !grid && !expanded
@@ -3158,8 +3158,8 @@ namespace IslandSurvival.Player
                 Tint(new Rect(0,0,Screen.width,Screen.height),IslandTheme.Overlay);
             }
             else inventoryWindow.DrawExit(windowAlpha);
-            GameplayHud.Tab(ToggleRect, InventoryPanelOpen ? "Закрыть" : "Инвентарь", expanded && !craftOpen && !researchOpen);
-            GameplayHud.Tab(CraftToggleRect, craftOpen ? "Закрыть крафт" : "Крафт", craftOpen);
+            GameplayHud.Tab(ToggleRect, InventoryPanelOpen ? "Закрыть" : "Инвентарь", expanded && !craftOpen && !researchOpen, "bag");
+            GameplayHud.Tab(CraftToggleRect, craftOpen ? "Закрыть крафт" : "Крафт", craftOpen, "hammer");
             if (!expanded && (!builder || !builder.UsesCompactVitals)) DrawQueueStrip(false);
             if(expanded && researchOpen)
             {
@@ -3174,8 +3174,8 @@ namespace IslandSurvival.Player
                 return;
             }
             if (worldContext && NearStation(researchStations))
-                InventoryButton(ResearchEntry, NearStation(forgeStations) ? "Исследования" : "Исследовательский стол", true);
-            if (worldContext && NearStation(forgeStations)) InventoryButton(ForgeEntry, "Кузница", true);
+                HudArtwork.ContextAction(ResearchEntry, "research", NearStation(forgeStations) ? "Исследования" : "Исследовательский стол");
+            if (worldContext && NearStation(forgeStations)) HudArtwork.ContextAction(ForgeEntry, "forge", "Кузница");
             if (worldContext)
             {
                 var storage = FindStorage();
@@ -3185,17 +3185,17 @@ namespace IslandSurvival.Player
                     bool allowed = (!claim || CanAccessClaim(storage)) && CanOpenLock(storage);
                     string caption = !allowed ? (claim && !CanAccessClaim(storage) ? "Нет доступа к сердцу" : "Заперто") :
                         claim ? "Открыть сердце" : furnaceStates.ContainsKey(storage) ? "Открыть печь" : "Открыть ящик";
-                    InventoryButton(StorageOpenRect, caption, allowed);
+                    HudArtwork.ContextAction(StorageOpenRect, allowed ? "crate" : "lock", caption, allowed);
                 }
             }
             if (worldContext && StationSelected)
             {
                 if (UsesTouchHud)
                 {
-                    GameplayHud.Panel(StationRect);
+                    IslandArt.DrawStill(StationRect, ArtSurface.HudPanel);
                     GameplayHud.WrappedLabel(StationRect, "Установить\n" + stationStatus, StationRect.height * .35f);
-                    GameplayHud.Tab(MagnetRect, stationMagnet ? "Магнит: вкл." : "Магнит: выкл.", stationMagnet);
-                    GameplayHud.Tab(StationRotateRect, "Повернуть");
+                    HudArtwork.ContextAction(MagnetRect, "place", stationMagnet ? "Магнит: вкл." : "Магнит: выкл.", active: stationMagnet);
+                    HudArtwork.ContextAction(StationRotateRect, "rotate", "Повернуть");
                 }
                 else
                 {
@@ -3208,10 +3208,10 @@ namespace IslandSurvival.Player
             if (worldContext && ConsumableSelected)
             {
                 string action = Equipped == ResourceKind.SleepingBag ? "Разместить" : "Использовать";
-                if (UsesTouchHud) GameplayHud.Tab(ConsumeRect, action);
+                if (UsesTouchHud) HudArtwork.ContextAction(ConsumeRect, "hand", action);
                 else GUI.Box(ConsumeRect, action + " [V]");
             }
-            if (worldContext) { var item = FindDropped(); if (item) InventoryButton(PickupRect, $"Поднять: {ItemCatalog.Get(item.Kind).Name} ×{item.Count}" + (UsesTouchHud ? "" : " [F]"), true); }
+            if (worldContext) { var item = FindDropped(); if (item) HudArtwork.ContextAction(PickupRect, "pickup", $"Поднять: {ItemCatalog.Get(item.Kind).Name} ×{item.Count}" + (UsesTouchHud ? "" : " [F]")); }
             if (expanded)
             {
                 using var fade = new IslandMotion.AlphaScope(windowAlpha);

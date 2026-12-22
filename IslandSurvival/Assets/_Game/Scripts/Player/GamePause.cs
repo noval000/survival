@@ -188,8 +188,8 @@ namespace IslandSurvival.Player
             if (!Paused)
             {
                 pauseWindow.DrawExit(alpha);
-                if (UsesTouchHud) GameplayHud.Tab(ButtonRect, "Меню");
-                else if (GameplayHud.Button(ButtonRect, "Меню")) Toggle();
+                if (UsesTouchHud) GameplayHud.Tab(ButtonRect, "Меню", icon: "pause");
+                else if (GameplayHud.Button(ButtonRect, "Меню", "pause")) Toggle();
                 return;
             }
 
