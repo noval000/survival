@@ -3230,14 +3230,16 @@ namespace IslandSurvival.Player
         }
         private void DrawSlot(int i, bool grid)
         {
+            if (Event.current.type != EventType.Repaint) return;
             Rect rect = SlotRect(i, grid);
-            bool source = pointerDragged && pointerSlot == i && pointerCount > 0;
-            bool target = pointerDragged && pointerSlot >= 0 && pointerSlot != i && rect.Contains(pointerPosition) && LocalInventoryEditable;
+            bool dragging = pointerDragged && pointerCount > 0;
+            bool source = dragging && pointerSlot == i;
+            bool hovered = dragging && !source && rect.Contains(pointerPosition);
+            bool target = hovered && InventoryDestinationCompatible(i);
             DrawItemTile(rect, kinds[i], counts[i], durability[i], counts[i] > 0, i == selected, i == moveFrom || source || target,
-                pressed: inventoryPointer != -1 && pointerSlot == i && !pointerDragged, gainFeedback: true);
-            if (i < HotbarSize)
-                GameplayHud.Label(new Rect(rect.x + rect.width * .06f, rect.y, rect.width * .25f, rect.height * .18f),
-                    (i + 1).ToString(), rect.height * .16f, i == selected ? IslandTheme.Accent : IslandTheme.MutedText);
+                pressed: inventoryPointer != -1 && pointerSlot == i && !pointerDragged, gainFeedback: true,
+                quick: i < HotbarSize, source: source, number: i < HotbarSize ? i + 1 : 0);
+            if (hovered) InventoryArtwork.Destination(rect, target);
         }
     }
 }

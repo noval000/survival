@@ -1923,9 +1923,7 @@ namespace IslandSurvival.Player
                 bool pressed = inventoryPointer != -1 && pointerStorageSlot == i && !pointerDragged;
                 bool source = pointerDragged && pointerStorageSlot == i && pointerCount > 0;
                 bool hovered = pointerDragged && pointerSlot >= 0 && pointerCount > 0 && rect.Contains(pointerPosition);
-                bool fits = hovered && storage.counts[i] < Limit(pointerKind) &&
-                    (storage.counts[i] == 0 || storage.kinds[i] == pointerKind && !IsTool(pointerKind)) &&
-                    (!furnace || i < 2 && FurnaceKindFits(i, pointerKind));
+                bool fits = hovered && StorageDestinationCompatible(storage, i, furnace);
                 var tile = rect;
                 if (furnace)
                 {
@@ -1935,15 +1933,15 @@ namespace IslandSurvival.Player
                     tile.yMin = label.yMax;
                     if (storage.counts[i] == 0)
                     {
-                        IslandArt.Draw(tile, ArtSurface.Slot, IslandArt.State(true, fits, pressed));
+                        IslandArt.Draw(tile, ArtSurface.InventorySlot, IslandArt.State(true, fits, pressed));
                         GameplayHud.WrappedLabel(tile, i == 0 ? "Руда или ягоды" : i == 1 ? "Дерево" : i == 2 ? "Слиток или запечённые ягоды" : "Древесный уголь", layout.Cell * .22f);
-                        if (hovered) GameplayHud.Fill(new Rect(tile.x, tile.y, tile.width, layout.Cell * .045f), fits ? IslandTheme.Success : IslandTheme.Health);
+                        if (hovered) InventoryArtwork.Destination(tile, fits);
                         continue;
                     }
                 }
                 DrawItemTile(tile, storage.kinds[i], storage.counts[i], storage.durability[i], storage.counts[i] > 0,
-                    moving: source || fits, pressed: pressed);
-                if (hovered && !fits) GameplayHud.Fill(new Rect(tile.x, tile.y, tile.width, layout.Cell * .045f), IslandTheme.Health);
+                    moving: source || fits, pressed: pressed, source: source);
+                if (hovered) InventoryArtwork.Destination(tile, fits);
             }
             if (furnace)
             {
@@ -1965,7 +1963,7 @@ namespace IslandSurvival.Player
                 }
             }
             InventoryButton(QuickStorageTransferRect, "Перенести в контейнер", HasSelection || pointerDragged && pointerSlot >= 0,
-                pointerDragged && pointerSlot >= 0 && QuickStorageTransferRect.Contains(pointerPosition));
+                pointerDragged && pointerSlot >= 0 && QuickStorageTransferRect.Contains(pointerPosition), icon: "transfer");
         }
         private static void DrawFurnaceProgress(InventoryLayout layout, FurnaceState state)
         {
