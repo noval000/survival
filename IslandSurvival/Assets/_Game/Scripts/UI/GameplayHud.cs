@@ -25,6 +25,8 @@ namespace IslandSurvival.UI
 
         internal Rect Vitals => new Rect(Safe.xMin + Gap, Tab(HudTab.Inventory).yMax + Gap,
             Mathf.Min(Safe.width * .32f, Unit * .62f), Unit * .285f);
+        internal Rect MiniMap => new Rect(Vitals.x, Vitals.y, Vitals.height, Vitals.height);
+        internal bool MapHit(Vector2 point) => Tab(HudTab.Map).Contains(point) || MiniMap.Contains(point);
         internal Rect Network => new Rect(Safe.xMax - Gap - Mathf.Min(Safe.width * .32f, Unit * .62f),
             Tab(HudTab.Inventory).yMax + Gap, Mathf.Min(Safe.width * .32f, Unit * .62f), Unit * .11f);
 
@@ -266,6 +268,22 @@ namespace IslandSurvival.UI
     {
         private static GUIStyle label, bold, wrapped, button;
         private static readonly GUIContent content = new GUIContent();
+
+        internal static void MiniMap(Rect rect, Texture2D texture, bool[] visible, Vector2 position)
+        {
+            if (!texture || Event.current.type != EventType.Repaint) return;
+            Panel(rect);
+            var inner = new Rect(rect.x + 3f, rect.y + 3f, rect.width - 6f, rect.height - 6f);
+            GUI.DrawTexture(inner, texture);
+            for (int y = 0; y < 10; y++)
+            for (int x = 0; x < 10; x++)
+                if (visible == null || visible.Length != 100 || !visible[y * 10 + x])
+                    Fill(new Rect(inner.x + x * inner.width / 10f, inner.y + y * inner.height / 10f,
+                        inner.width / 10f + .5f, inner.height / 10f + .5f), new Color(0,0,0,.85f));
+            var p = inner.position + Vector2.Scale(position, inner.size);
+            Fill(new Rect(p.x - 3f, p.y - 3f, 6f, 6f), Color.yellow);
+            Label(new Rect(inner.x, inner.y, inner.width, inner.height * .15f), "С", inner.height * .11f, Color.white);
+        }
 
         internal static void Fill(Rect rect, Color color)
         {
