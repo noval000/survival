@@ -3029,7 +3029,12 @@ namespace IslandSurvival.Player
             if (worldContext && NearStation(researchStations) && ResearchEntry.Contains(point)) { OpenResearch(); return true; }
             if (worldContext && NearStation(forgeStations) && ForgeEntry.Contains(point)) { OpenForgeCraft(); return true; }
             if(expanded && researchOpen){ResearchTouch(point);return true;}
-            if(expanded && craftOpen && !activeStorage){CraftGridTouch(point);return true;}
+            if (expanded && craftOpen && !activeStorage)
+            {
+                if (SandboxNetwork.CreativeMode && (grantOpen || CreativeCatalogButtonRect.Contains(point))) return true;
+                CraftGridTouch(point);
+                return true;
+            }
             if (InventoryPanelOpen) return HandleInventoryPanelTap(point);
             for (int i = 0; i < HotbarSize; i++)
                 if (SlotRect(i, false).Contains(point)) { SelectSlot(i); return true; }
@@ -3150,6 +3155,15 @@ namespace IslandSurvival.Player
         private bool grantOpen;
         private int grantQuantity = 100;
         private Vector2 grantScroll;
+        private static Rect CreativeCatalogButtonRect
+        {
+            get
+            {
+                var safe = GameplayHudLayout.Current.Safe;
+                return new Rect(safe.x + safe.width * .35f, safe.y + safe.height * .09f, safe.width * .30f, safe.height * .065f);
+            }
+        }
+
         private void DrawCreativeCatalog()
         {
             var safe = GameplayHudLayout.Current.Safe;
@@ -3165,7 +3179,6 @@ namespace IslandSurvival.Player
             grantScroll = GUILayout.BeginScrollView(grantScroll);
             foreach (ResourceKind kind in System.Enum.GetValues(typeof(ResourceKind)))
             {
-                if (System.Convert.ToInt32(kind) == 0) continue;
                 var item = ItemCatalog.Get(kind);
                 if (item == null) continue;
                 if (GUILayout.Button(item.Name + "  +" + grantQuantity, GUILayout.MinHeight(Mathf.Max(28f, safe.height * .075f))))
@@ -3294,9 +3307,13 @@ namespace IslandSurvival.Player
                 if (SandboxNetwork.CreativeMode)
                 {
                     if (grantOpen) { DrawCreativeCatalog(); return; }
-                    var safe = GameplayHudLayout.Current.Safe;
-                    if (GUI.Button(new Rect(safe.x + safe.width * .35f, safe.y + safe.height * .09f, safe.width * .30f, safe.height * .065f), "Бесплатные предметы"))
+                    if (GUI.Button(CreativeCatalogButtonRect, "Бесплатные предметы"))
+                    {
+                        CloseCraftSearch();
+                        ClearCraftJobSelection();
                         grantOpen = true;
+                        return;
+                    }
                 }
                 DrawCraftGrid();
                 return;
