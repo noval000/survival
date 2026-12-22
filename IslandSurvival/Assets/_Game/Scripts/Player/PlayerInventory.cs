@@ -469,6 +469,8 @@ namespace IslandSurvival.Player
                 model = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/_Game/Models/Stations/" + file + ".glb");
             }
 #endif
+            // Authored Resources assets are included in player builds, unlike AssetDatabase.
+            if (!model) model = ItemVisuals.Model(kind);
             return model;
         }
         private GameObject[] StationModels(ResourceKind kind)
