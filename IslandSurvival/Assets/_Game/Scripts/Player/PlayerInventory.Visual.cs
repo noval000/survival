@@ -11,7 +11,7 @@ namespace IslandSurvival.Player
         private readonly GuiFeedbackMotion messageFeedback = new GuiFeedbackMotion();
         private readonly GuiFeedbackMotion errorFeedback = new GuiFeedbackMotion();
         private readonly GuiFeedbackMotion lockFeedback = new GuiFeedbackMotion();
-        private IslandMotion.Meter craftMeter;
+        private CraftProgressMotion craftMeter;
         private static readonly ResourceKind[] FeedbackKinds = (ResourceKind[])System.Enum.GetValues(typeof(ResourceKind));
         private readonly int[] observedAmounts = new int[FeedbackKinds.Length];
         private readonly float[] gainedAt = new float[FeedbackKinds.Length];
