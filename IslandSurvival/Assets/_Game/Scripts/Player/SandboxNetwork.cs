@@ -40,6 +40,7 @@ namespace IslandSurvival.Player
         private NetworkManager net;
         internal bool IsAdmittedHost => net && net.IsServer && InitialSyncReady && CanProcessHostMessages;
         public static int RequestedMode { get; set; }
+        public static bool CreativeMode => RequestedMode == 1 || (RequestedMode == 2 && !RequireSecureGameTransport);
         public static string RequestedAddress { get; set; } = "192.168.0.121";
         public static ushort RequestedGamePort { get; set; } = DefaultGamePort;
         public static bool RequireSecureGameTransport { get; set; }
