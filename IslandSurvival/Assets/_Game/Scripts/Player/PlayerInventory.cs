@@ -2058,8 +2058,8 @@ namespace IslandSurvival.Player
                 if (station && (station.transform.position - transform.position).sqrMagnitude <= 9f) return true;
             return false;
         }
-        private bool IsLearned(CraftRecipe recipe) => SandboxNetwork.RequestedMode!=0 || !recipe.RequiresResearch || learnedRecipes.Contains(recipe.Output);
-        private bool CanUseForge => SandboxNetwork.RequestedMode!=0 || NearStation(forgeStations);
+        private bool IsLearned(CraftRecipe recipe) => SandboxNetwork.CreativeMode || !recipe.RequiresResearch || learnedRecipes.Contains(recipe.Output);
+        private bool CanUseForge => SandboxNetwork.CreativeMode || NearStation(forgeStations);
         private bool Research(CraftRecipe recipe)
         {
             if (!researchOpen || !NearStation(researchStations)) { inventoryMessage = "Подойдите к исследовательскому столу"; return false; }
@@ -2243,21 +2243,21 @@ namespace IslandSurvival.Player
         public bool SpendWood(int amount)
         {
             if (!LocalWorldReady || amount <= 0) return false;
-            if (SandboxNetwork.RequestedMode != 0) return true;
+            if (SandboxNetwork.CreativeMode) return true;
             if (Count(ResourceKind.Wood) < amount) return false;
             return SpendBuildingCost(ResourceKind.Wood, amount);
         }
         public bool SpendConcreteMaterials(int stone, int metal)
         {
             if (!LocalWorldReady) return false;
-            if(SandboxNetwork.RequestedMode!=0)return stone>0&&metal>0;
+            if(SandboxNetwork.CreativeMode)return stone>0&&metal>0;
             if (stone <= 0 || metal <= 0 || Count(ResourceKind.Stone) < stone || Count(ResourceKind.Metal) < metal) return false;
             return SpendBuildingCosts(ResourceKind.Stone, stone, ResourceKind.Metal, metal);
         }
         public bool SpendBuildingMaterial(ResourceKind kind, int amount)
         {
             if (!LocalWorldReady) return false;
-            if(SandboxNetwork.RequestedMode!=0)return amount>0;
+            if(SandboxNetwork.CreativeMode)return amount>0;
             if ((kind != ResourceKind.Wood && kind != ResourceKind.Stone && kind != ResourceKind.Metal) || amount <= 0 || Count(kind) < amount) return false;
             return SpendBuildingCost(kind, amount);
         }
@@ -2288,7 +2288,7 @@ namespace IslandSurvival.Player
         public bool Craft(ResourceKind kind)
         {
             var recipe = RecipeCatalog.Get(kind);
-            if(SandboxNetwork.RequestedMode!=0)
+            if(SandboxNetwork.CreativeMode)
             {
                 if (!saveReady || recipe == null || FreeFor(kind) < 1) return false;
                 var previousKinds = (ResourceKind[])kinds.Clone();
