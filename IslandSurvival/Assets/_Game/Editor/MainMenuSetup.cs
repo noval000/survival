@@ -17,7 +17,7 @@ namespace IslandSurvival.Editor
             MainMenu.CheckServerListLoadingState();
             MainMenu.CheckServerListSessionGate();
             EditorUtility.DisplayDialog("Проверка главного меню",
-                "Проверены границы и зоны нажатия экранов, состояния профиля, блокировка действий при запросах и отображение списка серверов. Фактическое отображение и работа сети требуют проверки на устройствах.", "ОК");
+                "Проверены слои панорамы, логотип, состояния кнопок, границы и зоны нажатия экранов, состояния профиля и блокировка действий при запросах. Фактическое отображение и работа сети требуют проверки на устройствах.", "ОК");
         }
 
         [MenuItem("Island Survival/Проверить игровой HUD")]
@@ -154,8 +154,10 @@ namespace IslandSurvival.Editor
             camera.gameObject.AddComponent<AudioListener>();
             var menu=new GameObject("Main Menu").AddComponent<MainMenu>();
             menu.islandScene=island;
-            menu.background=ImportSprite("Assets/_Game/UI/Backgrounds/main_menu_background.png",2048);
-            menu.logo=ImportSprite("Assets/_Game/UI/Logos/island_survival_logo.png",1024);
+            menu.background=Resources.Load<Sprite>("IslandUI/Menu/panorama");
+            if(!menu.background) menu.background=ImportSprite("Assets/_Game/UI/Backgrounds/main_menu_background.png",2048);
+            menu.logo=Resources.Load<Sprite>("IslandUI/Menu/wordmark");
+            if(!menu.logo) menu.logo=ImportSprite("Assets/_Game/UI/Logos/island_survival_logo.png",1024);
             string path=folder+"/MainMenu.unity";
             if(!EditorSceneManager.SaveScene(scene,path)) return;
             EditorBuildSettings.scenes=new[]{new EditorBuildSettingsScene(path,true),new EditorBuildSettingsScene(island,true)};

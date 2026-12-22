@@ -13,6 +13,7 @@ namespace IslandSurvival.UI
     {
         private RectTransform safe, loadingFill;
         private CanvasScaler scaler;
+        private Image menuMist;
         private GameObject home, settings, lan, servers, auth, loadingPanel;
         private Text homeStatus, loadingStatus, lanHint, serverDetails, serverStatus, authStatus, authDescription, authTitle;
         private Text authSessionState;
@@ -60,18 +61,7 @@ namespace IslandSurvival.UI
             root.GetComponent<Canvas>().renderMode = RenderMode.ScreenSpaceOverlay;
             scaler = root.GetComponent<CanvasScaler>();
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-            var bg = Panel(root.transform, "Background", background ? Color.white : IslandTheme.Panel);
-            bg.sprite = background;
-            bg.color = background ? Color.white : IslandTheme.Panel;
-            bg.type = Image.Type.Simple;
-            bg.raycastTarget = false;
-            if (background)
-            {
-                var fit = bg.gameObject.AddComponent<AspectRatioFitter>();
-                fit.aspectMode = AspectRatioFitter.AspectMode.EnvelopeParent;
-                fit.aspectRatio = background.rect.width / background.rect.height;
-            }
-            Panel(root.transform, "Shade", IslandTheme.WithAlpha(IslandTheme.Overlay, .48f)).raycastTarget = false;
+            BuildMenuBackdrop(root.transform);
             safe = Panel(root.transform, "Safe area", Color.clear).rectTransform;
             safe.GetComponent<Image>().raycastTarget = false;
             BuildScreens();
@@ -118,33 +108,79 @@ namespace IslandSurvival.UI
             Place(actions.rectTransform, R(.485f, .025f, .975f, .975f), R(.025f, .005f, .975f, narrowSplit - .008f));
         }
 
+        private static Sprite MenuSprite(string name) => Resources.Load<Sprite>("IslandUI/Menu/" + name);
+
+        private void BuildMenuBackdrop(Transform parent)
+        {
+            var panorama = MenuSprite("panorama");
+            if (!panorama) panorama = background ? background : Resources.Load<Sprite>("IslandUI/Art/Brand/menu_coast");
+            var bg = Panel(parent, "Background", panorama ? Color.white : IslandTheme.Panel);
+            bg.sprite = panorama;
+            bg.color = panorama ? Color.white : IslandTheme.Panel;
+            bg.type = Image.Type.Simple;
+            bg.raycastTarget = false;
+            if (panorama)
+            {
+                var fit = bg.gameObject.AddComponent<AspectRatioFitter>();
+                fit.aspectMode = AspectRatioFitter.AspectMode.EnvelopeParent;
+                fit.aspectRatio = panorama.rect.width / panorama.rect.height;
+            }
+            var haze = MenuSprite("mist");
+            if (haze)
+            {
+                menuMist = Panel(parent, "Coastal mist", Color.white);
+                menuMist.sprite = haze;
+                menuMist.raycastTarget = false;
+                SetRect(menuMist.rectTransform, R(-.08f, .36f, 1.08f, .65f));
+                menuMist.gameObject.AddComponent<Canvas>();
+            }
+            var scrim = MenuSprite("scrim");
+            var shade = Panel(parent, "Shade", scrim ? Color.white : IslandTheme.WithAlpha(IslandTheme.Overlay, .48f));
+            shade.sprite = scrim;
+            shade.raycastTarget = false;
+        }
+
         private void BuildHome()
         {
             home = ScreenPanel("Home");
-            // Keep the original background sprite reference. The title is rendered in Russian using the bundled font.
-            var brand = Panel(home.transform, "Brand", IslandTheme.Panel);
-            brand.raycastTarget = false;
-            Place(brand.rectTransform, R(.025f, .05f, .46f, .95f), R(.025f, .64f, .975f, .985f));
-            var marker = Panel(brand.transform, "Accent", IslandTheme.Accent);
-            SetRect(marker.rectTransform, R(.035f, .90f, .22f, .92f));
-            marker.raycastTarget = false;
-            MenuText(home.transform, "ВЫЖИВАНИЕ\nНА ОСТРОВЕ", 62, true,
-                R(.05f, .56f, .44f, .87f), R(.06f, .79f, .94f, .94f));
-            var subtitle = MenuText(home.transform, "Остров 39", 35, false,
-                R(.05f, .43f, .44f, .55f), R(.06f, .735f, .94f, .79f));
-            subtitle.color = IslandTheme.Accent;
-            homeStatus = MenuText(home.transform, "Одиночная и локальная игра доступны без учётной записи.", 29, false,
-                R(.05f, .11f, .44f, .41f), R(.06f, .645f, .94f, .73f));
+            var mark = MenuSprite("wordmark");
+            if (!mark) mark = Resources.Load<Sprite>("IslandUI/Art/Brand/logo_ru");
+            if (mark)
+            {
+                var title = Panel(home.transform, "Island Survival wordmark", Color.white);
+                title.sprite = mark;
+                title.preserveAspect = true;
+                title.raycastTarget = false;
+                Place(title.rectTransform, R(.51f, .64f, .965f, .955f), R(.09f, .75f, .91f, .98f));
+            }
+            else
+                MenuText(home.transform, "ВЫЖИВАНИЕ НА ОСТРОВЕ\nОстров 39", 62, true,
+                    R(.51f, .64f, .965f, .955f), R(.09f, .75f, .91f, .98f), TextAnchor.MiddleCenter);
+            homeStatus = MenuText(home.transform, "Одиночная и локальная игра доступны без учётной записи.", 25, false,
+                R(.51f, .055f, .965f, .23f), R(.06f, .635f, .94f, .745f), TextAnchor.MiddleCenter);
+            var statusShadow = homeStatus.gameObject.AddComponent<Shadow>();
+            statusShadow.effectColor = new Color(0f, 0f, 0f, .8f);
+            statusShadow.effectDistance = new Vector2(1f, -2f);
             MenuButton(home.transform, "Одиночная игра", true, () => LaunchIsland(0),
-                R(.51f, .74f, .95f, .95f), R(.06f, .48f, .94f, .62f), icon: "play");
+                R(.045f, .745f, .405f, .955f), R(.06f, .48f, .94f, .62f), 35, "play", ArtSurface.MenuPrimary);
             MenuButton(home.transform, "Сетевая игра", false, OpenNetworkServers,
-                R(.51f, .51f, .95f, .72f), R(.06f, .32f, .94f, .46f), icon: "network");
+                R(.045f, .515f, .405f, .725f), R(.06f, .32f, .94f, .46f), 35, "network", ArtSurface.MenuSecondary);
             MenuButton(home.transform, "Локальная песочница", false, () => { SetScreen(home, false); SetScreen(lan, true); },
-                R(.51f, .28f, .95f, .49f), R(.06f, .16f, .94f, .30f), icon: "lan");
+                R(.045f, .285f, .405f, .495f), R(.06f, .16f, .94f, .30f), 35, "lan", ArtSurface.MenuSecondary);
             MenuButton(home.transform, "Настройки", false, () => ShowSettings(true),
-                R(.51f, .05f, .72f, .26f), R(.06f, .02f, .49f, .14f));
+                R(.045f, .055f, .22f, .265f), R(.06f, .02f, .49f, .14f), 27, "settings", ArtSurface.MenuSecondary, true);
             MenuButton(home.transform, "Профиль", false, OpenAuth,
-                R(.74f, .05f, .95f, .26f), R(.51f, .02f, .94f, .14f));
+                R(.23f, .055f, .405f, .265f), R(.51f, .02f, .94f, .14f), 27, "person", ArtSurface.MenuSecondary, true);
+        }
+
+        private void AnimateBackdrop()
+        {
+            if (!menuMist) return;
+            float phase = Time.unscaledTime * .15f;
+            float drift = Mathf.Sin(phase) * .045f;
+            var parent = (RectTransform)menuMist.rectTransform.parent;
+            menuMist.rectTransform.anchoredPosition = Vector2.right * (parent.rect.width * drift);
+            menuMist.color = IslandTheme.WithAlpha(Color.white, .72f + .18f * Mathf.Cos(phase));
         }
 
         private void BuildLan()
@@ -375,6 +411,7 @@ namespace IslandSurvival.UI
 
         private void Update()
         {
+            AnimateBackdrop();
             if (loadingFill && loadingPanel.activeSelf)
                 SetRect(loadingFill, R(0f, 0f, loadingMeter.Sample(loadingTarget, Time.unscaledTime, true), 1f));
             if (safe && (lastScreenSize != new Vector2Int(Screen.width, Screen.height) || lastSafe != Screen.safeArea))
@@ -451,7 +488,7 @@ namespace IslandSurvival.UI
             return text;
         }
 
-        private IslandButton MenuButton(Transform parent, string title, bool primary, UnityAction action, Rect wide, Rect narrow, int size = 36, string icon = null)
+        private IslandButton MenuButton(Transform parent, string title, bool primary, UnityAction action, Rect wide, Rect narrow, int size = 36, string icon = null, ArtSurface? surface = null, bool stackedIcon = false)
         {
             var image = Panel(parent, title, IslandTheme.Secondary);
             Place(image.rectTransform, wide, narrow, true);
@@ -463,11 +500,16 @@ namespace IslandSurvival.UI
             if (icon != null)
             {
                 glyph = Panel(image.transform, "Icon", Color.white);
-                SetRect(glyph.rectTransform, R(.06f, .23f, .19f, .77f));
+                SetRect(glyph.rectTransform, stackedIcon ? R(.35f, .47f, .65f, .86f) : R(.06f, .24f, .24f, .76f));
                 IslandArt.StyleIcon(glyph, icon, IslandTheme.TextColor);
-                SetRect(text.rectTransform, R(.20f, .02f, .96f, .98f));
+                if (surface == ArtSurface.MenuPrimary || surface == ArtSurface.MenuSecondary)
+                {
+                    var menuGlyph = MenuSprite("icon_" + icon);
+                    if (menuGlyph) glyph.sprite = menuGlyph;
+                }
+                SetRect(text.rectTransform, stackedIcon ? R(.06f, .08f, .94f, .42f) : R(.25f, .02f, .95f, .98f));
             }
-            button.ApplyArt(text, primary ? ArtSurface.Primary : ArtSurface.Secondary, glyph: glyph);
+            button.ApplyArt(text, surface ?? (primary ? ArtSurface.Primary : ArtSurface.Secondary), glyph: glyph);
             button.onClick.AddListener(action);
             return button;
         }
@@ -508,7 +550,9 @@ namespace IslandSurvival.UI
             {
                 var menu = root.AddComponent<MainMenu>();
                 menu.safe = root.GetComponent<RectTransform>();
+                menu.BuildMenuBackdrop(root.transform);
                 menu.BuildScreens();
+                menu.CheckHomeArtwork(root.transform);
                 foreach (var screen in new[] { menu.home, menu.lan, menu.servers, menu.auth, menu.settings, menu.loadingPanel })
                     screen.SetActive(true);
                 foreach (bool activeSession in new[] { false, true })
@@ -539,6 +583,38 @@ namespace IslandSurvival.UI
                     throw new System.InvalidOperationException("После запроса поля и обновление списка должны быть доступны");
             }
             finally { DestroyImmediate(root); }
+        }
+
+        private void CheckHomeArtwork(Transform backdrop)
+        {
+            var panorama = backdrop.Find("Background").GetComponent<Image>();
+            var shade = backdrop.Find("Shade").GetComponent<Image>();
+            var mark = home.transform.Find("Island Survival wordmark");
+            if (!panorama.sprite || panorama.sprite != MenuSprite("panorama") || panorama.raycastTarget ||
+                !shade.sprite || shade.sprite != MenuSprite("scrim") || shade.raycastTarget ||
+                !menuMist || menuMist.sprite != MenuSprite("mist") || menuMist.raycastTarget ||
+                !mark || mark.GetComponent<Image>().sprite != MenuSprite("wordmark") || mark.GetComponent<Image>().raycastTarget)
+                throw new System.InvalidOperationException("Не подключены художественные слои главного меню");
+            var fit = panorama.GetComponent<AspectRatioFitter>();
+            if (!fit || fit.aspectMode != AspectRatioFitter.AspectMode.EnvelopeParent || !mark.GetComponent<Image>().preserveAspect)
+                throw new System.InvalidOperationException("Пропорции панорамы или логотипа не сохраняются");
+            var buttons = home.GetComponentsInChildren<IslandButton>(true);
+            string[] glyphs = { "play", "network", "lan", "settings", "person" };
+            if (buttons.Length != glyphs.Length)
+                throw new System.InvalidOperationException("Изменилось количество действий главного меню");
+            for (int i = 0; i < buttons.Length; i++)
+            {
+                var button = buttons[i];
+                var surface = i == 0 ? ArtSurface.MenuPrimary : ArtSurface.MenuSecondary;
+                var art = button.targetGraphic as Image;
+                var icon = button.transform.Find("Artwork/Icon").GetComponent<Image>();
+                if (!art || art.sprite != IslandArt.Sprite(surface) || art.raycastTarget ||
+                    !button.GetComponent<Image>().raycastTarget || icon.sprite != MenuSprite("icon_" + glyphs[i]) || icon.raycastTarget ||
+                    button.spriteState.pressedSprite != IslandArt.Sprite(surface, ArtState.Pressed) ||
+                    button.spriteState.highlightedSprite != IslandArt.Sprite(surface, ArtState.Active) ||
+                    button.spriteState.disabledSprite != IslandArt.Sprite(surface, ArtState.Disabled))
+                    throw new System.InvalidOperationException("Не подключены состояния кнопки: " + button.name);
+            }
         }
 
         private void CheckLayout(Rect area)

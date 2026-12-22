@@ -6,7 +6,7 @@ namespace IslandSurvival.UI
 {
     internal enum ArtState { Normal, Pressed, Active, Disabled }
     internal enum ArtSurface { Primary, Secondary, Tab, Field, Slot, Card, Action, JoystickTrack, JoystickKnob,
-        Panel, Notice, Success, Error, Track, Amber, Health, Hunger, Thirst, Energy, ProgressError }
+        MenuPrimary, MenuSecondary, Panel, Notice, Success, Error, Track, Amber, Health, Hunger, Thirst, Energy, ProgressError }
 
     // Both UI renderers share the imported, full-rect sprites. The caches contain
     // only resources requested by a screen and live for the duration of the session.
@@ -15,7 +15,7 @@ namespace IslandSurvival.UI
         private const string Root = "IslandUI/Art/";
         private static readonly string[] Families = {
             "Surfaces/primary", "Surfaces/secondary", "Surfaces/tab", "Surfaces/field", "Surfaces/slot", "Surfaces/card",
-            "Controls/action", "Controls/joystick_track", "Controls/joystick_knob", "Surfaces/panel", "Surfaces/notice",
+            "Controls/action", "Controls/joystick_track", "Controls/joystick_knob", "Menu/primary", "Menu/secondary", "Surfaces/panel", "Surfaces/notice",
             "Surfaces/success", "Surfaces/error", "Progress/track", "Progress/amber", "Progress/health", "Progress/hunger",
             "Progress/thirst", "Progress/energy", "Progress/error"
         };
@@ -31,7 +31,7 @@ namespace IslandSurvival.UI
         internal static Color Foreground(ArtSurface surface, ArtState state)
         {
             if (state == ArtState.Disabled) return new Color32(154, 167, 160, 255);
-            if (surface == ArtSurface.Primary && (state == ArtState.Normal || state == ArtState.Active))
+            if ((surface == ArtSurface.Primary || surface == ArtSurface.MenuPrimary) && (state == ArtState.Normal || state == ArtState.Active))
                 return new Color32(27, 33, 29, 255);
             return state == ArtState.Active ? IslandTheme.Accent : IslandTheme.TextColor;
         }
@@ -43,7 +43,8 @@ namespace IslandSurvival.UI
             if (!Loaded[family, index])
             {
                 Loaded[family, index] = true;
-                string path = Root + Families[family] + ((int)surface < (int)ArtSurface.Panel ? Suffixes[index] : "");
+                string prefix = surface == ArtSurface.MenuPrimary || surface == ArtSurface.MenuSecondary ? "IslandUI/" : Root;
+                string path = prefix + Families[family] + ((int)surface < (int)ArtSurface.Panel ? Suffixes[index] : "");
                 Sprites[family, index] = Resources.Load<Sprite>(path);
                 if (!Sprites[family, index]) Debug.LogError("Не найден спрайт интерфейса: " + path);
             }

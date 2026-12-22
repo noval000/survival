@@ -1,0 +1,112 @@
+#!/usr/bin/env python3
+"""D05 asset, layout, contrast and integration checks without Unity."""
+
+import hashlib
+import itertools
+import math
+import re
+
+from PIL import Image
+
+import author_main_menu as menu
+import author_ui_concept as concept
+import author_ui_components as components
+import author_ui_resources as resources
+from validate_ui_components import luminance
+from validate_ui_resources import verify_project_guids
+
+
+def verify_assets():
+    expected = {'panorama': (1600, 900), 'scrim': (512, 128), 'mist': (512, 128), 'wordmark': (1080, 412)}
+    expected.update({f'{family}_{state}': (320, 144) for family in ('primary', 'secondary') for state in menu.STATES})
+    expected.update({f'icon_{symbol}': (128, 128) for _, symbol, _, _, _ in menu.HOME})
+    assert {p.stem for p in menu.MENU.glob('*.png')} == set(expected)
+    art = {}
+    for name, size in expected.items():
+        path = menu.MENU / (name + '.png')
+        with Image.open(path) as image:
+            image.verify()
+        with Image.open(path) as image:
+            assert image.size == size and image.mode == ('RGB' if name == 'panorama' else 'RGBA'), name
+            art[name] = image.copy()
+            if name != 'panorama':
+                lo, hi = image.getchannel('A').getextrema()
+                assert lo == 0 and hi > 0, name
+        meta = path.with_suffix('.png.meta').read_text()
+        for key, value in [('textureType', 8), ('spriteMode', 1), ('spriteMeshType', 0), ('enableMipMap', 0),
+                           ('isReadable', 0), ('sRGBTexture', 1), ('filterMode', 1), ('wrapU', 1), ('wrapV', 1),
+                           ('alphaIsTransparency', int(name != 'panorama')), ('textureCompression', int(name == 'panorama'))]:
+            assert re.search(rf'^\s+{key}: {value}$', meta, re.M), (name, key)
+        border = 24 if name.startswith(('primary_', 'secondary_')) else 0
+        assert f'spriteBorder: {{x: {border}, y: {border}, z: {border}, w: {border}}}' in meta
+        assert f'guid: {resources.guid("Menu/" + name + ".png")}\n' in meta
+    for family in ('primary', 'secondary'):
+        assert len({hashlib.sha256(art[family+'_'+state].tobytes()).digest() for state in menu.STATES}) == 4
+    assert len({hashlib.sha256(art['icon_'+symbol].tobytes()).digest() for _, symbol, _, _, _ in menu.HOME}) == 5
+    assert len(list(menu.MENU.glob('*.png.meta'))) == len(expected)
+    assert 'folderAsset: yes' in menu.MENU.with_suffix('.meta').read_text()
+    return art
+
+
+def verify_contrast(art):
+    ratios = []
+    for family in ('primary', 'secondary'):
+        for state in menu.STATES:
+            fg = luminance(concept.rgb(components.foreground(family, state)))
+            for background in ('#839B92', '#172123'):
+                sample = Image.new('RGBA', art[family+'_'+state].size, background)
+                sample.alpha_composite(art[family+'_'+state])
+                face = sample.crop((96, 42, 224, 100))
+                tones = [luminance(pixel[:3]) for pixel in face.getdata()]
+                ratio = min((max(fg,tone)+.05)/(min(fg,tone)+.05) for tone in tones)
+                assert ratio >= (3.0 if state == 'disabled' else 4.5), (family, state, ratio)
+                ratios.append(ratio)
+    return min(ratios), max(ratios), len(ratios)
+
+
+def verify_layout():
+    source = (concept.ROOT/'IslandSurvival/Assets/_Game/Scripts/UI/MainMenu.Presentation.cs').read_text()
+    body = source.split('private void BuildHome()', 1)[1].split('private void AnimateBackdrop()', 1)[0]
+    # The generator's normalized rectangles and actual Unity call sites must agree.
+    actual = {tuple(float(value.strip().removesuffix('f')) for value in match.split(','))
+              for match in re.findall(r'R\(([^()]+)\)', body)}
+    for _, _, _, wide, narrow in menu.HOME:
+        assert wide in actual and narrow in actual, (wide, narrow)
+    assert all(rect in actual for rect in (*menu.LOGO, *menu.STATUS))
+    sizes = ((480,240), (520,280), (764,390), (2140,1060), (960,432), (876,416),
+             (1280,720), (1024,768), (480,360), (320,568), (390,844), (366,645))
+    for width,height in sizes:
+        index = 0 if width>=height else 1
+        buttons = [row[3+index] for row in menu.HOME]
+        rectangles = buttons+[menu.LOGO[index],menu.STATUS[index]]
+        for l,b,r,t in rectangles:
+            assert 0<=l<r<=1 and 0<=b<t<=1
+        for l,b,r,t in buttons:
+            assert min((r-l)*width,(t-b)*height)>=48
+        for a,b in itertools.combinations(rectangles,2):
+            assert min(a[2],b[2])<=max(a[0],b[0]) or min(a[3],b[3])<=max(a[1],b[1]), (width,height,a,b)
+    for call in ('() => LaunchIsland(0)', 'OpenNetworkServers', 'SetScreen(lan, true)', '() => ShowSettings(true)', 'OpenAuth'):
+        assert call in body, call
+    assert 'BuildMenuBackdrop(root.transform)' in source and 'AnimateBackdrop();' in source
+    # Drift stays within the overscan gutters at all phases.
+    for i in range(361):
+        angle = i*math.pi/180
+        drift = math.sin(angle)*.045
+        assert -.08+drift<0 and 1.08+drift>1
+    return len(sizes)
+
+
+def main():
+    art = verify_assets()
+    lower, upper, count = verify_contrast(art)
+    layouts = verify_layout()
+    for name,size in [('14-main-menu.png',(1600,900)),('15-menu-art.png',(1600,1310)),('16-menu-formats.png',(1600,1060))]:
+        with Image.open(concept.OUTPUT/name) as image:
+            assert image.size==size and image.mode=='RGB'
+            image.verify()
+    print(f'{len(art)} PNG, {count} проверок контраста {lower:.2f}–{upper:.2f}:1, '
+          f'{layouts} раскладок, 3 листа, {verify_project_guids()} уникальных GUID Unity.')
+
+
+if __name__ == '__main__':
+    main()
