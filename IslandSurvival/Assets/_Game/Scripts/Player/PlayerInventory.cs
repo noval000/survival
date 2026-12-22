@@ -635,15 +635,36 @@ namespace IslandSurvival.Player
         }
         private bool personalPinActive;
         private Vector2 personalPin;
+        private string personalPinKey;
+        private void LoadPersonalPin()
+        {
+            if (!saveReady) return;
+            string key = "map.pin.v1." + gameObject.scene.name + "." + SandboxNetwork.RequestedMode + "." +
+                (SandboxNetwork.RequestedMode == 2 ? SandboxNetwork.RequestedAddress + ":" + SandboxNetwork.RequestedGamePort : "local") + "." + databasePlayer;
+            if (personalPinKey == key) return;
+            personalPinKey = key;
+            personalPinActive = PlayerPrefs.GetInt(key + ".active", 0) == 1;
+            personalPin = new Vector2(Mathf.Clamp01(PlayerPrefs.GetFloat(key + ".x", 0)), Mathf.Clamp01(PlayerPrefs.GetFloat(key + ".y", 0)));
+        }
+        private void SavePersonalPin()
+        {
+            if (string.IsNullOrEmpty(personalPinKey)) return;
+            PlayerPrefs.SetInt(personalPinKey + ".active", personalPinActive ? 1 : 0);
+            PlayerPrefs.SetFloat(personalPinKey + ".x", personalPin.x);
+            PlayerPrefs.SetFloat(personalPinKey + ".y", personalPin.y);
+            PlayerPrefs.Save();
+        }
         internal void DrawPersonalMapPin(Rect rect, Terrain mapTerrain)
         {
-            if (!mapTerrain || rect.width <= 0 || rect.height <= 0) return;
+            if (!mapTerrain || !saveReady || rect.width <= 0 || rect.height <= 0) return;
+            LoadPersonalPin();
             var e = Event.current;
             if (e.type == EventType.MouseUp && e.button == 0 && rect.Contains(e.mousePosition))
             {
                 personalPin = new Vector2(Mathf.Clamp01((e.mousePosition.x - rect.x) / rect.width),
                     Mathf.Clamp01((e.mousePosition.y - rect.y) / rect.height));
                 personalPinActive = true;
+                SavePersonalPin();
                 e.Use();
             }
             if (personalPinActive)
@@ -655,7 +676,10 @@ namespace IslandSurvival.Player
                 GUI.color = previous;
                 GUI.Label(new Rect(point.x + 7f, point.y - 12f, 100f, 24f), "Метка");
                 if (GUI.Button(new Rect(rect.x, rect.y - 28f, Mathf.Min(150f, rect.width), 26f), "Удалить метку"))
+                {
                     personalPinActive = false;
+                    SavePersonalPin();
+                }
             }
         }
 
