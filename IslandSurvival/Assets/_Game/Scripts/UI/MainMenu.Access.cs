@@ -11,6 +11,7 @@ namespace IslandSurvival.UI
             public Image Plate, Icon;
             public Text Label;
             public NoticeTone Tone;
+            public bool UsesSystemArtwork;
             public float ChangedAt;
         }
 
@@ -73,24 +74,25 @@ namespace IslandSurvival.UI
             return field;
         }
 
-        private ConnectionNotice BuildNotice(Transform parent, string name, Rect wide, Rect narrow)
+        private ConnectionNotice BuildNotice(Transform parent, string name, Rect wide, Rect narrow, bool system = false)
         {
             var plate = AccessImage(parent, name, "notice_info", true);
-            Place(plate.rectTransform, wide, narrow);
+            Place(plate.rectTransform, wide, narrow, layoutContent: system);
             var icon = AccessImage(plate.transform, "Status symbol", "status_info", false);
             SetRect(icon.rectTransform, R(.035f, .20f, .20f, .80f));
             var text = Label(plate.transform, "", 29, false, TextAnchor.MiddleLeft);
             SetRect(text.rectTransform, R(.24f, .08f, .95f, .92f));
-            return new ConnectionNotice { Plate = plate, Icon = icon, Label = text };
+            return new ConnectionNotice { Plate = plate, Icon = icon, Label = text, UsesSystemArtwork = system };
         }
 
         private static void SetNotice(ConnectionNotice notice, string message, NoticeTone tone)
         {
             if (notice == null) return;
-            notice.Plate.sprite = IslandArt.Sprite(ConnectionArtwork.Surface(tone));
-            notice.Icon.sprite = ConnectionArtwork.Icon(tone);
+            notice.Plate.sprite = IslandArt.Sprite(notice.UsesSystemArtwork ? SystemArtwork.NoticeSurface(tone) : ConnectionArtwork.Surface(tone));
+            notice.Icon.sprite = notice.UsesSystemArtwork ? SystemArtwork.NoticeIcon(tone) : ConnectionArtwork.Icon(tone);
+            if (notice.UsesSystemArtwork) notice.Plate.gameObject.SetActive(!string.IsNullOrEmpty(message));
             notice.Icon.rectTransform.localRotation = Quaternion.identity;
-            notice.Icon.color = Color.white;
+            notice.Icon.color = notice.UsesSystemArtwork ? SystemArtwork.NoticeColor(tone) : Color.white;
             notice.Label.text = message;
             notice.Tone = tone;
             notice.ChangedAt = Time.unscaledTime;
@@ -106,7 +108,7 @@ namespace IslandSurvival.UI
             if (notice.Tone == NoticeTone.Waiting)
                 notice.Icon.rectTransform.localRotation = Quaternion.Euler(0f, 0f, -Mathf.Repeat(age * 180f, 360f));
             float pulse = IslandMotion.Pulse(age);
-            Color tint = Color.Lerp(Color.white, IslandTheme.Accent, pulse * .32f);
+            Color tint = Color.Lerp(notice.UsesSystemArtwork ? SystemArtwork.NoticeColor(notice.Tone) : Color.white, IslandTheme.Accent, pulse * .32f);
             if (notice.Icon.color != tint) notice.Icon.color = tint;
         }
 

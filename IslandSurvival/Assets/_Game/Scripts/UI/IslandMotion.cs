@@ -169,16 +169,20 @@ namespace IslandSurvival.UI
         private string previous;
         private float changedAt = float.NegativeInfinity;
 
-        internal void Draw(Rect rect, string message, ArtSurface surface = ArtSurface.Notice)
+        internal float Sample(string message)
         {
-            if (Event.current.type != EventType.Repaint) return;
+            if (Event.current.type != EventType.Repaint) return 0f;
             if (previous != message)
             {
                 previous = message;
                 changedAt = Time.unscaledTime;
             }
-            if (string.IsNullOrEmpty(message)) return;
-            float pulse = IslandMotion.Pulse(Time.unscaledTime - changedAt);
+            return string.IsNullOrEmpty(message) ? 0f : IslandMotion.Pulse(Time.unscaledTime - changedAt);
+        }
+
+        internal void Draw(Rect rect, string message, ArtSurface surface = ArtSurface.Notice)
+        {
+            float pulse = Sample(message);
             if (pulse <= 0f) return;
             using var fade = new IslandMotion.AlphaScope(pulse);
             IslandArt.Draw(rect, surface);

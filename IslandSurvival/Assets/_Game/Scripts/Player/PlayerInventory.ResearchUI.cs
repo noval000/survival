@@ -143,11 +143,10 @@ namespace IslandSurvival.Player
             }
             string reason = researchSelection < 0 ? "Выберите рецепт для исследования" :
                 ResearchBlockReason(RecipeCatalog.Get(ResearchNodes[researchSelection]));
-            IslandArt.DrawStill(layout.ResearchStatus, ArtSurface.StationPanel);
-            messageFeedback.Draw(layout.ResearchStatus, inventoryMessage,
-                reason.Length > 0 ? ArtSurface.Error : ArtSurface.Notice);
-            GameplayHud.WrappedLabel(layout.ResearchStatus, string.IsNullOrEmpty(inventoryMessage) ?
-                (reason.Length == 0 ? "Будет потрачено 50 дерева и 25 камня" : reason) : inventoryMessage, font);
+            SystemArtwork.Notice(layout.ResearchStatus, string.IsNullOrEmpty(inventoryMessage) ?
+                (reason.Length == 0 ? "Будет потрачено 50 дерева и 25 камня" : reason) : inventoryMessage,
+                reason.Length > 0 && researchSelection >= 0 ? NoticeTone.Error : NoticeTone.Info,
+                font, messageFeedback.Sample(inventoryMessage));
             StationArtwork.Command(layout.ResearchConfirm, researchSelection >= 0 &&
                 IsLearned(RecipeCatalog.Get(ResearchNodes[researchSelection])) ? "Уже изучено" : "Изучить рецепт",
                 "research", StationArtwork.State(layout.ResearchConfirm, reason.Length == 0, true));
@@ -413,10 +412,8 @@ namespace IslandSurvival.Player
             else CraftArtwork.Empty(layout.R(.573f, .29f, .389f, .36f), "Нет выбранного рецепта");
             string hint = !string.IsNullOrEmpty(inventoryMessage) ? inventoryMessage : block.Length > 0 ? block :
                 SandboxNetwork.RequestedMode != 0 ? "Предметы выдаются сразу" : $"Очередь: {jobs.Count} / {QueueLimit}";
-            IslandArt.DrawStill(layout.Status, block.Length > 0 || outputBlocked ? ArtSurface.CraftMissing : ArtSurface.CraftPanel);
-            messageFeedback.Draw(layout.Status, inventoryMessage,
-                block.Length > 0 || outputBlocked ? ArtSurface.Error : ArtSurface.Notice);
-            GameplayHud.WrappedLabel(layout.Status, hint, layout.Safe.height * .034f);
+            SystemArtwork.Notice(layout.Status, hint, block.Length > 0 || outputBlocked ? NoticeTone.Error : NoticeTone.Info,
+                layout.Safe.height * .034f, messageFeedback.Sample(inventoryMessage));
             DrawQueueStrip(true);
         }
 

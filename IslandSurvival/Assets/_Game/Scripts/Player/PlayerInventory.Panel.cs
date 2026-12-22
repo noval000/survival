@@ -415,8 +415,8 @@ namespace IslandSurvival.Player
             else if (activeStorage) DrawStorage();
             else DrawInventoryDetails(layout);
             string hint = InventoryHint();
-            messageFeedback.Draw(layout.Footer, inventoryMessage);
-            GameplayHud.WrappedLabel(layout.Footer, hint, layout.Cell * .29f);
+            SystemArtwork.Notice(layout.Footer, hint, profileConflict ? NoticeTone.Error : NoticeTone.Info,
+                layout.Cell * .29f, messageFeedback.Sample(inventoryMessage));
             if (Event.current.type == EventType.Repaint && pointerDragged && pointerCount > 0)
             {
                 float size = layout.Cell * 1.19f;

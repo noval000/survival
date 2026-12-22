@@ -1202,13 +1202,7 @@ namespace IslandSurvival.Player
 
         private void DrawAccessNotice(Rect rect, string message)
         {
-            IslandArt.DrawStill(rect, ArtSurface.BuildCard);
-            lockFeedback.Draw(rect, message, ArtSurface.BuildCard);
-            float size = Mathf.Min(rect.height * .64f, rect.width * .16f);
-            float pad = Mathf.Min(rect.height * .1f, rect.width * .04f);
-            IslandArt.DrawBuildIcon(new Rect(rect.x + pad, rect.center.y - size / 2f, size, size), "tool_key", IslandTheme.Accent);
-            GameplayHud.WrappedLabel(Rect.MinMaxRect(rect.x + size + pad * 2f, rect.y + pad, rect.xMax - pad, rect.yMax - pad),
-                message, rect.height * .38f);
+            SystemArtwork.Notice(rect, message, NoticeTone.Info, rect.height * .38f, lockFeedback.Sample(message));
         }
         private readonly List<GameObject> claimCores = new List<GameObject>();
         private readonly Dictionary<GameObject, int> claimHealth = new Dictionary<GameObject, int>();
@@ -3171,9 +3165,7 @@ namespace IslandSurvival.Player
                 string message = stationRecoveryMessage != null ? stationRecoveryMessage :
                     recoveryFailed ? "Профиль не восстановлен. Запись и подбор отключены.\nПроверьте соединение и войдите снова." :
                     "Конфликт сохранений. Игра идёт локально.\nПодбор и синхронизация профиля приостановлены.";
-                IslandArt.Draw(notice, ArtSurface.Error);
-                errorFeedback.Draw(notice, message, ArtSurface.Error);
-                GameplayHud.WrappedLabel(notice, message, hud.Unit * .024f);
+                SystemArtwork.Notice(notice, message, NoticeTone.Error, hud.Unit * .024f, errorFeedback.Sample(message));
             }
             if(GamePause.Paused) { inventoryWindow.Reset(); mapWindow.Reset(); accessWindow.Reset(); return; }
             var mapSafe = GameplayHudLayout.Current.Safe;

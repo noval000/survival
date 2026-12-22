@@ -67,11 +67,7 @@ namespace IslandSurvival.Player
             var rect = new Rect(left, hud.Vitals.y, right - left, hud.Unit * .09f);
             if (rect.width <= 0f) return;
             using var fade = new IslandMotion.AlphaScope(opacity);
-            IslandArt.Draw(rect, ArtSurface.Success);
-            IslandArt.DrawIcon(new Rect(rect.x + rect.height * .16f, rect.y + rect.height * .19f,
-                rect.height * .62f, rect.height * .62f), "check", IslandTheme.TextColor);
-            GameplayHud.Label(new Rect(rect.x + rect.height, rect.y, Mathf.Max(0, rect.width - rect.height), rect.height),
-                gainNotice, rect.height * .42f, IslandTheme.TextColor, emphasis: true);
+            SystemArtwork.Notice(rect, gainNotice, NoticeTone.Success, rect.height * .42f);
         }
 
         private void DrawGainSheen(Rect rect, ResourceKind kind)

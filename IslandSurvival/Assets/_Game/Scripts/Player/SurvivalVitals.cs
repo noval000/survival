@@ -336,10 +336,15 @@ namespace IslandSurvival.Player
             }
             if (Time.unscaledTime < deathNoticeUntil)
             {
-                var notice = new Rect(hud.Safe.center.x - hud.Safe.width * .21f, hud.Safe.yMin + hud.Unit * .25f,
-                    hud.Safe.width * .42f, hud.Unit * .075f);
-                IslandArt.Draw(notice, ArtSurface.Error);
-                GameplayHud.Label(notice, "Вы погибли. Предметы остались на месте смерти.", notice.height * .45f, IslandTheme.TextColor, emphasis: true);
+                float left = hud.Vitals.xMax + hud.Gap;
+                float right = hud.Network.xMin - hud.Gap;
+                var notice = new Rect(left, hud.Safe.yMin + hud.Unit * .25f, right - left, hud.Unit * .075f);
+                float remaining = deathNoticeUntil - Time.unscaledTime;
+                using var fade = new IslandMotion.AlphaScope(Mathf.Min(
+                    IslandMotion.Ease((8f - remaining) / IslandMotion.EnterDuration),
+                    IslandMotion.Ease(remaining / IslandMotion.ExitDuration)));
+                SystemArtwork.Notice(notice, "Вы погибли. Предметы остались на месте смерти.",
+                    NoticeTone.Error, notice.height * .45f);
             }
         }
 
