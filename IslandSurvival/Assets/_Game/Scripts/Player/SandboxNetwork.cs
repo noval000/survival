@@ -1670,6 +1670,9 @@ namespace IslandSurvival.Player
                 for (int i = 0; i < count; i++)
                     Marker(rect, mapHomes[i], "Мой дом • "+Square(mapHomes[i]), new Color(.3f,.85f,.9f));
             }
+            var controller = GetComponent<PlayerController>();
+            if (controller && controller.HasBag && MapCell(controller.BagPosition) >= 0)
+                Marker(rect, controller.BagPosition, "Спальник • " + Square(controller.BagPosition), new Color(.95f,.65f,.25f));
             foreach(var p in peers)if(p.Value)Marker(rect,p.Value.transform.position,"Игрок "+p.Key+" • "+Square(p.Value.transform.position),Color.green);
         }
         private string hostLoadFailure;
