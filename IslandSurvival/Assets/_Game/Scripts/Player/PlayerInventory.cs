@@ -2972,7 +2972,7 @@ namespace IslandSurvival.Player
             point.y = Screen.height - point.y;
             if (GameplayMapOpen) return true;
             var hud = GameplayHudLayout.Current;
-            if (!expanded && SandboxNetwork.RequestedMode == 0 && hud.Tab(HudTab.Map).Contains(point)) return true;
+            if (!expanded && SandboxNetwork.RequestedMode == 0 && hud.MapHit(point)) return true;
             if (ToggleRect.Contains(point)) { if (expanded && (craftOpen || researchOpen)) { CloseCraftSearch(); craftOpen = false; researchOpen=false; } else Toggle(); return true; }
             if (CraftToggleRect.Contains(point)) { ToggleCraft(); return true; }
             var builder = GetComponent<HouseBuilder>();
@@ -3062,7 +3062,7 @@ namespace IslandSurvival.Player
         internal bool HandleGameplayMapTouch(Vector2 point)
         {
             if (expanded || SandboxNetwork.RequestedMode != 0 ||
-                !GameplayHudLayout.Current.Tab(HudTab.Map).Contains(new Vector2(point.x, Screen.height - point.y)))
+                !GameplayHudLayout.Current.MapHit(new Vector2(point.x, Screen.height - point.y)))
                 return false;
             ToggleSoloMap();
             return true;
@@ -3076,7 +3076,20 @@ namespace IslandSurvival.Player
 
         private void DrawMapButton(string title)
         {
-            Rect rect = GameplayHudLayout.Current.Tab(HudTab.Map);
+            var layout = GameplayHudLayout.Current;
+            Rect rect = layout.Tab(HudTab.Map);
+            var builder = GetComponent<HouseBuilder>();
+            if (!soloMapOpen && (!builder || !builder.UsesCompactVitals))
+            {
+                if (!soloMapTexture) BuildSoloMap();
+                if (soloMapTexture && soloMapTerrain)
+                {
+                    RevealSoloMap();
+                    var position = SoloMapPoint(new Rect(0, 0, 1, 1), transform.position);
+                    GameplayHud.MiniMap(layout.MiniMap, soloMapTexture, soloMapVisible, position);
+                    if (!UsesTouchHud && GUI.Button(layout.MiniMap, GUIContent.none, GUIStyle.none)) ToggleSoloMap();
+                }
+            }
             if (UsesTouchHud) GameplayHud.Tab(rect, title, soloMapOpen);
             else if (GameplayHud.Button(rect, title)) ToggleSoloMap();
         }
