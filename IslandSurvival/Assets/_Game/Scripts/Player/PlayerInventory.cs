@@ -3194,24 +3194,39 @@ namespace IslandSurvival.Player
             var oldKinds = (ResourceKind[])kinds.Clone();
             var oldCounts = (int[])counts.Clone();
             var oldWear = (int[])durability.Clone();
-            int added = Add(kind, amount);
             bool saved = false;
-            if (added > 0)
+            try
             {
+                int added = Add(kind, amount);
+                if (added == 0)
+                {
+                    inventoryMessage = "Нет свободного места";
+                    return false;
+                }
 #if UNITY_EDITOR
                 saved = grantSaveOverride != null ? grantSaveOverride() : SaveNow();
 #else
                 saved = SaveNow();
 #endif
-            }
-            if (saved)
-            {
-                inventoryMessage = "Получено: " + added;
+                if (!saved)
+                {
+                    inventoryMessage = "Не удалось сохранить выдачу предмета";
+                    return false;
+                }
+                inventoryMessage = added < amount
+                    ? $"Получено: {added} из {amount}. Больше нет места"
+                    : "Получено: " + added;
                 return true;
             }
-            oldKinds.CopyTo(kinds, 0); oldCounts.CopyTo(counts, 0); oldWear.CopyTo(durability, 0);
-            inventoryMessage = added > 0 ? "Не удалось сохранить выдачу предмета" : "Нет свободного места";
-            return false;
+            finally
+            {
+                if (!saved)
+                {
+                    oldKinds.CopyTo(kinds, 0);
+                    oldCounts.CopyTo(counts, 0);
+                    oldWear.CopyTo(durability, 0);
+                }
+            }
         }
 #if UNITY_EDITOR
         internal System.Func<bool> grantSaveOverride;
@@ -3220,6 +3235,8 @@ namespace IslandSurvival.Player
             var oldKinds = (ResourceKind[])kinds.Clone();
             var oldCounts = (int[])counts.Clone();
             var oldWear = (int[])durability.Clone();
+            string oldMessage = inventoryMessage;
+            var oldOverride = grantSaveOverride;
             bool oldReady = saveReady; int oldMode = SandboxNetwork.RequestedMode;
             try
             {
@@ -3232,10 +3249,35 @@ namespace IslandSurvival.Player
                 int writes = 0; grantSaveOverride = () => { writes++; return true; };
                 if (!TryGrantSandboxItem(ResourceKind.Wood, 7) || writes != 1 || Count(ResourceKind.Wood) != 7)
                     throw new System.InvalidOperationException("Повтор выдачи не сохранил ровно семь предметов");
+
+                int limit = Limit(ResourceKind.Wood);
+                for (int slot = 0; slot < Capacity; slot++)
+                {
+                    kinds[slot] = ResourceKind.Wood;
+                    counts[slot] = limit;
+                }
+                counts[0]--;
+                var failure = new System.IO.IOException("Проверка отката выдачи");
+                grantSaveOverride = () => throw failure;
+                try
+                {
+                    TryGrantSandboxItem(ResourceKind.Wood, 10);
+                    throw new System.InvalidOperationException("Не вызвано сохранение частичной выдачи");
+                }
+                catch (System.IO.IOException ex) when (object.ReferenceEquals(ex, failure)) { }
+                if (counts[0] != limit - 1)
+                    throw new System.InvalidOperationException("Исключение при записи оставило предмет в инвентаре");
+                grantSaveOverride = () => { writes++; return true; };
+                if (!TryGrantSandboxItem(ResourceKind.Wood, 10) || counts[0] != limit || writes != 2 ||
+                    !inventoryMessage.Contains("1 из 10"))
+                    throw new System.InvalidOperationException("Ошибка частичной выдачи в последний свободный слот");
+                if (TryGrantSandboxItem(ResourceKind.Wood, 1) || writes != 2)
+                    throw new System.InvalidOperationException("Полный инвентарь вызвал лишнюю запись");
             }
             finally
             {
-                grantSaveOverride = null;
+                inventoryMessage = oldMessage;
+                grantSaveOverride = oldOverride;
                 oldKinds.CopyTo(kinds, 0); oldCounts.CopyTo(counts, 0); oldWear.CopyTo(durability, 0);
                 saveReady = oldReady; SandboxNetwork.RequestedMode = oldMode;
             }
