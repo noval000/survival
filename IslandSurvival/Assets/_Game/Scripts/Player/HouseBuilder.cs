@@ -738,7 +738,7 @@ namespace IslandSurvival.Player
                     if(p.Kind==kind || ((kind==Piece.Wall || kind==Piece.Doorway) && (p.Kind==Piece.Wall || p.Kind==Piece.Doorway))) { valid=false; reason="Место занято"; }
                 }
             }
-            if(SandboxNetwork.RequestedMode==0&&inventory.Count(ResourceKind.Wood)<Costs[selected]) { valid=false; reason="Недостаточно дерева"; }
+            if(!SandboxNetwork.CreativeMode&&inventory.Count(ResourceKind.Wood)<Costs[selected]) { valid=false; reason="Недостаточно дерева"; }
             if(valid && !inventory.CanBuildAt(position)) { valid=false; reason="Нет права строительства"; }
             if(valid) reason="Можно строить";
             preview.transform.SetPositionAndRotation(position,Quaternion.Euler(0,angle*90,0));
@@ -809,7 +809,7 @@ namespace IslandSurvival.Player
 
         private bool HasMaintenanceMaterials(Placed piece, int action)
         {
-            if (SandboxNetwork.RequestedMode != 0) return true;
+            if (SandboxNetwork.CreativeMode) return true;
             int cost = MaintenanceCost(piece, action);
             bool concreteCost = piece.Tier + (action == 0 ? 1 : 0) == 4;
             return inventory.Count(MaintenanceMaterial(piece, action)) >= cost &&
@@ -827,7 +827,7 @@ namespace IslandSurvival.Player
 
         private string MaintenancePrice(Placed piece, int action)
         {
-            if (SandboxNetwork.RequestedMode != 0) return "Без расхода материалов";
+            if (SandboxNetwork.CreativeMode) return "Без расхода материалов";
             int cost = MaintenanceCost(piece, action);
             string Stock(ResourceKind resource) => (resource == ResourceKind.Metal ? "Металл" : ItemCatalog.Get(resource).Name) +
                 " " + inventory.Count(resource) + "/" + cost;
@@ -888,7 +888,7 @@ namespace IslandSurvival.Player
             }
             GameplayHud.Panel(layout.LeftPanel);
             GameplayHud.Panel(layout.RightPanel);
-            bool free = SandboxNetwork.RequestedMode != 0;
+            bool free = SandboxNetwork.CreativeMode;
             for (int i = 0; i < Names.Length; i++)
             {
                 string price = free ? "Без расхода" : Costs[i] + " дерева";
