@@ -64,12 +64,8 @@ namespace IslandSurvival.UI
             string host = null;
             if (mode == 1)
             {
-                host = lanAddress.text.Trim();
-                if (!System.Net.IPAddress.TryParse(host, out var ip) || ip.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork)
-                {
-                    if (lanHint) lanHint.text = "Введите корректный сетевой адрес сервера (четыре числа через точку).";
-                    return;
-                }
+                // Hosting binds the transport to all local interfaces; no user address is needed.
+                host = "127.0.0.1";
             }
             else if(mode==2)
             {
@@ -162,8 +158,11 @@ namespace IslandSurvival.UI
             if (mode != 0)
             {
                 IslandSurvival.Player.SandboxNetwork.RequestedAddress = host;
-                PlayerPrefs.SetString("lan.address", host);
-                PlayerPrefs.Save();
+                if (mode == 2 && !requireSession)
+                {
+                    PlayerPrefs.SetString("lan.address", host);
+                    PlayerPrefs.Save();
+                }
             }
             SetLoadingProgress(0f);
             SetScreen(loadingPanel, true);
