@@ -77,7 +77,7 @@ namespace IslandSurvival.UI
                 {
                     IslandSurvival.Player.SandboxNetwork.RequestedMode = 0;
                     IslandSurvival.Player.SandboxNetwork.ClearPendingSecureJoin();
-                    ReturnToAuthentication("Для сетевой игры сначала войдите в учётную запись");
+                    ReturnToAuthentication("Для сетевой игры сначала войдите в учётную запись", NoticeTone.Info);
                     return;
                 }
                 host=configuredAddress;
@@ -86,7 +86,7 @@ namespace IslandSurvival.UI
                     if (requireSession)
                     {
                         if (servers) SetScreen(servers, true);
-                        if (serverStatus) serverStatus.text = hostError;
+                        SetServerNotice(hostError, NoticeTone.Error);
                     }
                     else if (lanHint) lanHint.text = hostError;
                     return;
@@ -108,7 +108,7 @@ namespace IslandSurvival.UI
                 if (lan) SetScreen(lan, false);
                 if (auth) SetScreen(auth, false);
                 if (servers) SetScreen(servers, true);
-                if (serverStatus) serverStatus.text = message;
+                SetServerNotice(message, NoticeTone.Error);
                 if (connectToIslandButton)
                     connectToIslandButton.interactable = CanConnectToIsland(island39Online, AuthBusy, island39Port) && LocalSession.Active;
                 return;
@@ -179,7 +179,7 @@ namespace IslandSurvival.UI
             SetScreen(auth, true);
             SetAccountSessionUi(LocalSession.Active);
             if (LocalSession.Active) StartCoroutine(ValidateSession());
-            else authStatus.text="Войдите или зарегистрируйтесь для сетевой игры";
+            else SetAuthNotice("Войдите или зарегистрируйтесь для сетевой игры", NoticeTone.Info);
         }
 
         internal static void ApplyAccountSessionUi(bool active, GameObject usernameField,
@@ -233,7 +233,7 @@ namespace IslandSurvival.UI
             {
                 SetScreen(auth, true);
                 SetAccountSessionUi(false);
-                authStatus.text="Для сетевой игры войдите или зарегистрируйтесь";
+                SetAuthNotice("Для сетевой игры войдите или зарегистрируйтесь", NoticeTone.Info);
                 return;
             }
             ShowSessionValidationLoading();
@@ -246,7 +246,7 @@ namespace IslandSurvival.UI
             island39Host=null;
             if(connectToIslandButton)connectToIslandButton.interactable=state.CanConnect;
             if(serverDetails)serverDetails.text=state.Details;
-            if(serverStatus)serverStatus.text=state.Status;
+            SetServerNotice(state.Status, NoticeTone.Waiting);
             ApplyServerListScreens(state.ShowCatalog, servers, auth);
         }
         private void ShowSessionValidationLoading()
@@ -255,7 +255,7 @@ namespace IslandSurvival.UI
             if(connectToIslandButton)connectToIslandButton.interactable=false;
             ApplyServerListScreens(false, servers, auth);
             SetAccountSessionUi(LocalSession.Active);
-            if(authStatus)authStatus.text=ServerListLoadingStatus;
+            SetAuthNotice(ServerListLoadingStatus, NoticeTone.Waiting);
         }
         private IEnumerator ValidateServerSession()
         {
@@ -267,11 +267,11 @@ namespace IslandSurvival.UI
                 SetScreen(servers, false);
                 SetAccountSessionUi(false);
                 SetScreen(auth, true);
-                authStatus.text=urlError;
+                SetAuthNotice(urlError, NoticeTone.Error);
                 yield break;
             }
             AuthBusy=true;
-            serverStatus.text="Проверка учётной записи…";
+            SetServerNotice("Проверка учётной записи…", NoticeTone.Waiting);
             using(var req=UnityWebRequest.Get(apiBase+"/v2/session"))
             {
                 LocalSession.PreventRedirects(req);
@@ -286,7 +286,7 @@ namespace IslandSurvival.UI
                     if(session!=null && session.player_id==LocalSession.PlayerId)
                     {
                         ShowServerListLoading();
-                        serverStatus.text="Проверка игрового сервера…";
+                        SetServerNotice("Проверка игрового сервера…", NoticeTone.Waiting);
                         using (var statusRequest = UnityWebRequest.Get(apiBase+"/v2/game-server/island-39/status"))
                         {
                             LocalSession.PreventRedirects(statusRequest);
@@ -303,20 +303,20 @@ namespace IslandSurvival.UI
                                     island39Port=advertisedPort;
                                     island39Online=gameStatus.online;
                                     serverDetails.text=FormatGameServerDetails(advertisedPort);
-                                    serverStatus.text=FormatGameServerStatus(gameStatus.online,
-                                        gameStatus.players_known, gameStatus.players);
+                                    SetServerNotice(FormatGameServerStatus(gameStatus.online,
+                                        gameStatus.players_known, gameStatus.players), gameStatus.online ? NoticeTone.Success : NoticeTone.Offline);
                                 }
                                 else
                                 {
                                     island39Host=null;
                                     serverDetails.text="Адрес игрового сервера не подтверждён";
-                                    serverStatus.text="Не удалось прочитать состояние игрового сервера. Обновите список.";
+                                    SetServerNotice("Не удалось прочитать состояние игрового сервера. Обновите список.", NoticeTone.Error);
                                 }
                             }
                             else
                             {
                                 serverDetails.text="Адрес игрового сервера недоступен";
-                                serverStatus.text="Состояние игрового сервера недоступно. Обновите список.";
+                                SetServerNotice("Состояние игрового сервера недоступно. Обновите список.", NoticeTone.Error);
                             }
                         }
                         SetScreen(servers, true);
@@ -327,7 +327,7 @@ namespace IslandSurvival.UI
                         SetScreen(servers, false);
                         SetAccountSessionUi(false);
                         SetScreen(auth, true);
-                        authStatus.text="Ответ сервера некорректен. Войдите снова.";
+                        SetAuthNotice("Ответ сервера некорректен. Войдите снова.", NoticeTone.Error);
                     }
                 }
                 else if(req.responseCode==401)
@@ -336,13 +336,13 @@ namespace IslandSurvival.UI
                     SetScreen(servers, false);
                     SetAccountSessionUi(false);
                     SetScreen(auth, true);
-                    authStatus.text="Сессия истекла. Войдите снова.";
+                    SetAuthNotice("Сессия истекла. Войдите снова.", NoticeTone.Error);
                 }
                 else
                 {
                     ApplyServerListScreens(false, servers, auth);
                     SetAccountSessionUi(LocalSession.Active);
-                    authStatus.text=ServerListSessionError;
+                    SetAuthNotice(ServerListSessionError, NoticeTone.Error);
                 }
             }
             AuthBusy=false;
@@ -353,7 +353,7 @@ namespace IslandSurvival.UI
             {
                 SetScreen(servers, false);SetScreen(auth, true);
                 SetAccountSessionUi(false);
-                authStatus.text="Для сетевой игры войдите или зарегистрируйтесь";
+                SetAuthNotice("Для сетевой игры войдите или зарегистрируйтесь", NoticeTone.Info);
                 return;
             }
             StartCoroutine(ValidateServerSession());
@@ -365,34 +365,34 @@ namespace IslandSurvival.UI
             {
                 SetScreen(servers, false);SetScreen(auth, true);
                 SetAccountSessionUi(false);
-                authStatus.text="Сначала войдите в учётную запись";
+                SetAuthNotice("Сначала войдите в учётную запись", NoticeTone.Info);
                 return;
             }
             if (!island39Online)
             {
-                serverStatus.text = "Сервер недоступен. Обновите список позже.";
+                SetServerNotice("Сервер недоступен. Обновите список позже.", NoticeTone.Offline);
                 return;
             }
             if (!TryNormalizeGameHost(island39Host, out string host, out string hostError) || island39Port == 0)
             {
-                serverStatus.text=hostError;
+                SetServerNotice(hostError ?? "Игровой порт не указан. Обновите список.", NoticeTone.Error);
                 return;
             }
             StartCoroutine(AuthorizeAndConnect(host, island39Port));
         }
-        private void ReturnToAuthentication(string message)
+        private void ReturnToAuthentication(string message, NoticeTone tone = NoticeTone.Error)
         {
             if (servers) SetScreen(servers, false);
             if (auth) SetScreen(auth, true);
             SetAccountSessionUi(LocalSession.Active);
-            if (authStatus) authStatus.text = message;
+            SetAuthNotice(message, tone);
         }
         private IEnumerator AuthorizeAndConnect(string gameHost, ushort gamePort)
         {
             if(AuthBusy)yield break;
             if (!TryNormalizeGameHost(gameHost, out gameHost, out string hostError))
             {
-                serverStatus.text = hostError;
+                SetServerNotice(hostError, NoticeTone.Error);
                 yield break;
             }
             if(!TryNormalizeSecureApiBase(LocalSession.Url,out string apiBase,out string urlError))
@@ -402,7 +402,7 @@ namespace IslandSurvival.UI
                 yield break;
             }
             AuthBusy=true;
-            serverStatus.text="Проверка учётной записи…";
+            SetServerNotice("Проверка учётной записи…", NoticeTone.Waiting);
             bool authorized=false;
             using(var req=UnityWebRequest.Get(apiBase+"/v2/session"))
             {
@@ -425,7 +425,7 @@ namespace IslandSurvival.UI
             {
                 AuthBusy=false;
                 if (LocalSession.Active)
-                    serverStatus.text="Сессию проверить не удалось. Повторите попытку.";
+                    SetServerNotice("Сессию проверить не удалось. Повторите попытку.", NoticeTone.Error);
                 else
                     ReturnToAuthentication("Сессия истекла. Войдите снова.");
                 yield break;
@@ -436,7 +436,7 @@ namespace IslandSurvival.UI
                 ReturnToAuthentication("Сессия завершена. Войдите снова.");
                 yield break;
             }
-            serverStatus.text="Проверка доступности острова…";
+            SetServerNotice("Проверка доступности острова…", NoticeTone.Waiting);
             using (var statusRequest=UnityWebRequest.Get(apiBase+"/v2/game-server/island-39/status"))
             {
                 LocalSession.PreventRedirects(statusRequest);
@@ -452,16 +452,16 @@ namespace IslandSurvival.UI
                 {
                     island39Online=false;
                     AuthBusy=false;
-                    serverStatus.text=live!=null && !live.online
+                    SetServerNotice(live!=null && !live.online
                         ? "Сервер недоступен. Обновите список позже."
-                        : "Не удалось подтвердить адрес игрового сервера. Обновите список.";
+                        : "Не удалось подтвердить адрес игрового сервера. Обновите список.", live!=null && !live.online ? NoticeTone.Offline : NoticeTone.Error);
                     yield break;
                 }
                 gamePort=livePort;
                 island39Host=gameHost;
                 island39Port=gamePort;
             }
-            serverStatus.text="Получение одноразового допуска…";
+            SetServerNotice("Получение одноразового допуска…", NoticeTone.Waiting);
             using (var ticketRequest = new UnityWebRequest(apiBase+"/v2/game-ticket", "POST"))
             {
                 LocalSession.PreventRedirects(ticketRequest);
@@ -477,7 +477,7 @@ namespace IslandSurvival.UI
                     if (expired) LocalSession.Clear();
                     AuthBusy=false;
                     if (expired) ReturnToAuthentication("Сессия истекла. Войдите снова.");
-                    else serverStatus.text = AuthenticationError(ticketRequest);
+                    else SetServerNotice(AuthenticationError(ticketRequest), NoticeTone.Error);
                     yield break;
                 }
 
@@ -491,7 +491,7 @@ namespace IslandSurvival.UI
                     ticket.expires_in > 45 || !IslandSurvival.Player.SandboxNetwork.IsValidAdmissionTicket(ticket.ticket))
                 {
                     AuthBusy=false;
-                    serverStatus.text = "Сервер авторизации вернул некорректный допуск. Повторите попытку.";
+                    SetServerNotice("Сервер авторизации вернул некорректный допуск. Повторите попытку.", NoticeTone.Error);
                     yield break;
                 }
                 IslandSurvival.Player.SandboxNetwork.RequestedAdmissionTicket = ticket.ticket;
@@ -508,11 +508,11 @@ namespace IslandSurvival.UI
             {
                 LocalSession.Clear();
                 SetAccountSessionUi(false);
-                authStatus.text=urlError;
+                SetAuthNotice(urlError, NoticeTone.Error);
                 yield break;
             }
             AuthBusy=true;
-            authStatus.text="Проверка сессии…";
+            SetAuthNotice("Проверка сессии…", NoticeTone.Waiting);
             using (var req=UnityWebRequest.Get(apiBase+"/v2/session"))
             {
                 LocalSession.PreventRedirects(req);
@@ -525,19 +525,19 @@ namespace IslandSurvival.UI
                     try { session=JsonUtility.FromJson<SessionResponse>(req.downloadHandler.text); }
                     catch (System.Exception exception) { Debug.LogWarning("Не удалось прочитать ответ проверки сессии: "+exception.GetType().Name); }
                     if (session!=null && session.player_id==LocalSession.PlayerId)
-                        authStatus.text="Сессия активна";
+                        SetAuthNotice("Сессия активна", NoticeTone.Success);
                     else
                     {
                         LocalSession.Clear();
-                        authStatus.text="Сервер вернул некорректное состояние сессии. Войдите снова.";
+                        SetAuthNotice("Сервер вернул некорректное состояние сессии. Войдите снова.", NoticeTone.Error);
                     }
                 }
                 else if (req.responseCode==401)
                 {
                     LocalSession.Clear();
-                    authStatus.text="Сессия истекла. Войдите снова.";
+                    SetAuthNotice("Сессия истекла. Войдите снова.", NoticeTone.Error);
                 }
-                else authStatus.text="Не удалось проверить сессию. Проверьте сеть и повторите.";
+                else SetAuthNotice("Не удалось проверить сессию. Проверьте сеть и повторите.", NoticeTone.Error);
             }
             AuthBusy=false;
             SetAccountSessionUi(LocalSession.Active);
@@ -548,16 +548,16 @@ namespace IslandSurvival.UI
             if (!LocalSession.Active)
             {
                 SetAccountSessionUi(false);
-                authStatus.text="Активной сессии нет";
+                SetAuthNotice("Активной сессии нет", NoticeTone.Info);
                 yield break;
             }
             if(!TryNormalizeSecureApiBase(LocalSession.Url,out string apiBase,out string urlError))
             {
-                authStatus.text=urlError+" Токен не отправлен.";
+                SetAuthNotice(urlError+" Токен не отправлен.", NoticeTone.Error);
                 yield break;
             }
             AuthBusy=true;
-            authStatus.text="Завершение сессии…";
+            SetAuthNotice("Завершение сессии…", NoticeTone.Waiting);
             using (var req=new UnityWebRequest(apiBase+"/v2/session","DELETE"))
             {
                 LocalSession.PreventRedirects(req);
@@ -570,9 +570,9 @@ namespace IslandSurvival.UI
                     LocalSession.Clear();
                     SetAccountSessionUi(false);
                     password.text="";
-                    authStatus.text="Сессия завершена";
+                    SetAuthNotice("Сессия завершена", NoticeTone.Success);
                 }
-                else authStatus.text="Не удалось завершить сессию на сервере. Проверьте сеть и повторите.";
+                else SetAuthNotice("Не удалось завершить сессию на сервере. Проверьте сеть и повторите.", NoticeTone.Error);
             }
             AuthBusy=false;
         }
@@ -581,19 +581,19 @@ namespace IslandSurvival.UI
             if(AuthBusy)yield break;
             if(!CanBeginAuthentication(LocalSession.Active))
             {
-                authStatus.text="Сначала завершите текущую сессию, чтобы войти в другой аккаунт.";
+                SetAuthNotice("Сначала завершите текущую сессию, чтобы войти в другой аккаунт.", NoticeTone.Error);
                 yield break;
             }
             if(!TryNormalizeSecureApiBase(DefaultApiBaseUrl,out string url,out string urlError))
-            {authStatus.text=urlError;yield break;}
+            {SetAuthNotice(urlError, NoticeTone.Error);yield break;}
             string login=username.text.Trim();
             if(!System.Text.RegularExpressions.Regex.IsMatch(login,@"\A[a-zA-Z0-9_-]{3,40}\z"))
-            {authStatus.text="Логин: 3–40 символов, латиница, цифры, дефис или подчёркивание";yield break;}
+            {SetAuthNotice("Логин: 3–40 символов, латиница, цифры, дефис или подчёркивание", NoticeTone.Error);yield break;}
             string secret=password.text;
             if(secret.Length<10||secret.Length>128)
-            {authStatus.text="Пароль должен содержать от 10 до 128 символов";yield break;}
+            {SetAuthNotice("Пароль должен содержать от 10 до 128 символов", NoticeTone.Error);yield break;}
             bool sessionCreated=false;
-            AuthBusy=true;authStatus.text="Подключение…";
+            AuthBusy=true;SetAuthNotice(register ? "Регистрация…" : "Вход в учётную запись…", NoticeTone.Waiting);
             using(var req=new UnityWebRequest(url+(register?"/v2/register":"/v2/login"),"POST"))
             {
                 LocalSession.PreventRedirects(req);
@@ -608,14 +608,14 @@ namespace IslandSurvival.UI
                     if(session!=null&&System.Guid.TryParse(session.player_id,out _)&&!string.IsNullOrEmpty(session.token))
                     {
                         LocalSession.Set(url,session.player_id,session.token);
-                        password.text="";authStatus.text="Вход выполнен. Проверка сессии…";sessionCreated=true;
+                        password.text="";SetAuthNotice("Вход выполнен. Проверка сессии…", NoticeTone.Waiting);sessionCreated=true;
                     }
-                    else authStatus.text="Некорректный ответ сервера";
+                    else SetAuthNotice("Некорректный ответ сервера", NoticeTone.Error);
                 }
-                else if(req.responseCode==422)authStatus.text="Сервер отклонил данные. Проверьте логин и пароль.";
-                else if(req.responseCode==409)authStatus.text="Этот логин уже занят";
-                else if(req.responseCode==401)authStatus.text="Неверный логин или пароль";
-                else authStatus.text=AuthenticationError(req);
+                else if(req.responseCode==422)SetAuthNotice("Сервер отклонил данные. Проверьте логин и пароль.", NoticeTone.Error);
+                else if(req.responseCode==409)SetAuthNotice("Этот логин уже занят", NoticeTone.Error);
+                else if(req.responseCode==401)SetAuthNotice("Неверный логин или пароль", NoticeTone.Error);
+                else SetAuthNotice(AuthenticationError(req), NoticeTone.Error);
             }
             AuthBusy=false;
             if(sessionCreated)

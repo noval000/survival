@@ -74,9 +74,9 @@ namespace IslandSurvival.UI
             IslandArt.StyleSelectable(control, image, primary ? ArtSurface.Primary : ArtSurface.Secondary);
         }
 
-        internal static void StyleField(InputField field, Image image)
+        internal static void StyleField(InputField field, Image image, ArtSurface surface = ArtSurface.Field)
         {
-            IslandArt.StyleSelectable(field, image, ArtSurface.Field);
+            IslandArt.StyleSelectable(field, image, surface);
             field.customCaretColor = true;
             field.caretColor = TextColor;
             field.selectionColor = WithAlpha(Accent, .45f);

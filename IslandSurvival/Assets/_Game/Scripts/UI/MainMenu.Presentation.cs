@@ -15,8 +15,8 @@ namespace IslandSurvival.UI
         private CanvasScaler scaler;
         private Image menuMist;
         private GameObject home, settings, lan, servers, auth, loadingPanel;
-        private Text homeStatus, loadingStatus, lanHint, serverDetails, serverStatus, authStatus, authDescription, authTitle;
-        private Text authSessionState;
+        private Text homeStatus, loadingStatus, lanHint, serverDetails, authDescription, authTitle;
+        private GameObject authSessionState;
         private InputField lanAddress, username, password;
         private Button connectToIslandButton, loginButton, registerButton, logoutButton, accountNetworkButton;
         private readonly List<Button> accountActions = new List<Button>();
@@ -80,7 +80,7 @@ namespace IslandSurvival.UI
             BuildLoading();
             foreach (var screen in new[] { home, settings, lan, servers, auth, loadingPanel })
                 screen.AddComponent<IslandScreenMotion>().Initialize();
-            foreach (var status in new[] { homeStatus, lanHint, serverStatus, authStatus })
+            foreach (var status in new[] { homeStatus, lanHint })
                 status.gameObject.AddComponent<IslandStatusMotion>();
         }
 
@@ -205,69 +205,10 @@ namespace IslandSurvival.UI
             lan.SetActive(false);
         }
 
-        private void BuildAuth()
-        {
-            auth = ScreenPanel("Account");
-            Backplates(auth.transform, .50f);
-            authTitle = MenuText(auth.transform, "Вход и регистрация", 46, true,
-                R(.05f, .76f, .45f, .95f), R(.06f, .87f, .94f, .97f));
-            authDescription = MenuText(auth.transform, "Защищённая учётная запись острова 39.", 30, false,
-                R(.05f, .47f, .45f, .75f), R(.06f, .70f, .94f, .86f));
-            authStatus = MenuText(auth.transform, "", 30, false,
-                R(.05f, .06f, .45f, .46f), R(.06f, .51f, .94f, .69f));
-            username = MenuField(auth.transform, "Логин", "3–40 символов", false,
-                R(.51f, .74f, .95f, .95f), R(.06f, .36f, .94f, .48f));
-            password = MenuField(auth.transform, "Пароль", "10–128 символов", true,
-                R(.51f, .51f, .95f, .72f), R(.06f, .23f, .94f, .35f));
-            loginButton = MenuButton(auth.transform, "Войти", true, () => StartCoroutine(Authenticate(false)),
-                R(.51f, .28f, .72f, .49f), R(.06f, .12f, .49f, .22f));
-            registerButton = MenuButton(auth.transform, "Регистрация", false, () => StartCoroutine(Authenticate(true)),
-                R(.74f, .28f, .95f, .49f), R(.51f, .12f, .94f, .22f));
-            authSessionState = MenuText(auth.transform, "Вы вошли в учётную запись. Можно открыть список серверов.", 33, true,
-                R(.51f, .51f, .95f, .95f), R(.06f, .23f, .94f, .48f));
-            accountNetworkButton = MenuButton(auth.transform, "Сетевая игра", true, OpenNetworkServers,
-                R(.51f, .28f, .95f, .49f), R(.06f, .12f, .94f, .22f));
-            accountActions.Add(MenuButton(auth.transform, "Назад", false, () => { if (!AuthBusy) { SetScreen(auth, false); SetScreen(home, true); } },
-                R(.51f, .05f, .72f, .26f), R(.06f, .01f, .49f, .11f)));
-            logoutButton = MenuButton(auth.transform, "Выйти из аккаунта", false, () => StartCoroutine(Logout()),
-                R(.74f, .05f, .95f, .26f), R(.51f, .01f, .94f, .11f));
-            accountActions.AddRange(new[] { loginButton, registerButton, logoutButton, accountNetworkButton });
-            SetAccountSessionUi(LocalSession.Active);
-            auth.SetActive(false);
-        }
-
-        private void BuildServers()
-        {
-            servers = ScreenPanel("Servers");
-            Backplates(servers.transform, .45f);
-            MenuText(servers.transform, "Список серверов", 46, true,
-                R(.05f, .81f, .45f, .95f), R(.06f, .87f, .94f, .97f));
-            var card = Panel(servers.transform, "Island card", IslandTheme.Surface);
-            card.raycastTarget = false;
-            Place(card.rectTransform, R(.045f, .065f, .455f, .79f), R(.05f, .465f, .95f, .85f));
-            var name = MenuText(servers.transform, "Остров 39", 48, true,
-                R(.065f, .61f, .435f, .77f), R(.075f, .72f, .925f, .83f));
-            name.color = IslandTheme.Accent;
-            serverDetails = MenuText(servers.transform, ServerListLoadingDetails, 28, false,
-                R(.065f, .45f, .435f, .60f), R(.075f, .64f, .925f, .71f));
-            serverDetails.color = IslandTheme.MutedText;
-            serverStatus = MenuText(servers.transform, ServerListLoadingStatus, 32, false,
-                R(.065f, .08f, .435f, .44f), R(.075f, .48f, .925f, .63f));
-            connectToIslandButton = MenuButton(servers.transform, "Подключиться", true, ConnectToIsland,
-                R(.51f, .66f, .95f, .92f), R(.06f, .32f, .94f, .43f));
-            connectToIslandButton.interactable = false;
-            serverActions.Add(connectToIslandButton);
-            serverActions.Add(MenuButton(servers.transform, "Обновить список", false, RefreshServerList,
-                R(.51f, .37f, .95f, .63f), R(.06f, .19f, .94f, .30f)));
-            serverActions.Add(MenuButton(servers.transform, "Назад", false, () => { if (!AuthBusy) { SetScreen(servers, false); SetScreen(home, true); } },
-                R(.51f, .08f, .95f, .34f), R(.06f, .06f, .94f, .17f)));
-            servers.SetActive(false);
-        }
-
         private void SetAccountSessionUi(bool active)
         {
             ApplyAccountSessionUi(active, username.transform.parent.gameObject, password.transform.parent.gameObject,
-                loginButton.gameObject, registerButton.gameObject, authSessionState.gameObject);
+                loginButton.gameObject, registerButton.gameObject, authSessionState);
             logoutButton.gameObject.SetActive(active);
             accountNetworkButton.gameObject.SetActive(active);
             authTitle.text = active ? "Профиль" : "Вход и регистрация";
@@ -412,6 +353,8 @@ namespace IslandSurvival.UI
         private void Update()
         {
             AnimateBackdrop();
+            AnimateNotice(authNotice);
+            AnimateNotice(serverNotice);
             if (loadingFill && loadingPanel.activeSelf)
                 SetRect(loadingFill, R(0f, 0f, loadingMeter.Sample(loadingTarget, Time.unscaledTime, true), 1f));
             if (safe && (lastScreenSize != new Vector2Int(Screen.width, Screen.height) || lastSafe != Screen.safeArea))
@@ -488,7 +431,7 @@ namespace IslandSurvival.UI
             return text;
         }
 
-        private IslandButton MenuButton(Transform parent, string title, bool primary, UnityAction action, Rect wide, Rect narrow, int size = 36, string icon = null, ArtSurface? surface = null, bool stackedIcon = false)
+        private IslandButton MenuButton(Transform parent, string title, bool primary, UnityAction action, Rect wide, Rect narrow, int size = 36, string icon = null, ArtSurface? surface = null, bool stackedIcon = false, Sprite customIcon = null)
         {
             var image = Panel(parent, title, IslandTheme.Secondary);
             Place(image.rectTransform, wide, narrow, true);
@@ -502,7 +445,8 @@ namespace IslandSurvival.UI
                 glyph = Panel(image.transform, "Icon", Color.white);
                 SetRect(glyph.rectTransform, stackedIcon ? R(.35f, .47f, .65f, .86f) : R(.06f, .24f, .24f, .76f));
                 IslandArt.StyleIcon(glyph, icon, IslandTheme.TextColor);
-                if (surface == ArtSurface.MenuPrimary || surface == ArtSurface.MenuSecondary)
+                if (customIcon) glyph.sprite = customIcon;
+                else if (surface == ArtSurface.MenuPrimary || surface == ArtSurface.MenuSecondary)
                 {
                     var menuGlyph = MenuSprite("icon_" + icon);
                     if (menuGlyph) glyph.sprite = menuGlyph;
@@ -553,6 +497,7 @@ namespace IslandSurvival.UI
                 menu.BuildMenuBackdrop(root.transform);
                 menu.BuildScreens();
                 menu.CheckHomeArtwork(root.transform);
+                menu.CheckAccessArtwork();
                 foreach (var screen in new[] { menu.home, menu.lan, menu.servers, menu.auth, menu.settings, menu.loadingPanel })
                     screen.SetActive(true);
                 foreach (bool activeSession in new[] { false, true })
@@ -562,7 +507,7 @@ namespace IslandSurvival.UI
                         menu.password.transform.parent.gameObject.activeSelf == activeSession ||
                         menu.loginButton.gameObject.activeSelf == activeSession ||
                         menu.registerButton.gameObject.activeSelf == activeSession ||
-                        menu.authSessionState.gameObject.activeSelf != activeSession ||
+                        menu.authSessionState.activeSelf != activeSession ||
                         menu.logoutButton.gameObject.activeSelf != activeSession ||
                         menu.accountNetworkButton.gameObject.activeSelf != activeSession)
                         throw new System.InvalidOperationException("Форма профиля не соответствует состоянию сессии");

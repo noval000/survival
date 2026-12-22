@@ -1686,10 +1686,10 @@ namespace IslandSurvival.Player
             out Rect retry, out Rect menu)
         {
             retry = MobileControls.FitRectToArea(
-                new Rect(panel.x + 12f, panel.yMax - 58f, panel.width * .48f - 18f, 46f), safeArea);
+                new Rect(panel.x + 12f, panel.yMax - 60f, panel.width * .48f - 18f, 48f), safeArea);
             menu = MobileControls.FitRectToArea(
-                new Rect(panel.x + panel.width * .52f + 6f, panel.yMax - 58f,
-                    panel.width * .48f - 18f, 46f), safeArea);
+                new Rect(panel.x + panel.width * .52f + 6f, panel.yMax - 60f,
+                    panel.width * .48f - 18f, 48f), safeArea);
         }
 
         internal static void LayoutGameplayHud(Rect safeArea, out Rect mapButton, out Rect statusPanel)
@@ -4036,10 +4036,8 @@ namespace IslandSurvival.Player
             if(clientStartupFailure!=null)
             {
                 var panel=MobileControls.FitRectToArea(new Rect(Screen.width*.08f,safe.center.y-115,Screen.width*.84f,230),safe);
-                GUI.Box(panel,"Сетевая игра недоступна\n\n"+clientStartupFailure);
-                startupFeedback.Draw(new Rect(panel.x + panel.width * .32f, panel.y + panel.height * .01f, panel.width * .36f, panel.height * .035f), clientStartupFailure, ArtSurface.Error);
-                var retry=MobileControls.FitRectToArea(new Rect(panel.x+12,panel.yMax-58,panel.width*.48f-18,46),safe);
-                var menu=MobileControls.FitRectToArea(new Rect(panel.x+panel.width*.52f+6,panel.yMax-58,panel.width*.48f-18,46),safe);
+                DrawConnectionFailure(panel, "Сетевая игра недоступна", clientStartupFailure);
+                LayoutStartupFailureActions(panel, safe, out var retry, out var menu);
                 if(GameplayHud.Button(retry,"Повторить"))
                 {
                     clientStartupFailure=null;
@@ -4058,8 +4056,7 @@ namespace IslandSurvival.Player
             {
                 var panel = MobileControls.FitRectToArea(
                     new Rect(Screen.width * .08f, safe.center.y - 115f, Screen.width * .84f, 230f), safe);
-                GUI.Box(panel, "Локальная песочница: сервер недоступен.\nПроверьте данные острова — " + hostLoadFailure + ".");
-                startupFeedback.Draw(new Rect(panel.x + panel.width * .32f, panel.y + panel.height * .01f, panel.width * .36f, panel.height * .035f), hostLoadFailure, ArtSurface.Error);
+                DrawConnectionFailure(panel, "Локальная песочница: сервер недоступен", "Проверьте данные острова — " + hostLoadFailure + ".");
                 LayoutStartupFailureActions(panel, safe, out var retry, out var menu);
                 if (GameplayHud.Button(retry, "Повторить"))
                     SceneManager.LoadScene(gameObject.scene.name, LoadSceneMode.Single);
@@ -4093,13 +4090,36 @@ namespace IslandSurvival.Player
                 mapOpen = !mapOpen;
             if (!mapOpen) DrawGameplayStatus(statusPanel);
         }
+        private void DrawConnectionFailure(Rect panel, string title, string reason)
+        {
+            IslandArt.DrawStill(panel, ArtSurface.AccessPanel);
+            float pad = panel.height * .06f;
+            var header = new Rect(panel.x + pad, panel.y + pad, panel.width - pad * 2f, panel.height * .19f);
+            GameplayHud.Label(header, title, header.height * .68f, IslandTheme.TextColor, emphasis: true);
+            float noticeTop = header.yMax + pad * .4f;
+            var notice = new Rect(header.x, noticeTop, header.width, Mathf.Max(0f, panel.yMax - 66f - noticeTop));
+            IslandArt.DrawStill(notice, ArtSurface.AccessError);
+            float iconSize = Mathf.Min(notice.height * .66f, notice.width * .16f);
+            var symbol = new Rect(notice.x + pad, notice.center.y - iconSize * .5f, iconSize, iconSize);
+            ConnectionArtwork.DrawIcon(symbol, NoticeTone.Error);
+            var text = new Rect(symbol.xMax + pad, notice.y + pad * .4f,
+                notice.xMax - symbol.xMax - pad * 2f, notice.height - pad * .8f);
+            GameplayHud.WrappedLabel(text, reason, Mathf.Min(23f, notice.height * .28f));
+            startupFeedback.Draw(new Rect(notice.x + pad, notice.y, notice.width - pad * 2f, pad * .35f), reason, ArtSurface.AccessError);
+        }
+
         private void DrawGameplayStatus(Rect panel)
         {
             GameplayHud.Panel(panel);
             float pad = panel.height * .05f;
             float row = panel.height * .30f;
             var title = new Rect(panel.x + pad, panel.y + pad, panel.width - pad * 2f, row);
-            GameplayHud.Label(title, FormatConnectionStatus(RequestedMode, net.IsConnectedClient, net.IsListening),
+            NoticeTone connection = InitialSyncReady && (net.IsConnectedClient || net.IsServer && net.IsListening)
+                ? NoticeTone.Success : NoticeTone.Waiting;
+            float iconSize = Mathf.Min(row * .82f, title.width * .16f);
+            ConnectionArtwork.DrawIcon(new Rect(title.x, title.center.y - iconSize * .5f, iconSize, iconSize), connection);
+            var connectionTitle = new Rect(title.x + iconSize + pad, title.y, title.width - iconSize - pad, title.height);
+            GameplayHud.Label(connectionTitle, FormatConnectionStatus(RequestedMode, net.IsConnectedClient, net.IsListening),
                 row * .75f, IslandTheme.TextColor, TextAnchor.MiddleLeft, true);
             title.y += row;
             GameplayHud.Label(title, InitialSyncReady ? "Вы: " + Square(transform.position) : "Загрузка состояния острова…",
