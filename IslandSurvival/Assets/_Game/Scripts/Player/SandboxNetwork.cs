@@ -1566,7 +1566,7 @@ namespace IslandSurvival.Player
         internal bool HandleGameplayMapTouch(Vector2 point)
         {
             if (!net || RequestedMode == 0 || !InitialSyncReady || (stationInventory && stationInventory.IsOpen) ||
-                !GameplayHudLayout.Current.Tab(HudTab.Map).Contains(new Vector2(point.x, Screen.height - point.y)))
+                !GameplayHudLayout.Current.MapHit(new Vector2(point.x, Screen.height - point.y)))
                 return false;
             mapOpen = !mapOpen;
             return true;
@@ -1720,7 +1720,7 @@ namespace IslandSurvival.Player
             Rect guiSafeArea = MobileControls.ToGuiSafeArea(screenSafeArea, screenHeight);
             Vector2 guiPoint = new Vector2(touchPoint.x, screenHeight - touchPoint.y);
             LayoutGameplayHud(guiSafeArea, out Rect mapButton, out Rect statusPanel);
-            if (mapButton.Contains(guiPoint) || (!mapOpen && statusPanel.Contains(guiPoint))) return true;
+            if (new GameplayHudLayout(guiSafeArea).MapHit(guiPoint) || (!mapOpen && statusPanel.Contains(guiPoint))) return true;
             return mapOpen && GameplayMapPanelRect(guiSafeArea).Contains(guiPoint);
         }
 
@@ -4092,7 +4092,25 @@ namespace IslandSurvival.Player
                 GameplayHud.Tab(mapButton, mapTitle, mapOpen);
             else if (GameplayHud.Button(mapButton, mapTitle))
                 mapOpen = !mapOpen;
-            if (!mapOpen) DrawGameplayStatus(statusPanel);
+            if (!mapOpen)
+            {
+                if (!builder || !builder.UsesCompactVitals)
+                {
+                    if (!mapTexture) BuildMap();
+                    if (mapTexture && terrain)
+                    {
+                        RevealMap();
+                        var local = transform.position - terrain.transform.position;
+                        var size = terrain.terrainData.size;
+                        var layout = new GameplayHudLayout(safe);
+                        GameplayHud.MiniMap(layout.MiniMap, mapTexture, mapVisible,
+                            new Vector2(Mathf.Clamp01(local.x / size.x), 1f - Mathf.Clamp01(local.z / size.z)));
+                        if (!(Application.isMobilePlatform || (stationInventory && stationInventory.UsesTouchHud)) &&
+                            GUI.Button(layout.MiniMap, GUIContent.none, GUIStyle.none)) mapOpen = true;
+                    }
+                }
+                DrawGameplayStatus(statusPanel);
+            }
         }
         private void DrawConnectionFailure(Rect panel, string title, string reason)
         {
