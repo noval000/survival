@@ -165,7 +165,7 @@ namespace IslandSurvival.UI
                 R(.045f, .745f, .405f, .955f), R(.06f, .48f, .94f, .62f), 35, "play", ArtSurface.MenuPrimary);
             MenuButton(home.transform, "Сетевая игра", false, OpenNetworkServers,
                 R(.045f, .515f, .405f, .725f), R(.06f, .32f, .94f, .46f), 35, "network", ArtSurface.MenuSecondary);
-            MenuButton(home.transform, "Локальная песочница", false, () => { SetScreen(home, false); SetScreen(lan, true); },
+            MenuButton(home.transform, "Локальная песочница", false, () => LaunchIsland(1),
                 R(.045f, .285f, .405f, .495f), R(.06f, .16f, .94f, .30f), 35, "lan", ArtSurface.MenuSecondary);
             MenuButton(home.transform, "Настройки", false, () => ShowSettings(true),
                 R(.045f, .055f, .22f, .265f), R(.06f, .02f, .49f, .14f), 27, "settings", ArtSurface.MenuSecondary, true);
@@ -189,9 +189,9 @@ namespace IslandSurvival.UI
             Backplates(lan.transform, .50f);
             MenuText(lan.transform, "Локальная песочница", 46, true,
                 R(.05f, .73f, .45f, .95f), R(.06f, .87f, .94f, .97f));
-            MenuText(lan.transform, "Бесплатная игра по общей местной сети. Для создания игры укажите адрес устройства, которое будет ведущим.", 30, false,
+            MenuText(lan.transform, "Свободное строительство и крафт без расхода материалов. Создание игры не требует адреса.", 30, false,
                 R(.05f, .39f, .45f, .72f), R(.06f, .67f, .94f, .86f));
-            lanHint = MenuText(lan.transform, "Для подключения введите адрес ведущего. Порт 7777.", 29, false,
+            lanHint = MenuText(lan.transform, "Повторите запуск песочницы или вернитесь в меню.", 29, false,
                 R(.05f, .06f, .45f, .38f), R(.06f, .51f, .94f, .66f));
             lanAddress = MenuField(lan.transform, "Адрес", "192.168.0.121", false,
                 R(.51f, .74f, .95f, .95f), R(.06f, .36f, .94f, .48f));
