@@ -627,11 +627,38 @@ namespace IslandSurvival.Player
             int homeCount = CopyOwnedHomePositions(soloMapHomes);
             for (int i = 0; i < homeCount; i++)
                 DrawSoloMapMarker(rect, soloMapHomes[i], "Мой дом", new Color(.3f, .85f, .9f));
+            DrawPersonalMapPin(rect, soloMapTerrain);
             var controller = GetComponent<PlayerController>();
             if (controller && controller.HasBag)
                 DrawSoloMapMarker(rect, controller.BagPosition, "Спальник", new Color(.95f, .65f, .25f));
             GUI.Label(new Rect(rect.x, rect.yMax + 6f, size, 28f), "Вы • " + SoloMapSquare(transform.position) + "   Дом   Последняя смерть", ItemText);
         }
+        private bool personalPinActive;
+        private Vector2 personalPin;
+        internal void DrawPersonalMapPin(Rect rect, Terrain mapTerrain)
+        {
+            if (!mapTerrain || rect.width <= 0 || rect.height <= 0) return;
+            var e = Event.current;
+            if (e.type == EventType.MouseUp && e.button == 0 && rect.Contains(e.mousePosition))
+            {
+                personalPin = new Vector2(Mathf.Clamp01((e.mousePosition.x - rect.x) / rect.width),
+                    Mathf.Clamp01((e.mousePosition.y - rect.y) / rect.height));
+                personalPinActive = true;
+                e.Use();
+            }
+            if (personalPinActive)
+            {
+                var point = rect.position + Vector2.Scale(personalPin, rect.size);
+                var previous = GUI.color;
+                GUI.color = new Color(1f, .65f, .2f);
+                GUI.DrawTexture(new Rect(point.x - 5f, point.y - 5f, 10f, 10f), Texture2D.whiteTexture);
+                GUI.color = previous;
+                GUI.Label(new Rect(point.x + 7f, point.y - 12f, 100f, 24f), "Метка");
+                if (GUI.Button(new Rect(rect.x, rect.y - 28f, Mathf.Min(150f, rect.width), 26f), "Удалить метку"))
+                    personalPinActive = false;
+            }
+        }
+
         internal bool ExploreMapCells(List<int> cells)
         {
             if (cells == null || cells.Count == 0) return true;
