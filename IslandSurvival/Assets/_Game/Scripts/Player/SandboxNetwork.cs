@@ -1670,6 +1670,7 @@ namespace IslandSurvival.Player
                 for (int i = 0; i < count; i++)
                     Marker(rect, mapHomes[i], "Мой дом • "+Square(mapHomes[i]), new Color(.3f,.85f,.9f));
             }
+            if (stationInventory) stationInventory.DrawPersonalMapPin(rect, terrain);
             var controller = GetComponent<PlayerController>();
             if (controller && controller.HasBag && MapCell(controller.BagPosition) >= 0)
                 Marker(rect, controller.BagPosition, "Спальник • " + Square(controller.BagPosition), new Color(.95f,.65f,.25f));
