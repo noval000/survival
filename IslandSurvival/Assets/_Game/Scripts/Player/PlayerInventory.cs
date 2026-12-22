@@ -3080,6 +3080,12 @@ namespace IslandSurvival.Player
             if (researchOpen && !NearStation(researchStations)) { Toggle(); return; }
             var keyboard = Keyboard.current;
             if (keyboard == null || containerKeyboard != null || containerNameFocused || craftKeyboard != null || craftSearchFocused) return;
+            if (expanded && craftOpen && grantOpen && SandboxNetwork.CreativeMode)
+            {
+                if (keyboard.escapeKey.wasPressedThisFrame || keyboard.tabKey.wasPressedThisFrame)
+                    grantOpen = false;
+                return;
+            }
             if(!expanded && keyboard.nKey.wasPressedThisFrame)OpenResearch();
             if(researchOpen && keyboard.escapeKey.wasPressedThisFrame){Toggle();return;}
             if (!expanded && keyboard.iKey.wasPressedThisFrame) UpgradeLock();
@@ -3155,6 +3161,16 @@ namespace IslandSurvival.Player
         private bool grantOpen;
         private int grantQuantity = 100;
         private Vector2 grantScroll;
+        private string grantSearch = "";
+        private string grantFilter = "";
+        private static readonly ResourceKind[] GrantItems =
+            (ResourceKind[])System.Enum.GetValues(typeof(ResourceKind));
+        private static readonly int[] GrantQuantities = { 1, 10, 100, 1000 };
+
+        private static bool MatchesGrantSearch(string name, string filter) =>
+            filter.Length == 0 || (!string.IsNullOrEmpty(name) &&
+                name.IndexOf(filter, System.StringComparison.CurrentCultureIgnoreCase) >= 0);
+
         private static Rect CreativeCatalogButtonRect
         {
             get
@@ -3170,20 +3186,42 @@ namespace IslandSurvival.Player
             var panel = new Rect(safe.x + safe.width * .15f, safe.y + safe.height * .13f, safe.width * .70f, safe.height * .78f);
             GameplayHud.Panel(panel);
             GUILayout.BeginArea(panel);
-            GUILayout.Label("Каталог песочницы");
+            // Keep the list stable between IMGUI layout and repaint events.
+            if (Event.current.type == EventType.Layout && grantFilter != grantSearch.Trim())
+            {
+                grantFilter = grantSearch.Trim();
+                grantScroll = Vector2.zero;
+            }
+            float rowHeight = Mathf.Max(28f, safe.height * .075f);
             GUILayout.BeginHorizontal();
-            foreach (int quantity in new[] { 1, 10, 100, 1000 })
-                if (GUILayout.Button((grantQuantity == quantity ? "✓ " : "") + quantity)) grantQuantity = quantity;
-            if (GUILayout.Button("Назад")) grantOpen = false;
+            GUILayout.Label("Поиск", GUILayout.ExpandWidth(false));
+            grantSearch = GUILayout.TextField(grantSearch, 64, GUILayout.ExpandWidth(true), GUILayout.MinHeight(rowHeight));
+            if (GUILayout.Button("Сбросить", GUILayout.ExpandWidth(false), GUILayout.MinHeight(rowHeight)))
+            {
+                grantSearch = "";
+                GUI.FocusControl(null);
+            }
+            GUILayout.EndHorizontal();
+            GUILayout.BeginHorizontal();
+            foreach (int quantity in GrantQuantities)
+                if (GUILayout.Button((grantQuantity == quantity ? "✓ " : "") + quantity, GUILayout.MinHeight(rowHeight))) grantQuantity = quantity;
+            if (GUILayout.Button("Назад", GUILayout.MinHeight(rowHeight)))
+            {
+                GUI.FocusControl(null);
+                grantOpen = false;
+            }
             GUILayout.EndHorizontal();
             grantScroll = GUILayout.BeginScrollView(grantScroll);
-            foreach (ResourceKind kind in System.Enum.GetValues(typeof(ResourceKind)))
+            bool found = false;
+            foreach (ResourceKind kind in GrantItems)
             {
                 var item = ItemCatalog.Get(kind);
-                if (item == null) continue;
-                if (GUILayout.Button(item.Name + "  +" + grantQuantity, GUILayout.MinHeight(Mathf.Max(28f, safe.height * .075f))))
+                if (item == null || !MatchesGrantSearch(item.Name, grantFilter)) continue;
+                found = true;
+                if (GUILayout.Button(item.Name + "  +" + grantQuantity, GUILayout.MinHeight(rowHeight)))
                     TryGrantSandboxItem(kind, grantQuantity);
             }
+            if (!found) GUILayout.Label("Ничего не найдено. Измените запрос или сбросьте поиск.");
             GUILayout.EndScrollView();
             GUILayout.Label(inventoryMessage ?? "");
             GUILayout.EndArea();
@@ -3236,6 +3274,9 @@ namespace IslandSurvival.Player
             var oldCounts = (int[])counts.Clone();
             var oldWear = (int[])durability.Clone();
             string oldMessage = inventoryMessage;
+            if (!MatchesGrantSearch("Каменный топор", "ТОП") ||
+                !MatchesGrantSearch("Камень", "") || MatchesGrantSearch("Камень", "топор"))
+                throw new System.InvalidOperationException("Ошибка поиска в каталоге песочницы");
             var oldOverride = grantSaveOverride;
             bool oldReady = saveReady; int oldMode = SandboxNetwork.RequestedMode;
             try
@@ -3353,6 +3394,9 @@ namespace IslandSurvival.Player
                     {
                         CloseCraftSearch();
                         ClearCraftJobSelection();
+                        grantSearch = grantFilter = "";
+                        grantScroll = Vector2.zero;
+                        inventoryMessage = "";
                         grantOpen = true;
                         return;
                     }
