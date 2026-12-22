@@ -301,7 +301,7 @@ namespace IslandSurvival.Player
             using var theme = IslandTheme.UseGuiSkin();
             var hud = GameplayHudLayout.Current;
             var builder = GetComponent<HouseBuilder>();
-            if (builder && builder.UsesCompactVitals)
+            if (inventory.UsesTouchHud || (builder && builder.UsesCompactVitals))
             {
                 var compact = hud.CompactVitals(PlayerPrefs.GetInt("game.mobileRightHanded", 0) != 0,
                     inventory.UsesTouchHud);
@@ -314,7 +314,7 @@ namespace IslandSurvival.Player
             }
             else
             {
-                Rect panel = hud.Vitals;
+                Rect panel = new Rect(hud.Vitals.xMax + hud.Gap, hud.Vitals.y, hud.Vitals.width, hud.Vitals.height);
                 GameplayHud.Panel(panel);
                 float pad = hud.Gap * .6f;
                 float row = (panel.height - pad * 2f) / 7f;
