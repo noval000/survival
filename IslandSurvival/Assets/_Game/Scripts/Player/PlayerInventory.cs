@@ -654,6 +654,31 @@ namespace IslandSurvival.Player
             PlayerPrefs.SetFloat(personalPinKey + ".y", personalPin.y);
             PlayerPrefs.Save();
         }
+        internal void DrawMiniMapPins(Rect rect, Terrain mapTerrain)
+        {
+            if (!mapTerrain || !saveReady || Event.current.type != EventType.Repaint) return;
+            LoadPersonalPin();
+            var size = mapTerrain.terrainData.size;
+            if (size.x <= 0 || size.z <= 0) return;
+            var inner = new Rect(rect.x + 3f, rect.y + 3f, rect.width - 6f, rect.height - 6f);
+            void Dot(Vector2 uv, Color color)
+            {
+                if (uv.x < 0 || uv.x > 1 || uv.y < 0 || uv.y > 1) return;
+                var p = inner.position + Vector2.Scale(uv, inner.size);
+                GameplayHud.Fill(new Rect(p.x - 3, p.y - 3, 6, 6), color);
+            }
+            Vector2 UV(Vector3 world)
+            {
+                var p = world - mapTerrain.transform.position;
+                return new Vector2(p.x / size.x, 1f - p.z / size.z);
+            }
+            int count = CopyOwnedHomePositions(soloMapHomes);
+            for (int i = 0; i < count; i++) Dot(UV(soloMapHomes[i]), Color.cyan);
+            var controller = GetComponent<PlayerController>();
+            if (controller && controller.HasBag) Dot(UV(controller.BagPosition), new Color(.95f,.65f,.25f));
+            if (personalPinActive) Dot(personalPin, new Color(1f,.45f,.1f));
+        }
+
         internal void DrawPersonalMapPin(Rect rect, Terrain mapTerrain)
         {
             if (!mapTerrain || !saveReady || rect.width <= 0 || rect.height <= 0) return;
@@ -3111,6 +3136,7 @@ namespace IslandSurvival.Player
                     RevealSoloMap();
                     var position = SoloMapPoint(new Rect(0, 0, 1, 1), transform.position);
                     GameplayHud.MiniMap(layout.MiniMap, soloMapTexture, soloMapVisible, position);
+                    DrawMiniMapPins(layout.MiniMap, soloMapTerrain);
                     if (!UsesTouchHud && GUI.Button(layout.MiniMap, GUIContent.none, GUIStyle.none)) ToggleSoloMap();
                 }
             }
