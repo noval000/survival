@@ -627,6 +627,9 @@ namespace IslandSurvival.Player
             int homeCount = CopyOwnedHomePositions(soloMapHomes);
             for (int i = 0; i < homeCount; i++)
                 DrawSoloMapMarker(rect, soloMapHomes[i], "Мой дом", new Color(.3f, .85f, .9f));
+            var controller = GetComponent<PlayerController>();
+            if (controller && controller.HasBag)
+                DrawSoloMapMarker(rect, controller.BagPosition, "Спальник", new Color(.95f, .65f, .25f));
             GUI.Label(new Rect(rect.x, rect.yMax + 6f, size, 28f), "Вы • " + SoloMapSquare(transform.position) + "   Дом   Последняя смерть", ItemText);
         }
         internal bool ExploreMapCells(List<int> cells)
