@@ -2754,8 +2754,9 @@ namespace IslandSurvival.Player
         public int FreeFor(ResourceKind kind)
         {
             int free = 0;
+            int limit = Limit(kind);
             for (int i = 0; i < Capacity; i++)
-                if (counts[i] == 0 || kinds[i] == kind) free += Limit(kind) - counts[i];
+                if (counts[i] == 0 || kinds[i] == kind) free += limit - counts[i];
             return free;
         }
         public int Add(ResourceKind kind, int amount, int itemDurability = -1)
@@ -3218,8 +3219,15 @@ namespace IslandSurvival.Player
                 var item = ItemCatalog.Get(kind);
                 if (item == null || !MatchesGrantSearch(item.Name, grantFilter)) continue;
                 found = true;
-                if (GUILayout.Button(item.Name + "  +" + grantQuantity, GUILayout.MinHeight(rowHeight)))
-                    TryGrantSandboxItem(kind, grantQuantity);
+                int available = Mathf.Min(grantQuantity, FreeFor(kind));
+                string action = available <= 0 ? "Нет места" :
+                    available < grantQuantity ? $"+{available} из {grantQuantity}" : $"+{available}";
+                bool enabled = GUI.enabled;
+                GUI.enabled = enabled && available > 0 && saveReady;
+                bool clicked = GUILayout.Button($"{item.Name}  ·  Есть: {Count(kind)}  ·  {action}",
+                    GUILayout.MinHeight(rowHeight));
+                GUI.enabled = enabled;
+                if (clicked) TryGrantSandboxItem(kind, grantQuantity);
             }
             if (!found) GUILayout.Label("Ничего не найдено. Измените запрос или сбросьте поиск.");
             GUILayout.EndScrollView();
@@ -3298,6 +3306,8 @@ namespace IslandSurvival.Player
                     counts[slot] = limit;
                 }
                 counts[0]--;
+                if (FreeFor(ResourceKind.Wood) != 1 || FreeFor(ResourceKind.Stone) != 0)
+                    throw new System.InvalidOperationException("Каталог неверно учитывает остаток места в стопке");
                 var failure = new System.IO.IOException("Проверка отката выдачи");
                 grantSaveOverride = () => throw failure;
                 try
@@ -3312,7 +3322,7 @@ namespace IslandSurvival.Player
                 if (!TryGrantSandboxItem(ResourceKind.Wood, 10) || counts[0] != limit || writes != 2 ||
                     !inventoryMessage.Contains("1 из 10"))
                     throw new System.InvalidOperationException("Ошибка частичной выдачи в последний свободный слот");
-                if (TryGrantSandboxItem(ResourceKind.Wood, 1) || writes != 2)
+                if (FreeFor(ResourceKind.Wood) != 0 || TryGrantSandboxItem(ResourceKind.Wood, 1) || writes != 2)
                     throw new System.InvalidOperationException("Полный инвентарь вызвал лишнюю запись");
             }
             finally
