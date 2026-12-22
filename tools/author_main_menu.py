@@ -330,7 +330,7 @@ LOGO = ((.51,.64,.965,.955), (.09,.75,.91,.98))
 STATUS = ((.51,.055,.965,.23), (.06,.635,.94,.745))
 
 
-def preview(art, size, safe=None):
+def preview(art, size, safe=None, mobile_scale=None):
     w,h = size
     im = Image.new('RGBA', size, concept.INK)
     fit(im, art['panorama'], (0,0,w,h), True)
@@ -340,7 +340,7 @@ def preview(art, size, safe=None):
     im.alpha_composite(art['scrim'].resize(size, SAMPLE.LANCZOS))
     sx, sy, sw, sh = safe or (0,0,w,h)
     wide = sw>=sh
-    scale = sh/720 if wide else sw/720
+    scale = mobile_scale if mobile_scale is not None else (sh/720 if wide else sw/720)
     def rect(r):
         l,b,rr,t = r
         return sx+round(l*sw),sy+round((1-t)*sh),round((rr-l)*sw),round((t-b)*sh)

@@ -31,7 +31,8 @@ namespace IslandSurvival.UI
         private static readonly Sprite[,] Sprites = new Sprite[Families.Length, Suffixes.Length];
         private static readonly bool[,] Loaded = new bool[Families.Length, Suffixes.Length];
         private static readonly GUIStyle[,] Frames = new GUIStyle[Families.Length, Suffixes.Length];
-        private static readonly Dictionary<string, Sprite> Glyphs = new Dictionary<string, Sprite>();
+        private static readonly Dictionary<(string, string, string, string), Sprite> Glyphs =
+            new Dictionary<(string, string, string, string), Sprite>();
 
         internal static ArtState State(bool enabled, bool active = false, bool pressed = false) =>
             !enabled ? ArtState.Disabled : pressed ? ArtState.Pressed : active ? ArtState.Active : ArtState.Normal;
@@ -73,13 +74,16 @@ namespace IslandSurvival.UI
             return sprite ? sprite.texture : null;
         }
 
-        private static Sprite Glyph(string name, string folder = "Icons/", string root = Root)
+        private static Sprite Glyph(string name, string folder = "Icons/", string root = Root, string prefix = "")
         {
-            if (!Glyphs.TryGetValue(name, out Sprite sprite))
+            // Build resource paths only on cache misses, including the namespace
+            // so that equal glyph names on different screens remain independent.
+            var key = (root, folder, prefix, name);
+            if (!Glyphs.TryGetValue(key, out Sprite sprite))
             {
-                string path = root + folder + name;
+                string path = root + folder + prefix + name;
                 sprite = Resources.Load<Sprite>(path);
-                Glyphs.Add(name, sprite);
+                Glyphs.Add(key, sprite);
                 if (!sprite) Debug.LogError("Не найден знак интерфейса: " + path);
             }
             return sprite;
@@ -142,6 +146,12 @@ namespace IslandSurvival.UI
             if (Event.current.type != EventType.Repaint || rect.width <= 0f || rect.height <= 0f) return;
             Sprite sprite = Sprite(surface, state);
             if (!sprite) return;
+            float horizontalBorder = sprite.border.x + sprite.border.z;
+            if (horizontalBorder == 0)
+            {
+                GUI.DrawTexture(rect, sprite.texture, ScaleMode.ScaleToFit, true);
+                return;
+            }
             int family = (int)surface;
             int index = (int)surface < (int)ArtSurface.Panel ? (int)state : 0;
             GUIStyle frame = Frames[family, index];
@@ -154,12 +164,6 @@ namespace IslandSurvival.UI
                     normal = { background = sprite.texture }
                 };
                 Frames[family, index] = frame;
-            }
-            float horizontalBorder = sprite.border.x + sprite.border.z;
-            if (horizontalBorder == 0)
-            {
-                GUI.DrawTexture(rect, sprite.texture, ScaleMode.ScaleToFit, true);
-                return;
             }
             float scale = Mathf.Min(1f, Mathf.Min(rect.width / (horizontalBorder * 1.15f),
                 rect.height / sprite.rect.height));
@@ -179,23 +183,23 @@ namespace IslandSurvival.UI
 
         internal static void DrawIcon(Rect rect, string icon, Color color) => DrawGlyph(rect, Glyph(icon), color);
         internal static void DrawReticle(Rect rect, Color color) => DrawGlyph(rect, Glyph("crosshair", "Controls/"), color);
-        internal static Sprite HudGlyph(string name) => Glyph("hud_" + name, "Hud/", "IslandUI/");
+        internal static Sprite HudGlyph(string name) => Glyph(name, "Hud/", "IslandUI/", "hud_");
         internal static void DrawHudIcon(Rect rect, string name, Color color) => DrawGlyph(rect, HudGlyph(name), color);
 
-        internal static Sprite InventoryGlyph(string name) => Glyph("glyph_" + name, "Inventory/", "IslandUI/");
+        internal static Sprite InventoryGlyph(string name) => Glyph(name, "Inventory/", "IslandUI/", "glyph_");
         internal static void DrawInventoryIcon(Rect rect, string name, Color color) => DrawGlyph(rect, InventoryGlyph(name), color);
 
-        internal static Sprite CraftGlyph(string name) => Glyph("craft_" + name, "Craft/", "IslandUI/");
+        internal static Sprite CraftGlyph(string name) => Glyph(name, "Craft/", "IslandUI/", "craft_");
         internal static void DrawCraftIcon(Rect rect, string name, Color color) => DrawGlyph(rect, CraftGlyph(name), color);
 
         internal static Sprite BuildGlyph(string name) => Glyph(name, "Construction/", "IslandUI/");
 
         internal static void DrawBuildIcon(Rect rect, string name, Color color) => DrawGlyph(rect, BuildGlyph(name), color);
 
-        internal static Sprite StationGlyph(string name) => Glyph("station_" + name, "Stations/", "IslandUI/");
+        internal static Sprite StationGlyph(string name) => Glyph(name, "Stations/", "IslandUI/", "station_");
         internal static void DrawStationIcon(Rect rect, string name, Color color) => DrawGlyph(rect, StationGlyph(name), color);
 
-        internal static Sprite SystemGlyph(string name) => Glyph("system_" + name, "SystemUI/", "IslandUI/");
+        internal static Sprite SystemGlyph(string name) => Glyph(name, "SystemUI/", "IslandUI/", "system_");
         internal static void DrawSystemIcon(Rect rect, string name, Color color) => DrawGlyph(rect, SystemGlyph(name), color);
 
         private static void DrawGlyph(Rect rect, Sprite sprite, Color color)

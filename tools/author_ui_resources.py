@@ -458,6 +458,32 @@ def folder_meta(path, root):
         '  externalObjects: {}\n  userData:\n  assetBundleName:\n  assetBundleVariant:\n', encoding='utf-8')
 
 
+def mobile_platform_settings(key, image, border, limit):
+    """Compress broad artwork while keeping small glyphs, lines and lettering lossless."""
+    name = Path(key).stem
+    w, h = image.size
+    if min(w, h) < 64 or w * h < 16384 or w % 4 or h % 4:
+        return ''
+    opaque = image.mode == 'RGB'
+    round_face = name.startswith(('action_', 'joystick_track_', 'joystick_knob_',
+                                  'stick_track_', 'stick_knob_', 'dial_'))
+    if not (opaque or any(border) or round_face or name == 'island_card'):
+        return ''
+    # Unity TextureImporterFormat: ETC2_RGB4=45, ETC2_RGBA8=47,
+    # ASTC_4x4=48, ASTC_6x6=50. Preserve alpha and the original pixel geometry.
+    formats = (('Android', 45 if opaque else 47), ('iPhone', 50 if opaque else 48))
+    return ''.join(f'''  - serializedVersion: 3
+    buildTarget: {target}
+    maxTextureSize: {limit}
+    textureFormat: {fmt}
+    textureCompression: 1
+    compressionQuality: 100
+    crunchedCompression: 0
+    allowsAlphaSplitting: 0
+    overridden: 1
+''' for target, fmt in formats)
+
+
 def texture_meta(path, root, image, border):
     key = path.relative_to(root).as_posix()
     limit = max(32, 2**math.ceil(math.log2(max(image.size))))
@@ -515,7 +541,8 @@ def texture_meta(path, root, image, border):
    userData:
    assetBundleName:
    assetBundleVariant:
-'''.replace('\n ', '\n'), encoding='utf-8')
+'''.replace('\n ', '\n').replace('  spriteSheet:\n',
+        mobile_platform_settings(key, image, border, limit) + '  spriteSheet:\n'), encoding='utf-8')
 
 
 def export(root):

@@ -10,9 +10,7 @@ namespace IslandSurvival.UI
     {
         internal readonly Rect Safe;
         internal GameplayHudLayout(Rect safe) => Safe = safe;
-        internal static GameplayHudLayout Current => new GameplayHudLayout(MobileControls.ToGuiSafeArea(
-            Screen.safeArea.width > 0f && Screen.safeArea.height > 0f
-                ? Screen.safeArea : new Rect(0f, 0f, Screen.width, Screen.height), Screen.height));
+        internal static GameplayHudLayout Current => new GameplayHudLayout(IslandSafeArea.GuiArea);
 
         internal float Unit => Mathf.Min(Safe.height, Safe.width * .75f);
         internal float Gap => Unit * .012f;
@@ -315,6 +313,24 @@ namespace IslandSurvival.UI
             while (wrapped.fontSize > 1 && wrapped.CalcHeight(content, rect.width) > rect.height)
                 wrapped.fontSize--;
             GUI.Label(rect, value, wrapped);
+        }
+
+        internal static Rect MapMarkerLabelRect(Rect map, Vector2 point)
+        {
+            float width = Mathf.Min(180f, map.width * .48f);
+            float height = Mathf.Min(24f, map.height * .12f);
+            float x = point.x + 7f;
+            if (x + width > map.xMax) x = point.x - 7f - width;
+            return MobileControls.FitRectToArea(new Rect(x, point.y - height * .5f, width, height), map);
+        }
+
+        internal static void MapMarker(Rect map, Vector2 point, string value, Color color)
+        {
+            if (Event.current.type != EventType.Repaint || map.width <= 0f || map.height <= 0f) return;
+            Fill(MobileControls.FitRectToArea(new Rect(point.x - 5f, point.y - 5f, 10f, 10f), map), color);
+            Rect labelRect = MapMarkerLabelRect(map, point);
+            Label(labelRect, value, Mathf.Min(14f, labelRect.height * .65f), color,
+                labelRect.center.x < point.x ? TextAnchor.MiddleRight : TextAnchor.MiddleLeft, true);
         }
 
         internal static void Tab(Rect rect, string value, bool active = false, string icon = null)

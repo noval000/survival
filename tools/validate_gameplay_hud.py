@@ -183,7 +183,7 @@ def integration():
     art=(SCRIPTS/'UI/IslandArt.cs').read_text()
     families=re.findall(r'"Hud/([^"\n]+)"',art.split('private static readonly string[] Suffixes')[0])
     assert len(families)==12 and 'familyPath.StartsWith("Hud/"' in art
-    assert 'Glyph("hud_" + name, "Hud/", "IslandUI/")' in art
+    assert 'Glyph(name, "Hud/", "IslandUI/", "hud_")' in art
     controls=(SCRIPTS/'Player/MobileControls.cs').read_text()
     assert 'HudArtwork.Joystick(' in controls and 'HudArtwork.Action(' in controls and 'IslandArt.Cooldown(attack, cooldown)' in controls
     assert 'player.SetMove(movement);' in controls and 'paintedMovement' not in controls.split('private void Update()')[1].split('private void OnGUI()')[0]

@@ -1637,19 +1637,19 @@ namespace IslandSurvival.Player
                 float h=d.GetInterpolatedHeight(x/255f,y/255f)+terrain.transform.position.y;
                 pixels[y*256+x]=h<22?new Color(.16f,.32f,.42f):h<28?new Color(.72f,.65f,.45f):Color.Lerp(new Color(.22f,.39f,.20f),new Color(.68f,.69f,.64f),Mathf.InverseLerp(30,150,h));
             }
-            mapTexture.SetPixels(pixels);mapTexture.Apply();
+            mapTexture.SetPixels(pixels);mapTexture.Apply(false, true);
         }
         private void Marker(Rect rect,Vector3 p,string label,Color color)
         {
             var v=p-terrain.transform.position;var s=terrain.terrainData.size;
             float x=rect.x+Mathf.Clamp01(v.x/s.x)*rect.width,y=rect.y+(1-Mathf.Clamp01(v.z/s.z))*rect.height;
-            var old=GUI.color;GUI.color=old*color;GUI.DrawTexture(new Rect(x-5,y-5,10,10),Texture2D.whiteTexture);GUI.Label(new Rect(x+7,y-12,180,25),label);GUI.color=old;
+            GameplayHud.MapMarker(rect, new Vector2(x, y), label, color);
         }
         private void DrawMap()
         {
             RevealMap();
             if(!mapTexture)BuildMap();if(!mapTexture)return;
-            var safe=MobileControls.ToGuiSafeArea(Screen.safeArea.width>0f?Screen.safeArea:new Rect(0f,0f,Screen.width,Screen.height),Screen.height);
+            var safe = IslandSafeArea.GuiArea;
             float size=Mathf.Min(Mathf.Min(safe.height*.76f,safe.width*.65f),Mathf.Min(safe.width-60,safe.height-60));size=Mathf.Max(0,size);
             var rect=new Rect(safe.center.x-size/2,safe.center.y-size/2,size,size);
             GUI.Box(MobileControls.FitRectToArea(new Rect(rect.x-30,rect.y-30,size+60,size+60),safe),"");GUI.DrawTexture(rect,mapTexture);
@@ -1722,9 +1722,7 @@ namespace IslandSurvival.Player
 
         internal bool BlocksMobileHudTouch(Vector2 touchPoint) =>
             net && RequestedMode != 0 && IsGameplayHudTouch(touchPoint,
-                Screen.safeArea.width > 0f && Screen.safeArea.height > 0f
-                    ? Screen.safeArea : new Rect(0f, 0f, Screen.width, Screen.height),
-                Screen.height, mapOpen);
+                IslandSafeArea.ScreenArea, Screen.height, mapOpen);
 
         internal static string FormatConnectionStatus(int mode, bool connected, bool listening)
         {
@@ -4032,7 +4030,7 @@ namespace IslandSurvival.Player
         {
             if (RequestedMode == 0) return;
             using var theme = IslandTheme.UseGuiSkin();
-            var safe=MobileControls.ToGuiSafeArea(Screen.safeArea.width>0f?Screen.safeArea:new Rect(0f,0f,Screen.width,Screen.height),Screen.height);
+            var safe = IslandSafeArea.GuiArea;
             if(clientStartupFailure!=null)
             {
                 var panel=MobileControls.FitRectToArea(new Rect(Screen.width*.08f,safe.center.y-115,Screen.width*.84f,230),safe);

@@ -62,7 +62,7 @@ namespace IslandSurvival.UI
             root.transform.SetParent(transform, false);
             root.GetComponent<Canvas>().renderMode = RenderMode.ScreenSpaceOverlay;
             scaler = root.GetComponent<CanvasScaler>();
-            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            scaler.uiScaleMode = CanvasScaler.ScaleMode.ConstantPixelSize;
             BuildMenuBackdrop(root.transform);
             safe = Panel(root.transform, "Safe area", Color.clear).rectTransform;
             safe.GetComponent<Image>().raycastTarget = false;
@@ -404,11 +404,10 @@ namespace IslandSurvival.UI
             if (width <= 0 || height <= 0) return;
             lastScreenSize = new Vector2Int(width, height);
             lastSafe = Screen.safeArea;
-            Rect area = lastSafe.width > 0f && lastSafe.height > 0f ? lastSafe : new Rect(0f, 0f, width, height);
+            Rect area = IslandSafeArea.Resolve(lastSafe, width, height);
             SetRect(safe, R(area.xMin / width, area.yMin / height, area.xMax / width, area.yMax / height));
             bool wide = UseWideLayout(area);
-            scaler.referenceResolution = wide ? new Vector2(1280f, 720f) : new Vector2(720f, 1280f);
-            scaler.matchWidthOrHeight = wide ? 1f : 0f;
+            scaler.scaleFactor = IslandSafeArea.MenuScale(area, wide);
             ApplyLayout(wide);
         }
 
@@ -557,6 +556,8 @@ namespace IslandSurvival.UI
                         throw new System.InvalidOperationException("Форма профиля не соответствует состоянию сессии");
                     foreach (var area in new[] { new Rect(0, 0, 480, 240), new Rect(24, 12, 520, 280),
                         new Rect(40, 0, 764, 390), new Rect(80, 20, 2140, 1060),
+                        new Rect(62, 28, 1092, 504), new Rect(12, 28, 1114, 504),
+                        new Rect(12, 22, 1000, 734),
                         new Rect(0, 0, 320, 568), new Rect(0, 30, 390, 844) })
                         menu.CheckLayout(area);
                 }

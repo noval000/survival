@@ -43,8 +43,7 @@ namespace IslandSurvival.Player
             Mathf.Min(Mathf.Min(area.width, area.height) * .115f,
                 Mathf.Min(area.width * .14f, area.height * .18f)) * GetLayoutScale(scale);
 
-        private Rect SafeArea => Screen.safeArea.width > 0f && Screen.safeArea.height > 0f
-            ? Screen.safeArea : new Rect(0f, 0f, Screen.width, Screen.height);
+        private Rect SafeArea => IslandSafeArea.ScreenArea;
 
         private ControlLayout Layout => new ControlLayout(SafeArea,
             PlayerPrefs.GetInt("game.mobileRightHanded", 0) != 0,
@@ -92,7 +91,7 @@ namespace IslandSurvival.Player
         }
 
         internal static Rect ToGuiSafeArea(Rect safeArea, float screenHeight) =>
-            new Rect(safeArea.xMin, screenHeight - safeArea.yMax, safeArea.width, safeArea.height);
+            IslandSafeArea.ToGui(safeArea, screenHeight);
 
         internal static Rect FitRectToArea(Rect rect, Rect area)
         {

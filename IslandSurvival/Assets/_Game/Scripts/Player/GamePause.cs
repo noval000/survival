@@ -23,7 +23,7 @@ namespace IslandSurvival.Player
                 return Application.isMobilePlatform || (controls && controls.isActiveAndEnabled && controls.UsesTouchHud);
             }
         }
-        private Rect SafeGuiArea=>MobileControls.ToGuiSafeArea(Screen.safeArea.width>0f&&Screen.safeArea.height>0f?Screen.safeArea:new Rect(0f,0f,Screen.width,Screen.height),Screen.height);
+        private Rect SafeGuiArea => IslandSafeArea.GuiArea;
         private Rect ButtonRect=>PauseButtonRect(SafeGuiArea);
         private const string FrameRateKey="game.fps";
         private const string GraphicsKey="game.graphics";

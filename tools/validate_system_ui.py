@@ -194,9 +194,16 @@ def integration():
     for file in ('Player/GamePause.cs','UI/MainMenu.Presentation.cs','UI/MainMenu.cs','Player/SandboxNetwork.cs'):
         path=SCRIPTS/file
         assert operations(before(path))==operations(path.read_text()),file
-    # Everything before the network GUI remains byte-for-byte identical.
+    # Compare game/network code before OnGUI, excluding the map drawing and
+    # Safe Area touch helper that also belong to presentation (D13).
     path=SCRIPTS/'Player/SandboxNetwork.cs'
-    assert before(path).split('private void OnGUI()',1)[0]==network.split('private void OnGUI()',1)[0]
+    def network_logic(body):
+        body=body.split('private void OnGUI()',1)[0]
+        start,rest=body.split('private void BuildMap()',1)
+        body=start+'private string hostLoadFailure;'+rest.split('private string hostLoadFailure;',1)[1]
+        start,rest=body.split('internal bool BlocksMobileHudTouch(',1)
+        return start+'internal static string FormatConnectionStatus'+rest.split('internal static string FormatConnectionStatus',1)[1]
+    assert network_logic(before(path))==network_logic(network)
     for name in ('AGENTS.md','ROADMAP.md','VISUAL_ROADMAP.md'):
         path=ROOT/name
         assert before(path)==path.read_text(),name

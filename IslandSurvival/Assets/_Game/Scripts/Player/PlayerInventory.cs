@@ -446,8 +446,7 @@ namespace IslandSurvival.Player
         [SerializeField] private GameObject[] researchTableLodModels, weaponForgeLodModels;
         private static readonly float[] StationLodThresholds = { .12f, .035f, .008f };
         private bool StationSelected => Equipped == ResourceKind.ResearchTable || Equipped == ResourceKind.WeaponForge || Equipped == ResourceKind.WoodenStorage || Equipped == ResourceKind.ClaimCore || Equipped == ResourceKind.Furnace;
-        private Rect ScreenRect(Rect rect) => MobileControls.FitRectToSafeArea(rect,
-            Screen.safeArea.width > 0f && Screen.safeArea.height > 0f ? Screen.safeArea : new Rect(0f,0f,Screen.width,Screen.height), Screen.height);
+        private Rect ScreenRect(Rect rect) => MobileControls.FitRectToArea(rect, IslandSafeArea.GuiArea);
         private Rect StationRect => GameplayHudLayout.Current.StationAction(0, UsesTouchHud, MirroredHud);
         private bool stationMagnet=true;
         private Rect MagnetRect => GameplayHudLayout.Current.StationAction(1, UsesTouchHud, MirroredHud);
@@ -539,11 +538,7 @@ namespace IslandSurvival.Player
             if (!IsSoloMapCellVisible(cell)) return;
             Vector2 point = SoloMapPoint(rect, position);
             if (float.IsNaN(point.x) || float.IsNaN(point.y)) return;
-            var previous = GUI.color;
-            GUI.color = previous * color;
-            GUI.DrawTexture(new Rect(point.x - 5f, point.y - 5f, 10f, 10f), Texture2D.whiteTexture);
-            GUI.Label(new Rect(point.x + 7f, point.y - 12f, 180f, 24f), label + " • " + SoloMapSquare(position), ItemText);
-            GUI.color = previous;
+            GameplayHud.MapMarker(rect, point, label + " • " + SoloMapSquare(position), color);
         }
         private void RevealSoloMap()
         {
@@ -602,7 +597,7 @@ namespace IslandSurvival.Player
             RevealSoloMap();
             if (!soloMapTexture) BuildSoloMap();
             if (!soloMapTexture) return;
-            var safe = MobileControls.ToGuiSafeArea(Screen.safeArea.width > 0f ? Screen.safeArea : new Rect(0f, 0f, Screen.width, Screen.height), Screen.height);
+            var safe = IslandSafeArea.GuiArea;
             float size = Mathf.Max(0f, Mathf.Min(Mathf.Min(safe.height * .76f, safe.width * .65f), Mathf.Min(safe.width - 60f, safe.height - 60f)));
             var rect = new Rect(safe.center.x - size / 2f, safe.center.y - size / 2f, size, size);
             GUI.Box(MobileControls.FitRectToArea(new Rect(rect.x - 30f, rect.y - 30f, size + 60f, size + 60f), safe), "Карта острова");
@@ -625,7 +620,9 @@ namespace IslandSurvival.Player
             int homeCount = CopyOwnedHomePositions(soloMapHomes);
             for (int i = 0; i < homeCount; i++)
                 DrawSoloMapMarker(rect, soloMapHomes[i], "Мой дом", new Color(.3f, .85f, .9f));
-            GUI.Label(new Rect(rect.x, rect.yMax + 6f, size, 28f), "Вы • " + SoloMapSquare(transform.position) + "   Дом   Последняя смерть", ItemText);
+            var legend = MobileControls.FitRectToArea(new Rect(rect.x, rect.yMax + 6f, size, 24f), safe);
+            GameplayHud.Label(legend, "Вы • " + SoloMapSquare(transform.position) + "   Дом   Последняя смерть",
+                14f, IslandTheme.TextColor);
         }
         internal bool ExploreMapCells(List<int> cells)
         {
