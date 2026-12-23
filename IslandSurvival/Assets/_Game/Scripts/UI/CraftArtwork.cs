@@ -83,6 +83,24 @@ namespace IslandSurvival.UI
             IslandArt.FeedbackSheen(rect, flash);
         }
 
+        // Worn gear has no item icon; its card shows the equipment-slot glyph.
+        internal static void GearRecipe(Rect rect, string slotGlyph, string title, string status, string glyph,
+            Color statusColor, ArtState state)
+        {
+            rect = IslandMotion.Animate(rect, ArtSurface.CraftCard, state, out float flash);
+            IslandArt.DrawStill(rect, ArtSurface.CraftCard, state);
+            float size = Mathf.Min(rect.height * .84f, rect.width * .27f);
+            float pad = rect.height * .08f;
+            var picture = new Rect(rect.x + pad, rect.y + pad, size, size);
+            IslandArt.DrawStill(picture, ArtSurface.CraftPicture);
+            IslandArt.DrawInventoryIcon(IslandMotion.Scale(picture, .58f), slotGlyph, IslandTheme.TextColor);
+            Rect content = Rect.MinMaxRect(rect.x + pad * 2f + size, rect.y, rect.xMax - Mathf.Max(pad, rect.width * .035f), rect.yMax);
+            GameplayHud.Label(Region(content, 0, .09f, 1f, .43f), title, rect.height * .34f,
+                IslandTheme.TextColor, TextAnchor.MiddleLeft, true);
+            Signal(Region(content, 0, .53f, 1f, .38f), glyph, status, statusColor);
+            IslandArt.FeedbackSheen(rect, flash);
+        }
+
         internal static void Signal(Rect rect, string glyph, string title, Color color)
         {
             float size = Mathf.Min(rect.height * .77f, rect.width * .18f);

@@ -68,7 +68,9 @@ namespace IslandSurvival.Editor
                 var inventory = root.AddComponent<IslandSurvival.Player.PlayerInventory>();
                 inventory.CheckResearchUiSafeArea();
                 inventory.CheckCraftPresentation();
+                inventory.CheckGearCrafting();
                 IslandSurvival.Player.PlayerInventory.CheckCraftSearch();
+                IslandSurvival.Player.GearRecipeCatalog.CheckGearRecipes();
             }
             finally { UnityEngine.Object.DestroyImmediate(root); }
             EditorUtility.DisplayDialog("Проверка крафта и станций",

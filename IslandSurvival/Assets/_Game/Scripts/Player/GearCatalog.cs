@@ -98,4 +98,77 @@ namespace IslandSurvival.Player
         }
 #endif
     }
+
+    // Crafting recipes produce worn gear directly: there is no unequipped gear
+    // pile, and the fixed equipment slots are the only storage (see the comment
+    // in PlayerInventory: "Worn gear lives only in the equipment slots"). A
+    // recipe therefore equips its output immediately after paying materials.
+    public sealed class GearRecipe
+    {
+        public readonly GearKind Output;
+        public readonly int Wood, Stone, Metal;
+        public readonly CraftStation Station;
+
+        public GearRecipe(GearKind output, int wood, int stone, int metal = 0,
+            CraftStation station = CraftStation.Hand)
+        {
+            Output = output;
+            Wood = wood;
+            Stone = stone;
+            Metal = metal;
+            Station = station;
+        }
+    }
+
+    public static class GearRecipeCatalog
+    {
+        private static readonly GearRecipe ClothCap = new GearRecipe(GearKind.ClothCap, 20, 0);
+        private static readonly GearRecipe ClothJacket = new GearRecipe(GearKind.ClothJacket, 40, 0);
+        private static readonly GearRecipe ClothPants = new GearRecipe(GearKind.ClothPants, 30, 0);
+        private static readonly GearRecipe ClothBoots = new GearRecipe(GearKind.ClothBoots, 25, 0);
+        private static readonly GearRecipe SmallPack = new GearRecipe(GearKind.SmallPack, 30, 0);
+        private static readonly GearRecipe MediumPack = new GearRecipe(GearKind.MediumPack, 50, 10);
+        private static readonly GearRecipe LargePack = new GearRecipe(GearKind.LargePack, 60, 20, metal: 20, station: CraftStation.Forge);
+        private static readonly GearRecipe HikingPack = new GearRecipe(GearKind.HikingPack, 80, 30, metal: 30, station: CraftStation.Forge);
+
+        public static GearRecipe Get(GearKind kind)
+        {
+            switch (kind)
+            {
+                case GearKind.ClothCap: return ClothCap;
+                case GearKind.ClothJacket: return ClothJacket;
+                case GearKind.ClothPants: return ClothPants;
+                case GearKind.ClothBoots: return ClothBoots;
+                case GearKind.SmallPack: return SmallPack;
+                case GearKind.MediumPack: return MediumPack;
+                case GearKind.LargePack: return LargePack;
+                case GearKind.HikingPack: return HikingPack;
+                default: return null;
+            }
+        }
+
+#if UNITY_EDITOR
+        internal static void CheckGearRecipes()
+        {
+            foreach (GearKind kind in Enum.GetValues(typeof(GearKind)))
+            {
+                var first = Get(kind);
+                var second = Get(kind);
+                if (!ReferenceEquals(first, second) || first == null || first.Output != kind)
+                    throw new InvalidOperationException("Некорректный или не кэшированный рецепт снаряжения: " + kind);
+                if (first.Wood < 0 || first.Stone < 0 || first.Metal < 0)
+                    throw new InvalidOperationException("Отрицательная стоимость снаряжения: " + kind);
+                if (first.Wood + first.Stone + first.Metal <= 0)
+                    throw new InvalidOperationException("Пустая стоимость снаряжения: " + kind);
+                if (!Enum.IsDefined(typeof(CraftStation), first.Station))
+                    throw new InvalidOperationException("Неверная станция снаряжения: " + kind);
+                var definition = GearCatalog.Get(kind);
+                if (first.Metal > 0 && first.Station != CraftStation.Forge)
+                    throw new InvalidOperationException("Металлическое снаряжение требует кузницы: " + kind);
+            }
+            if (Get(GearKind.HikingPack).Metal != 30 || Get(GearKind.ClothJacket).Wood != 40)
+                throw new InvalidOperationException("Неверные значения стоимости снаряжения");
+        }
+#endif
+    }
 }

@@ -1,4 +1,5 @@
 using IslandSurvival.UI;
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace IslandSurvival.Player
@@ -13,7 +14,7 @@ namespace IslandSurvival.Player
             internal Rect R(float x, float y, float w, float h) =>
                 new Rect(Safe.x + Safe.width * (.535f + .46f * x), Safe.y + Safe.height * y,
                     Safe.width * .46f * w, Safe.height * h);
-            internal Rect Category(int i) => R(.025f + i * .16f, .12f, .15f, .085f);
+            internal Rect Category(int i) => R(.02f + i * .14f, .12f, .135f, .085f);
             internal Rect Search => R(.025f, .218f, .395f, .083f);
             internal Rect Clear => R(.43f, .218f, .115f, .083f);
             internal Rect Recipe(int i) => R(.025f + i % 2 * .263f, .315f + i / 2 * .118f, .257f, .11f);
@@ -160,6 +161,49 @@ namespace IslandSurvival.Player
         private bool craftSearchFocused;
         private CraftRecipe[] selectedCraftQueue;
 
+        // The seventh craft category lists worn gear. Crafting a gear recipe
+        // equips the result immediately (see CraftGear), so there is no queue,
+        // quantity or output-slot handling for gear.
+        private const int GearCategory = 6;
+        private static readonly GearKind[] AllGearCraftItems = (GearKind[])System.Enum.GetValues(typeof(GearKind));
+        private static readonly string[] GearSlotGlyphs = { "head", "body", "legs", "feet", "pack" };
+        private int gearSelection;
+        private int gearPage;
+        private bool GearCategoryActive => craftCategory == GearCategory;
+        private GearKind[] GearCraftItems => FilterGearItems(craftSearch);
+        private int GearPages => Mathf.Max(1, (GearCraftItems.Length + RecipesPerPage - 1) / RecipesPerPage);
+
+        private static GearKind[] FilterGearItems(string query)
+        {
+            var source = AllGearCraftItems;
+            string normalized = (query ?? "").Trim();
+            if (normalized.Length == 0) return source;
+            var matches = new List<GearKind>(source.Length);
+            foreach (var kind in source)
+                if (GearCatalog.Get(kind).Name.IndexOf(normalized, System.StringComparison.CurrentCultureIgnoreCase) >= 0)
+                    matches.Add(kind);
+            return matches.ToArray();
+        }
+
+        private string GearCraftBlockReason(GearRecipe recipe)
+        {
+            if (!saveReady) return "Профиль недоступен";
+            if (SandboxNetwork.RequestedMode != 0) return "";
+            if (recipe.Station == CraftStation.Forge && !CanUseForge) return "Подойдите к кузнице";
+            if (Count(ResourceKind.Wood) < recipe.Wood || Count(ResourceKind.Stone) < recipe.Stone ||
+                Count(ResourceKind.Metal) < recipe.Metal) return "Не хватает материалов";
+            return "";
+        }
+
+        private static string GearDescription(GearDefinition definition)
+        {
+            string slot = EquipmentNames[(int)definition.Slot];
+            string effect = definition.Slot == EquipSlot.Backpack
+                ? "+" + definition.BackpackBonus + " к вместимости инвентаря"
+                : definition.Armor + " к защите";
+            return "Слот: " + slot + ". " + effect + ".";
+        }
+
         private void CloseCraftSearch()
         {
             craftSearchFocused = false;
@@ -186,6 +230,8 @@ namespace IslandSurvival.Player
             if (craftSearch == value) return;
             craftSearch = value;
             inventoryMessage = "";
+            gearSelection = 0;
+            gearPage = 0;
         }
 
         private static ArtState CraftState(Rect rect, bool enabled = true, bool active = false)
@@ -276,7 +322,6 @@ namespace IslandSurvival.Player
                 return;
             }
             if (layout.Clear.Contains(point)) { SetCraftSearch(""); return; }
-            var recipes = CraftItems;
             for (int i = 0; i < CraftCategories.Length; i++)
                 if (layout.Category(i).Contains(point))
                 {
@@ -284,6 +329,8 @@ namespace IslandSurvival.Player
                     inventoryMessage = "";
                     return;
                 }
+            if (GearCategoryActive) { GearCraftGridTouch(point, layout); return; }
+            var recipes = CraftItems;
             int nextPage = layout.Page(0).Contains(point) ? craftPage - 1 :
                 layout.Page(2).Contains(point) ? craftPage + 1 : craftPage;
             if (nextPage != craftPage)
@@ -359,13 +406,46 @@ namespace IslandSurvival.Player
             inventoryMessage = "";
         }
 
-        private static readonly string[] CraftCategoryIcons = { "bag", "hammer", "attack", "forge", "crate", "shield" };
+        private void GearCraftGridTouch(Vector2 point, CraftLayout layout)
+        {
+            var items = GearCraftItems;
+            gearPage = Mathf.Clamp(gearPage, 0, GearPages - 1);
+            gearSelection = items.Length > 0 ? Mathf.Clamp(gearSelection, 0, items.Length - 1) : 0;
+            int nextPage = layout.Page(0).Contains(point) ? gearPage - 1 :
+                layout.Page(2).Contains(point) ? gearPage + 1 : gearPage;
+            if (nextPage != gearPage)
+            {
+                nextPage = Mathf.Clamp(nextPage, 0, GearPages - 1);
+                if (nextPage != gearPage) { gearPage = nextPage; gearSelection = gearPage * RecipesPerPage; inventoryMessage = ""; }
+                return;
+            }
+            int start = gearPage * RecipesPerPage;
+            for (int i = 0; i < RecipesPerPage && start + i < items.Length; i++)
+                if (layout.Recipe(i).Contains(point)) { gearSelection = start + i; inventoryMessage = ""; return; }
+            if (items.Length == 0) return;
+            var recipe = GearRecipeCatalog.Get(items[gearSelection]);
+            if (layout.Action.Contains(point))
+            {
+                var definition = GearCatalog.Get(recipe.Output);
+                if (equippedGear[(int)definition.Slot] == recipe.Output)
+                { inventoryMessage = definition.Name + " уже надета"; return; }
+                string reason = GearCraftBlockReason(recipe);
+                if (reason.Length != 0) { inventoryMessage = reason; return; }
+                bool ok = CraftGear(recipe.Output);
+                inventoryMessage = ok
+                    ? definition.Name + (SandboxNetwork.RequestedMode != 0 ? " надета" : " изготовлена и надета")
+                    : "Не удалось изготовить снаряжение";
+                return;
+            }
+            inventoryMessage = "";
+        }
+
+        private static readonly string[] CraftCategoryIcons = { "bag", "hammer", "attack", "forge", "crate", "shield", "equipment" };
 
         private void DrawCraftGrid()
         {
             var layout = CraftPanel;
             DrawCraftSearch(layout);
-            var recipes = CraftItems;
             if (Event.current.type != EventType.Repaint) return;
             bool forgeNearby = NearStation(forgeStations);
             for (int i = 0; i < CraftCategories.Length; i++)
@@ -376,6 +456,8 @@ namespace IslandSurvival.Player
                 else CraftButton(layout.Category(i), CraftCategories[i], active: i == craftCategory, icon: CraftCategoryIcons[i]);
             }
             CraftButton(layout.Clear, "Сбросить", !string.IsNullOrEmpty(craftSearch), icon: "close");
+            if (GearCategoryActive) { DrawGearCraftGrid(layout); return; }
+            var recipes = CraftItems;
             if (recipes.Length == 0)
                 CraftArtwork.Empty(layout.R(.025f, .315f, .52f, .346f), "Нет рецептов • Измените запрос или категорию");
             int start = craftPage * RecipesPerPage;
@@ -453,6 +535,88 @@ namespace IslandSurvival.Player
             CraftButton(layout.Quantity(3), "Макс.", MaxCraft(recipe) > 0);
             CraftButton(layout.Action, block.Length == 0 ? (sandbox ? "Получить ×" : "В очередь ×") + craftQuantity :
                 block, block.Length == 0, true, "hammer");
+        }
+
+        private void DrawGearCraftGrid(CraftLayout layout)
+        {
+            var items = GearCraftItems;
+            gearPage = Mathf.Clamp(gearPage, 0, GearPages - 1);
+            gearSelection = items.Length > 0 ? Mathf.Clamp(gearSelection, 0, items.Length - 1) : 0;
+            if (items.Length == 0)
+                CraftArtwork.Empty(layout.R(.025f, .315f, .52f, .346f), "Нет снаряжения • Измените запрос");
+            int start = gearPage * RecipesPerPage;
+            for (int i = 0; i < RecipesPerPage && start + i < items.Length; i++)
+            {
+                GearKind kind = items[start + i];
+                var recipe = GearRecipeCatalog.Get(kind);
+                var definition = GearCatalog.Get(kind);
+                Rect rect = layout.Recipe(i);
+                string reason = GearCraftBlockReason(recipe);
+                bool available = reason.Length == 0;
+                bool selected = start + i == gearSelection;
+                bool worn = equippedGear[(int)definition.Slot] == kind;
+                bool needsForge = !available && saveReady && SandboxNetwork.RequestedMode == 0 &&
+                    recipe.Station == CraftStation.Forge && !CanUseForge;
+                ArtState state = CraftState(rect, active: selected);
+                if (!available && state == ArtState.Normal) state = ArtState.Disabled;
+                string status = worn && available ? "Надето" :
+                    available ? "Доступно" : needsForge ? "Нужна кузница" : reason;
+                CraftArtwork.GearRecipe(rect, GearSlotGlyphs[(int)definition.Slot], definition.Name, status,
+                    available ? "ready" : "shortage", available ? CraftArtwork.Ready : CraftArtwork.Missing, state);
+            }
+            CraftButton(layout.Page(0), "Назад", gearPage > 0, icon: "back");
+            GameplayHud.Label(layout.Page(1), $"{gearPage + 1} / {GearPages}  •  {items.Length}",
+                layout.Safe.height * .03f, IslandTheme.TextColor);
+            CraftButton(layout.Page(2), "Далее", gearPage + 1 < GearPages, icon: "arrow");
+
+            IslandArt.DrawStill(layout.Detail, ArtSurface.CraftPanel);
+            if (items.Length > 0) DrawGearCraftDetails(layout, GearRecipeCatalog.Get(items[gearSelection]));
+            else CraftArtwork.Empty(layout.R(.573f, .29f, .389f, .36f), "Нет выбранного снаряжения");
+            string selectedReason = items.Length > 0
+                ? GearCraftBlockReason(GearRecipeCatalog.Get(items[gearSelection])) : "";
+            string hint = !string.IsNullOrEmpty(inventoryMessage) ? inventoryMessage :
+                selectedReason.Length > 0 ? selectedReason :
+                SandboxNetwork.RequestedMode != 0 ? "Снаряжение выдаётся сразу" :
+                "Снаряжение надевается сразу после изготовления";
+            SystemArtwork.Notice(layout.Status, hint, selectedReason.Length > 0 ? NoticeTone.Error : NoticeTone.Info,
+                layout.Safe.height * .034f, messageFeedback.Sample(inventoryMessage));
+        }
+
+        private void DrawGearCraftDetails(CraftLayout layout, GearRecipe recipe)
+        {
+            float font = layout.Safe.height * .026f;
+            var definition = GearCatalog.Get(recipe.Output);
+            bool sandbox = SandboxNetwork.RequestedMode != 0;
+            IslandArt.DrawStill(layout.DetailPicture, ArtSurface.CraftPicture);
+            IslandArt.DrawInventoryIcon(IslandMotion.Scale(layout.DetailPicture, .55f),
+                GearSlotGlyphs[(int)definition.Slot], IslandTheme.TextColor);
+            GameplayHud.Label(layout.Name, definition.Name, font * 1.15f, IslandTheme.Accent, emphasis: true);
+            GameplayHud.WrappedLabel(layout.Description, GearDescription(definition), font * .85f);
+            string station = sandbox ? "Свободный крафт" : recipe.Station == CraftStation.Hand ? "Изготовление вручную" :
+                CanUseForge ? "Кузница рядом" : "Требуется кузница поблизости";
+            if (recipe.Station == CraftStation.Forge && !sandbox)
+                StationArtwork.Heading(layout.Station, station, "forge",
+                    CanUseForge ? CraftArtwork.Ready : CraftArtwork.Missing);
+            else CraftArtwork.Signal(layout.Station, "work", station, IslandTheme.MutedText);
+            if (sandbox)
+            {
+                Rect free = layout.R(.573f, .423f, .389f, .105f);
+                IslandArt.DrawStill(free, ArtSurface.CraftEnough);
+                GameplayHud.WrappedLabel(free, "Без затрат материалов\nСнаряжение выдаётся сразу", font);
+            }
+            else
+            {
+                DrawCraftCost(layout.Cost(0), ResourceKind.Wood, recipe.Wood);
+                DrawCraftCost(layout.Cost(1), ResourceKind.Stone, recipe.Stone);
+                DrawCraftCost(layout.Cost(2), ResourceKind.Metal, recipe.Metal);
+            }
+            CraftArtwork.Signal(layout.Duration, "waiting", sandbox ? "Выдача сразу" : "Изготовление сразу", IslandTheme.MutedText);
+            bool worn = equippedGear[(int)definition.Slot] == recipe.Output;
+            bool canEquip = !worn && GearCraftBlockReason(recipe).Length == 0;
+            IslandArt.DrawStill(layout.Quantity(1), ArtSurface.CraftPicture);
+            GameplayHud.Label(layout.Quantity(1), worn ? "Надето" : "Слот", font * .9f, IslandTheme.TextColor, emphasis: true);
+            CraftButton(layout.Action, worn ? "Надето" : sandbox ? "Надеть" : "Изготовить и надеть",
+                canEquip, canEquip, "equipment");
         }
 
         private void DrawCraftCost(Rect rect, ResourceKind kind, int required)

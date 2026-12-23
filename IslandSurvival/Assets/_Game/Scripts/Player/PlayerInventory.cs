@@ -2159,7 +2159,7 @@ namespace IslandSurvival.Player
             ResourceKind.BuildingHammer, ResourceKind.WoodenStorage,
             ResourceKind.WoodenSpear, ResourceKind.ClaimCore, ResourceKind.Lockpick, ResourceKind.Furnace, ResourceKind.Bandage, ResourceKind.SleepingBag, ResourceKind.RaidGrenade, ResourceKind.RaidCharge
         };
-        private static readonly string[] CraftCategories = { "Все", "Инструменты", "Оружие", "Станции", "Хранение", "Защита" };
+        private static readonly string[] CraftCategories = { "Все", "Инструменты", "Оружие", "Станции", "Хранение", "Защита", "Снаряжение" };
         private static readonly ResourceKind[][] CategoryItems = {
             AllCraftItems,
             new[] { ResourceKind.StoneAxe, ResourceKind.StonePickaxe, ResourceKind.BuildingHammer },
@@ -2181,6 +2181,8 @@ namespace IslandSurvival.Player
             craftPage = 0;
             craftSelection = 0;
             craftQuantity = 1;
+            gearPage = 0;
+            gearSelection = 0;
         }
         private static ResourceKind[] FilterCraftItems(int category, string query)
         {
@@ -2343,6 +2345,74 @@ namespace IslandSurvival.Player
                 SandboxNetwork.RequestedMode = mode;
             }
         }
+        internal void CheckGearCrafting()
+        {
+            var oldKinds = (ResourceKind[])kinds.Clone();
+            var oldCounts = (int[])counts.Clone();
+            var oldWear = (int[])durability.Clone();
+            var oldGear = (GearKind?[])equippedGear.Clone();
+            var oldForgeStations = new List<GameObject>(forgeStations);
+            bool ready = saveReady;
+            int mode = SandboxNetwork.RequestedMode;
+            var forge = new GameObject("Проверка кузницы снаряжения");
+            try
+            {
+                System.Array.Clear(kinds, 0, kinds.Length);
+                System.Array.Clear(counts, 0, counts.Length);
+                System.Array.Clear(durability, 0, durability.Length);
+                System.Array.Clear(equippedGear, 0, equippedGear.Length);
+                forgeStations.Clear();
+                saveReady = true;
+                SandboxNetwork.RequestedMode = 0;
+
+                var pack = GearRecipeCatalog.Get(GearKind.HikingPack);
+                forgeStations.Add(forge);
+                forge.transform.position = transform.position + Vector3.right * 4f;
+                kinds[0] = ResourceKind.Wood; counts[0] = 500;
+                kinds[1] = ResourceKind.Stone; counts[1] = 500;
+                kinds[2] = ResourceKind.Metal; counts[2] = 500;
+                if (CraftGear(GearKind.HikingPack) || counts[0] != 500 || counts[1] != 500 || counts[2] != 500 ||
+                    equippedGear[(int)EquipSlot.Backpack].HasValue)
+                    throw new System.InvalidOperationException("Кузница вдали не отклонила крафт рюкзака");
+                forge.transform.position = transform.position;
+                counts[0] = 1; counts[1] = 0; counts[2] = 0;
+                if (CraftGear(GearKind.HikingPack) || equippedGear[(int)EquipSlot.Backpack].HasValue)
+                    throw new System.InvalidOperationException("Недостаток материалов не отклонил крафт рюкзака");
+
+                counts[0] = pack.Wood; counts[1] = pack.Stone; counts[2] = pack.Metal;
+                craftSaveOverride = () => false;
+                if (CraftGear(GearKind.HikingPack) || counts[0] != pack.Wood || counts[1] != pack.Stone ||
+                    counts[2] != pack.Metal || equippedGear[(int)EquipSlot.Backpack].HasValue)
+                    throw new System.InvalidOperationException("Отказ записи не откатил материалы и слот рюкзака");
+                craftSaveOverride = () => true;
+                if (!CraftGear(GearKind.HikingPack) || equippedGear[(int)EquipSlot.Backpack] != GearKind.HikingPack ||
+                    BackpackBonus != 24 || counts[0] != 0 || counts[1] != 0 || counts[2] != 0)
+                    throw new System.InvalidOperationException("Крафт рюкзака не сохранил расход и экипировку");
+
+                var jacket = GearRecipeCatalog.Get(GearKind.ClothJacket);
+                System.Array.Clear(counts, 0, counts.Length);
+                kinds[0] = ResourceKind.Wood; counts[0] = jacket.Wood;
+                if (!CraftGear(GearKind.ClothJacket) || equippedGear[(int)EquipSlot.Body] != GearKind.ClothJacket ||
+                    counts[0] != 0 || ArmorRating != 4)
+                    throw new System.InvalidOperationException("Крафт брони не сохранил расход и защиту");
+
+                SandboxNetwork.RequestedMode = 1;
+                System.Array.Clear(counts, 0, counts.Length);
+                System.Array.Clear(equippedGear, 0, equippedGear.Length);
+                if (!CraftGear(GearKind.ClothCap) || equippedGear[(int)EquipSlot.Head] != GearKind.ClothCap)
+                    throw new System.InvalidOperationException("Свободный LAN-крафт снаряжения не сработал");
+            }
+            finally
+            {
+                craftSaveOverride = null;
+                oldKinds.CopyTo(kinds, 0); oldCounts.CopyTo(counts, 0); oldWear.CopyTo(durability, 0);
+                System.Array.Copy(oldGear, equippedGear, oldGear.Length);
+                forgeStations.Clear(); forgeStations.AddRange(oldForgeStations);
+                DestroyImmediate(forge);
+                saveReady = ready;
+                SandboxNetwork.RequestedMode = mode;
+            }
+        }
 #endif
         private static int Limit(ResourceKind kind) => ItemCatalog.Get(kind).StackLimit;
         public int Count(ResourceKind kind) { int total = 0; for (int i = 0; i < Capacity; i++) if (kinds[i] == kind) total += counts[i]; return total; }
@@ -2435,6 +2505,42 @@ namespace IslandSurvival.Player
             if (PersistInventory()) return true;
             jobs.Dequeue(); oldKinds.CopyTo(kinds, 0); oldCounts.CopyTo(counts, 0); oldWear.CopyTo(durability, 0);
             craftRemaining = oldRemaining; outputBlocked = oldBlocked;
+            return false;
+        }
+        // Crafting gear equips the result directly. In the free LAN sandbox the
+        // item is granted at no cost; in solo play it pays wood/stone/metal and
+        // may require a nearby forge (metal-framed backpacks).
+        public bool CraftGear(GearKind kind)
+        {
+            var recipe = GearRecipeCatalog.Get(kind);
+            if (recipe == null || !saveReady) return false;
+            bool free = SandboxNetwork.CreativeMode;
+            if (!free && recipe.Station == CraftStation.Forge && !CanUseForge)
+            { inventoryMessage = "Подойдите к кузнице"; return false; }
+            if (!free && (Count(ResourceKind.Wood) < recipe.Wood ||
+                Count(ResourceKind.Stone) < recipe.Stone || Count(ResourceKind.Metal) < recipe.Metal))
+            { inventoryMessage = "Не хватает материалов"; return false; }
+
+            var definition = GearCatalog.Get(kind);
+            var oldKinds = (ResourceKind[])kinds.Clone();
+            var oldCounts = (int[])counts.Clone();
+            var oldWear = (int[])durability.Clone();
+            var oldGear = (GearKind?[])equippedGear.Clone();
+            if (!free)
+            {
+                Remove(ResourceKind.Wood, recipe.Wood);
+                Remove(ResourceKind.Stone, recipe.Stone);
+                Remove(ResourceKind.Metal, recipe.Metal);
+            }
+            equippedGear[(int)definition.Slot] = kind;
+            if (PersistInventory())
+            {
+                inventoryMessage = free ? definition.Name + " надета" : definition.Name + " изготовлена и надета";
+                return true;
+            }
+            oldKinds.CopyTo(kinds, 0); oldCounts.CopyTo(counts, 0); oldWear.CopyTo(durability, 0);
+            System.Array.Copy(oldGear, equippedGear, oldGear.Length);
+            inventoryMessage = "Не удалось сохранить экипировку";
             return false;
         }
         private void TickCraft()
