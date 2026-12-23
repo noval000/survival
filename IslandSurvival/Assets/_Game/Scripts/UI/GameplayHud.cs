@@ -28,7 +28,9 @@ namespace IslandSurvival.UI
         internal Rect Vitals => new Rect(Safe.xMin + Gap, Tab(HudTab.Inventory).yMax + Gap,
             Mathf.Min(Safe.width * .32f, Unit * .62f), Unit * .285f);
         internal Rect MiniMap => CoastMap;
-        internal bool MapHit(Vector2 point) => Tab(HudTab.Map).Contains(point) || MiniMap.Contains(point);
+        // R15: the map has a single tappable entry — the «Карта» tab. The
+        // minimap stays a read-only display, so no duplicate button opens it.
+        internal bool MapHit(Vector2 point) => Tab(HudTab.Map).Contains(point);
         internal Rect Network => new Rect(Safe.xMax - Gap - Mathf.Min(Safe.width * .32f, Unit * .62f),
             Tab(HudTab.Inventory).yMax + Gap, Mathf.Min(Safe.width * .32f, Unit * .62f), Unit * .11f);
         internal Rect ClaimStatus => new Rect(Vitals.x, Vitals.yMax + Gap, Vitals.width, Unit * .14f);
@@ -249,6 +251,109 @@ namespace IslandSurvival.UI
                         var controls = new MobileControls.ControlLayout(screen, mirrored, scale);
                         foreach (Rect control in new[] { controls.MoveZone, controls.Jump, controls.Attack, controls.Sprint })
                             RequireClear(MobileControls.ToGuiSafeArea(control, screenHeight), clear, safe);
+                    }
+                }
+            }
+        }
+
+        // R15: no duplicate buttons, and actions appear only by situation. The
+        // map has a single tappable entry — the «Карта» tab — while the minimap
+        // is a read-only display, so no two controls open the same screen. The
+        // six navigation tabs are distinct, and the situational action lane
+        // (station placement/consume and pickup) stays inside the Safe Area,
+        // never overlaps the permanent controls, the quickbar or the mobile
+        // thumb zones, and never overlaps itself. Actual feel still needs Play
+        // Mode on the Mac and on devices.
+        internal static void CheckNoDuplicateButtons()
+        {
+            foreach (Rect safe in new[]
+            {
+                new Rect(0f, 0f, 1136f, 640f), new Rect(0f, 0f, 1280f, 720f),
+                new Rect(0f, 0f, 1334f, 750f), new Rect(0f, 0f, 1920f, 1080f),
+                new Rect(0f, 0f, 2208f, 1080f), new Rect(0f, 0f, 2340f, 1080f),
+                new Rect(0f, 0f, 2400f, 1080f), new Rect(0f, 0f, 2556f, 1179f),
+                new Rect(0f, 0f, 2796f, 1290f)
+            })
+            {
+                var hud = new GameplayHudLayout(safe);
+                var construction = new ConstructionHudLayout(hud);
+
+                // Six distinct navigation tabs: every screen has exactly one entry.
+                for (int i = 0; i < 6; i++)
+                for (int j = 0; j < i; j++)
+                    if (hud.Tab((HudTab)i).Overlaps(hud.Tab((HudTab)j)))
+                        throw new System.InvalidOperationException(
+                            "Дублирование вкладок навигации на " + safe.width + "x" + safe.height);
+
+                // The map tab is the single map entry; the minimap is a display.
+                if (hud.Tab(HudTab.Map).Overlaps(hud.MiniMap))
+                    throw new System.InvalidOperationException(
+                        "Мини-карта дублирует кнопку карты на " + safe.width + "x" + safe.height);
+
+                Rect[] situational =
+                {
+                    hud.StationAction(0), hud.StationAction(1), hud.StationAction(2),
+                    construction.Pickup
+                };
+                Rect[] permanent =
+                {
+                    hud.Vitals, hud.Network, hud.ClaimStatus, hud.MiniMap,
+                    hud.Tab(HudTab.Inventory), hud.Tab(HudTab.Craft), hud.Tab(HudTab.Build),
+                    hud.Tab(HudTab.Maintenance), hud.Tab(HudTab.Map), hud.Tab(HudTab.Pause)
+                };
+
+                void RequireContained(Rect rect)
+                {
+                    if (rect.width <= 0f || rect.height <= 0f ||
+                        rect.xMin < safe.xMin - .01f || rect.yMin < safe.yMin - .01f ||
+                        rect.xMax > safe.xMax + .01f || rect.yMax > safe.yMax + .01f)
+                        throw new System.InvalidOperationException(
+                            "Ситуативное действие выходит за безопасную область на " + safe.width + "x" + safe.height);
+                }
+
+                foreach (Rect action in situational)
+                {
+                    RequireContained(action);
+                    foreach (Rect control in permanent)
+                        if (action.Overlaps(control))
+                            throw new System.InvalidOperationException(
+                                "Ситуативное действие пересекает постоянный элемент на " + safe.width + "x" + safe.height);
+                }
+                for (int i = 0; i < situational.Length; i++)
+                for (int j = 0; j < i; j++)
+                    if (situational[i].Overlaps(situational[j]))
+                        throw new System.InvalidOperationException(
+                            "Пересечение ситуативных действий на " + safe.width + "x" + safe.height);
+
+                foreach (bool mirrored in new[] { false, true })
+                foreach (bool mobile in new[] { false, true })
+                {
+                    Rect row = hud.Quickbar(mirrored, mobile);
+                    Rect label = hud.EquippedLabel(mirrored, mobile);
+                    Rect compact = hud.CompactVitals(mirrored, mobile);
+                    foreach (Rect action in situational)
+                    foreach (Rect control in new[] { row, label, compact })
+                        if (action.Overlaps(control))
+                            throw new System.InvalidOperationException(
+                                "Ситуативное действие пересекает быстрый ряд на " + safe.width + "x" + safe.height);
+                }
+
+                if (safe.width >= safe.height)
+                {
+                    float screenHeight = safe.yMax + 27f;
+                    Rect screen = MobileControls.ToGuiSafeArea(safe, screenHeight);
+                    foreach (bool mirrored in new[] { false, true })
+                    foreach (float scale in new[] { .75f, 1f, 1.4f })
+                    {
+                        var controls = new MobileControls.ControlLayout(screen, mirrored, scale);
+                        foreach (Rect control in new[] { controls.MoveZone, controls.Jump, controls.Attack, controls.Sprint })
+                        {
+                            Rect gui = MobileControls.ToGuiSafeArea(control, screenHeight);
+                            foreach (Rect action in situational)
+                                if (action.Overlaps(gui))
+                                    throw new System.InvalidOperationException(
+                                        "Ситуативное действие пересекает зону управления на " + safe.width + "x" + safe.height);
+                        }
                     }
                 }
             }

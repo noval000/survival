@@ -3207,7 +3207,6 @@ namespace IslandSurvival.Player
                     var position = SoloMapPoint(new Rect(0, 0, 1, 1), transform.position);
                     GameplayHud.MiniMap(layout.MiniMap, soloMapTexture, soloMapVisible, position);
                     DrawMiniMapPins(layout.MiniMap, soloMapTerrain);
-                    if (!UsesTouchHud && GUI.Button(layout.MiniMap, GUIContent.none, GUIStyle.none)) ToggleSoloMap();
                 }
             }
             if (UsesTouchHud) GameplayHud.Tab(rect, title, soloMapOpen, "map");

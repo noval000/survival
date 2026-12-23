@@ -4180,8 +4180,6 @@ namespace IslandSurvival.Player
                         GameplayHud.MiniMap(layout.MiniMap, mapTexture, mapVisible,
                             new Vector2(Mathf.Clamp01(local.x / size.x), 1f - Mathf.Clamp01(local.z / size.z)));
                         if (stationInventory) stationInventory.DrawMiniMapPins(layout.MiniMap, terrain);
-                        if (!(Application.isMobilePlatform || (stationInventory && stationInventory.UsesTouchHud)) &&
-                            GUI.Button(layout.MiniMap, GUIContent.none, GUIStyle.none)) mapOpen = true;
                     }
                 }
                 DrawGameplayStatus(statusPanel);
