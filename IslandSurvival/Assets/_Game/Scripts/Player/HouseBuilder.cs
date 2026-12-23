@@ -492,7 +492,7 @@ namespace IslandSurvival.Player
         private Material timber, trim, ghost;
         private GameObject preview;
         private int selected, rotation;
-        private bool valid, menu;
+        private bool valid, menu, choosingPiece;
         private string reason;
         private readonly Key[] keys = { Key.Digit1, Key.Digit2, Key.Digit3, Key.Digit4, Key.Digit5 };
         private Vector3 position;
@@ -554,13 +554,17 @@ namespace IslandSurvival.Player
         {
             Active = !Active;
             maintenance=false;
-            CloseMenu();
+            choosingPiece = Active;
+            if (Active && !Application.isMobilePlatform) OpenPicker();
+            else CloseMenu();
             if (!Active && preview) { Destroy(preview); preview = null; }
         }
         private void OpenPicker() { menu=true; if (!Application.isMobilePlatform) { Cursor.lockState=CursorLockMode.None; Cursor.visible=true; } }
         private void CloseMenu() { if (!menu) return; menu=false; Cursor.lockState=CursorLockMode.Locked; Cursor.visible=false; }
         private void Select(int index)
         {
+            choosingPiece = false;
+            CloseMenu();
             if (selected == index) return;
             selected = index;
             if (preview) { Destroy(preview); preview = null; }
@@ -583,16 +587,22 @@ namespace IslandSurvival.Player
             bool hammerPanel = Active ? maintenance : HammerSelected;
             var target = hammerPanel && HammerSelected ? HammerTarget() : null;
             if (!Active && !HammerSelected && layout.Target.Contains(p) && HammerTarget() != null) return true;
-            bool inPanel = Active && (layout.LeftPanel.Contains(p) || (!maintenance && layout.RightPanel.Contains(p))) ||
+            bool inPanel = Active && (maintenance ? layout.LeftPanel.Contains(p) : layout.RightPanel.Contains(p)) ||
                 !Active && target != null && layout.LeftPanel.Contains(p);
             bool buildTab = ToggleRect.Contains(p);
-            bool maintenanceTab = Active && MaintenanceRect.Contains(p);
+            bool maintenanceTab = Active && (maintenance || HammerSelected) && MaintenanceRect.Contains(p);
             if (!buildTab && !maintenanceTab && !inPanel) return false;
             // Two fingers on the same frame must not confirm demolition or place twice.
             if (lastBuildTouchFrame == Time.frameCount) return true;
             lastBuildTouchFrame = Time.frameCount;
             if (buildTab) { Toggle(); return true; }
-            if (maintenanceTab) { maintenance = !maintenance; return true; }
+            if (maintenanceTab)
+            {
+                maintenance = !maintenance;
+                choosingPiece = !maintenance;
+                if (!Application.isMobilePlatform) OpenPicker();
+                return true;
+            }
             if (hammerPanel)
             {
                 if (target == null) return true;
@@ -601,8 +611,18 @@ namespace IslandSurvival.Player
                     { HammerAction(action); break; }
                 return true;
             }
-            for (int i = 0; i < Names.Length; i++)
-                if (layout.Left(i).Contains(p)) { Select(i); return true; }
+            if (choosingPiece)
+            {
+                for (int i = 0; i < Names.Length; i++)
+                    if (layout.Right(i).Contains(p)) { Select(i); break; }
+                return true;
+            }
+            if (layout.Right(0).Contains(p))
+            {
+                choosingPiece = true;
+                if (!Application.isMobilePlatform) OpenPicker();
+                return true;
+            }
             if (PlaceRect.Contains(p) && valid && preview && preview.activeSelf) Place();
             if (RotateRect.Contains(p)) rotation = (rotation + 1) % 4;
             return true;
@@ -617,6 +637,9 @@ namespace IslandSurvival.Player
             if(GamePause.Paused)return;
             if (!inventory || !view) return;
             var k = Keyboard.current;
+            if (!Active && !inventory.IsOpen && !Application.isMobilePlatform && Mouse.current != null &&
+                Mouse.current.leftButton.wasPressedThisFrame && Cursor.lockState != CursorLockMode.Locked &&
+                HandleTouch(Mouse.current.position.ReadValue())) return;
             if (k != null && !inventory.IsOpen && k.bKey.wasPressedThisFrame) Toggle();
             if (!Active || inventory.IsOpen)
             {
@@ -627,7 +650,7 @@ namespace IslandSurvival.Player
             }
             if (k != null)
             {
-                if (!Application.isMobilePlatform && k.gKey.wasPressedThisFrame) { if(menu) CloseMenu(); else { menu=true; Cursor.lockState=CursorLockMode.None; Cursor.visible=true; } }
+                if (!Application.isMobilePlatform && k.gKey.wasPressedThisFrame) { if(menu && !choosingPiece) CloseMenu(); else { menu=true; Cursor.lockState=CursorLockMode.None; Cursor.visible=true; } }
                 for(int i=0;i<keys.Length;i++) if(k[keys[i]].wasPressedThisFrame) Select(i);
                 if (k.qKey.wasPressedThisFrame) Select((selected+4)%5);
                 if (k.tKey.wasPressedThisFrame) Select((selected+1)%5);
@@ -644,6 +667,13 @@ namespace IslandSurvival.Player
                 if(preview)preview.SetActive(false);
                 if(selecting && Mouse.current!=null && Mouse.current.leftButton.wasPressedThisFrame) HandleTouch(Mouse.current.position.ReadValue());
                 if(k!=null){if(k.uKey.wasPressedThisFrame)HammerAction(0);if(k.jKey.wasPressedThisFrame)HammerAction(1);if(k.kKey.wasPressedThisFrame)HammerAction(2);}
+                return;
+            }
+            if (choosingPiece)
+            {
+                if (preview) preview.SetActive(false);
+                if (Mouse.current != null && !Application.isMobilePlatform && Mouse.current.leftButton.wasPressedThisFrame)
+                    HandleTouch(Mouse.current.position.ReadValue());
                 return;
             }
             Refresh();
@@ -738,7 +768,7 @@ namespace IslandSurvival.Player
                     if(p.Kind==kind || ((kind==Piece.Wall || kind==Piece.Doorway) && (p.Kind==Piece.Wall || p.Kind==Piece.Doorway))) { valid=false; reason="Место занято"; }
                 }
             }
-            if(SandboxNetwork.RequestedMode==0&&inventory.Count(ResourceKind.Wood)<Costs[selected]) { valid=false; reason="Недостаточно дерева"; }
+            if(!SandboxNetwork.CreativeMode&&inventory.Count(ResourceKind.Wood)<Costs[selected]) { valid=false; reason="Недостаточно дерева"; }
             if(valid && !inventory.CanBuildAt(position)) { valid=false; reason="Нет права строительства"; }
             if(valid) reason="Можно строить";
             preview.transform.SetPositionAndRotation(position,Quaternion.Euler(0,angle*90,0));
@@ -746,7 +776,7 @@ namespace IslandSurvival.Player
         }
         private void Place()
         {
-            if (!CanEdit || !Active || maintenance || inventory.IsOpen) return;
+            if (!CanEdit || !Active || maintenance || choosingPiece || inventory.IsOpen) return;
             Refresh();
             if (!valid || !preview.activeSelf || !inventory.SpendWood(Costs[selected])) return;
             var root=Model((Piece)selected,false);
@@ -809,7 +839,7 @@ namespace IslandSurvival.Player
 
         private bool HasMaintenanceMaterials(Placed piece, int action)
         {
-            if (SandboxNetwork.RequestedMode != 0) return true;
+            if (SandboxNetwork.CreativeMode) return true;
             int cost = MaintenanceCost(piece, action);
             bool concreteCost = piece.Tier + (action == 0 ? 1 : 0) == 4;
             return inventory.Count(MaintenanceMaterial(piece, action)) >= cost &&
@@ -827,7 +857,7 @@ namespace IslandSurvival.Player
 
         private string MaintenancePrice(Placed piece, int action)
         {
-            if (SandboxNetwork.RequestedMode != 0) return "Без расхода материалов";
+            if (SandboxNetwork.CreativeMode) return "Без расхода материалов";
             int cost = MaintenanceCost(piece, action);
             string Stock(ResourceKind resource) => (resource == ResourceKind.Metal ? "Металл" : ItemCatalog.Get(resource).Name) +
                 " " + inventory.Count(resource) + "/" + cost;
@@ -895,8 +925,8 @@ namespace IslandSurvival.Player
             }
             using var theme = IslandTheme.UseGuiSkin();
             var layout = BuildHud;
-            GameplayHud.Tab(ToggleRect, (Active ? "Выйти" : "Строить") + (inventory.UsesTouchHud ? "" : " [B]"), Active, "build");
-            if (Active) GameplayHud.Tab(MaintenanceRect, maintenance ? "К строительству" : "Улучшение / ремонт", maintenance, "repair");
+            GameplayHud.Tab(ToggleRect, Active ? "Закрыть" : "Построить", Active, "build");
+            if (Active && (maintenance || HammerSelected)) GameplayHud.Tab(MaintenanceRect, maintenance ? "К строительству" : "Улучшение / ремонт", maintenance, "repair");
             float now = Time.unscaledTime;
             if (!Active || maintenance)
             {
@@ -918,34 +948,32 @@ namespace IslandSurvival.Player
                 return;
             }
             conditionMotion = default;
-            float leftAlpha = constructionLeft.Sample(1, layout.LeftPanel, now);
+            constructionLeft.Reset();
             float rightAlpha = constructionRight.Sample(1, layout.RightPanel, now);
-            bool free = SandboxNetwork.RequestedMode != 0;
+            bool free = SandboxNetwork.CreativeMode;
             int wood = inventory.Count(ResourceKind.Wood);
-            using (new IslandMotion.AlphaScope(leftAlpha))
+            using var rightFade = new IslandMotion.AlphaScope(rightAlpha);
+            if (choosingPiece)
             {
-                ConstructionArtwork.Panel(layout.LeftPanel);
+                ConstructionArtwork.Panel(layout.RightPanel);
                 for (int i = 0; i < Names.Length; i++)
                 {
-                    string price = free ? "Без расхода" : Costs[i] + " дерева";
-                    Rect rect = layout.Left(i);
-                    ConstructionArtwork.Card(rect, Names[i], price, ConstructionArtwork.Piece(i), ConstructionArtwork.State(rect, true, i == selected),
+                    Rect rect = layout.Right(i);
+                    ConstructionArtwork.Card(rect, Names[i], free ? "" : Costs[i] + " дерева",
+                        ConstructionArtwork.Piece(i), ConstructionArtwork.State(rect, true, i == selected),
                         free || wood >= Costs[i] ? ConstructionArtwork.Ready : ConstructionArtwork.Missing);
                 }
+                return;
             }
-            using var rightFade = new IslandMotion.AlphaScope(rightAlpha);
-            ConstructionArtwork.Panel(layout.RightPanel);
             bool canPlace = valid && preview && preview.activeSelf;
-            ConstructionArtwork.Card(layout.Right(0), Names[selected], PieceHints[selected], ConstructionArtwork.Piece(selected), ArtState.Active);
-            string stock = free ? "Свободное строительство" : "Дерево " + wood + "/" + Costs[selected];
-            ConstructionArtwork.Card(layout.Right(1), string.IsNullOrEmpty(reason) ? "Наведитесь на место" : reason, stock,
-                canPlace ? "tool_access" : "tool_blocked", canPlace ? ArtState.Normal : ArtState.Disabled, canPlace ? ConstructionArtwork.Ready : ConstructionArtwork.Missing);
-            ConstructionArtwork.Command(RotateRect, inventory.UsesTouchHud ? "Повернуть" : "Повернуть [R]", "Шаг 90° • " + rotation * 90 + "°",
+            ConstructionArtwork.Card(layout.Right(0), Names[selected], "Сменить деталь",
+                ConstructionArtwork.Piece(selected), ArtState.Active);
+            ConstructionArtwork.Command(RotateRect, "Повернуть", rotation * 90 + "°",
                 "tool_rotate", ConstructionArtwork.State(RotateRect));
-            ConstructionArtwork.Command(PlaceRect, inventory.UsesTouchHud ? "Установить" : "Установить [E]", "Начальная прочность 50",
+            string hint = canPlace ? (free ? "" : Costs[selected] + " дерева") :
+                (string.IsNullOrEmpty(reason) ? PieceHints[selected] : reason);
+            ConstructionArtwork.Command(PlaceRect, "Построить", hint,
                 "tool_place", ConstructionArtwork.State(PlaceRect, canPlace, canPlace));
-            if (!inventory.UsesTouchHud)
-                ConstructionArtwork.Card(layout.Right(4), "Alt / G — курсор", "1–5 — выбор конструкции", "tool_key");
         }
         [System.Serializable]
         private sealed class BuildingRecord

@@ -423,7 +423,7 @@ namespace IslandSurvival.Player
         }
         private int moveFrom = -1;
         private string inventoryMessage = "";
-        private static readonly string[] EquipmentNames = { "Голова", "Лицо", "Тело", "Руки", "Ноги", "Ступни", "Рюкзак", "Аксессуар" };
+        private static readonly string[] EquipmentNames = { "Шапка", "Куртка", "Штаны", "Ботинки", "Рюкзак" };
         private readonly Queue<CraftRecipe> jobs = new Queue<CraftRecipe>();
         private float craftRemaining;
         private bool outputBlocked;
@@ -468,6 +468,8 @@ namespace IslandSurvival.Player
                 model = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/_Game/Models/Stations/" + file + ".glb");
             }
 #endif
+            // Authored Resources assets are included in player builds, unlike AssetDatabase.
+            if (!model) model = ItemVisuals.Model(kind);
             return model;
         }
         private GameObject[] StationModels(ResourceKind kind)
@@ -607,9 +609,88 @@ namespace IslandSurvival.Player
             int homeCount = CopyOwnedHomePositions(soloMapHomes);
             for (int i = 0; i < homeCount; i++)
                 DrawSoloMapMarker(rect, soloMapHomes[i], "Мой дом", new Color(.3f, .85f, .9f));
-            GameplayHud.Label(layout.Legend, "Вы • " + SoloMapSquare(transform.position) + "   Дом   Последняя смерть",
+            DrawPersonalMapPin(rect, soloMapTerrain);
+            var controller = GetComponent<PlayerController>();
+            if (controller && controller.HasBag)
+                DrawSoloMapMarker(rect, controller.BagPosition, "Спальник", new Color(.95f, .65f, .25f));
+                        GameplayHud.Label(layout.Legend, "Вы • " + SoloMapSquare(transform.position) + "   Дом   Последняя смерть",
                 layout.Legend.height * .65f, IslandTheme.TextColor);
         }
+        private bool personalPinActive;
+        private Vector2 personalPin;
+        private string personalPinKey;
+        private void LoadPersonalPin()
+        {
+            if (!saveReady) return;
+            string key = "map.pin.v1." + gameObject.scene.name + "." + SandboxNetwork.RequestedMode + "." +
+                (SandboxNetwork.RequestedMode == 2 ? SandboxNetwork.RequestedAddress + ":" + SandboxNetwork.RequestedGamePort : "local") + "." + databasePlayer;
+            if (personalPinKey == key) return;
+            personalPinKey = key;
+            personalPinActive = PlayerPrefs.GetInt(key + ".active", 0) == 1;
+            personalPin = new Vector2(Mathf.Clamp01(PlayerPrefs.GetFloat(key + ".x", 0)), Mathf.Clamp01(PlayerPrefs.GetFloat(key + ".y", 0)));
+        }
+        private void SavePersonalPin()
+        {
+            if (string.IsNullOrEmpty(personalPinKey)) return;
+            PlayerPrefs.SetInt(personalPinKey + ".active", personalPinActive ? 1 : 0);
+            PlayerPrefs.SetFloat(personalPinKey + ".x", personalPin.x);
+            PlayerPrefs.SetFloat(personalPinKey + ".y", personalPin.y);
+            PlayerPrefs.Save();
+        }
+        internal void DrawMiniMapPins(Rect rect, Terrain mapTerrain)
+        {
+            if (!mapTerrain || !saveReady || Event.current.type != EventType.Repaint) return;
+            LoadPersonalPin();
+            var size = mapTerrain.terrainData.size;
+            if (size.x <= 0 || size.z <= 0) return;
+            var inner = new Rect(rect.x + 3f, rect.y + 3f, rect.width - 6f, rect.height - 6f);
+            void Dot(Vector2 uv, Color color)
+            {
+                if (uv.x < 0 || uv.x > 1 || uv.y < 0 || uv.y > 1) return;
+                var p = inner.position + Vector2.Scale(uv, inner.size);
+                GameplayHud.Fill(new Rect(p.x - 3, p.y - 3, 6, 6), color);
+            }
+            Vector2 UV(Vector3 world)
+            {
+                var p = world - mapTerrain.transform.position;
+                return new Vector2(p.x / size.x, 1f - p.z / size.z);
+            }
+            int count = CopyOwnedHomePositions(soloMapHomes);
+            for (int i = 0; i < count; i++) Dot(UV(soloMapHomes[i]), Color.cyan);
+            var controller = GetComponent<PlayerController>();
+            if (controller && controller.HasBag) Dot(UV(controller.BagPosition), new Color(.95f,.65f,.25f));
+            if (personalPinActive) Dot(personalPin, new Color(1f,.45f,.1f));
+        }
+
+        internal void DrawPersonalMapPin(Rect rect, Terrain mapTerrain)
+        {
+            if (!mapTerrain || !saveReady || rect.width <= 0 || rect.height <= 0) return;
+            LoadPersonalPin();
+            var e = Event.current;
+            if (e.type == EventType.MouseUp && e.button == 0 && rect.Contains(e.mousePosition))
+            {
+                personalPin = new Vector2(Mathf.Clamp01((e.mousePosition.x - rect.x) / rect.width),
+                    Mathf.Clamp01((e.mousePosition.y - rect.y) / rect.height));
+                personalPinActive = true;
+                SavePersonalPin();
+                e.Use();
+            }
+            if (personalPinActive)
+            {
+                var point = rect.position + Vector2.Scale(personalPin, rect.size);
+                var previous = GUI.color;
+                GUI.color = new Color(1f, .65f, .2f);
+                GUI.DrawTexture(new Rect(point.x - 5f, point.y - 5f, 10f, 10f), Texture2D.whiteTexture);
+                GUI.color = previous;
+                GUI.Label(new Rect(point.x + 7f, point.y - 12f, 100f, 24f), "Метка");
+                if (GUI.Button(new Rect(rect.x, rect.y - 28f, Mathf.Min(150f, rect.width), 26f), "Удалить метку"))
+                {
+                    personalPinActive = false;
+                    SavePersonalPin();
+                }
+            }
+        }
+
         internal bool ExploreMapCells(List<int> cells)
         {
             if (cells == null || cells.Count == 0) return true;
@@ -2005,8 +2086,8 @@ namespace IslandSurvival.Player
                 if (station && (station.transform.position - transform.position).sqrMagnitude <= 9f) return true;
             return false;
         }
-        private bool IsLearned(CraftRecipe recipe) => SandboxNetwork.RequestedMode!=0 || !recipe.RequiresResearch || learnedRecipes.Contains(recipe.Output);
-        private bool CanUseForge => SandboxNetwork.RequestedMode!=0 || NearStation(forgeStations);
+        private bool IsLearned(CraftRecipe recipe) => SandboxNetwork.CreativeMode || !recipe.RequiresResearch || learnedRecipes.Contains(recipe.Output);
+        private bool CanUseForge => SandboxNetwork.CreativeMode || NearStation(forgeStations);
         private bool Research(CraftRecipe recipe)
         {
             if (!researchOpen || !NearStation(researchStations)) { inventoryMessage = "Подойдите к исследовательскому столу"; return false; }
@@ -2190,21 +2271,21 @@ namespace IslandSurvival.Player
         public bool SpendWood(int amount)
         {
             if (!LocalWorldReady || amount <= 0) return false;
-            if (SandboxNetwork.RequestedMode != 0) return true;
+            if (SandboxNetwork.CreativeMode) return true;
             if (Count(ResourceKind.Wood) < amount) return false;
             return SpendBuildingCost(ResourceKind.Wood, amount);
         }
         public bool SpendConcreteMaterials(int stone, int metal)
         {
             if (!LocalWorldReady) return false;
-            if(SandboxNetwork.RequestedMode!=0)return stone>0&&metal>0;
+            if(SandboxNetwork.CreativeMode)return stone>0&&metal>0;
             if (stone <= 0 || metal <= 0 || Count(ResourceKind.Stone) < stone || Count(ResourceKind.Metal) < metal) return false;
             return SpendBuildingCosts(ResourceKind.Stone, stone, ResourceKind.Metal, metal);
         }
         public bool SpendBuildingMaterial(ResourceKind kind, int amount)
         {
             if (!LocalWorldReady) return false;
-            if(SandboxNetwork.RequestedMode!=0)return amount>0;
+            if(SandboxNetwork.CreativeMode)return amount>0;
             if ((kind != ResourceKind.Wood && kind != ResourceKind.Stone && kind != ResourceKind.Metal) || amount <= 0 || Count(kind) < amount) return false;
             return SpendBuildingCost(kind, amount);
         }
@@ -2235,7 +2316,7 @@ namespace IslandSurvival.Player
         public bool Craft(ResourceKind kind)
         {
             var recipe = RecipeCatalog.Get(kind);
-            if(SandboxNetwork.RequestedMode!=0)
+            if(SandboxNetwork.CreativeMode)
             {
                 if (!saveReady || recipe == null || FreeFor(kind) < 1) return false;
                 var previousKinds = (ResourceKind[])kinds.Clone();
@@ -2701,8 +2782,9 @@ namespace IslandSurvival.Player
         public int FreeFor(ResourceKind kind)
         {
             int free = 0;
+            int limit = Limit(kind);
             for (int i = 0; i < Capacity; i++)
-                if (counts[i] == 0 || kinds[i] == kind) free += Limit(kind) - counts[i];
+                if (counts[i] == 0 || kinds[i] == kind) free += limit - counts[i];
             return free;
         }
         public int Add(ResourceKind kind, int amount, int itemDurability = -1)
@@ -2777,9 +2859,7 @@ namespace IslandSurvival.Player
         }
         public void Toggle() { CancelInventoryPointer(); CloseInventoryKeyboard(); grantOpen=false; expanded = !expanded; craftOpen = false; researchOpen=false; if (!expanded) activeStorage = null; moveFrom = -1; if (!Application.isMobilePlatform) { Cursor.lockState = expanded ? CursorLockMode.None : CursorLockMode.Locked; Cursor.visible = expanded; } }
         private bool ConsumableSelected=>Equipped==ResourceKind.RaidGrenade||Equipped==ResourceKind.RaidCharge||Equipped==ResourceKind.SleepingBag||Equipped==ResourceKind.Berries||Equipped==ResourceKind.CookedBerries||Equipped==ResourceKind.DrinkingWater||Equipped==ResourceKind.Bandage;
-        private Rect ConsumeRect => UsesTouchHud
-            ? GameplayHudLayout.Current.StationAction(1, true, MirroredHud)
-            : ScreenRect(new Rect(Screen.width*.68f,Screen.height*.68f,Cell*2,Cell));
+        private Rect ConsumeRect => GameplayHudLayout.Current.StationAction(1, UsesTouchHud, MirroredHud);
         private void ConsumeSelected()
         {
             if(!LocalWorldReady||!ConsumableSelected)return;
@@ -2968,7 +3048,7 @@ namespace IslandSurvival.Player
             point.y = Screen.height - point.y;
             if (GameplayMapOpen) return true;
             var hud = GameplayHudLayout.Current;
-            if (!expanded && SandboxNetwork.RequestedMode == 0 && hud.Tab(HudTab.Map).Contains(point)) return true;
+            if (!expanded && SandboxNetwork.RequestedMode == 0 && hud.MapHit(point)) return true;
             if (ToggleRect.Contains(point)) { if (expanded && (craftOpen || researchOpen)) { CloseCraftSearch(); craftOpen = false; researchOpen=false; } else Toggle(); return true; }
             if (CraftToggleRect.Contains(point)) { ToggleCraft(); return true; }
             var builder = GetComponent<HouseBuilder>();
@@ -2976,7 +3056,12 @@ namespace IslandSurvival.Player
             if (worldContext && NearStation(researchStations) && ResearchEntry.Contains(point)) { OpenResearch(); return true; }
             if (worldContext && NearStation(forgeStations) && ForgeEntry.Contains(point)) { OpenForgeCraft(); return true; }
             if(expanded && researchOpen){ResearchTouch(point);return true;}
-            if(expanded && craftOpen && !activeStorage){CraftGridTouch(point);return true;}
+            if (expanded && craftOpen && !activeStorage)
+            {
+                if (SandboxNetwork.CreativeMode && (grantOpen || CreativeCatalogButtonRect.Contains(point))) return true;
+                CraftGridTouch(point);
+                return true;
+            }
             if (InventoryPanelOpen) return HandleInventoryPanelTap(point);
             for (int i = 0; i < HotbarSize; i++)
                 if (SlotRect(i, false).Contains(point)) { SelectSlot(i); return true; }
@@ -3028,6 +3113,12 @@ namespace IslandSurvival.Player
             if (researchOpen && !NearStation(researchStations)) { Toggle(); return; }
             var keyboard = Keyboard.current;
             if (keyboard == null || containerKeyboard != null || containerNameFocused || craftKeyboard != null || craftSearchFocused) return;
+            if (expanded && craftOpen && grantOpen && SandboxNetwork.CreativeMode)
+            {
+                if (keyboard.escapeKey.wasPressedThisFrame || keyboard.tabKey.wasPressedThisFrame)
+                    grantOpen = false;
+                return;
+            }
             if(!expanded && keyboard.nKey.wasPressedThisFrame)OpenResearch();
             if(researchOpen && keyboard.escapeKey.wasPressedThisFrame){Toggle();return;}
             if (!expanded && keyboard.iKey.wasPressedThisFrame) UpgradeLock();
@@ -3064,7 +3155,7 @@ namespace IslandSurvival.Player
         internal bool HandleGameplayMapTouch(Vector2 point)
         {
             if (expanded || SandboxNetwork.RequestedMode != 0 ||
-                !GameplayHudLayout.Current.Tab(HudTab.Map).Contains(new Vector2(point.x, Screen.height - point.y)))
+                !GameplayHudLayout.Current.MapHit(new Vector2(point.x, Screen.height - point.y)))
                 return false;
             ToggleSoloMap();
             return true;
@@ -3078,7 +3169,21 @@ namespace IslandSurvival.Player
 
         private void DrawMapButton(string title)
         {
-            Rect rect = GameplayHudLayout.Current.Tab(HudTab.Map);
+            var layout = GameplayHudLayout.Current;
+            Rect rect = layout.Tab(HudTab.Map);
+            var builder = GetComponent<HouseBuilder>();
+            if (!soloMapOpen && (!builder || !builder.UsesCompactVitals))
+            {
+                if (!soloMapTexture) BuildSoloMap();
+                if (soloMapTexture && soloMapTerrain)
+                {
+                    RevealSoloMap();
+                    var position = SoloMapPoint(new Rect(0, 0, 1, 1), transform.position);
+                    GameplayHud.MiniMap(layout.MiniMap, soloMapTexture, soloMapVisible, position);
+                    DrawMiniMapPins(layout.MiniMap, soloMapTerrain);
+                    if (!UsesTouchHud && GUI.Button(layout.MiniMap, GUIContent.none, GUIStyle.none)) ToggleSoloMap();
+                }
+            }
             if (UsesTouchHud) GameplayHud.Tab(rect, title, soloMapOpen, "map");
             else if (GameplayHud.Button(rect, title, "map", soloMapOpen)) ToggleSoloMap();
         }
@@ -3088,30 +3193,128 @@ namespace IslandSurvival.Player
             : InventoryPanel.InventorySlot(i);
         private bool grantOpen;
         private int grantQuantity = 100;
+        private Vector2 grantScroll;
+        private string grantSearch = "";
+        private string grantFilter = "";
+        private static readonly ResourceKind[] GrantItems =
+            (ResourceKind[])System.Enum.GetValues(typeof(ResourceKind));
+        private static readonly int[] SandboxCatalogGrantQuantities = { 1, 10, 100, 1000 };
+
+        private static bool MatchesGrantSearch(string name, string filter) =>
+            filter.Length == 0 || (!string.IsNullOrEmpty(name) &&
+                name.IndexOf(filter, System.StringComparison.CurrentCultureIgnoreCase) >= 0);
+
+        private static Rect CreativeCatalogButtonRect
+        {
+            get
+            {
+                return GameplayHudLayout.Current.Tab(HudTab.Build);
+            }
+        }
+
+        private void DrawCreativeCatalog()
+        {
+            var safe = GameplayHudLayout.Current.Safe;
+            var panel = new Rect(safe.x + safe.width * .545f, safe.y + safe.height * .12f, safe.width * .44f, safe.height * .85f);
+            GameplayHud.Panel(panel);
+            GUILayout.BeginArea(new Rect(panel.x + 6f, panel.y + 6f, panel.width - 12f, panel.height - 12f));
+            // Keep the list stable between IMGUI layout and repaint events.
+            if (Event.current.type == EventType.Layout && grantFilter != grantSearch.Trim())
+            {
+                grantFilter = grantSearch.Trim();
+                grantScroll = Vector2.zero;
+            }
+            float rowHeight = Mathf.Max(28f, safe.height * .064f);
+            GUILayout.BeginHorizontal();
+            GUILayout.Label("Поиск", GUILayout.ExpandWidth(false));
+            grantSearch = GUILayout.TextField(grantSearch, 64, GUILayout.ExpandWidth(true), GUILayout.MinHeight(rowHeight));
+            if (GUILayout.Button("Сбросить", GUILayout.ExpandWidth(false), GUILayout.MinHeight(rowHeight)))
+            {
+                grantSearch = "";
+                GUI.FocusControl(null);
+            }
+            GUILayout.EndHorizontal();
+            GUILayout.BeginHorizontal();
+            foreach (int quantity in SandboxCatalogGrantQuantities)
+                if (GUILayout.Button((grantQuantity == quantity ? "✓ " : "") + quantity, GUILayout.MinHeight(rowHeight))) grantQuantity = quantity;
+            if (GUILayout.Button("Назад", GUILayout.MinHeight(rowHeight)))
+            {
+                GUI.FocusControl(null);
+                grantOpen = false;
+            }
+            GUILayout.EndHorizontal();
+            grantScroll = GUILayout.BeginScrollView(grantScroll);
+            bool found = false;
+            foreach (ResourceKind kind in GrantItems)
+            {
+                var item = ItemCatalog.Get(kind);
+                if (item == null || !MatchesGrantSearch(item.Name, grantFilter)) continue;
+                found = true;
+                int available = Mathf.Min(grantQuantity, FreeFor(kind));
+                string action = available <= 0 ? "Нет места" :
+                    available < grantQuantity ? $"+{available} из {grantQuantity}" : $"+{available}";
+                bool enabled = GUI.enabled;
+                GUI.enabled = enabled && available > 0 && saveReady;
+                Rect cell = GUILayoutUtility.GetRect(GUIContent.none, GUIStyle.none,
+                    GUILayout.Height(rowHeight * 1.24f), GUILayout.ExpandWidth(true));
+                cell.yMin += 2f; cell.yMax -= 2f;
+                bool clicked = GUI.Button(cell, GUIContent.none, GUIStyle.none);
+                if (Event.current.type == EventType.Repaint)
+                {
+                    IslandArt.DrawStill(cell, ArtSurface.InventoryAction, IslandArt.State(GUI.enabled));
+                    Rect body = DrawInlineItemArt(cell, kind);
+                    GameplayHud.Label(new Rect(body.x, body.y, body.width * .65f, body.height),
+                        item.Name + "  ·  " + Count(kind), rowHeight * .39f, IslandTheme.TextColor, TextAnchor.MiddleLeft);
+                    GameplayHud.Label(new Rect(body.x + body.width * .65f, body.y, body.width * .33f, body.height),
+                        action, rowHeight * .37f, GUI.enabled ? IslandTheme.Accent : IslandTheme.MutedText, TextAnchor.MiddleRight);
+                }
+                GUI.enabled = enabled;
+                if (clicked) TryGrantSandboxItem(kind, grantQuantity);
+            }
+            if (!found) GUILayout.Label("Ничего не найдено. Измените запрос или сбросьте поиск.");
+            GUILayout.EndScrollView();
+            GUILayout.Label(inventoryMessage ?? "");
+            GUILayout.EndArea();
+        }
         private bool TryGrantSandboxItem(ResourceKind kind, int amount)
         {
-            if (!saveReady || amount <= 0) return false;
+            if (!SandboxNetwork.CreativeMode || !saveReady || amount <= 0) return false;
             var oldKinds = (ResourceKind[])kinds.Clone();
             var oldCounts = (int[])counts.Clone();
             var oldWear = (int[])durability.Clone();
-            int added = Add(kind, amount);
             bool saved = false;
-            if (added > 0)
+            try
             {
+                int added = Add(kind, amount);
+                if (added == 0)
+                {
+                    inventoryMessage = "Нет свободного места";
+                    return false;
+                }
 #if UNITY_EDITOR
                 saved = grantSaveOverride != null ? grantSaveOverride() : SaveNow();
 #else
                 saved = SaveNow();
 #endif
-            }
-            if (saved)
-            {
-                inventoryMessage = "Получено: " + added;
+                if (!saved)
+                {
+                    inventoryMessage = "Не удалось сохранить выдачу предмета";
+                    return false;
+                }
+                inventoryMessage = added < amount
+                    ? $"Получено: {added} из {amount}. Больше нет места"
+                    : "Получено: " + added;
                 return true;
             }
-            oldKinds.CopyTo(kinds, 0); oldCounts.CopyTo(counts, 0); oldWear.CopyTo(durability, 0);
-            inventoryMessage = added > 0 ? "Не удалось сохранить выдачу предмета" : "Нет свободного места";
-            return false;
+            finally
+            {
+                if (!saved)
+                {
+                    oldKinds.CopyTo(kinds, 0);
+                    oldCounts.CopyTo(counts, 0);
+                    oldWear.CopyTo(durability, 0);
+                }
+            }
         }
 #if UNITY_EDITOR
         internal System.Func<bool> grantSaveOverride;
@@ -3120,6 +3323,11 @@ namespace IslandSurvival.Player
             var oldKinds = (ResourceKind[])kinds.Clone();
             var oldCounts = (int[])counts.Clone();
             var oldWear = (int[])durability.Clone();
+            string oldMessage = inventoryMessage;
+            if (!MatchesGrantSearch("Каменный топор", "ТОП") ||
+                !MatchesGrantSearch("Камень", "") || MatchesGrantSearch("Камень", "топор"))
+                throw new System.InvalidOperationException("Ошибка поиска в каталоге песочницы");
+            var oldOverride = grantSaveOverride;
             bool oldReady = saveReady; int oldMode = SandboxNetwork.RequestedMode;
             try
             {
@@ -3132,10 +3340,37 @@ namespace IslandSurvival.Player
                 int writes = 0; grantSaveOverride = () => { writes++; return true; };
                 if (!TryGrantSandboxItem(ResourceKind.Wood, 7) || writes != 1 || Count(ResourceKind.Wood) != 7)
                     throw new System.InvalidOperationException("Повтор выдачи не сохранил ровно семь предметов");
+
+                int limit = Limit(ResourceKind.Wood);
+                for (int slot = 0; slot < Capacity; slot++)
+                {
+                    kinds[slot] = ResourceKind.Wood;
+                    counts[slot] = limit;
+                }
+                counts[0]--;
+                if (FreeFor(ResourceKind.Wood) != 1 || FreeFor(ResourceKind.Stone) != 0)
+                    throw new System.InvalidOperationException("Каталог неверно учитывает остаток места в стопке");
+                var failure = new System.IO.IOException("Проверка отката выдачи");
+                grantSaveOverride = () => throw failure;
+                try
+                {
+                    TryGrantSandboxItem(ResourceKind.Wood, 10);
+                    throw new System.InvalidOperationException("Не вызвано сохранение частичной выдачи");
+                }
+                catch (System.IO.IOException ex) when (object.ReferenceEquals(ex, failure)) { }
+                if (counts[0] != limit - 1)
+                    throw new System.InvalidOperationException("Исключение при записи оставило предмет в инвентаре");
+                grantSaveOverride = () => { writes++; return true; };
+                if (!TryGrantSandboxItem(ResourceKind.Wood, 10) || counts[0] != limit || writes != 2 ||
+                    !inventoryMessage.Contains("1 из 10"))
+                    throw new System.InvalidOperationException("Ошибка частичной выдачи в последний свободный слот");
+                if (FreeFor(ResourceKind.Wood) != 0 || TryGrantSandboxItem(ResourceKind.Wood, 1) || writes != 2)
+                    throw new System.InvalidOperationException("Полный инвентарь вызвал лишнюю запись");
             }
             finally
             {
-                grantSaveOverride = null;
+                inventoryMessage = oldMessage;
+                grantSaveOverride = oldOverride;
                 oldKinds.CopyTo(kinds, 0); oldCounts.CopyTo(counts, 0); oldWear.CopyTo(durability, 0);
                 saveReady = oldReady; SandboxNetwork.RequestedMode = oldMode;
             }
@@ -3200,6 +3435,20 @@ namespace IslandSurvival.Player
             if(expanded && craftOpen && !activeStorage)
             {
                 using var fade = new IslandMotion.AlphaScope(windowAlpha);
+                if (SandboxNetwork.CreativeMode)
+                {
+                    if (grantOpen) { DrawCreativeCatalog(); return; }
+                    if (GameplayHud.Button(CreativeCatalogButtonRect, "Каталог", "plus"))
+                    {
+                        CloseCraftSearch();
+                        ClearCraftJobSelection();
+                        grantSearch = grantFilter = "";
+                        grantScroll = Vector2.zero;
+                        inventoryMessage = "";
+                        grantOpen = true;
+                        return;
+                    }
+                }
                 DrawCraftGrid();
                 return;
             }
@@ -3220,7 +3469,7 @@ namespace IslandSurvival.Player
                     bool claim = claimContainers.ContainsKey(storage);
                     bool allowed = (!claim || CanAccessClaim(storage)) && CanOpenLock(storage);
                     string caption = !allowed ? (claim && !CanAccessClaim(storage) ? "Нет доступа к сердцу" : "Заперто") :
-                        claim ? "Открыть сердце" : furnaceStates.ContainsKey(storage) ? "Открыть печь" : "Открыть ящик";
+                        claim ? "Сердце" : furnaceStates.ContainsKey(storage) ? "Печь" : "Ящик";
                     string glyph = !allowed ? "locked" : claim ? "claim" : furnaceStates.ContainsKey(storage) ? "furnace" : "box";
                     StationArtwork.Command(StorageOpenRect, caption, glyph, StationArtwork.State(StorageOpenRect, allowed));
                 }

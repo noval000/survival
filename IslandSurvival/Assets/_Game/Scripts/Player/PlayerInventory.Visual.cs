@@ -91,12 +91,12 @@ namespace IslandSurvival.Player
         private Rect DrawInlineItemArt(Rect rect, ResourceKind kind)
         {
             var art = Art(kind);
-            if (!art) return rect;
+
             float width = Mathf.Min(rect.height, rect.width * .28f);
             float pad = width * .06f;
-            if (Event.current.type == EventType.Repaint)
-                GUI.DrawTexture(new Rect(rect.x + pad, rect.y + pad, width - 2f * pad, rect.height - 2f * pad),
-                    art, ScaleMode.ScaleToFit, true);
+            var bounds = new Rect(rect.x + pad, rect.y + pad, width - 2f * pad, rect.height - 2f * pad);
+            if (Event.current.type == EventType.Repaint && !InventoryArtwork.Supply(bounds, ItemCatalog.Get(kind).Id) && art)
+                GUI.DrawTexture(bounds, art, ScaleMode.ScaleToFit, true);
             return new Rect(rect.x + width, rect.y, rect.width - width, rect.height);
         }
         private static void Tint(Rect rect,Color color)
@@ -144,40 +144,17 @@ namespace IslandSurvival.Player
             bool mirrored = MirroredHud;
             bool mobile = UsesTouchHud;
             var equipped = layout.EquippedLabel(mirrored, mobile);
-            IslandArt.DrawStill(equipped, ArtSurface.HudHint);
-            GameplayHud.Label(equipped, Equipped.HasValue ? ItemCatalog.Get(Equipped.Value).Name : "Пустые руки",
-                equipped.height * .63f, IslandTheme.TextColor, emphasis: true);
+            if (Equipped.HasValue)
+                GameplayHud.Label(equipped, ItemCatalog.Get(Equipped.Value).Name,
+                    equipped.height * .49f, IslandTheme.TextColor, emphasis: false);
             for (int i = 0; i < HotbarSize; i++)
             {
                 Rect rect = layout.QuickSlot(i, mirrored, mobile);
                 bool active = i == selected;
                 rect = HudArtwork.Slot(rect, IslandArt.State(true, active, mobile && active && HudArtwork.PointerPressed(rect)));
-                float pad = rect.height * .075f;
-                var number = new Rect(rect.x + pad, rect.y + pad, rect.width - pad * 2f, rect.height * .15f);
-                if (!mobile) GameplayHud.Label(number, (i + 1).ToString(), rect.height * .17f,
-                    active ? IslandTheme.Accent : IslandTheme.MutedText, TextAnchor.MiddleLeft, true);
-                float pictureTop = mobile ? rect.y + pad : number.yMax;
-                var picture = new Rect(rect.x + pad, pictureTop, rect.width - pad * 2f, rect.y + rect.height * .745f - pictureTop);
-                if (counts[i] <= 0)
-                {
-                    InventoryArtwork.Empty(rect);
-                    continue;
-                }
+                if (counts[i] <= 0) continue;
                 DrawGainSheen(rect, kinds[i]);
-                var definition = ItemCatalog.Get(kinds[i]);
-                var art = Art(kinds[i]);
-                if (art) GUI.DrawTexture(picture, art, ScaleMode.ScaleToFit, true);
-                else GameplayHud.WrappedLabel(picture, definition.Name, rect.height * .19f);
-                var amount = new Rect(rect.x + pad, picture.yMax, rect.width - pad * 2f, rect.height * .17f);
-                bool tool = IsTool(kinds[i]);
-                InventoryArtwork.Amount(new Rect(amount.x + amount.width * .25f, amount.y, amount.width * .75f, amount.height),
-                    tool ? durability[i] + "/" + definition.Durability : "×" + counts[i], rect.height * .18f);
-                if (tool)
-                {
-                    var wear = new Rect(rect.x + pad, rect.yMax - pad, rect.width - pad * 2f, rect.height * .04f);
-                    float fraction = Mathf.Clamp01((float)durability[i] / definition.Durability);
-                    HudArtwork.Progress(wear, fraction, fraction <= .25f ? ArtSurface.HudHealth : ArtSurface.HudEnergy);
-                }
+                InventoryArtwork.ItemContent(rect, Art(kinds[i]), ItemCatalog.Get(kinds[i]), counts[i], durability[i]);
             }
         }
     }

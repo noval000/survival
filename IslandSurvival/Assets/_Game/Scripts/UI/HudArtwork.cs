@@ -20,12 +20,20 @@ namespace IslandSurvival.UI
             if (Event.current.type != EventType.Repaint) return;
             rect = IslandMotion.Animate(rect, ArtSurface.HudNav, state, out float flash);
             IslandArt.DrawStill(rect, ArtSurface.HudNav, state);
+            if (rect.width < rect.height * 1.6f)
+            {
+                float side = Mathf.Min(rect.width, rect.height) * .49f;
+                IslandArt.DrawIcon(new Rect(rect.center - Vector2.one * side * .5f, Vector2.one * side), icon,
+                    state == ArtState.Active ? IslandTheme.Accent : IslandTheme.TextColor);
+                IslandArt.FeedbackSheen(rect, flash);
+                return;
+            }
             float size = Mathf.Min(rect.height * .54f, rect.width * .19f);
             float pad = rect.height * .13f;
             Color color = IslandArt.Foreground(ArtSurface.HudNav, state);
             IslandArt.DrawIcon(new Rect(rect.x + pad, rect.center.y - size * .5f, size, size), icon, color);
             GameplayHud.Label(new Rect(rect.x + size + pad * 1.5f, rect.y,
-                rect.width - size - pad * 2.2f, rect.height), title, rect.height * .39f, color, emphasis: true);
+                rect.width - size - pad * 2.2f, rect.height), title, rect.height * .31f, color, emphasis: true);
             IslandArt.FeedbackSheen(rect, flash);
         }
 
@@ -42,10 +50,8 @@ namespace IslandSurvival.UI
         {
             IslandArt.DrawStill(rect, ArtSurface.HudAction, state);
             Color color = IslandArt.Foreground(ArtSurface.HudAction, state);
-            float size = rect.height * .47f;
-            IslandArt.DrawHudIcon(new Rect(rect.center.x - size * .5f, rect.y + rect.height * .16f, size, size), icon, color);
-            GameplayHud.Label(new Rect(rect.x + rect.width * .10f, rect.y + rect.height * .62f,
-                rect.width * .80f, rect.height * .22f), title, rect.height * .19f, color, emphasis: true);
+            float size = Mathf.Min(rect.height, rect.width) * .5f;
+            IslandArt.DrawHudIcon(new Rect(rect.center - Vector2.one * size * .5f, Vector2.one * size), icon, color);
         }
 
         internal static void Joystick(Rect track, Rect knob, ArtState trackState, ArtState knobState)
@@ -102,10 +108,10 @@ namespace IslandSurvival.UI
             {
                 float size = rect.height * .81f;
                 IslandArt.DrawHudIcon(new Rect(rect.x, rect.center.y - size * .5f, size, size), icon, color);
-                GameplayHud.Label(new Rect(rect.x + size + rect.height * .12f, rect.y, rect.width * .48f - size - rect.height * .12f, rect.height),
-                    title, rect.height * .57f, IslandTheme.TextColor, TextAnchor.MiddleLeft, true);
-                track = new Rect(rect.x + rect.width * .49f, rect.y + rect.height * .35f, rect.width * .35f, rect.height * .30f);
-                number = new Rect(rect.x + rect.width * .86f, rect.y, rect.width * .13f, rect.height);
+                float start = rect.x + size + rect.height * .22f;
+                number = new Rect(rect.xMax - rect.width * .20f, rect.y, rect.width * .20f, rect.height);
+                track = new Rect(start, rect.y + rect.height * .36f,
+                    Mathf.Max(1f, number.x - start - rect.height * .12f), rect.height * .28f);
             }
             GameplayHud.Label(number, Mathf.CeilToInt(value).ToString(), rect.height * .63f,
                 fraction <= .25f ? IslandTheme.Accent : color, TextAnchor.MiddleRight, true);

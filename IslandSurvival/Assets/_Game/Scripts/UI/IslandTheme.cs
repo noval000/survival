@@ -7,13 +7,13 @@ namespace IslandSurvival.UI
     // Shared presentation for the canvas menu and the in-game IMGUI screens.
     internal static class IslandTheme
     {
-        internal static readonly Color Panel = new Color32(23, 31, 32, 242);
-        internal static readonly Color Surface = new Color32(35, 44, 45, 250);
+        internal static readonly Color Panel = new Color32(22, 23, 24, 195);
+        internal static readonly Color Surface = new Color32(36, 36, 35, 218);
         internal static readonly Color Overlay = new Color32(10, 15, 16, 224);
         internal static readonly Color Border = new Color32(77, 89, 88, 255);
-        internal static readonly Color TextColor = new Color32(242, 237, 225, 255);
+        internal static readonly Color TextColor = new Color32(249, 248, 243, 255);
         internal static readonly Color MutedText = new Color32(183, 194, 187, 255);
-        internal static readonly Color Accent = new Color32(229, 181, 116, 255);
+        internal static readonly Color Accent = new Color32(255, 179, 54, 255);
         internal static readonly Color Primary = new Color32(132, 79, 41, 255);
         internal static readonly Color PrimaryHighlight = new Color32(151, 92, 48, 255);
         internal static readonly Color PrimaryPressed = new Color32(101, 59, 32, 255);

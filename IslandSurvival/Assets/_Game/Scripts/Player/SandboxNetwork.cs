@@ -40,6 +40,7 @@ namespace IslandSurvival.Player
         private NetworkManager net;
         internal bool IsAdmittedHost => net && net.IsServer && InitialSyncReady && CanProcessHostMessages;
         public static int RequestedMode { get; set; }
+        public static bool CreativeMode => RequestedMode == 1 || (RequestedMode == 2 && !RequireSecureGameTransport);
         public static string RequestedAddress { get; set; } = "192.168.0.121";
         public static ushort RequestedGamePort { get; set; } = DefaultGamePort;
         public static bool RequireSecureGameTransport { get; set; }
@@ -1566,7 +1567,7 @@ namespace IslandSurvival.Player
         internal bool HandleGameplayMapTouch(Vector2 point)
         {
             if (!net || RequestedMode == 0 || !InitialSyncReady || (stationInventory && stationInventory.IsOpen) ||
-                !GameplayHudLayout.Current.Tab(HudTab.Map).Contains(new Vector2(point.x, Screen.height - point.y)))
+                !GameplayHudLayout.Current.MapHit(new Vector2(point.x, Screen.height - point.y)))
                 return false;
             mapOpen = !mapOpen;
             return true;
@@ -1665,6 +1666,10 @@ namespace IslandSurvival.Player
                 for (int i = 0; i < count; i++)
                     Marker(rect, mapHomes[i], "Мой дом • "+Square(mapHomes[i]), new Color(.3f,.85f,.9f));
             }
+            if (stationInventory) stationInventory.DrawPersonalMapPin(rect, terrain);
+            var controller = GetComponent<PlayerController>();
+            if (controller && controller.HasBag && MapCell(controller.BagPosition) >= 0)
+                Marker(rect, controller.BagPosition, "Спальник • " + Square(controller.BagPosition), new Color(.95f,.65f,.25f));
             foreach(var p in peers)if(p.Value)Marker(rect,p.Value.transform.position,"Игрок "+p.Key+" • "+Square(p.Value.transform.position),Color.green);
         }
         private string hostLoadFailure;
@@ -1726,7 +1731,7 @@ namespace IslandSurvival.Player
             Rect guiSafeArea = MobileControls.ToGuiSafeArea(screenSafeArea, screenHeight);
             Vector2 guiPoint = new Vector2(touchPoint.x, screenHeight - touchPoint.y);
             LayoutGameplayHud(guiSafeArea, out Rect mapButton, out Rect statusPanel);
-            if (mapButton.Contains(guiPoint) || (!mapOpen && statusPanel.Contains(guiPoint))) return true;
+            if (new GameplayHudLayout(guiSafeArea).MapHit(guiPoint) || (!mapOpen && statusPanel.Contains(guiPoint))) return true;
             return mapOpen && GameplayMapPanelRect(guiSafeArea).Contains(guiPoint);
         }
 
@@ -4104,7 +4109,26 @@ namespace IslandSurvival.Player
                 GameplayHud.Tab(mapButton, mapTitle, mapOpen, "map");
             else if (GameplayHud.Button(mapButton, mapTitle, "map", mapOpen))
                 mapOpen = !mapOpen;
-            if (!mapOpen) DrawGameplayStatus(statusPanel);
+            if (!mapOpen)
+            {
+                if (!builder || !builder.UsesCompactVitals)
+                {
+                    if (!mapTexture) BuildMap();
+                    if (mapTexture && terrain)
+                    {
+                        RevealMap();
+                        var local = transform.position - terrain.transform.position;
+                        var size = terrain.terrainData.size;
+                        var layout = new GameplayHudLayout(safe);
+                        GameplayHud.MiniMap(layout.MiniMap, mapTexture, mapVisible,
+                            new Vector2(Mathf.Clamp01(local.x / size.x), 1f - Mathf.Clamp01(local.z / size.z)));
+                        if (stationInventory) stationInventory.DrawMiniMapPins(layout.MiniMap, terrain);
+                        if (!(Application.isMobilePlatform || (stationInventory && stationInventory.UsesTouchHud)) &&
+                            GUI.Button(layout.MiniMap, GUIContent.none, GUIStyle.none)) mapOpen = true;
+                    }
+                }
+                DrawGameplayStatus(statusPanel);
+            }
         }
         private void DrawConnectionFailure(Rect panel, string title, string reason)
         {

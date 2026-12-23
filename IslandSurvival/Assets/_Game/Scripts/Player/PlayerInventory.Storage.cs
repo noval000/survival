@@ -46,8 +46,8 @@ namespace IslandSurvival.Player
             return null;
         }
         private Rect StorageOpenRect => StorageOpenButton(GameplayHudLayout.Current);
-        private static Rect StorageOpenButton(GameplayHudLayout hud) => new Rect(hud.Safe.xMin + hud.Safe.width * .35f,
-            hud.Safe.yMin + hud.Safe.height * .29f, hud.Safe.width * .30f, hud.Safe.height * .09f);
+        private static Rect StorageOpenButton(GameplayHudLayout hud) => new Rect(hud.Safe.xMin + hud.Safe.width * .61f,
+            hud.Safe.yMin + hud.Safe.height * .519f, hud.Safe.width * .083f, hud.Safe.height * .076f);
         private Rect QuickStorageTransferRect => InventoryPanel.Transfer;
         private Rect StorageUpgradeRect => InventoryPanel.Upgrade;
         private Rect StoragePageBackRect => InventoryPanel.Page(0);

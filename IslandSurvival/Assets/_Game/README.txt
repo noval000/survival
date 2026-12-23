@@ -1,0 +1,1 @@
+Prototype assets cropped from generated concept board. Background is ultrawide, logo and item icons have baked backgrounds, not transparent. Not final production art. No GLB models. Extract into Assets/_Game.
