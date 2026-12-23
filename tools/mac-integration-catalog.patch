@@ -1,0 +1,46 @@
+diff --git a/IslandSurvival/Assets/_Game/Scripts/Player/PlayerInventory.cs b/IslandSurvival/Assets/_Game/Scripts/Player/PlayerInventory.cs
+index 261b4c2..96c0c89 100644
+--- a/IslandSurvival/Assets/_Game/Scripts/Player/PlayerInventory.cs
++++ b/IslandSurvival/Assets/_Game/Scripts/Player/PlayerInventory.cs
+@@ -3178,4 +3178,3 @@ namespace IslandSurvival.Player
+             {
+-                var safe = GameplayHudLayout.Current.Safe;
+-                return new Rect(safe.x + safe.width * .35f, safe.y + safe.height * .09f, safe.width * .30f, safe.height * .065f);
++                return GameplayHudLayout.Current.Tab(HudTab.Build);
+             }
+@@ -3186,5 +3185,5 @@ namespace IslandSurvival.Player
+             var safe = GameplayHudLayout.Current.Safe;
+-            var panel = new Rect(safe.x + safe.width * .15f, safe.y + safe.height * .13f, safe.width * .70f, safe.height * .78f);
++            var panel = new Rect(safe.x + safe.width * .545f, safe.y + safe.height * .12f, safe.width * .44f, safe.height * .85f);
+             GameplayHud.Panel(panel);
+-            GUILayout.BeginArea(panel);
++            GUILayout.BeginArea(new Rect(panel.x + 6f, panel.y + 6f, panel.width - 12f, panel.height - 12f));
+             // Keep the list stable between IMGUI layout and repaint events.
+@@ -3195,3 +3194,3 @@ namespace IslandSurvival.Player
+             }
+-            float rowHeight = Mathf.Max(28f, safe.height * .075f);
++            float rowHeight = Mathf.Max(28f, safe.height * .064f);
+             GUILayout.BeginHorizontal();
+@@ -3226,4 +3225,15 @@ namespace IslandSurvival.Player
+                 GUI.enabled = enabled && available > 0 && saveReady;
+-                bool clicked = GUILayout.Button($"{item.Name}  ·  Есть: {Count(kind)}  ·  {action}",
+-                    GUILayout.MinHeight(rowHeight));
++                Rect cell = GUILayoutUtility.GetRect(GUIContent.none, GUIStyle.none,
++                    GUILayout.Height(rowHeight * 1.24f), GUILayout.ExpandWidth(true));
++                cell.yMin += 2f; cell.yMax -= 2f;
++                bool clicked = GUI.Button(cell, GUIContent.none, GUIStyle.none);
++                if (Event.current.type == EventType.Repaint)
++                {
++                    IslandArt.DrawStill(cell, ArtSurface.InventoryAction, IslandArt.State(GUI.enabled));
++                    Rect body = DrawInlineItemArt(cell, kind);
++                    GameplayHud.Label(new Rect(body.x, body.y, body.width * .65f, body.height),
++                        item.Name + "  ·  " + Count(kind), rowHeight * .39f, IslandTheme.TextColor, TextAnchor.MiddleLeft);
++                    GameplayHud.Label(new Rect(body.x + body.width * .65f, body.y, body.width * .33f, body.height),
++                        action, rowHeight * .37f, GUI.enabled ? IslandTheme.Accent : IslandTheme.MutedText, TextAnchor.MiddleRight);
++                }
+                 GUI.enabled = enabled;
+@@ -3402,3 +3412,3 @@ namespace IslandSurvival.Player
+                     if (grantOpen) { DrawCreativeCatalog(); return; }
+-                    if (GUI.Button(CreativeCatalogButtonRect, "Бесплатные предметы"))
++                    if (GameplayHud.Button(CreativeCatalogButtonRect, "Каталог", "plus"))
+                     {

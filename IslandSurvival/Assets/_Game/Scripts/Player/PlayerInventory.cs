@@ -2791,9 +2791,7 @@ namespace IslandSurvival.Player
         }
         public void Toggle() { CancelInventoryPointer(); CloseInventoryKeyboard(); grantOpen=false; expanded = !expanded; craftOpen = false; researchOpen=false; if (!expanded) activeStorage = null; moveFrom = -1; if (!Application.isMobilePlatform) { Cursor.lockState = expanded ? CursorLockMode.None : CursorLockMode.Locked; Cursor.visible = expanded; } }
         private bool ConsumableSelected=>Equipped==ResourceKind.RaidGrenade||Equipped==ResourceKind.RaidCharge||Equipped==ResourceKind.SleepingBag||Equipped==ResourceKind.Berries||Equipped==ResourceKind.CookedBerries||Equipped==ResourceKind.DrinkingWater||Equipped==ResourceKind.Bandage;
-        private Rect ConsumeRect => UsesTouchHud
-            ? GameplayHudLayout.Current.StationAction(1, true, MirroredHud)
-            : ScreenRect(new Rect(Screen.width*.68f,Screen.height*.68f,Cell*2,Cell));
+        private Rect ConsumeRect => GameplayHudLayout.Current.StationAction(1, UsesTouchHud, MirroredHud);
         private void ConsumeSelected()
         {
             if(!LocalWorldReady||!ConsumableSelected)return;
@@ -3216,7 +3214,7 @@ namespace IslandSurvival.Player
                 return;
             }
             if (worldContext && NearStation(researchStations))
-                StationArtwork.Command(ResearchEntry, NearStation(forgeStations) ? "Исследования" : "Исследовательский стол",
+                StationArtwork.Command(ResearchEntry, "Наука",
                     "research", StationArtwork.State(ResearchEntry));
             if (worldContext && NearStation(forgeStations))
                 StationArtwork.Command(ForgeEntry, "Кузница", "forge", StationArtwork.State(ForgeEntry));
@@ -3228,7 +3226,7 @@ namespace IslandSurvival.Player
                     bool claim = claimContainers.ContainsKey(storage);
                     bool allowed = (!claim || CanAccessClaim(storage)) && CanOpenLock(storage);
                     string caption = !allowed ? (claim && !CanAccessClaim(storage) ? "Нет доступа к сердцу" : "Заперто") :
-                        claim ? "Открыть сердце" : furnaceStates.ContainsKey(storage) ? "Открыть печь" : "Открыть ящик";
+                        claim ? "Сердце" : furnaceStates.ContainsKey(storage) ? "Печь" : "Ящик";
                     string glyph = !allowed ? "locked" : claim ? "claim" : furnaceStates.ContainsKey(storage) ? "furnace" : "box";
                     StationArtwork.Command(StorageOpenRect, caption, glyph, StationArtwork.State(StorageOpenRect, allowed));
                 }
@@ -3247,10 +3245,9 @@ namespace IslandSurvival.Player
             if (worldContext && ConsumableSelected)
             {
                 string action = Equipped == ResourceKind.SleepingBag ? "Разместить" : "Использовать";
-                if (UsesTouchHud) HudArtwork.ContextAction(ConsumeRect, "hand", action);
-                else GUI.Box(ConsumeRect, action + " [V]");
+                HudArtwork.ContextAction(ConsumeRect, "hand", action);
             }
-            if (worldContext) { var item = FindDropped(); if (item) HudArtwork.ContextAction(PickupRect, "pickup", $"Поднять: {ItemCatalog.Get(item.Kind).Name} ×{item.Count}" + (UsesTouchHud ? "" : " [F]")); }
+            if (worldContext) { var item = FindDropped(); if (item) HudArtwork.ContextAction(PickupRect, "pickup", "Поднять"); }
             if (expanded)
             {
                 using var fade = new IslandMotion.AlphaScope(windowAlpha);

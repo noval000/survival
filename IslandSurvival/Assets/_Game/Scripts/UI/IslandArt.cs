@@ -154,6 +154,7 @@ namespace IslandSurvival.UI
                 case ArtSurface.InventoryBadge: case ArtSurface.InventorySlot: case ArtSurface.InventoryEquipment:
                 case ArtSurface.HudSlot: case ArtSurface.Slot: case ArtSurface.CraftCard:
                 case ArtSurface.BuildCard: case ArtSurface.StationCard: case ArtSurface.CraftPicture:
+                case ArtSurface.HudAction: case ArtSurface.HudStickTrack: case ArtSurface.HudStickKnob:
                 case ArtSurface.HudNav: case ArtSurface.InventoryAction: case ArtSurface.CraftCommand:
                 case ArtSurface.BuildCommand: case ArtSurface.StationCommand: case ArtSurface.SystemCommand:
                     bool selected = state == ArtState.Active || state == ArtState.Pressed;
@@ -161,10 +162,14 @@ namespace IslandSurvival.UI
                     Color fill = selected ? new Color32(47, 28, 8, 201) :
                         new Color32(5, 6, 8, (byte)(surface == ArtSurface.HudNav ? 146 : 195));
                     Color edge = selected ? IslandTheme.Accent : new Color(1f, 1f, 1f, .14f);
-                    if (surface == ArtSurface.HudNav)
+                    if (surface == ArtSurface.HudNav || surface == ArtSurface.HudAction || surface == ArtSurface.HudStickTrack || surface == ArtSurface.HudStickKnob)
                     {
-                        rect = IslandMotion.Scale(rect, .85f);
-                        radius = Mathf.Min(rect.height, rect.width) * .5f;
+                        bool circle = rect.width < rect.height * 1.6f;
+                        rect = IslandMotion.Scale(rect, circle ? .83f : .96f);
+                        if (circle) radius = Mathf.Min(rect.height, rect.width) * .5f;
+                        if (surface == ArtSurface.HudStickTrack) fill = new Color(0,0,0,.13f);
+                        if (surface == ArtSurface.HudStickKnob) fill = new Color(1,1,1,.28f);
+                        if (surface == ArtSurface.HudAction && !selected) fill = new Color(0,0,0,.34f);
                     }
                     GUI.DrawTexture(rect, Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0f, fill, 0f, radius);
                     GUI.DrawTexture(rect, Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0f, edge, selected ? 2f : 1f, radius);

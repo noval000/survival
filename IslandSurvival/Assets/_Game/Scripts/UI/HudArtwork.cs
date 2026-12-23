@@ -33,7 +33,7 @@ namespace IslandSurvival.UI
             Color color = IslandArt.Foreground(ArtSurface.HudNav, state);
             IslandArt.DrawIcon(new Rect(rect.x + pad, rect.center.y - size * .5f, size, size), icon, color);
             GameplayHud.Label(new Rect(rect.x + size + pad * 1.5f, rect.y,
-                rect.width - size - pad * 2.2f, rect.height), title, rect.height * .39f, color, emphasis: true);
+                rect.width - size - pad * 2.2f, rect.height), title, rect.height * .31f, color, emphasis: true);
             IslandArt.FeedbackSheen(rect, flash);
         }
 
@@ -50,10 +50,8 @@ namespace IslandSurvival.UI
         {
             IslandArt.DrawStill(rect, ArtSurface.HudAction, state);
             Color color = IslandArt.Foreground(ArtSurface.HudAction, state);
-            float size = rect.height * .47f;
-            IslandArt.DrawHudIcon(new Rect(rect.center.x - size * .5f, rect.y + rect.height * .16f, size, size), icon, color);
-            GameplayHud.Label(new Rect(rect.x + rect.width * .10f, rect.y + rect.height * .62f,
-                rect.width * .80f, rect.height * .22f), title, rect.height * .19f, color, emphasis: true);
+            float size = Mathf.Min(rect.height, rect.width) * .5f;
+            IslandArt.DrawHudIcon(new Rect(rect.center - Vector2.one * size * .5f, Vector2.one * size), icon, color);
         }
 
         internal static void Joystick(Rect track, Rect knob, ArtState trackState, ArtState knobState)

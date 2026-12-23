@@ -23,9 +23,9 @@ namespace IslandSurvival.UI
             float diameter = Mathf.Min(visual.height * .84f, visual.width * .22f);
             float pad = visual.height * .08f;
             var dial = new Rect(visual.x + pad, visual.center.y - diameter / 2f, diameter, diameter);
-            IslandArt.DrawStill(dial, ArtSurface.StationDial, state);
+
             Color color = IslandArt.Foreground(ArtSurface.StationCommand, state);
-            IslandArt.DrawStationIcon(IslandMotion.Scale(dial, .52f), glyph, color);
+            IslandArt.DrawStationIcon(IslandMotion.Scale(dial, .88f), glyph, color);
             Rect label = Rect.MinMaxRect(dial.xMax + pad, visual.y, visual.xMax - pad, visual.yMax);
             GameplayHud.Label(label, title, visual.height * .4f, color, emphasis: state != ArtState.Disabled);
             IslandArt.FeedbackSheen(visual, flash);

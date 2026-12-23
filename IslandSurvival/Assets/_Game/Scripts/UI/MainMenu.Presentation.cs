@@ -426,10 +426,10 @@ namespace IslandSurvival.UI
                     {
                         int row = element.Wide.yMin > .70f ? 0 : element.Wide.yMin > .5f ? 1 :
                             element.Wide.yMin > .27f ? 2 : 3;
-                        float h = compact ? .108f : Mathf.Max(.14f, 48.5f / height);
+                        float h = compact ? Mathf.Max(.088f, 48.5f / height) : Mathf.Max(.14f, 48.5f / height);
                         float top = compact ? .69f : .965f;
                         float y = top - row * (h + .018f);
-                        float left = .055f, right = compact ? .365f : .46f;
+                        float left = compact ? .665f : .54f, right = .945f;
                         if (row == 3)
                         {
                             float mid = (left + right) * .5f;
@@ -439,7 +439,8 @@ namespace IslandSurvival.UI
                         frame = R(left, y - h, right, y);
                     }
                     else if (!compact)
-                        frame = frame.yMin > .5f ? R(.53f,.62f,.95f,.91f) : R(.53f,.08f,.95f,.26f);
+                        frame = frame.yMin > .5f ? R(.05f,.62f,.47f,.91f) : R(.05f,.08f,.47f,.26f);
+                    else if (frame.yMin < .5f) frame = R(.665f,.145f,.945f,.225f);
                 }
                 SetRect(element.Transform, frame);
             }
@@ -496,7 +497,7 @@ namespace IslandSurvival.UI
         private IslandButton MenuButton(Transform parent, string title, bool primary, UnityAction action, Rect wide, Rect narrow, int size = 36, string icon = null, ArtSurface? surface = null, bool stackedIcon = false, Sprite customIcon = null)
         {
             bool homeAction = home && parent == home.transform;
-            if (homeAction) { size = stackedIcon ? 20 : 26; stackedIcon = false; }
+            if (homeAction) { size = stackedIcon ? 18 : 22; stackedIcon = false; }
             var image = Panel(parent, title, IslandTheme.Secondary);
             Place(image.rectTransform, wide, narrow, true);
             var button = image.gameObject.AddComponent<IslandButton>();

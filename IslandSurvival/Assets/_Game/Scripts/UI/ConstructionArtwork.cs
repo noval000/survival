@@ -43,20 +43,22 @@ namespace IslandSurvival.UI
             var picture = new Rect(rect.x + pad, rect.center.y - size / 2f, size, size);
             bool command = surface == ArtSurface.BuildCommand;
             Color foreground = IslandArt.Foreground(surface, state);
-            if (command)
-            {
-                IslandArt.DrawStill(picture, ArtSurface.BuildDial, state);
-                picture = IslandMotion.Scale(picture, .58f);
-            }
+            if (command) picture = IslandMotion.Scale(picture, .73f);
             bool tool = icon.StartsWith("tool_", System.StringComparison.Ordinal);
             Color iconColor = tool ? (command ? foreground : detailColor ?? foreground) : Color.white;
             if (state == ArtState.Disabled && !tool)
                 iconColor = new Color(.76f, .76f, .76f, 1f);
             IslandArt.DrawBuildIcon(picture, icon, iconColor);
             Rect content = Rect.MinMaxRect(rect.x + size + pad * 2f, rect.y, rect.xMax - pad, rect.yMax);
-            GameplayHud.Label(Region(content, 0, .05f, 1, .43f), title, rect.height * .36f, foreground,
+            if (string.IsNullOrEmpty(detail) && !meter.HasValue)
+            {
+                GameplayHud.Label(content, title, rect.height * .32f, foreground, TextAnchor.MiddleLeft);
+                IslandArt.FeedbackSheen(rect, flash);
+                return;
+            }
+            GameplayHud.Label(Region(content, 0, .05f, 1, .43f), title, rect.height * .305f, foreground,
                 TextAnchor.MiddleLeft, true);
-            GameplayHud.Label(Region(content, 0, .49f, 1, meter.HasValue ? .27f : .42f), detail, rect.height * (meter.HasValue ? .26f : .31f),
+            GameplayHud.Label(Region(content, 0, .49f, 1, meter.HasValue ? .27f : .42f), detail, rect.height * (meter.HasValue ? .23f : .265f),
                 detailColor ?? IslandTheme.MutedText, TextAnchor.MiddleLeft);
             if (meter.HasValue) Progress(Region(content, 0, .80f, .98f, .10f), meter.Value, meterWarning);
             IslandArt.FeedbackSheen(rect, flash);

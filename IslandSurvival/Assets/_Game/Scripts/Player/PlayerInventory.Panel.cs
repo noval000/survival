@@ -19,9 +19,10 @@ namespace IslandSurvival.Player
                 float top = hud.Tab(HudTab.Inventory).yMax + hud.Gap;
                 float available = Safe.yMax - hud.Gap - top;
                 float columns = storage ? 12.8f : 10.15f;
-                Cell = Mathf.Min((Safe.width - 2f * hud.Gap) / columns, available / 7.9f);
+                float interactiveColumns = storage ? 10.15f : 6f;
+                Cell = Mathf.Min((Safe.width * .469f - hud.Gap) / interactiveColumns, available / 7.9f);
                 Gap = Cell * .08f;
-                float x = Safe.center.x - columns * .5f * Cell;
+                float x = Safe.xMax - hud.Gap - columns * Cell;
                 float y = top + (available - 7.9f * Cell) * .5f;
                 Equipment = new Rect(x, y, (storage ? 2.5f : 4f) * Cell, 7f * Cell);
                 Pack = new Rect(Equipment.xMax + .15f * Cell, y, 6f * Cell, 7f * Cell);
@@ -40,7 +41,7 @@ namespace IslandSurvival.Player
                 ? Row(Pack, 5.12f, .92f, index, 6)
                 : Row(Pack, .65f + (index - HotbarSize) / 6, .92f, (index - HotbarSize) % 6, 6);
             internal Rect EquipmentSlot(int index) => new Rect(Equipment.x + Gap, Equipment.y + (.65f + index * .93f) * Cell, .87f * Cell, .87f * Cell);
-            internal Rect Action(int index) => Row(Pack, 6.25f, .68f, index, 3);
+            internal Rect Action(int index) => Row(Pack, 6.25f, .63f, index, 4);
             internal Rect StorageSlot(int local, bool furnace) => furnace
                 ? Row(Side, 1.48f + local / 2 * 1.42f, 1.31f, local % 2, 2)
                 : Row(Side, 1.48f + local / 4, .92f, local % 4, 4);
@@ -51,7 +52,7 @@ namespace IslandSurvival.Player
             internal Rect Transfer => Row(Side, 5.36f, .72f);
             internal Rect Upgrade => Row(Side, 6.16f, .72f);
             internal Rect FurnaceToggle => Row(Side, 4.6f, .66f);
-            internal Rect GrantToggle => Row(Equipment, 6.16f, .72f);
+            internal Rect GrantToggle => Action(3);
             internal Rect GrantQuantity(int index) => Row(Side, .68f, .62f, index, 4);
             internal Rect GrantItem(int index) => Row(Side, 1.5f + index * .78f, .7f);
             internal Rect GrantPage(int index) => Row(Side, 5.55f, .72f, index, 3);
@@ -169,17 +170,17 @@ namespace IslandSurvival.Player
             }
             if (StorageAccessible && !GrantVisible && StorageTouch(point)) return true;
             if (layout.Equipment.Contains(point)) return true;
-            if (SplitRect.Contains(point))
+            if (HasSelection && counts[moveFrom] > 1 && LocalInventoryEditable && SplitRect.Contains(point))
             {
                 if (HasSelection && counts[moveFrom] > 1 && LocalInventoryEditable) SplitSelected();
                 return true;
             }
-            if (DropRect.Contains(point))
+            if (HasSelection && CanSpawnInventoryDrop() && DropRect.Contains(point))
             {
-                if (HasSelection) DropSelected();
+                if (HasSelection && CanSpawnInventoryDrop()) DropSelected();
                 return true;
             }
-            if (SortRect.Contains(point))
+            if (!activeStorage && LocalInventoryEditable && SortRect.Contains(point))
             {
                 if (!activeStorage && LocalInventoryEditable)
                 {
@@ -408,16 +409,16 @@ namespace IslandSurvival.Player
                 InventoryArtwork.Survivor(new Rect(layout.Equipment.x + layout.Cell + (layout.Equipment.width - layout.Cell - portraitWidth) * .5f,
                     layout.Equipment.y + .68f * layout.Cell, portraitWidth, portraitWidth * 2.5f));
             }
-            if (CanShowGrant) InventoryButton(layout.GrantToggle, GrantVisible ? "Закрыть выдачу" : "Выдать предметы",
+            if (CanShowGrant) InventoryButton(layout.GrantToggle, GrantVisible ? "Закрыть" : "Каталог",
                 true, GrantVisible, icon: GrantVisible ? "close" : "plus");
             int occupied = 0;
             for (int i = HotbarSize; i < Capacity; i++) if (counts[i] > 0) occupied++;
             GameplayHud.Label(layout.Row(layout.Pack, .04f, .54f), $"Инвентарь   {occupied} / {Capacity - HotbarSize}", layout.Cell * .265f, IslandTheme.TextColor, emphasis: false);
             GameplayHud.Label(layout.Row(layout.Pack, 4.65f, .4f), "Быстрые слоты • " + (Equipped.HasValue ? ItemCatalog.Get(Equipped.Value).Name : "Пустые руки"), layout.Cell * .22f, IslandTheme.MutedText);
             for (int i = 0; i < Capacity; i++) DrawSlot(i, i >= HotbarSize);
-            InventoryButton(SplitRect, "Разделить", HasSelection && counts[moveFrom] > 1 && LocalInventoryEditable, icon: "split");
-            InventoryButton(DropRect, "Выбросить", HasSelection && CanSpawnInventoryDrop(), icon: "drop");
-            InventoryButton(SortRect, "Сортировать", !activeStorage && LocalInventoryEditable, icon: "sort");
+            if (HasSelection && counts[moveFrom] > 1 && LocalInventoryEditable) InventoryButton(SplitRect, "Разделить", true, icon: "split");
+            if (HasSelection && CanSpawnInventoryDrop()) InventoryButton(DropRect, "Выбросить", true, icon: "drop");
+            if (!activeStorage && LocalInventoryEditable) InventoryButton(SortRect, "Порядок", true, icon: "sort");
             if (GrantVisible) DrawSandboxGrant();
             else if (activeStorage) DrawStorage();
             else if (inspect) DrawInventoryDetails(layout);
@@ -555,9 +556,9 @@ namespace IslandSurvival.Player
                 CheckGroup(safe, panels);
                 var pack = new System.Collections.Generic.List<Rect> { layout.Row(layout.Pack, 0, .58f), layout.Row(layout.Pack, 4.65f, .4f) };
                 for (int i = 0; i < Capacity; i++) pack.Add(layout.InventorySlot(i));
-                for (int i = 0; i < 3; i++) pack.Add(layout.Action(i));
+                for (int i = 0; i < 4; i++) pack.Add(layout.Action(i));
                 CheckGroup(layout.Pack, pack);
-                var equipment = new System.Collections.Generic.List<Rect> { layout.Row(layout.Equipment, 0, .58f), layout.Row(layout.Equipment, 5.32f, .76f), layout.GrantToggle };
+                var equipment = new System.Collections.Generic.List<Rect> { layout.Row(layout.Equipment, 0, .58f), layout.Row(layout.Equipment, 5.32f, .76f) };
                 for (int i = 0; i < EquipmentNames.Length; i++) equipment.Add(layout.EquipmentSlot(i));
                 CheckGroup(layout.Equipment, equipment);
                 foreach (int capacity in new[] { 4, 12, 20, 30, 48 })

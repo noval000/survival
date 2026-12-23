@@ -11,7 +11,8 @@ namespace IslandSurvival.Player
             internal readonly Rect Safe;
             internal CraftLayout(Rect safe) => Safe = safe;
             internal Rect R(float x, float y, float w, float h) =>
-                new Rect(Safe.x + Safe.width * x, Safe.y + Safe.height * y, Safe.width * w, Safe.height * h);
+                new Rect(Safe.x + Safe.width * (.535f + .46f * x), Safe.y + Safe.height * y,
+                    Safe.width * .46f * w, Safe.height * h);
             internal Rect Category(int i) => R(.025f + i * .16f, .12f, .15f, .085f);
             internal Rect Search => R(.025f, .218f, .395f, .083f);
             internal Rect Clear => R(.43f, .218f, .115f, .083f);
@@ -48,10 +49,10 @@ namespace IslandSurvival.Player
             internal Rect ResearchResources => R(.025f, .21f, .95f, .075f);
             internal Rect ResearchNode(int i) => R(.025f + i * .32f, .305f, .31f, .40f);
             internal Rect ResearchStatus => R(.025f, .72f, .95f, .095f);
-            internal Rect ResearchConfirm => R(.30f, .83f, .40f, .135f);
-            internal Rect StationEntry(bool research, bool both) => both
-                ? R(research ? .34f : .503f, .395f, .157f, .08f)
-                : R(.34f, .395f, .32f, .08f);
+            internal Rect ResearchConfirm => R(.755f, .841f, .22f, .098f);
+            internal Rect StationEntry(bool research, bool both) =>
+                new Rect(Safe.x + Safe.width * (research || !both ? .61f : .701f),
+                    Safe.y + Safe.height * .433f, Safe.width * (both ? .083f : .174f), Safe.height * .076f);
         }
 
         private CraftLayout CraftPanel => new CraftLayout(GameplayHudLayout.Current.Safe);
@@ -115,7 +116,7 @@ namespace IslandSurvival.Player
         {
             if (Event.current.type != EventType.Repaint) return;
             var layout = CraftPanel;
-            float font = layout.Safe.height * .035f;
+            float font = layout.Safe.height * .026f;
             StationArtwork.Heading(layout.ResearchTitle, "Исследовательский стол", "research", IslandTheme.Accent);
             InventoryButton(layout.ResearchClose, "Закрыть", true, icon: "close");
             bool sandbox = SandboxNetwork.RequestedMode != 0;
@@ -419,7 +420,7 @@ namespace IslandSurvival.Player
 
         private void DrawCraftDetails(CraftLayout layout, CraftRecipe recipe, string block)
         {
-            float font = layout.Safe.height * .035f;
+            float font = layout.Safe.height * .026f;
             CraftArtwork.Picture(layout.DetailPicture, Art(recipe.Output));
             GameplayHud.Label(layout.Name, ItemCatalog.Get(recipe.Output).Name, font * 1.15f, IslandTheme.Accent, emphasis: true);
             GameplayHud.WrappedLabel(layout.Description, ItemDescription(recipe.Output), font * .85f);
