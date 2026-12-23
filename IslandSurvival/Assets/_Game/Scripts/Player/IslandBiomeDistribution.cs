@@ -66,5 +66,60 @@ namespace IslandSurvival.Player
                 default: return 1f;
             }
         }
+
+        // R21 (diversity half, no scene): the classifier must always return
+        // normalized, non-negative weights and must be able to make every biome
+        // the dominant one across realistic height/slope/moisture inputs. This
+        // proves the biome set is diverse in its own right; the seed-driven
+        // island half lives in WorldSetupEditor.CheckIslandBiomeDiversity.
+        public static void CheckBiomeDiversity()
+        {
+            float[] moistures = { .05f, .2f, .4f, .5f, .6f, .8f, .95f };
+            bool[] dominant = new bool[5];
+            for (int h = 0; h <= 34; h++)
+            for (int s = 0; s <= 13; s++)
+            {
+                float height = 22f + h * 5f; // sea + 0..170 world units
+                float slope = s * 5f;         // 0..65 degrees
+                foreach (float moisture in moistures)
+                {
+                    Weights w = Calculate(height, slope, 22f, moisture);
+                    float sum = w.forest + w.beach + w.mountain + w.dry + w.marsh;
+                    if (float.IsNaN(sum) || float.IsInfinity(sum) || Mathf.Abs(sum - 1f) > .0001f ||
+                        w.forest < 0f || w.beach < 0f || w.mountain < 0f || w.dry < 0f || w.marsh < 0f)
+                        throw new System.InvalidOperationException("Классификатор биомов даёт некорректные веса");
+                    MarkDominant(w, dominant);
+                }
+            }
+            for (int i = 0; i < dominant.Length; i++)
+                if (!dominant[i])
+                    throw new System.InvalidOperationException("Классификатор биомов не даёт доминирующий биом: " + BiomeName(i));
+        }
+
+        private static void MarkDominant(Weights w, bool[] dominant)
+        {
+            float max = w.forest;
+            if (w.beach > max) max = w.beach;
+            if (w.mountain > max) max = w.mountain;
+            if (w.dry > max) max = w.dry;
+            if (w.marsh > max) max = w.marsh;
+            if (w.forest >= max) dominant[0] = true;
+            if (w.beach >= max) dominant[1] = true;
+            if (w.mountain >= max) dominant[2] = true;
+            if (w.dry >= max) dominant[3] = true;
+            if (w.marsh >= max) dominant[4] = true;
+        }
+
+        private static string BiomeName(int index)
+        {
+            switch (index)
+            {
+                case 0: return "лес";
+                case 1: return "берег";
+                case 2: return "горы";
+                case 3: return "сухая равнина";
+                default: return "болото";
+            }
+        }
     }
 }

@@ -167,6 +167,61 @@ namespace IslandSurvival.Editor
                 throw new System.InvalidOperationException("Seed не меняет форму острова");
         }
 
+        // R21 (island half): the seed-driven heightfield must yield a diverse
+        // island — enough land, a coastal band, highland and an inland that the
+        // moisture field splits into forest/dry/marsh. This samples the same
+        // HeightAt used by the generator and classifies every land sample with
+        // IslandBiomeDistribution, tying the seed half of R21 to the biome half
+        // without creating scenes, assets or saves.
+        internal static void CheckIslandBiomeDiversity()
+        {
+            GetNoiseOffset(DefaultSeed, out float ox, out float oz);
+            const int samples = 33;
+            float[] coverage = new float[5]; // forest, beach, mountain, dry, marsh
+            int land = 0;
+            for (int z = 0; z < samples; z++)
+            for (int x = 0; x < samples; x++)
+            {
+                float u = x / (float)(samples - 1);
+                float v = z / (float)(samples - 1);
+                float height = HeightAt(ox, oz, u, v) * Height;
+                if (height < Sea) continue; // water
+                land++;
+                var biome = IslandBiomeDistribution.Calculate(height, SlopeDegreesAt(ox, oz, u, v), Sea,
+                    IslandBiomeDistribution.Moisture(u, v));
+                float sum = biome.forest + biome.beach + biome.mountain + biome.dry + biome.marsh;
+                if (float.IsNaN(sum) || float.IsInfinity(sum) || Mathf.Abs(sum - 1f) > .0001f)
+                    throw new System.InvalidOperationException("Веса биомов острова не нормализованы");
+                coverage[0] += biome.forest;
+                coverage[1] += biome.beach;
+                coverage[2] += biome.mountain;
+                coverage[3] += biome.dry;
+                coverage[4] += biome.marsh;
+            }
+            if (land < 40)
+                throw new System.InvalidOperationException("На острове слишком мало суши");
+            int distinct = 0;
+            for (int i = 0; i < coverage.Length; i++)
+                if (coverage[i] / land > .005f)
+                    distinct++;
+            if (distinct < 4)
+                throw new System.InvalidOperationException("Остров не даёт разнообразия биомов");
+        }
+
+        private static float SlopeDegreesAt(float ox, float oz, float u, float v)
+        {
+            float du = 1f / (Resolution - 1f);
+            float hxm = HeightAt(ox, oz, Mathf.Max(0f, u - du), v);
+            float hxp = HeightAt(ox, oz, Mathf.Min(1f, u + du), v);
+            float hzm = HeightAt(ox, oz, u, Mathf.Max(0f, v - du));
+            float hzp = HeightAt(ox, oz, u, Mathf.Min(1f, v + du));
+            float dhx = (hxp - hxm) * Height;
+            float dhz = (hzp - hzm) * Height;
+            float horizontal = 2f * du * Size;
+            float gradient = Mathf.Sqrt(dhx * dhx + dhz * dhz) / horizontal;
+            return Mathf.Atan(gradient) * Mathf.Rad2Deg;
+        }
+
         private static void SetLodModels(SerializedObject target, string propertyName, string prefix)
         {
             var models = target.FindProperty(propertyName);
