@@ -14,15 +14,17 @@ namespace IslandSurvival.UI
         private RectTransform safe, loadingFill;
         private CanvasScaler scaler;
         private Image menuMist;
-        private GameObject home, settings, lan, servers, auth, loadingPanel;
+        private GameObject home, settings, lan, servers, auth, passwordScreen, loadingPanel;
         private Text loadingStatus, serverDetails, authDescription, authTitle;
         private ConnectionNotice homeNotice, lanNotice;
         private Image loadingCompass, loadingRing;
         private GameObject authSessionState;
-        private InputField lanAddress, username, password;
-        private Button connectToIslandButton, loginButton, registerButton, logoutButton, accountNetworkButton;
+        private InputField lanAddress, username, password, currentPassword, newPassword;
+        private Button connectToIslandButton, loginButton, registerButton, logoutButton, accountNetworkButton,
+            changePasswordButton, changePasswordEntryButton;
         private readonly List<Button> accountActions = new List<Button>();
         private readonly List<Button> serverActions = new List<Button>();
+        private readonly List<Button> passwordActions = new List<Button>();
         private readonly List<MenuElement> elements = new List<MenuElement>();
         private Rect lastSafe;
         private Vector2Int lastScreenSize;
@@ -78,9 +80,10 @@ namespace IslandSurvival.UI
             BuildLan();
             BuildServers();
             BuildAuth();
+            BuildPassword();
             BuildSettings();
             BuildLoading();
-            foreach (var screen in new[] { home, settings, lan, servers, auth, loadingPanel })
+            foreach (var screen in new[] { home, settings, lan, servers, auth, passwordScreen, loadingPanel })
                 screen.AddComponent<IslandScreenMotion>().Initialize();
             foreach (var notice in new[] { homeNotice, lanNotice })
                 notice.Label.gameObject.AddComponent<IslandStatusMotion>();
@@ -213,6 +216,7 @@ namespace IslandSurvival.UI
         {
             ApplyAccountSessionUi(active, username.transform.parent.gameObject, password.transform.parent.gameObject,
                 loginButton.gameObject, registerButton.gameObject, authSessionState);
+            ApplyPasswordChangeEntryUi(active, changePasswordEntryButton.gameObject, authDescription.gameObject);
             logoutButton.gameObject.SetActive(active);
             accountNetworkButton.gameObject.SetActive(active);
             authTitle.text = active ? "Профиль" : "Вход и регистрация";
@@ -222,12 +226,21 @@ namespace IslandSurvival.UI
             RefreshActionAvailability();
         }
 
+        internal static void ApplyPasswordChangeEntryUi(bool active, GameObject entryButton, GameObject description)
+        {
+            if (entryButton) entryButton.SetActive(active);
+            if (description) description.SetActive(!active);
+        }
+
         private void RefreshActionAvailability()
         {
             foreach (var button in accountActions) button.interactable = !AuthBusy;
             foreach (var button in serverActions) button.interactable = !AuthBusy;
+            foreach (var button in passwordActions) button.interactable = !AuthBusy;
             if (username) username.interactable = !AuthBusy;
             if (password) password.interactable = !AuthBusy;
+            if (currentPassword) currentPassword.interactable = !AuthBusy;
+            if (newPassword) newPassword.interactable = !AuthBusy;
             if (connectToIslandButton)
                 connectToIslandButton.interactable = LocalSession.Active && CanConnectToIsland(island39Online, AuthBusy, island39Port);
         }
@@ -388,6 +401,7 @@ namespace IslandSurvival.UI
             AnimateBackdrop();
             AnimateNotice(authNotice);
             AnimateNotice(serverNotice);
+            AnimateNotice(passwordNotice);
             AnimateNotice(homeNotice);
             AnimateNotice(lanNotice);
             if (loadingFill && loadingPanel.activeSelf)
@@ -578,7 +592,7 @@ namespace IslandSurvival.UI
                 menu.CheckHomeArtwork(root.transform);
                 menu.CheckAccessArtwork();
                 menu.CheckSystemArtwork();
-                foreach (var screen in new[] { menu.home, menu.lan, menu.servers, menu.auth, menu.settings, menu.loadingPanel })
+                foreach (var screen in new[] { menu.home, menu.lan, menu.servers, menu.auth, menu.passwordScreen, menu.settings, menu.loadingPanel })
                     screen.SetActive(true);
                 foreach (bool activeSession in new[] { false, true })
                 {
@@ -589,7 +603,9 @@ namespace IslandSurvival.UI
                         menu.registerButton.gameObject.activeSelf == activeSession ||
                         menu.authSessionState.activeSelf != activeSession ||
                         menu.logoutButton.gameObject.activeSelf != activeSession ||
-                        menu.accountNetworkButton.gameObject.activeSelf != activeSession)
+                        menu.accountNetworkButton.gameObject.activeSelf != activeSession ||
+                        menu.changePasswordEntryButton.gameObject.activeSelf != activeSession ||
+                        menu.authDescription.gameObject.activeSelf == activeSession)
                         throw new System.InvalidOperationException("Форма профиля не соответствует состоянию сессии");
                     foreach (var area in new[] { new Rect(0, 0, 480, 240), new Rect(24, 12, 520, 280),
                         new Rect(40, 0, 764, 390), new Rect(80, 20, 2140, 1060),

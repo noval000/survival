@@ -23,6 +23,7 @@ namespace IslandSurvival.UI
         private string island39Host;
         private ushort island39Port = 7777;
         [System.Serializable] private class Credentials {public string username,password;}
+        [System.Serializable] private class PasswordChange {public string current_password, new_password;}
         [System.Serializable] private class SessionResponse {public string player_id,token;}
         [System.Serializable] private class GameTicketResponse {public string ticket,world_id; public int expires_in;}
         [System.Serializable] private class GameServerStatusResponse {public string world_id,host; public bool online,players_known; public int players=-1,port;}
@@ -181,6 +182,74 @@ namespace IslandSurvival.UI
             else SetAuthNotice("Войдите или зарегистрируйтесь для сетевой игры", NoticeTone.Info);
         }
 
+        private void OpenPassword()
+        {
+            if (!LocalSession.Active || AuthBusy) return;
+            SetScreen(auth, false);
+            currentPassword.text = "";
+            newPassword.text = "";
+            SetNotice(passwordNotice, "Укажите текущий и новый пароль, чтобы восстановить доступ.", NoticeTone.Info);
+            SetScreen(passwordScreen, true);
+        }
+
+        private IEnumerator ChangePassword()
+        {
+            if (AuthBusy || !LocalSession.Active) yield break;
+            if (!TryNormalizeSecureApiBase(LocalSession.Url, out string apiBase, out string urlError))
+            {
+                SetNotice(passwordNotice, urlError, NoticeTone.Error);
+                yield break;
+            }
+            string current = currentPassword.text;
+            string next = newPassword.text;
+            if (current.Length < 10 || current.Length > 128)
+            {
+                SetNotice(passwordNotice, "Текущий пароль: от 10 до 128 символов", NoticeTone.Error);
+                yield break;
+            }
+            if (next.Length < 10 || next.Length > 128)
+            {
+                SetNotice(passwordNotice, "Новый пароль: от 10 до 128 символов", NoticeTone.Error);
+                yield break;
+            }
+            if (string.Equals(current, next, System.StringComparison.Ordinal))
+            {
+                SetNotice(passwordNotice, "Новый пароль должен отличаться от текущего", NoticeTone.Error);
+                yield break;
+            }
+            AuthBusy = true;
+            SetNotice(passwordNotice, "Смена пароля…", NoticeTone.Waiting);
+            using (var req = new UnityWebRequest(apiBase + "/v2/password", "PUT"))
+            {
+                LocalSession.PreventRedirects(req);
+                req.uploadHandler = new UploadHandlerRaw(Encoding.UTF8.GetBytes(JsonUtility.ToJson(
+                    new PasswordChange { current_password = current, new_password = next })));
+                req.downloadHandler = new DownloadHandlerBuffer();
+                req.SetRequestHeader("Content-Type", "application/json");
+                req.SetRequestHeader("Authorization", "Bearer " + LocalSession.Token);
+                req.timeout = 10;
+                yield return req.SendWebRequest();
+                if (req.result == UnityWebRequest.Result.Success)
+                {
+                    LocalSession.Clear();
+                    currentPassword.text = "";
+                    newPassword.text = "";
+                    password.text = "";
+                    SetNotice(passwordNotice, "Пароль изменён. Все сессии завершены — войдите с новым паролем.", NoticeTone.Success);
+                    AuthBusy = false;
+                    SetScreen(passwordScreen, false);
+                    SetScreen(auth, true);
+                    SetAccountSessionUi(false);
+                    SetAuthNotice("Войдите с новым паролем", NoticeTone.Info);
+                    yield break;
+                }
+                if (req.responseCode == 401) SetNotice(passwordNotice, "Неверный текущий пароль", NoticeTone.Error);
+                else if (req.responseCode == 422) SetNotice(passwordNotice, "Сервер отклонил данные пароля. Проверьте длину пароля.", NoticeTone.Error);
+                else SetNotice(passwordNotice, AuthenticationError(req), NoticeTone.Error);
+            }
+            AuthBusy = false;
+        }
+
         internal static void ApplyAccountSessionUi(bool active, GameObject usernameField,
             GameObject passwordField, GameObject loginAction, GameObject registerAction,
             GameObject sessionState)
@@ -221,6 +290,27 @@ namespace IslandSurvival.UI
                 DestroyImmediate(loginAction);
                 DestroyImmediate(registerAction);
                 DestroyImmediate(sessionState);
+            }
+        }
+
+        internal static void CheckPasswordChangeUiState()
+        {
+            var entryButton = new GameObject("Проверка входа в смену пароля");
+            var description = new GameObject("Проверка описания входа");
+            try
+            {
+                ApplyPasswordChangeEntryUi(true, entryButton, description);
+                if (!entryButton.activeSelf || description.activeSelf)
+                    throw new System.InvalidOperationException("Активная сессия должна показывать вход в смену пароля и скрывать описание входа");
+
+                ApplyPasswordChangeEntryUi(false, entryButton, description);
+                if (entryButton.activeSelf || !description.activeSelf)
+                    throw new System.InvalidOperationException("Без сессии должно отображаться описание входа, а вход в смену пароля — скрываться");
+            }
+            finally
+            {
+                DestroyImmediate(entryButton);
+                DestroyImmediate(description);
             }
         }
 #endif

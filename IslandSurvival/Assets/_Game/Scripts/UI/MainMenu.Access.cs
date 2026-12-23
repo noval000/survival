@@ -15,7 +15,7 @@ namespace IslandSurvival.UI
             public float ChangedAt;
         }
 
-        private ConnectionNotice authNotice, serverNotice;
+        private ConnectionNotice authNotice, serverNotice, passwordNotice;
 
         private static Sprite AccessSprite(string name) => Resources.Load<Sprite>("IslandUI/Access/" + name);
 
@@ -123,6 +123,8 @@ namespace IslandSurvival.UI
             authDescription = MenuText(auth.transform, "Защищённая учётная запись острова 39.", 29, false,
                 R(.06f, .46f, .44f, .72f), R(.06f, .71f, .94f, .86f));
             authDescription.color = IslandTheme.MutedText;
+            changePasswordEntryButton = AccessButton(auth.transform, "Сменить пароль", "unlock", false, OpenPassword,
+                R(.06f, .46f, .44f, .66f), R(.06f, .71f, .94f, .86f), 27);
             authNotice = BuildNotice(auth.transform, "Account status",
                 R(.05f, .07f, .45f, .43f), R(.05f, .51f, .95f, .70f));
             SetAuthNotice("Войдите или зарегистрируйтесь для сетевой игры", NoticeTone.Info);
@@ -147,9 +149,37 @@ namespace IslandSurvival.UI
                 R(.51f, .05f, .72f, .26f), R(.06f, .01f, .49f, .11f)));
             logoutButton = AccessButton(auth.transform, "Выйти из аккаунта", "logout", false, () => StartCoroutine(Logout()),
                 R(.74f, .05f, .95f, .26f), R(.51f, .01f, .94f, .11f), 27);
-            accountActions.AddRange(new[] { loginButton, registerButton, logoutButton, accountNetworkButton });
+            accountActions.AddRange(new[] { loginButton, registerButton, logoutButton, accountNetworkButton,
+                changePasswordEntryButton });
             SetAccountSessionUi(LocalSession.Active);
             auth.SetActive(false);
+        }
+
+        private void BuildPassword()
+        {
+            passwordScreen = ScreenPanel("Password");
+            AccessBackplates(passwordScreen.transform, .50f);
+            MenuText(passwordScreen.transform, "Смена пароля", 42, true,
+                R(.055f, .84f, .445f, .96f), R(.06f, .87f, .94f, .97f));
+            var description = MenuText(passwordScreen.transform,
+                "Укажите текущий и новый пароль, чтобы восстановить доступ к учётной записи.", 29, false,
+                R(.055f, .68f, .445f, .82f), R(.06f, .74f, .94f, .86f));
+            description.color = IslandTheme.MutedText;
+            currentPassword = AccountField(passwordScreen.transform, "Текущий пароль", "10–128 символов", "lock", true,
+                R(.51f, .74f, .95f, .95f), R(.06f, .58f, .94f, .70f));
+            newPassword = AccountField(passwordScreen.transform, "Новый пароль", "10–128 символов", "lock", true,
+                R(.51f, .51f, .95f, .72f), R(.06f, .45f, .94f, .57f));
+            passwordNotice = BuildNotice(passwordScreen.transform, "Password status",
+                R(.51f, .05f, .95f, .26f), R(.06f, .12f, .94f, .29f));
+            SetNotice(passwordNotice, "Пароль должен содержать от 10 до 128 символов.", NoticeTone.Info);
+            changePasswordButton = AccessButton(passwordScreen.transform, "Сменить пароль", "unlock", true,
+                () => StartCoroutine(ChangePassword()),
+                R(.51f, .28f, .95f, .49f), R(.06f, .30f, .94f, .42f));
+            passwordActions.Add(changePasswordButton);
+            passwordActions.Add(AccessButton(passwordScreen.transform, "Назад", "back", false,
+                () => { if (!AuthBusy) { SetScreen(passwordScreen, false); SetScreen(auth, true); SetAccountSessionUi(LocalSession.Active); } },
+                R(.055f, .05f, .445f, .26f), R(.06f, .01f, .49f, .11f)));
+            passwordScreen.SetActive(false);
         }
 
         private void BuildServers()
@@ -185,7 +215,7 @@ namespace IslandSurvival.UI
 #if UNITY_EDITOR
         private void CheckAccessArtwork()
         {
-            foreach (var field in new[] { username, password })
+            foreach (var field in new[] { username, password, currentPassword, newPassword })
             {
                 var image = field.targetGraphic as Image;
                 if (!image || image.sprite != IslandArt.Sprite(ArtSurface.AccountField) ||
@@ -194,9 +224,10 @@ namespace IslandSurvival.UI
                     field.spriteState.disabledSprite != IslandArt.Sprite(ArtSurface.AccountField, ArtState.Disabled))
                     throw new System.InvalidOperationException("Не подключены состояния поля учётной записи");
             }
-            if (password.contentType != InputField.ContentType.Password)
-                throw new System.InvalidOperationException("Пароль должен быть скрыт");
-            foreach (var notice in new[] { authNotice, serverNotice })
+            foreach (var secretField in new[] { password, currentPassword, newPassword })
+                if (secretField.contentType != InputField.ContentType.Password)
+                    throw new System.InvalidOperationException("Пароль должен быть скрыт");
+            foreach (var notice in new[] { authNotice, serverNotice, passwordNotice })
             {
                 foreach (NoticeTone tone in System.Enum.GetValues(typeof(NoticeTone)))
                 {

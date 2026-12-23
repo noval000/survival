@@ -139,6 +139,23 @@ class _AdmissionDatabase:
             if self.game_status is None:
                 return _Result()
             return _Result((self.game_status["player_count"], True, self.game_status["game_port"]))
+        if normalized.startswith("SELECT password_hash FROM accounts WHERE id="):
+            owner = parameters[0]
+            for account_id, password_hash in self.accounts.values():
+                if str(account_id) == owner:
+                    return _Result((password_hash,))
+            return _Result()
+        if normalized.startswith("UPDATE accounts SET password_hash="):
+            new_digest, owner = parameters
+            for username, (account_id, _password_hash) in self.accounts.items():
+                if str(account_id) == owner:
+                    self.accounts[username] = (account_id, new_digest)
+                    return _Result()
+            return _Result()
+        if normalized.startswith("DELETE FROM sessions WHERE account_id="):
+            owner = parameters[0]
+            self.sessions = {h: a for h, a in self.sessions.items() if str(a) != owner}
+            return _Result()
         raise AssertionError("Unexpected admission SQL: " + normalized)
 
 
@@ -266,6 +283,39 @@ class GameAdmissionApiTests(unittest.TestCase):
         status, _ = self.request("POST", "/internal/v2/game-ticket/consume",
                                  {"ticket": registration_issued["ticket"]}, headers=server_auth)
         self.assertEqual(status, 401)
+
+    def test_password_change_revokes_all_sessions_and_allows_re_login(self):
+        credentials = {"username": "survivor_pw", "password": "first-password-123"}
+        status, registered = self.request("POST", "/v2/register", credentials)
+        self.assertEqual(status, 201)
+        auth = [(b"authorization", ("Bearer " + registered["token"]).encode())]
+
+        status, second = self.request("POST", "/v2/login", credentials)
+        self.assertEqual(status, 200)
+        second_auth = [(b"authorization", ("Bearer " + second["token"]).encode())]
+
+        status, _ = self.request("PUT", "/v2/password",
+                                 {"current_password": "wrong-password",
+                                  "new_password": "new-password-123"}, headers=auth)
+        self.assertEqual(status, 401)
+
+        status, _ = self.request("PUT", "/v2/password",
+                                 {"current_password": "first-password-123",
+                                  "new_password": "new-password-123"}, headers=auth)
+        self.assertEqual(status, 204)
+
+        status, _ = self.request("GET", "/v2/session", headers=auth)
+        self.assertEqual(status, 401)
+        status, _ = self.request("GET", "/v2/session", headers=second_auth)
+        self.assertEqual(status, 401)
+
+        status, _ = self.request("POST", "/v2/login", credentials)
+        self.assertEqual(status, 401)
+        status, relogin = self.request("POST", "/v2/login",
+                                       {"username": credentials["username"],
+                                        "password": "new-password-123"})
+        self.assertEqual(status, 200)
+        self.assertEqual(relogin["player_id"], registered["player_id"])
 
     def test_ticket_requires_valid_player_session_and_https(self):
         status, _ = self.request("POST", "/v2/game-ticket", {}, scheme="http",
