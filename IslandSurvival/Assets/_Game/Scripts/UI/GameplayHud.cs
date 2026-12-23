@@ -169,6 +169,90 @@ namespace IslandSurvival.UI
                 }
             }
         }
+
+        // R13: the centre of the screen belongs to the game world. Only the
+        // reticle and its contextual target hint may appear there; every
+        // permanent control (tabs, vitals, network, minimap, claim status,
+        // quickbar and the mobile action/joystick zones) must stay outside the
+        // central aim band. The reticle and the context hint are preserved
+        // inside the Safe Area. Actual on-screen feel still needs Play Mode on
+        // the Mac and on devices.
+        internal static void CheckCenterScreenFree()
+        {
+            void RequireContained(Rect rect, Rect safe, string label)
+            {
+                if (rect.width <= 0f || rect.height <= 0f ||
+                    rect.xMin < safe.xMin - .01f || rect.yMin < safe.yMin - .01f ||
+                    rect.xMax > safe.xMax + .01f || rect.yMax > safe.yMax + .01f)
+                    throw new System.InvalidOperationException(label + " выходит за безопасную область");
+            }
+            void RequireClear(Rect control, Rect clear, Rect safe)
+            {
+                if (control.Overlaps(clear))
+                    throw new System.InvalidOperationException(
+                        "Постоянный элемент HUD занимает центр экрана на " + safe.width + "x" + safe.height);
+            }
+
+            foreach (Rect safe in new[]
+            {
+                new Rect(0f, 0f, 1136f, 640f), new Rect(0f, 0f, 1280f, 720f),
+                new Rect(0f, 0f, 1334f, 750f), new Rect(0f, 0f, 1920f, 1080f),
+                new Rect(0f, 0f, 2208f, 1080f), new Rect(0f, 0f, 2340f, 1080f),
+                new Rect(0f, 0f, 2400f, 1080f), new Rect(0f, 0f, 2556f, 1179f),
+                new Rect(0f, 0f, 2796f, 1290f)
+            })
+            {
+                var layout = new GameplayHudLayout(safe);
+                float unit = layout.Unit;
+                float gap = Mathf.Max(2f, unit * .006f);
+                float length = Mathf.Max(3f, unit * .012f);
+                float reticle = (gap + length) * 2.56f;
+                float hintWidth = Mathf.Min(safe.width * .32f, unit * .48f);
+                float hintHeight = unit * .077f;
+
+                // Reticle and context hint, matching ResourceGatherer.OnGUI.
+                Rect reticleRect = new Rect(safe.center.x - reticle * .5f,
+                    safe.center.y - reticle * .5f, reticle, reticle);
+                Rect hintRect = MobileControls.FitRectToArea(new Rect(safe.center.x - hintWidth * .5f,
+                    safe.center.y + gap + length + layout.Gap, hintWidth, hintHeight), safe);
+                RequireContained(reticleRect, safe, "прицел");
+                RequireContained(hintRect, safe, "контекстная подсказка");
+
+                // The central aim band (reticle plus hint) stays clear of
+                // permanent controls.
+                Rect clear = Rect.MinMaxRect(safe.center.x - hintWidth * .5f,
+                    safe.center.y - reticle * .5f, safe.center.x + hintWidth * .5f, hintRect.yMax);
+
+                foreach (Rect permanent in new[]
+                {
+                    layout.Vitals, layout.Network, layout.ClaimStatus, layout.MiniMap,
+                    layout.Tab(HudTab.Inventory), layout.Tab(HudTab.Craft), layout.Tab(HudTab.Build),
+                    layout.Tab(HudTab.Maintenance), layout.Tab(HudTab.Map), layout.Tab(HudTab.Pause)
+                })
+                    RequireClear(permanent, clear, safe);
+
+                foreach (bool mirrored in new[] { false, true })
+                foreach (bool mobile in new[] { false, true })
+                {
+                    RequireClear(layout.Quickbar(mirrored, mobile), clear, safe);
+                    RequireClear(layout.EquippedLabel(mirrored, mobile), clear, safe);
+                    RequireClear(layout.CompactVitals(mirrored, mobile), clear, safe);
+                }
+
+                if (safe.width >= safe.height)
+                {
+                    float screenHeight = safe.yMax + 27f;
+                    Rect screen = MobileControls.ToGuiSafeArea(safe, screenHeight);
+                    foreach (bool mirrored in new[] { false, true })
+                    foreach (float scale in new[] { .75f, 1f, 1.4f })
+                    {
+                        var controls = new MobileControls.ControlLayout(screen, mirrored, scale);
+                        foreach (Rect control in new[] { controls.MoveZone, controls.Jump, controls.Attack, controls.Sprint })
+                            RequireClear(MobileControls.ToGuiSafeArea(control, screenHeight), clear, safe);
+                    }
+                }
+            }
+        }
 #endif
 
     }
