@@ -174,5 +174,33 @@ namespace IslandSurvival.UI
 #endif
             state.textColor = surface.HasValue ? IslandArt.Foreground(surface.Value, visual) : TextColor;
         }
+
+        // Single source of truth for the compact-minimalist metrics. Every
+        // screen keeps one compact, readable, comfortably tappable language
+        // instead of inventing its own sizes, spacing or colours. R12–R16 apply
+        // these tokens; the read-only Editor command
+        // "Island Survival/Проверить единый компактный стиль интерфейса"
+        // (Assets/_Game/Editor/CompactStyleChecks.cs) and the static validator
+        // tools/validate_ui_compact_style.py verify them without changing scenes.
+        internal static class Compact
+        {
+            // Shortest side of any primary touch control, in GUI pixels at the
+            // reference resolution (Apple HIG 44 pt / Material 48 dp floor).
+            internal static readonly float MinTouchTarget = 44f;
+
+            // Primary thumb actions (jump/attack/build) are slightly larger.
+            internal static readonly float MinPrimaryAction = 52f;
+
+            // Compact captions stay readable: nothing shrinks below this size.
+            internal static readonly float MinReadableFont = 12f;
+
+            // Compact panels never exceed these fractions of the Safe Area.
+            internal static readonly float MaxPanelWidthRatio = .86f;
+            internal static readonly float MaxPanelHeightRatio = .92f;
+
+            // Corner radius band shared by compact surfaces, px at reference DPI.
+            internal static readonly float MinCornerRadius = 6f;
+            internal static readonly float MaxCornerRadius = 12f;
+        }
     }
 }
