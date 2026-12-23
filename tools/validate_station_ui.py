@@ -159,8 +159,12 @@ def integration():
     player=(SCRIPTS/'Player/PlayerInventory.cs').read_text()
     ui=(SCRIPTS/'UI/StationArtwork.cs').read_text()
     for body,fragments in [(storage,('StationArtwork.FurnaceBay(', 'StationArtwork.Capacity(', 'StationArtwork.Status(', 'StorageCommandState(', 'StorageDestinationCompatible(storage, i, furnace)', 'furnaceProgressMotion.Sample(state', 'DrawContainerNameField()')),
-                           (research,('StationArtwork.ResearchCard(', 'ResearchBlockReason(recipe)', 'StationArtwork.Command(layout.ResearchConfirm', 'StationArtwork.Heading(layout.Station', 'SelectCraftCategory(2)')),
-                           (player,('StationArtwork.Command(ForgeEntry','StationArtwork.Command(ResearchEntry','StationArtwork.Command(StorageOpenRect','TryClaimReadout(core, stock', 'ConstructionArtwork.Command(StationRect')),
+                           (research,('StationArtwork.ResearchCard(', 'ResearchBlockReason(recipe)', 'StationArtwork.Command(layout.ResearchConfirm', 'StationArtwork.Heading(layout.Station', 'SelectCraftCategory(2)',
+                                      'ResearchEntry => CraftPanel.StationEntry(true, NearStation(forgeStations))',
+                                      'ForgeEntry => CraftPanel.StationEntry(false, NearStation(researchStations))')),
+                           (player,('StationArtwork.Command(forgeEntry','StationArtwork.Command(researchEntry',
+                                    'CraftPanel.StationEntry(true, nearForge)', 'CraftPanel.StationEntry(false, nearResearch)',
+                                    'StationArtwork.Command(StorageOpenRect','TryClaimReadout(core, stock', 'ConstructionArtwork.Command(StationRect')),
                            (ui,('IslandMotion.Animate','ArtSurface.StationFill','meter = default','target < previousTarget'))]:
         for fragment in fragments: assert fragment in body,fragment
     return len(families)

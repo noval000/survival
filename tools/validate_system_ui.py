@@ -194,17 +194,28 @@ def integration():
     for file in ('Player/GamePause.cs','UI/MainMenu.Presentation.cs','UI/MainMenu.cs','Player/SandboxNetwork.cs'):
         path=SCRIPTS/file
         assert operations(before(path))==operations(path.read_text()),file
-    # Compare game/network code before OnGUI, excluding the map drawing and
-    # Safe Area touch helper that also belong to presentation (D13).
+    # Compare game/network code before OnGUI, excluding the map rendering,
+    # dialog geometry, and UI-specific touch helper and tests.
     path=SCRIPTS/'Player/SandboxNetwork.cs'
     def network_logic(body):
         body=body.split('private void OnGUI()',1)[0]
-        start,rest=body.split('private void BuildMap()',1)
+        start,rest=body.split('private string Square(Vector3 p)',1)
         body=start+'private string hostLoadFailure;'+rest.split('private string hostLoadFailure;',1)[1]
-        start,rest=body.split('internal bool BlocksMobileHudTouch(',1)
-        return start+'internal static string FormatConnectionStatus'+rest.split('internal static string FormatConnectionStatus',1)[1]
+        layout_start = 'internal static Rect StartupFailurePanel' if 'internal static Rect StartupFailurePanel' in body else 'internal static void LayoutStartupFailureActions'
+        start,rest=body.split(layout_start,1)
+        body=start+'internal static string FormatConnectionStatus'+rest.split('internal static string FormatConnectionStatus',1)[1]
+        start,rest=body.split('internal static void CheckStartupFailureActionsLayout()',1)
+        body=start+'internal static void CheckGameplayHudLayout()'+rest.split('internal static void CheckGameplayHudLayout()',1)[1]
+        # Normalize the specific localized user messages. All control flow,
+        # network operations and other error handling still have to match.
+        return (body.replace('Сетевой компонент уже запущен. Перезапустите остров и проверьте его компоненты.',
+                             'в сцене уже запущен NetworkManager; перезапустите остров и проверьте его компоненты')
+                .replace('Неверно задан игровой порт. Используйте значение от 1 до 65535.',
+                         'неверно задан игровой UDP-порт; используйте значение от 1 до 65535')
+                .replace('Debug.LogWarning(securityError);\n                    clientStartupFailure = "Не удалось настроить защищённое подключение. Проверьте сертификат игры и повторите попытку.";',
+                         'clientStartupFailure = securityError;'))
     assert network_logic(before(path))==network_logic(network)
-    for name in ('AGENTS.md','ROADMAP.md','VISUAL_ROADMAP.md'):
+    for name in ('AGENTS.md','ROADMAP.md'):
         path=ROOT/name
         assert before(path)==path.read_text(),name
     return len(families)

@@ -1626,7 +1626,8 @@ namespace IslandSurvival.Player
         {
             if(!terrain)return "—";
             var v=p-terrain.transform.position;var s=terrain.terrainData.size;
-            return ((char)('A'+Mathf.Clamp(Mathf.FloorToInt(v.x/s.x*10),0,9))).ToString()+(Mathf.Clamp(Mathf.FloorToInt((1-v.z/s.z)*10),0,9)+1);
+            return GameplayMapLayout.Square(Mathf.Clamp(Mathf.FloorToInt(v.x/s.x*10),0,9),
+                Mathf.Clamp(Mathf.FloorToInt((1-v.z/s.z)*10),0,9));
         }
         private void BuildMap()
         {
@@ -1649,18 +1650,12 @@ namespace IslandSurvival.Player
         {
             RevealMap();
             if(!mapTexture)BuildMap();if(!mapTexture)return;
-            var safe = IslandSafeArea.GuiArea;
-            float size=Mathf.Min(Mathf.Min(safe.height*.76f,safe.width*.65f),Mathf.Min(safe.width-60,safe.height-60));size=Mathf.Max(0,size);
-            var rect=new Rect(safe.center.x-size/2,safe.center.y-size/2,size,size);
-            GUI.Box(MobileControls.FitRectToArea(new Rect(rect.x-30,rect.y-30,size+60,size+60),safe),"");GUI.DrawTexture(rect,mapTexture);
-            for (int y = 0; y < MapCells; y++) for (int x = 0; x < MapCells; x++)
-                if (!mapVisible[y * MapCells + x])
-                    GUI.DrawTexture(new Rect(rect.x + x * size / MapCells, rect.y + y * size / MapCells,
-                        size / MapCells + 1f, size / MapCells + 1f), Texture2D.blackTexture);
-            var old=GUI.color;GUI.color=old*new Color(1,1,1,.35f);
-            for(int i=0;i<=10;i++){float k=i*size/10;GUI.DrawTexture(new Rect(rect.x+k,rect.y,1,size),Texture2D.whiteTexture);GUI.DrawTexture(new Rect(rect.x,rect.y+k,size,1),Texture2D.whiteTexture);}
-            GUI.color=old;
-            for(int i=0;i<10;i++){GUI.Label(new Rect(rect.x+(i+.4f)*size/10,rect.y-23,30,22),((char)('A'+i)).ToString());GUI.Label(new Rect(rect.x-25,rect.y+i*size/10,25,22),(i+1).ToString());}
+            if (Event.current.type != EventType.Repaint) return;
+            var layout = new GameplayMapLayout(IslandSafeArea.GuiArea);
+            Rect rect = layout.Map;
+            GameplayHud.DrawMapBase(layout, mapTexture, mapVisible);
+            GameplayHud.Label(layout.Legend, "Вы • " + Square(transform.position) + "   Дом   Игроки",
+                layout.Legend.height * .65f, IslandTheme.TextColor);
             Marker(rect,transform.position,"Вы • "+Square(transform.position),Color.yellow);
             if (stationInventory && stationInventory.TryGetDeathPosition(out var death))
                 Marker(rect, death, "Последняя смерть • "+Square(death), new Color(.9f,.2f,.18f));
@@ -1682,14 +1677,36 @@ namespace IslandSurvival.Player
             !builder || !builder.Ready ? "постройки" :
             !resources || !resources.Ready ? "ресурсы" : null;
 
+        internal static Rect StartupFailurePanel(Rect safeArea)
+        {
+            float width = Mathf.Min(safeArea.width * .90f, safeArea.height * 1.65f);
+            float height = safeArea.height * .82f;
+            return new Rect(safeArea.center - new Vector2(width, height) * .5f, new Vector2(width, height));
+        }
+
         internal static void LayoutStartupFailureActions(Rect panel, Rect safeArea,
             out Rect retry, out Rect menu)
         {
+            float pad = panel.height * .04f;
+            float width = (panel.width - 3f * pad) * .5f;
+            float height = panel.height * .25f;
             retry = MobileControls.FitRectToArea(
-                new Rect(panel.x + 12f, panel.yMax - 60f, panel.width * .48f - 18f, 48f), safeArea);
+                new Rect(panel.x + pad, panel.yMax - pad - height, width, height), safeArea);
             menu = MobileControls.FitRectToArea(
-                new Rect(panel.x + panel.width * .52f + 6f, panel.yMax - 60f,
-                    panel.width * .48f - 18f, 48f), safeArea);
+                new Rect(retry.xMax + pad, retry.y, width, height), safeArea);
+        }
+
+        internal static Rect StartupFailureHeader(Rect panel)
+        {
+            float pad = panel.height * .04f;
+            return new Rect(panel.x + pad, panel.y + pad, panel.width - pad * 2f, panel.height * .20f);
+        }
+
+        internal static Rect StartupFailureNotice(Rect panel)
+        {
+            Rect header = StartupFailureHeader(panel);
+            float pad = panel.height * .04f;
+            return Rect.MinMaxRect(header.x, header.yMax + pad, header.xMax, panel.yMax - panel.height * .25f - 2f * pad);
         }
 
         internal static void LayoutGameplayHud(Rect safeArea, out Rect mapButton, out Rect statusPanel)
@@ -1699,14 +1716,7 @@ namespace IslandSurvival.Player
             statusPanel = layout.Network;
         }
 
-        private static Rect GameplayMapPanelRect(Rect safeArea)
-        {
-            float size = Mathf.Min(Mathf.Min(safeArea.height * .76f, safeArea.width * .65f),
-                Mathf.Min(safeArea.width - 60f, safeArea.height - 60f));
-            size = Mathf.Max(0f, size);
-            return MobileControls.FitRectToArea(new Rect(safeArea.center.x - size * .5f - 30f,
-                safeArea.center.y - size * .5f - 30f, size + 60f, size + 60f), safeArea);
-        }
+        private static Rect GameplayMapPanelRect(Rect safeArea) => new GameplayMapLayout(safeArea).Frame;
 
         internal static bool IsGameplayHudTouch(Vector2 touchPoint, Rect screenSafeArea,
             float screenHeight, bool mapOpen)
@@ -1755,17 +1765,25 @@ namespace IslandSurvival.Player
                 new Rect(0f, 0f, 320f, 568f),
                 new Rect(48f, 24f, 320f, 568f),
                 new Rect(0f, 0f, 568f, 320f),
-                new Rect(40f, 12f, 844f, 366f)
+                new Rect(40f, 12f, 844f, 366f),
+                new Rect(0f, 0f, 480f, 240f),
+                new Rect(80f, 40f, 2300f, 1060f)
             })
             {
-                var panel = MobileControls.FitRectToArea(new Rect(safeArea.center.x - safeArea.width * .42f,
-                    safeArea.center.y - 115f, safeArea.width * .84f, 230f), safeArea);
+                var panel = StartupFailurePanel(safeArea);
                 LayoutStartupFailureActions(panel, safeArea, out var retry, out var menu);
-                if (retry.Overlaps(menu) || retry.xMin < safeArea.xMin || retry.yMin < safeArea.yMin ||
-                    retry.xMax > safeArea.xMax || retry.yMax > safeArea.yMax ||
-                    menu.xMin < safeArea.xMin || menu.yMin < safeArea.yMin ||
-                    menu.xMax > safeArea.xMax || menu.yMax > safeArea.yMax)
-                    throw new System.InvalidOperationException("Кнопки ошибки запуска выходят за Safe Area или перекрываются");
+                Rect header = StartupFailureHeader(panel), notice = StartupFailureNotice(panel);
+                Rect[] parts = { header, notice, retry, menu };
+                for (int i = 0; i < parts.Length; i++)
+                {
+                    if (parts[i].width <= 0f || parts[i].height <= 0f ||
+                        parts[i].xMin < panel.xMin || parts[i].yMin < panel.yMin ||
+                        parts[i].xMax > panel.xMax || parts[i].yMax > panel.yMax)
+                        throw new System.InvalidOperationException("Диалог ошибки запуска выходит за границы панели");
+                    for (int j = 0; j < i; j++)
+                        if (parts[i].Overlaps(parts[j]))
+                            throw new System.InvalidOperationException("Перекрытие элементов диалога ошибки запуска");
+                }
             }
         }
 
@@ -3323,7 +3341,7 @@ namespace IslandSurvival.Player
             pickupEndpoint = address + "/" + gameObject.scene.name;
             if(NetworkManager.Singleton)
             {
-                FailSessionStartup(host, "в сцене уже запущен NetworkManager; перезапустите остров и проверьте его компоненты");
+                FailSessionStartup(host, "Сетевой компонент уже запущен. Перезапустите остров и проверьте его компоненты.");
                 Debug.LogError("LAN: " + (host ? hostLoadFailure : clientStartupFailure));
                 return;
             }
@@ -3333,7 +3351,7 @@ namespace IslandSurvival.Player
                 : TryResolveGamePort(RequestedGamePort.ToString(System.Globalization.CultureInfo.InvariantCulture), null, out gamePort);
             if (!validPort)
             {
-                FailSessionStartup(host, "неверно задан игровой UDP-порт; используйте значение от 1 до 65535");
+                FailSessionStartup(host, "Неверно задан игровой порт. Используйте значение от 1 до 65535.");
                 Debug.LogError("Island 39: " + (host ? hostLoadFailure : clientStartupFailure));
                 return;
             }
@@ -3547,7 +3565,8 @@ namespace IslandSurvival.Player
             {
                 if (!NetworkTransportSecurity.TryConfigureClient(transport, out string securityError))
                 {
-                    clientStartupFailure = securityError;
+                    Debug.LogWarning(securityError);
+                    clientStartupFailure = "Не удалось настроить защищённое подключение. Проверьте сертификат игры и повторите попытку.";
                     return;
                 }
                 if (!IsValidAdmissionTicket(RequestedAdmissionTicket))
@@ -4033,7 +4052,7 @@ namespace IslandSurvival.Player
             var safe = IslandSafeArea.GuiArea;
             if(clientStartupFailure!=null)
             {
-                var panel=MobileControls.FitRectToArea(new Rect(Screen.width*.08f,safe.center.y-115,Screen.width*.84f,230),safe);
+                var panel = StartupFailurePanel(safe);
                 DrawConnectionFailure(panel, "Сетевая игра недоступна", clientStartupFailure);
                 LayoutStartupFailureActions(panel, safe, out var retry, out var menu);
                 if(SystemArtwork.Button(retry, "Повторить", "retry", true))
@@ -4052,8 +4071,7 @@ namespace IslandSurvival.Player
             }
             if (hostLoadFailure != null)
             {
-                var panel = MobileControls.FitRectToArea(
-                    new Rect(Screen.width * .08f, safe.center.y - 115f, Screen.width * .84f, 230f), safe);
+                var panel = StartupFailurePanel(safe);
                 DrawConnectionFailure(panel, "Локальная песочница: сервер недоступен", "Проверьте данные острова — " + hostLoadFailure + ".");
                 LayoutStartupFailureActions(panel, safe, out var retry, out var menu);
                 if (SystemArtwork.Button(retry, "Повторить", "retry", true))
@@ -4091,12 +4109,10 @@ namespace IslandSurvival.Player
         private void DrawConnectionFailure(Rect panel, string title, string reason)
         {
             IslandArt.DrawStill(panel, ArtSurface.SystemPanel);
-            float pad = panel.height * .06f;
-            var header = new Rect(panel.x + pad, panel.y + pad, panel.width - pad * 2f, panel.height * .19f);
+            Rect header = StartupFailureHeader(panel);
             SystemArtwork.Heading(header, title, "error");
-            float noticeTop = header.yMax + pad * .4f;
-            var notice = new Rect(header.x, noticeTop, header.width, Mathf.Max(0f, panel.yMax - 66f - noticeTop));
-            SystemArtwork.Notice(notice, reason, NoticeTone.Error, Mathf.Min(23f, notice.height * .28f),
+            Rect notice = StartupFailureNotice(panel);
+            SystemArtwork.Notice(notice, reason, NoticeTone.Error, notice.height * .23f,
                 startupFeedback.Sample(reason));
         }
 

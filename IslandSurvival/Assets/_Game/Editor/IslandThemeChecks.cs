@@ -152,12 +152,12 @@ namespace IslandSurvival.Editor
                 throw new InvalidOperationException("Спрайт и подпись не соответствуют состоянию: " + state);
         }
 
-        private static void CheckFont(string path, Font font)
+        internal static void CheckFont(string path, Font font)
         {
             var asset = Resources.Load<Font>(path);
             if (!asset || asset != font || !asset.dynamic)
                 throw new InvalidOperationException("Не импортирован динамический шрифт: " + path);
-            const string symbols = "АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюя0123456789•…°−×‹›✓№₽–—·«»";
+            const string symbols = "АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюя0123456789•…°−×‹›✓№₽–—·«»→";
             foreach (char symbol in symbols)
                 if (!font.HasCharacter(symbol))
                     throw new InvalidOperationException($"В шрифте {path} отсутствует символ {symbol}");

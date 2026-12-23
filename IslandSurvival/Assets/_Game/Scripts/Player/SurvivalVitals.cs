@@ -325,7 +325,7 @@ namespace IslandSurvival.Player
                 line.y += row;
                 Metric(line, "Выносливость", Stamina, ArtSurface.HudEnergy, "energy");
                 line.y += row;
-                GameplayHud.Label(line, $"{airTemperature:0} °C • Влажность {relativeHumidity:0}%", row * .60f, IslandTheme.MutedText, TextAnchor.MiddleLeft);
+                GameplayHud.Label(line, $"{airTemperature:0} °С • Влажность {relativeHumidity:0}%", row * .60f, IslandTheme.MutedText, TextAnchor.MiddleLeft);
                 line.y += row;
                 string weather = atmosphere ? atmosphere.WeatherLabel : "Ясно";
                 GameplayHud.Label(line, $"{weather} • Комфорт {Mathf.RoundToInt(ThermalComfort * 100)}%", row * .60f, IslandTheme.MutedText, TextAnchor.MiddleLeft);

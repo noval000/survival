@@ -14,19 +14,25 @@ namespace IslandSurvival.Editor
         {
             CheckImports();
             CheckSafeArea();
+            IslandThemeChecks.CheckFont(IslandTheme.RegularFontPath, IslandTheme.RegularFont);
+            IslandThemeChecks.CheckFont(IslandTheme.BoldFontPath, IslandTheme.BoldFont);
+            ItemCatalog.CheckDefinitions();
+            PlayerInventory.CheckItemLocalization();
             MainMenu.CheckResponsiveLayout();
             GameplayHudLayout.CheckLayout();
             MobileControls.CheckSafeAreaLayout();
             PlayerInventory.CheckInventoryPanelLayout();
             HouseBuilder.CheckMobileBuildActionLayout();
             GamePause.CheckSystemLayout();
+            GamePause.CheckGraphicsSettings();
+            SandboxNetwork.CheckConnectionStatusLabels();
             SandboxNetwork.CheckStartupFailureActionsLayout();
             SandboxNetwork.CheckGameplayHudLayout();
             var root = new GameObject("Проверка адаптивности станций");
             root.SetActive(false);
             try { root.AddComponent<PlayerInventory>().CheckResearchUiSafeArea(); }
             finally { UnityEngine.Object.DestroyImmediate(root); }
-            Debug.Log("Проверены настройки импорта и геометрия интерфейса. Требуется визуальная проверка на iOS и Android.");
+            Debug.Log("Проверены настройки импорта, геометрия интерфейса, кириллица и тексты предметов. Требуется визуальная проверка на iOS и Android.");
         }
 
         private static void CheckImports()
@@ -78,6 +84,7 @@ namespace IslandSurvival.Editor
             foreach (var test in new[]
             {
                 (568, 320, new Rect(0, 0, 568, 320)),
+                (480, 240, new Rect(12, 8, 444, 220)),
                 (1170, 540, new Rect(62, 28, 1092, 504)),
                 (1200, 540, new Rect(12, 28, 1114, 504)),
                 (1024, 768, new Rect(12, 22, 1000, 734)),
@@ -119,12 +126,39 @@ namespace IslandSurvival.Editor
                             throw new InvalidOperationException("Быстрые слоты пересекают сенсорную зону");
                     }
                 }
-                var map = new Rect(gui.center.x - gui.height * .25f, gui.center.y - gui.height * .25f,
-                    gui.height * .5f, gui.height * .5f);
+                var mapLayout = new GameplayMapLayout(gui);
+                Contained(gui, mapLayout.Frame);
+                foreach (Rect part in new[] { mapLayout.Map, mapLayout.Title, mapLayout.Legend })
+                    Contained(mapLayout.Frame, part);
+                for (int i = 0; i < 6; i++)
+                    if (mapLayout.Frame.Overlaps(hud.Tab((HudTab)i)))
+                        throw new InvalidOperationException("Карта перекрывает навигацию");
+                for (int i = 0; i < GameplayMapLayout.Cells; i++)
+                {
+                    Contained(mapLayout.Frame, mapLayout.Column(i));
+                    Contained(mapLayout.Frame, mapLayout.Row(i));
+                }
+                Rect map = mapLayout.Map;
                 foreach (float x in new[] { map.xMin, map.center.x, map.xMax })
                 foreach (float y in new[] { map.yMin, map.center.y, map.yMax })
                     Contained(map, GameplayHud.MapMarkerLabelRect(map, new Vector2(x, y)));
+
+                Rect failure = SandboxNetwork.StartupFailurePanel(gui);
+                Contained(gui, failure);
+                SandboxNetwork.LayoutStartupFailureActions(failure, gui, out Rect retry, out Rect menu);
+                Rect[] dialog = { SandboxNetwork.StartupFailureHeader(failure),
+                    SandboxNetwork.StartupFailureNotice(failure), retry, menu };
+                for (int i = 0; i < dialog.Length; i++)
+                {
+                    Contained(failure, dialog[i]);
+                    for (int j = 0; j < i; j++)
+                        if (dialog[i].Overlaps(dialog[j]))
+                            throw new InvalidOperationException("Перекрытие элементов диалога соединения");
+                }
             }
+            if (GameplayMapLayout.Square(0, 0) != "А1" || GameplayMapLayout.Square(6, 9) != "Ё10" ||
+                GameplayMapLayout.Square(9, 9) != "И10")
+                throw new InvalidOperationException("Неверные русские координаты карты");
             if (IslandSafeArea.Resolve(new Rect(-10, 5, 200, 125), 160, 100) != new Rect(0, 5, 160, 95) ||
                 IslandSafeArea.Resolve(Rect.zero, 160, 100) != new Rect(0, 0, 160, 100))
                 throw new InvalidOperationException("Неверное ограничение Safe Area при смене ориентации");

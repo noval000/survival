@@ -526,6 +526,27 @@ namespace IslandSurvival.Player
             GameplayHud.Label(layout.GrantPage(1), $"{grantPage + 1}/{pages}", layout.Cell * .29f, IslandTheme.TextColor);
         }
 #if UNITY_EDITOR
+        internal static void CheckItemLocalization()
+        {
+            foreach (ResourceKind kind in System.Enum.GetValues(typeof(ResourceKind)))
+            {
+                string description = ItemDescription(kind);
+                if (description == "Предмет инвентаря.")
+                    throw new System.InvalidOperationException("Отсутствует описание предмета: " + kind);
+                foreach (string value in new[] { ItemCatalog.Get(kind).Name, description })
+                {
+                    if (string.IsNullOrWhiteSpace(value))
+                        throw new System.InvalidOperationException("Отсутствует текст предмета: " + kind);
+                    foreach (char symbol in value)
+                    {
+                        if ((char.IsLetter(symbol) && (symbol < 'А' || symbol > 'я') && symbol != 'Ё' && symbol != 'ё') ||
+                            !IslandTheme.RegularFont.HasCharacter(symbol) || !IslandTheme.BoldFont.HasCharacter(symbol))
+                            throw new System.InvalidOperationException("Неверный символ в тексте предмета: " + value);
+                    }
+                }
+            }
+        }
+
         internal static void CheckInventoryPanelLayout()
         {
             foreach (Rect safe in new[]

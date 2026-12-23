@@ -521,7 +521,7 @@ namespace IslandSurvival.Player
         private string SoloMapSquare(Vector3 position)
         {
             int cell = SoloMapCell(position);
-            return cell < 0 ? "—" : ((char)('A' + cell % 10)).ToString() + (cell / 10 + 1);
+            return cell < 0 ? "—" : GameplayMapLayout.Square(cell % 10, cell / 10);
         }
         private bool IsSoloMapCellVisible(int cell) => cell >= 0 && cell < soloMapVisible.Length && soloMapVisible[cell];
         private Vector2 SoloMapPoint(Rect rect, Vector3 position)
@@ -597,32 +597,18 @@ namespace IslandSurvival.Player
             RevealSoloMap();
             if (!soloMapTexture) BuildSoloMap();
             if (!soloMapTexture) return;
-            var safe = IslandSafeArea.GuiArea;
-            float size = Mathf.Max(0f, Mathf.Min(Mathf.Min(safe.height * .76f, safe.width * .65f), Mathf.Min(safe.width - 60f, safe.height - 60f)));
-            var rect = new Rect(safe.center.x - size / 2f, safe.center.y - size / 2f, size, size);
-            GUI.Box(MobileControls.FitRectToArea(new Rect(rect.x - 30f, rect.y - 30f, size + 60f, size + 60f), safe), "Карта острова");
-            GUI.DrawTexture(rect, soloMapTexture);
-            for (int y = 0; y < 10; y++) for (int x = 0; x < 10; x++)
-                if (!soloMapVisible[y * 10 + x])
-                    GUI.DrawTexture(new Rect(rect.x + x * size / 10f, rect.y + y * size / 10f, size / 10f + 1f, size / 10f + 1f), Texture2D.blackTexture);
-            var old = GUI.color;
-            GUI.color = old * new Color(1f, 1f, 1f, .35f);
-            for (int i = 0; i <= 10; i++)
-            {
-                float offset = i * size / 10f;
-                GUI.DrawTexture(new Rect(rect.x + offset, rect.y, 1f, size), Texture2D.whiteTexture);
-                GUI.DrawTexture(new Rect(rect.x, rect.y + offset, size, 1f), Texture2D.whiteTexture);
-            }
-            GUI.color = old;
+            if (Event.current.type != EventType.Repaint) return;
+            var layout = new GameplayMapLayout(IslandSafeArea.GuiArea);
+            Rect rect = layout.Map;
+            GameplayHud.DrawMapBase(layout, soloMapTexture, soloMapVisible);
             DrawSoloMapMarker(rect, transform.position, "Вы", Color.yellow);
             if (TryGetDeathPosition(out var death))
                 DrawSoloMapMarker(rect, death, "Последняя смерть", new Color(.9f, .2f, .18f));
             int homeCount = CopyOwnedHomePositions(soloMapHomes);
             for (int i = 0; i < homeCount; i++)
                 DrawSoloMapMarker(rect, soloMapHomes[i], "Мой дом", new Color(.3f, .85f, .9f));
-            var legend = MobileControls.FitRectToArea(new Rect(rect.x, rect.yMax + 6f, size, 24f), safe);
-            GameplayHud.Label(legend, "Вы • " + SoloMapSquare(transform.position) + "   Дом   Последняя смерть",
-                14f, IslandTheme.TextColor);
+            GameplayHud.Label(layout.Legend, "Вы • " + SoloMapSquare(transform.position) + "   Дом   Последняя смерть",
+                layout.Legend.height * .65f, IslandTheme.TextColor);
         }
         internal bool ExploreMapCells(List<int> cells)
         {
@@ -1438,7 +1424,7 @@ namespace IslandSurvival.Player
             var core = FindClaimTarget();
             if (!core || !claimContainers.TryGetValue(core, out var stock) ||
                 !TryClaimReadout(core, stock, out float days)) return;
-            Rect rect = ScreenRect(new Rect(Screen.width * .35f, Screen.height * .12f, Screen.width * .30f, Screen.height * .11f));
+            Rect rect = GameplayHudLayout.Current.ClaimStatus;
             IslandArt.DrawStill(rect, ArtSurface.StationPanel);
             StationArtwork.Heading(StationArtwork.Region(rect, .025f, .035f, .95f, .31f),
                 $"Сердце: {claimHealth[core]}/250  •  Элементов: {claimReadoutPieces}", "claim", IslandTheme.Accent);
@@ -3005,6 +2991,12 @@ namespace IslandSurvival.Player
                     ((building || jobs.Count > 0) && hud.CompactVitals(mirrored, mobile).Contains(point))) return true;
             }
             if (worldContext && HandleAccessTouch(point, builder)) return true;
+            if (worldContext && hud.ClaimStatus.Contains(point))
+            {
+                var core = FindClaimTarget();
+                if (core && claimContainers.TryGetValue(core, out var stock) && TryClaimReadout(core, stock, out _))
+                    return true;
+            }
             if (worldContext && ConsumableSelected && ConsumeRect.Contains(point)) { ConsumeSelected(); return true; }
             if (worldContext && StorageOpenRect.Contains(point)) { var storage = FindStorage(); if (storage) { OpenStorage(storage); return true; } }
             if(worldContext && StationSelected && MagnetRect.Contains(point)){stationMagnet=!stationMagnet;return true;}
@@ -3165,11 +3157,7 @@ namespace IslandSurvival.Player
                 SystemArtwork.Notice(notice, message, NoticeTone.Error, hud.Unit * .024f, errorFeedback.Sample(message));
             }
             if(GamePause.Paused) { inventoryWindow.Reset(); mapWindow.Reset(); accessWindow.Reset(); return; }
-            var mapSafe = GameplayHudLayout.Current.Safe;
-            float mapSize = Mathf.Max(0f, Mathf.Min(Mathf.Min(mapSafe.height * .76f, mapSafe.width * .65f),
-                Mathf.Min(mapSafe.width - 60f, mapSafe.height - 60f))) + 60f;
-            Rect mapFrame = MobileControls.FitRectToArea(new Rect(mapSafe.center - Vector2.one * mapSize * .5f,
-                Vector2.one * mapSize), mapSafe);
+            Rect mapFrame = new GameplayMapLayout(IslandSafeArea.GuiArea).Frame;
             if (GameplayMapOpen)
             {
                 inventoryWindow.Reset();
@@ -3215,13 +3203,17 @@ namespace IslandSurvival.Player
                 DrawCraftGrid();
                 return;
             }
-            if (worldContext && NearStation(researchStations))
-                StationArtwork.Command(ResearchEntry, NearStation(forgeStations) ? "Исследования" : "Исследовательский стол",
-                    "research", StationArtwork.State(ResearchEntry));
-            if (worldContext && NearStation(forgeStations))
-                StationArtwork.Command(ForgeEntry, "Кузница", "forge", StationArtwork.State(ForgeEntry));
-            if (worldContext)
+            if (worldContext && Event.current.type == EventType.Repaint)
             {
+                bool nearResearch = NearStation(researchStations);
+                bool nearForge = NearStation(forgeStations);
+                Rect researchEntry = CraftPanel.StationEntry(true, nearForge);
+                Rect forgeEntry = CraftPanel.StationEntry(false, nearResearch);
+                if (nearResearch)
+                    StationArtwork.Command(researchEntry, nearForge ? "Исследования" : "Исследовательский стол",
+                        "research", StationArtwork.State(researchEntry));
+                if (nearForge)
+                    StationArtwork.Command(forgeEntry, "Кузница", "forge", StationArtwork.State(forgeEntry));
                 var storage = FindStorage();
                 if (storage)
                 {
@@ -3232,25 +3224,25 @@ namespace IslandSurvival.Player
                     string glyph = !allowed ? "locked" : claim ? "claim" : furnaceStates.ContainsKey(storage) ? "furnace" : "box";
                     StationArtwork.Command(StorageOpenRect, caption, glyph, StationArtwork.State(StorageOpenRect, allowed));
                 }
+                if (StationSelected)
+                {
+                    bool touch = UsesTouchHud;
+                    ConstructionArtwork.Command(StationRect, touch ? "Установить" : "Установить [P]", stationStatus,
+                        "tool_place", ConstructionArtwork.State(StationRect, stationValid), stationValid ? CraftArtwork.Ready : CraftArtwork.Missing);
+                    ConstructionArtwork.Command(MagnetRect, touch ? "Привязка" : "Привязка [M]",
+                        stationMagnet ? "Включена" : "Выключена", "tool_place",
+                        ConstructionArtwork.State(MagnetRect, active: stationMagnet));
+                    ConstructionArtwork.Command(StationRotateRect, touch ? "Повернуть" : "Повернуть [R]",
+                        $"{stationYaw:F0}°", "tool_rotate", ConstructionArtwork.State(StationRotateRect));
+                }
+                if (ConsumableSelected)
+                {
+                    string action = Equipped == ResourceKind.SleepingBag ? "Разместить" : "Использовать";
+                    HudArtwork.ContextAction(ConsumeRect, "hand", action + (UsesTouchHud ? "" : " [V]"));
+                }
+                var item = FindDropped();
+                if (item) HudArtwork.ContextAction(PickupRect, "pickup", $"Поднять: {ItemCatalog.Get(item.Kind).Name} ×{item.Count}" + (UsesTouchHud ? "" : " [F]"));
             }
-            if (worldContext && StationSelected)
-            {
-                bool touch = UsesTouchHud;
-                ConstructionArtwork.Command(StationRect, touch ? "Установить" : "Установить [P]", stationStatus,
-                    "tool_place", ConstructionArtwork.State(StationRect, stationValid), stationValid ? CraftArtwork.Ready : CraftArtwork.Missing);
-                ConstructionArtwork.Command(MagnetRect, touch ? "Привязка" : "Привязка [M]",
-                    stationMagnet ? "Включена" : "Выключена", "tool_place",
-                    ConstructionArtwork.State(MagnetRect, active: stationMagnet));
-                ConstructionArtwork.Command(StationRotateRect, touch ? "Повернуть" : "Повернуть [R]",
-                    $"{stationYaw:F0}°", "tool_rotate", ConstructionArtwork.State(StationRotateRect));
-            }
-            if (worldContext && ConsumableSelected)
-            {
-                string action = Equipped == ResourceKind.SleepingBag ? "Разместить" : "Использовать";
-                if (UsesTouchHud) HudArtwork.ContextAction(ConsumeRect, "hand", action);
-                else GUI.Box(ConsumeRect, action + " [V]");
-            }
-            if (worldContext) { var item = FindDropped(); if (item) HudArtwork.ContextAction(PickupRect, "pickup", $"Поднять: {ItemCatalog.Get(item.Kind).Name} ×{item.Count}" + (UsesTouchHud ? "" : " [F]")); }
             if (expanded)
             {
                 using var fade = new IslandMotion.AlphaScope(windowAlpha);

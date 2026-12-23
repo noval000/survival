@@ -25,6 +25,7 @@ namespace IslandSurvival.UI
             Mathf.Min(Safe.width * .32f, Unit * .62f), Unit * .285f);
         internal Rect Network => new Rect(Safe.xMax - Gap - Mathf.Min(Safe.width * .32f, Unit * .62f),
             Tab(HudTab.Inventory).yMax + Gap, Mathf.Min(Safe.width * .32f, Unit * .62f), Unit * .11f);
+        internal Rect ClaimStatus => new Rect(Vitals.x, Vitals.yMax + Gap, Vitals.width, Unit * .14f);
 
         private void CenterBounds(bool mirrored, bool mobile, out float left, out float right)
         {
@@ -118,6 +119,9 @@ namespace IslandSurvival.UI
                 }
                 CheckContained(layout.Vitals);
                 CheckContained(layout.Network);
+                CheckContained(layout.ClaimStatus);
+                CheckDisjoint(layout.Vitals, layout.ClaimStatus);
+                CheckDisjoint(layout.Network, layout.ClaimStatus);
                 CheckDisjoint(layout.Vitals, layout.Network);
                 foreach (bool mirrored in new[] { false, true })
                 foreach (bool mobile in new[] { false, true })
@@ -162,7 +166,7 @@ namespace IslandSurvival.UI
                         foreach (Rect control in new[] { controls.MoveZone, controls.Jump, controls.Attack, controls.Sprint })
                         {
                             Rect gui = MobileControls.ToGuiSafeArea(control, screenHeight);
-                            foreach (Rect rect in new[] { row, label, compact, layout.Vitals, layout.Network })
+                            foreach (Rect rect in new[] { row, label, compact, layout.Vitals, layout.Network, layout.ClaimStatus })
                                 CheckDisjoint(rect, gui);
                             for (int i = 0; i < 3; i++)
                                 CheckDisjoint(layout.StationAction(i, true, mirrored), gui);
@@ -260,6 +264,38 @@ namespace IslandSurvival.UI
 #endif
     }
 
+    // Both maps reserve the navigation row, including when a cutout shifts the safe area.
+    internal readonly struct GameplayMapLayout
+    {
+        internal readonly Rect Frame, Map, Title, Legend;
+        private readonly float band;
+        internal const string Columns = "АБВГДЕЁЖЗИ";
+        internal const int Cells = 10;
+
+        internal GameplayMapLayout(Rect safe)
+        {
+            var hud = new GameplayHudLayout(safe);
+            float pad = hud.Gap;
+            band = hud.Unit * .06f;
+            float top = hud.Tab(HudTab.Map).yMax + pad;
+            float bottom = safe.yMax - pad;
+            float size = Mathf.Max(0f, Mathf.Min(safe.width * .65f,
+                Mathf.Min(safe.width - 2f * (band + pad), bottom - top - 3f * band - 2f * pad)));
+            float width = size + 2f * (band + pad);
+            float height = size + 3f * band + 2f * pad;
+            Frame = new Rect(safe.center.x - width * .5f, (top + bottom - height) * .5f, width, height);
+            Title = new Rect(Frame.x + pad, Frame.y + pad, width - 2f * pad, band);
+            Map = new Rect(Frame.x + pad + band, Title.yMax + band, size, size);
+            Legend = new Rect(Title.x, Map.yMax, Title.width, band);
+        }
+
+        internal Rect Column(int index) => new Rect(Map.x + index * Map.width / Cells, Map.y - band,
+            Map.width / Cells, band);
+        internal Rect Row(int index) => new Rect(Map.x - band, Map.y + index * Map.height / Cells,
+            band, Map.height / Cells);
+        internal static string Square(int column, int row) => Columns[column].ToString() + (row + 1);
+    }
+
     internal static class GameplayHud
     {
         private static GUIStyle label, bold, wrapped, button;
@@ -310,26 +346,81 @@ namespace IslandSurvival.UI
                 { padding = new RectOffset(1, 1, 0, 0), clipping = TextClipping.Clip };
             wrapped.fontSize = Mathf.Max(1, Mathf.FloorToInt(size));
             content.text = value;
-            while (wrapped.fontSize > 1 && wrapped.CalcHeight(content, rect.width) > rect.height)
-                wrapped.fontSize--;
+            if (wrapped.fontSize > 1 && wrapped.CalcHeight(content, rect.width) > rect.height)
+            {
+                // Large mobile screens can request a large font for a long notice.
+                // Bound text measurement work instead of shrinking one pixel per call.
+                int low = 1, high = wrapped.fontSize - 1;
+                while (low < high)
+                {
+                    wrapped.fontSize = low + (high - low + 1) / 2;
+                    if (wrapped.CalcHeight(content, rect.width) <= rect.height)
+                        low = wrapped.fontSize;
+                    else
+                        high = wrapped.fontSize - 1;
+                }
+                wrapped.fontSize = low;
+            }
             GUI.Label(rect, value, wrapped);
+        }
+
+        internal static void DrawMapBase(GameplayMapLayout layout, Texture2D texture, bool[] visible)
+        {
+            if (Event.current.type != EventType.Repaint || !texture) return;
+            Rect map = layout.Map;
+            if (map.width <= 0f || map.height <= 0f) return;
+            IslandArt.DrawStill(layout.Frame, ArtSurface.Panel);
+            Label(layout.Title, "Карта острова", layout.Title.height * .68f, IslandTheme.TextColor, emphasis: true);
+            GUI.DrawTexture(map, texture);
+            float cell = map.width / GameplayMapLayout.Cells;
+            // Merge adjacent hidden cells into horizontal strips confined to the map.
+            for (int y = 0; y < GameplayMapLayout.Cells; y++)
+            {
+                int x = 0;
+                while (x < GameplayMapLayout.Cells)
+                {
+                    if (visible[y * GameplayMapLayout.Cells + x]) { x++; continue; }
+                    int start = x++;
+                    while (x < GameplayMapLayout.Cells && !visible[y * GameplayMapLayout.Cells + x]) x++;
+                    Fill(new Rect(map.x + start * cell, map.y + y * cell,
+                        Mathf.Min(map.width - start * cell, (x - start) * cell),
+                        Mathf.Min(map.height - y * cell, cell)), Color.black);
+                }
+            }
+            float line = Mathf.Min(map.width, Mathf.Max(1f, map.width * .0015f));
+            var grid = new Color(1f, 1f, 1f, .35f);
+            for (int i = 0; i <= GameplayMapLayout.Cells; i++)
+            {
+                float offset = Mathf.Min(i * cell, map.width - line);
+                Fill(new Rect(map.x + offset, map.y, line, map.height), grid);
+                Fill(new Rect(map.x, map.y + offset, map.width, line), grid);
+            }
+            for (int i = 0; i < GameplayMapLayout.Cells; i++)
+            {
+                Rect column = layout.Column(i), row = layout.Row(i);
+                Label(column, GameplayMapLayout.Columns[i].ToString(), column.height * .65f, IslandTheme.TextColor);
+                Label(row, (i + 1).ToString(), row.width * .65f, IslandTheme.TextColor);
+            }
         }
 
         internal static Rect MapMarkerLabelRect(Rect map, Vector2 point)
         {
-            float width = Mathf.Min(180f, map.width * .48f);
-            float height = Mathf.Min(24f, map.height * .12f);
-            float x = point.x + 7f;
-            if (x + width > map.xMax) x = point.x - 7f - width;
+            float width = map.width * .48f;
+            float height = map.height * .075f;
+            float gap = map.width * .014f;
+            float x = point.x + gap;
+            if (x + width > map.xMax) x = point.x - gap - width;
             return MobileControls.FitRectToArea(new Rect(x, point.y - height * .5f, width, height), map);
         }
 
         internal static void MapMarker(Rect map, Vector2 point, string value, Color color)
         {
             if (Event.current.type != EventType.Repaint || map.width <= 0f || map.height <= 0f) return;
-            Fill(MobileControls.FitRectToArea(new Rect(point.x - 5f, point.y - 5f, 10f, 10f), map), color);
+            float size = map.width * .018f;
+            Fill(MobileControls.FitRectToArea(new Rect(point.x - size * .5f, point.y - size * .5f, size, size), map), color);
             Rect labelRect = MapMarkerLabelRect(map, point);
-            Label(labelRect, value, Mathf.Min(14f, labelRect.height * .65f), color,
+            Fill(labelRect, IslandTheme.WithAlpha(IslandTheme.Panel, .85f));
+            Label(labelRect, value, labelRect.height * .72f, color,
                 labelRect.center.x < point.x ? TextAnchor.MiddleRight : TextAnchor.MiddleLeft, true);
         }
 
