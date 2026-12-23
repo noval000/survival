@@ -54,7 +54,7 @@ def main():
 Обнови STATE.md и DEVELOPMENT_LOG.md кратко. Не выдумывай результаты Unity или устройств.
 Сохраняй GUID, сцену Island 39 и существующие сохранения.
 Не меняй AGENTS.md, CI/CD, настройки Git, этот runner и секреты.
-Не выполняй git commit или push. Не удаляй чужие изменения.
+Работай по локальным исходникам и документации. Не вызывай Web Search и другие инструменты, требующие интерактивного ввода. Не выполняй git commit или push. Не удаляй чужие изменения.
 """
         run("timeout", "--kill-after=30s", "90m", OPENCODE, "run",
             "--standalone", "--auto", "--model", "deepseek/deepseek-v4-pro", prompt)
