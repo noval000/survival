@@ -282,6 +282,62 @@ namespace IslandSurvival.Player
             }
         }
 
+        // R12: the three gameplay action buttons (attack/jump/sprint) live on
+        // the right side of the default right-handed layout while the joystick
+        // stays on the left; the mirrored layout is their exact horizontal
+        // reflection. The buttons stay inside the Safe Area, never overlap the
+        // joystick envelope or one another, and meet the compact touch-target
+        // metrics (jump/attack are primary thumb actions, sprint is a toggle).
+        internal static void CheckActionButtonsRight()
+        {
+            foreach (Rect safe in new[]
+            {
+                new Rect(0f, 0f, 1136f, 640f), new Rect(0f, 0f, 1280f, 720f),
+                new Rect(0f, 0f, 1334f, 750f), new Rect(0f, 0f, 1920f, 1080f),
+                new Rect(0f, 0f, 2208f, 1080f), new Rect(0f, 0f, 2340f, 1080f),
+                new Rect(0f, 0f, 2400f, 1080f), new Rect(0f, 0f, 2556f, 1179f),
+                new Rect(0f, 0f, 2796f, 1290f)
+            })
+            foreach (bool mirrored in new[] { false, true })
+            foreach (float scale in new[] { .75f, 1f, 1.4f })
+            {
+                var layout = new ControlLayout(safe, mirrored, scale);
+                Rect[] actions = { layout.Attack, layout.Jump, layout.Sprint };
+
+                // Actions sit entirely on the thumb half; the joystick is opposite.
+                bool actionsRight = !mirrored;
+                foreach (Rect action in actions)
+                {
+                    if (actionsRight ? action.xMin < safe.center.x : action.xMax > safe.center.x)
+                        throw new System.InvalidOperationException("Кнопка действия не на нужной стороне экрана");
+                    if (action.xMin < safe.xMin - .01f || action.yMin < safe.yMin - .01f ||
+                        action.xMax > safe.xMax + .01f || action.yMax > safe.yMax + .01f)
+                        throw new System.InvalidOperationException("Кнопка действия выходит за безопасную область");
+                    if (action.Overlaps(layout.MoveZone))
+                        throw new System.InvalidOperationException("Кнопка действия пересекает зону джойстика");
+                }
+                for (int i = 0; i < actions.Length; i++)
+                    for (int j = 0; j < i; j++)
+                        if (actions[i].Overlaps(actions[j]))
+                            throw new System.InvalidOperationException("Пересечение кнопок действий");
+
+                if (actionsRight ? layout.Home.x >= safe.center.x : layout.Home.x <= safe.center.x)
+                    throw new System.InvalidOperationException("Джойстик не на противоположной от кнопок стороне");
+
+                RequireActionSize(layout.Jump, primary: true, safe);
+                RequireActionSize(layout.Attack, primary: true, safe);
+                RequireActionSize(layout.Sprint, primary: false, safe);
+            }
+        }
+
+        private static void RequireActionSize(Rect rect, bool primary, Rect safe)
+        {
+            float floor = primary ? IslandTheme.Compact.MinPrimaryAction : IslandTheme.Compact.MinTouchTarget;
+            if (Mathf.Min(rect.width, rect.height) < floor)
+                throw new System.InvalidOperationException(
+                    "Кнопка действия меньше порога зоны касания на " + safe.width + "x" + safe.height);
+        }
+
         private static bool IsLiveTouch(Touch touch) =>
             touch.phase != TouchPhase.Ended && touch.phase != TouchPhase.Canceled;
 
