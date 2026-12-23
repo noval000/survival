@@ -68,6 +68,7 @@ namespace IslandSurvival.Player
         private float retryConnectionAt;
         private const float ClientStartupTimeout = 45f;
         private const float HostStartupTimeout = 45f;
+        private const float ReconnectRetryDelaySeconds = 5f;
         private float clientStartupDeadline;
         private string clientStartupFailure;
 
@@ -106,6 +107,9 @@ namespace IslandSurvival.Player
         internal static bool IsClientStartupExpired(float now,float deadline) => deadline>0f && now>=deadline;
         private static float ClientStartupDeadline(float startedAt) => startedAt + ClientStartupTimeout;
         internal static bool IsHostStartupExpired(float now,float startedAt) => now-startedAt>=HostStartupTimeout;
+        internal static float NextReconnectAttempt(float now) => now + ReconnectRetryDelaySeconds;
+        internal static float EnsureClientStartupDeadline(float now, float currentDeadline) =>
+            currentDeadline > 0f ? currentDeadline : ClientStartupDeadline(now);
         private void ResetClientSync()
         {
             respawnGranted=false;
@@ -136,7 +140,7 @@ namespace IslandSurvival.Player
         private void TickReconnect()
         {
             if(RequestedMode!=2||clientStartupFailure!=null||ticketRefreshPending||!net||net.IsConnectedClient||net.IsListening||net.ShutdownInProgress||Time.unscaledTime<retryConnectionAt)return;
-            retryConnectionAt=Time.unscaledTime+5f;
+            retryConnectionAt=NextReconnectAttempt(Time.unscaledTime);
             ResetClientSync();
             net.OnClientDisconnectCallback-=PeerDisconnected;
             net.OnClientConnectedCallback-=ClientJoined;
@@ -379,9 +383,9 @@ namespace IslandSurvival.Player
             if(!net)return;
             if(RequestedMode==2&&(id==net.LocalClientId||!net.IsConnectedClient))
             {
-                if (clientStartupDeadline <= 0f) clientStartupDeadline = Time.unscaledTime + ClientStartupTimeout;
+                clientStartupDeadline = EnsureClientStartupDeadline(Time.unscaledTime, clientStartupDeadline);
                 if (RequireSecureGameTransport) RequestedAdmissionTicket = null;
-                ResetClientSync();retryConnectionAt=Time.unscaledTime+5f;
+                ResetClientSync();retryConnectionAt=NextReconnectAttempt(Time.unscaledTime);
                 foreach(var key in new List<ulong>(peers.Keys))RemovePeer(key);
                 return;
             }
@@ -1761,6 +1765,25 @@ namespace IslandSurvival.Player
                 FormatConnectionStatus(2, false, false) != "Остров: повторное подключение" ||
                 FormatConnectionStatus(0, false, false) != "Сетевая игра: нет соединения")
                 throw new System.InvalidOperationException("Проверка русских состояний сети и разделения Island 39/LAN");
+        }
+
+        internal static void CheckReconnectScheduling()
+        {
+            // A dropped connection must retry on a bounded interval that fits
+            // inside the client startup window, and a fresh disconnect starts a
+            // full admission window while an in-progress attempt keeps its
+            // original deadline (so a restarting server cannot silently extend
+            // the admission window on every dropped packet).
+            if (ReconnectRetryDelaySeconds <= 0f || ReconnectRetryDelaySeconds >= ClientStartupTimeout)
+                throw new System.InvalidOperationException("Интервал повторного подключения LAN должен быть короче срока запуска клиента");
+            if (NextReconnectAttempt(0f) != ReconnectRetryDelaySeconds ||
+                NextReconnectAttempt(12.5f) != 12.5f + ReconnectRetryDelaySeconds ||
+                !(NextReconnectAttempt(10f) > 10f))
+                throw new System.InvalidOperationException("Ошибка планирования повторного подключения LAN");
+            if (EnsureClientStartupDeadline(10f, 0f) != ClientStartupDeadline(10f) ||
+                EnsureClientStartupDeadline(10f, 60f) != 60f ||
+                EnsureClientStartupDeadline(20f, 0f) != ClientStartupDeadline(20f))
+                throw new System.InvalidOperationException("Обрыв сети LAN должен запускать новый срок допуска, но не продлевать активную попытку");
         }
 
         internal static void CheckStartupFailureActionsLayout()
@@ -3379,7 +3402,7 @@ namespace IslandSurvival.Player
                 net.NetworkConfig.ClientConnectionBufferTimeout = AdmissionRequestTimeoutSeconds + 4;
                 net.ConnectionApprovalCallback = ApproveGameConnection;
             }
-            retryConnectionAt=Time.unscaledTime+5f;
+            retryConnectionAt=NextReconnectAttempt(Time.unscaledTime);
             Connect(host);
         }
 
