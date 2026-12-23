@@ -74,9 +74,7 @@ public static class PickupTransactionChecks
         IslandEnvironment.CheckEnvironmentLodSetup();
         BuildingMaterials.CheckTextureCacheKeys();
         WorldSetupEditor.CheckStationLodAssets();
-        var stationLodRoot = new GameObject("Проверка LOD станций");
-        try { stationLodRoot.AddComponent<PlayerInventory>().CheckStationLodVisuals(); }
-        finally { Object.DestroyImmediate(stationLodRoot); }
+        CheckStationLodVisuals();
         IslandGrass.CheckGrassStreaming();
         IslandObjectVisibility.CheckVisibilityBudget();
         IslandFoodVisuals.CheckInstanceBatches();
@@ -188,6 +186,48 @@ public static class PickupTransactionChecks
         finally
         {
             Object.DestroyImmediate(item.gameObject);
+        }
+    }
+
+    private static void CheckStationLodVisuals()
+    {
+        foreach (var kind in new[] { ResourceKind.ResearchTable, ResourceKind.WeaponForge })
+        {
+            var root = new GameObject("Проверка LOD станций");
+            try
+            {
+                var inventory = root.AddComponent<PlayerInventory>();
+                // The runtime component resolves LOD models from its serialized
+                // references (wired by WorldSetupEditor when a scene is generated).
+                // In this standalone check the Editor wires them the same way, so
+                // no AssetDatabase lookup has to live in runtime code.
+                string prefix = kind == ResourceKind.ResearchTable ? "research_table" : "weapon_forge";
+                var serialized = new SerializedObject(inventory);
+                var lodModels = serialized.FindProperty(
+                    kind == ResourceKind.ResearchTable ? "researchTableLodModels" : "weaponForgeLodModels");
+                lodModels.arraySize = PlayerInventory.StationLodThresholds.Length;
+                for (int i = 0; i < lodModels.arraySize; i++)
+                    lodModels.GetArrayElementAtIndex(i).objectReferenceValue =
+                        AssetDatabase.LoadAssetAtPath<GameObject>(
+                            $"Assets/_Game/Models/Stations/{prefix}_lod{i}.glb");
+                serialized.ApplyModifiedPropertiesWithoutUndo();
+
+                var visual = inventory.CreateStationVisual(kind);
+                if (!visual) throw new System.InvalidOperationException("Не создан визуал станции с LOD: " + kind);
+                try
+                {
+                    var group = visual.GetComponent<LODGroup>();
+                    var lods = group ? group.GetLODs() : null;
+                    if (lods == null || lods.Length != PlayerInventory.StationLodThresholds.Length)
+                        throw new System.InvalidOperationException("Станция не использует все уровни LOD: " + kind);
+                    for (int i = 0; i < lods.Length; i++)
+                        if (lods[i].renderers == null || lods[i].renderers.Length == 0 ||
+                            Mathf.Abs(lods[i].screenRelativeTransitionHeight - PlayerInventory.StationLodThresholds[i]) > .0001f)
+                            throw new System.InvalidOperationException("Некорректный переход LOD станции: " + kind);
+                }
+                finally { Object.DestroyImmediate(visual); }
+            }
+            finally { Object.DestroyImmediate(root); }
         }
     }
 

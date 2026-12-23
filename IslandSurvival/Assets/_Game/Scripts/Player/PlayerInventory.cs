@@ -444,7 +444,7 @@ namespace IslandSurvival.Player
         private bool expanded;
         [SerializeField] private GameObject researchTableModel, weaponForgeModel;
         [SerializeField] private GameObject[] researchTableLodModels, weaponForgeLodModels;
-        private static readonly float[] StationLodThresholds = { .12f, .035f, .008f };
+        internal static readonly float[] StationLodThresholds = { .12f, .035f, .008f };
         private bool StationSelected => Equipped == ResourceKind.ResearchTable || Equipped == ResourceKind.WeaponForge || Equipped == ResourceKind.WoodenStorage || Equipped == ResourceKind.ClaimCore || Equipped == ResourceKind.Furnace;
         private Rect ScreenRect(Rect rect) => MobileControls.FitRectToArea(rect, IslandSafeArea.GuiArea);
         private Rect StationRect => GameplayHudLayout.Current.StationAction(0, UsesTouchHud, MirroredHud);
@@ -461,32 +461,14 @@ namespace IslandSurvival.Player
         private GameObject StationModel(ResourceKind kind)
         {
             var model = kind == ResourceKind.ResearchTable ? researchTableModel : weaponForgeModel;
-#if UNITY_EDITOR
-            if (!model)
-            {
-                string file = kind == ResourceKind.ResearchTable ? "research_table_lod0" : "weapon_forge_lod0";
-                model = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/_Game/Models/Stations/" + file + ".glb");
-            }
-#endif
-            // Authored Resources assets are included in player builds, unlike AssetDatabase.
+            // Authored Resources assets are included in player builds; the Editor
+            // wires the serialized references through WorldSetupEditor when the scene
+            // is generated, so no AssetDatabase lookup belongs in runtime code.
             if (!model) model = ItemVisuals.Model(kind);
             return model;
         }
-        private GameObject[] StationModels(ResourceKind kind)
-        {
-            var models = kind == ResourceKind.ResearchTable ? researchTableLodModels : weaponForgeLodModels;
-#if UNITY_EDITOR
-            if (models == null || models.Length != StationLodThresholds.Length || System.Array.Exists(models, item => !item))
-            {
-                string prefix = kind == ResourceKind.ResearchTable ? "research_table" : "weapon_forge";
-                models = new GameObject[StationLodThresholds.Length];
-                for (int i = 0; i < models.Length; i++)
-                    models[i] = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>(
-                        $"Assets/_Game/Models/Stations/{prefix}_lod{i}.glb");
-            }
-#endif
-            return models;
-        }
+        private GameObject[] StationModels(ResourceKind kind) =>
+            kind == ResourceKind.ResearchTable ? researchTableLodModels : weaponForgeLodModels;
         [System.Serializable]
         private sealed class ClaimAccess
         {
@@ -1532,7 +1514,7 @@ namespace IslandSurvival.Player
             body.GetComponent<Renderer>().material.color = new Color(.36f,.22f,.12f);
             return root;
         }
-        private GameObject CreateStationVisual(ResourceKind kind)
+        internal GameObject CreateStationVisual(ResourceKind kind)
         {
             if (kind == ResourceKind.Furnace) return CreateFurnaceVisual();
             if (kind == ResourceKind.ClaimCore) return CreateClaimVisual();
@@ -1576,28 +1558,6 @@ namespace IslandSurvival.Player
             }
             return root;
         }
-#if UNITY_EDITOR
-        internal void CheckStationLodVisuals()
-        {
-            foreach (var kind in new[] { ResourceKind.ResearchTable, ResourceKind.WeaponForge })
-            {
-                var visual = CreateStationVisual(kind);
-                if (!visual) throw new System.InvalidOperationException("Не создан визуал станции с LOD: " + kind);
-                try
-                {
-                    var group = visual.GetComponent<LODGroup>();
-                    var lods = group ? group.GetLODs() : null;
-                    if (lods == null || lods.Length != StationLodThresholds.Length)
-                        throw new System.InvalidOperationException("Станция не использует все уровни LOD: " + kind);
-                    for (int i = 0; i < lods.Length; i++)
-                        if (lods[i].renderers == null || lods[i].renderers.Length == 0 ||
-                            Mathf.Abs(lods[i].screenRelativeTransitionHeight - StationLodThresholds[i]) > .0001f)
-                            throw new System.InvalidOperationException("Некорректный переход LOD станции: " + kind);
-                }
-                finally { DestroyImmediate(visual); }
-            }
-        }
-#endif
         private void ClearStationGhost()
         {
             if (stationGhost) { stationGhost.SetActive(false); Destroy(stationGhost); }
