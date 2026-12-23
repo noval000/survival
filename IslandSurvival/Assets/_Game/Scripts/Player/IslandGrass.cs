@@ -27,37 +27,69 @@ namespace IslandSurvival.Player
         private readonly List<Vector2Int> remove=new List<Vector2Int>();
         private readonly Vector2Int[] pending=new Vector2Int[MaxPendingTiles];
         private int pendingCount,pendingCursor;
-        private Mesh mesh;
+        private Mesh mesh, distantMesh;
         private Material material;
         private Matrix4x4[] oversizedDrawBatch;
         private Terrain terrain;
+        private IslandAtmosphere atmosphere;
         private Vector2Int last=new Vector2Int(int.MinValue,int.MinValue);
         private void Start()
         {
             terrain=Terrain.activeTerrain;
+            atmosphere=GetComponent<IslandAtmosphere>();
             var shader=Shader.Find("IslandSurvival/Grass");
-            if(!terrain||!shader||!SystemInfo.supportsInstancing){enabled=false;return;}
+            if(!terrain||!shader||!shader.isSupported||!SystemInfo.supportsInstancing){enabled=false;return;}
             material=new Material(shader){enableInstancing=true};
-            mesh=new Mesh{name="Grass tuft"};
-            var vertices=new List<Vector3>();var indices=new List<int>();
-            for(int i=0;i<5;i++)
+            mesh=CreateTuft(true);
+            distantMesh=CreateTuft(false);
+        }
+
+        private static Mesh CreateTuft(bool detailed)
+        {
+            var tuft=new Mesh{name=detailed?"Grass tuft":"Grass tuft distant"};
+            var vertices=new List<Vector3>(15);
+            var indices=new List<int>(27);
+            for(int i=0;i<3;i++)
             {
                 float angle=i*2.39996f;
                 Vector3 side=new Vector3(Mathf.Cos(angle),0,Mathf.Sin(angle));
-                Vector3 offset=side*.09f;
+                Vector3 bend=new Vector3(-side.z,0,side.x);
+                Vector3 root=bend*.055f;
+                float height=.34f+i*.095f;
+                float width=.035f+i*.004f;
+                Vector3 middle=root+bend*.075f+Vector3.up*(height*.55f);
                 int n=vertices.Count;
-                vertices.Add(offset-side*.045f);vertices.Add(offset+side*.045f);
-                vertices.Add(offset+side*.10f+Vector3.up*(.32f+i*.045f));
-                indices.Add(n);indices.Add(n+1);indices.Add(n+2);
+                vertices.Add(root-side*width);
+                vertices.Add(root+side*width);
+                if(!detailed)
+                {
+                    vertices.Add(root+bend*.23f+Vector3.up*height);
+                    indices.Add(n);indices.Add(n+2);indices.Add(n+1);
+                    continue;
+                }
+                vertices.Add(middle-side*width*.65f);
+                vertices.Add(middle+side*width*.65f);
+                vertices.Add(root+bend*.23f+Vector3.up*height);
+                indices.Add(n);indices.Add(n+2);indices.Add(n+1);
+                indices.Add(n+1);indices.Add(n+2);indices.Add(n+3);
+                indices.Add(n+2);indices.Add(n+4);indices.Add(n+3);
             }
-            mesh.SetVertices(vertices);mesh.SetTriangles(indices,0);mesh.RecalculateNormals();
-            mesh.bounds=new Bounds(new Vector3(0,.3f,0),new Vector3(.8f,1.2f,.8f));
+            tuft.SetVertices(vertices);
+            tuft.SetTriangles(indices,0);
+            tuft.RecalculateNormals();
+            // Includes shader wind displacement and the entire curved blade.
+            tuft.bounds=new Bounds(new Vector3(0,.35f,0),new Vector3(1.4f,1.3f,1.4f));
+            return tuft;
         }
         private void LateUpdate()
         {
             if(!mesh||!terrain)return;
             var center=new Vector2Int(Mathf.FloorToInt(transform.position.x/Tile),Mathf.FloorToInt(transform.position.z/Tile));
             int quality=PlayerPrefs.GetInt("game.graphics",1);
+            material.SetFloat("_WindStrength",atmosphere?atmosphere.WindIntensity:.3f);
+            material.SetColor("_AmbientColor",RenderSettings.ambientSkyColor);
+            // Fade the last tile ring instead of revealing a moving square edge.
+            material.SetFloat("_FadeDistance",Radius*Tile);
             if(quality!=lastQuality){ClearPatches();pendingCount=pendingCursor=0;lastQuality=quality;last=new Vector2Int(int.MinValue,int.MinValue);}
             if(center!=last)
             {
@@ -88,14 +120,19 @@ namespace IslandSurvival.Player
                     patches.Add(key, new GrassPatch(matrices, count));
                 }
             }
-            foreach(var patch in patches.Values)
+            int detailedRadius=quality==0?0:1;
+            foreach(var pair in patches)
             {
+                var patch=pair.Value;
+                var tile=pair.Key;
+                bool nearby=Mathf.Abs(tile.x-center.x)<=detailedRadius&&Mathf.Abs(tile.y-center.y)<=detailedRadius;
+                Mesh drawMesh=nearby?mesh:distantMesh;
                 if(patch.count<=0)continue;
                 // Current quality levels keep each tile below Unity's 1023
                 // instance limit, so draw from the resident buffer directly.
                 if(patch.count<=MaxInstancesPerBatch)
                 {
-                    Graphics.DrawMeshInstanced(mesh,0,material,patch.matrices,patch.count,null,ShadowCastingMode.Off,false);
+                    Graphics.DrawMeshInstanced(drawMesh,0,material,patch.matrices,patch.count,null,ShadowCastingMode.Off,false);
                     continue;
                 }
                 // Keep a bounded fallback for future larger tiles. Its scratch
@@ -105,7 +142,7 @@ namespace IslandSurvival.Player
                 {
                     int count=Mathf.Min(MaxInstancesPerBatch,patch.count-start);
                     System.Array.Copy(patch.matrices,start,oversizedDrawBatch,0,count);
-                    Graphics.DrawMeshInstanced(mesh,0,material,oversizedDrawBatch,count,null,ShadowCastingMode.Off,false);
+                    Graphics.DrawMeshInstanced(drawMesh,0,material,oversizedDrawBatch,count,null,ShadowCastingMode.Off,false);
                 }
             }
         }
@@ -183,7 +220,7 @@ namespace IslandSurvival.Player
             float dry=inland*Mathf.SmoothStep(.58f,.82f,moisture)*(1f-Mathf.SmoothStep(80f,114f,height));
             return Mathf.Clamp01(inland-marsh-dry);
         }
-        private void OnDestroy(){patches.Clear();patchPool.Clear();if(mesh)Destroy(mesh);if(material)Destroy(material);}
+        private void OnDestroy(){patches.Clear();patchPool.Clear();if(mesh)Destroy(mesh);if(distantMesh)Destroy(distantMesh);if(material)Destroy(material);}
 
 #if UNITY_EDITOR
         internal static int RadiusForQualityCheck(int quality)=>RadiusForQuality(quality);
@@ -193,6 +230,14 @@ namespace IslandSurvival.Player
         internal static bool CanDrawPatchDirectlyForCheck(int instances)=>instances>0&&instances<=MaxInstancesPerBatch;
         public static void CheckGrassStreaming()
         {
+            var tuft=CreateTuft(true);
+            var distantTuft=CreateTuft(false);
+            try
+            {
+                if(tuft.vertexCount!=15||tuft.triangles.Length!=27||distantTuft.vertexCount!=9||distantTuft.triangles.Length!=9)
+                    throw new System.InvalidOperationException("Некорректная геометрия травы");
+            }
+            finally { DestroyImmediate(tuft); DestroyImmediate(distantTuft); }
             if(RadiusForQuality(-1)!=3||RadiusForQuality(0)!=1||RadiusForQuality(1)!=3||RadiusForQuality(2)!=4||RadiusForQuality(3)!=3||
                 SamplesForQuality(0)!=100||SamplesForQuality(1)!=260||SamplesForQuality(2)!=340||
                 BatchCountForCheck(0)!=0||BatchCountForCheck(1)!=1||BatchCountForCheck(1023)!=1||BatchCountForCheck(1024)!=2||BatchCountForCheck(2047)!=3||

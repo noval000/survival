@@ -14,11 +14,13 @@ namespace IslandSurvival.Player
     {
         private Material sky, previousSky, oceanMaterial, oldOcean;
         private Renderer oceanRenderer;
+        private Texture2D coastalDepth;
         private Camera view;
         private Light sun;
         private Quaternion oldRotation;
-        private Color oldAmbient,oldFogColor,oldSunColor;
-        private float oldIntensity,oldDensity;
+        private Color oldAmbient,oldEquator,oldGround,oldFogColor,oldSunColor;
+        private AmbientMode oldAmbientMode;
+        private float oldIntensity,oldDensity,oldAmbientIntensity;
         private bool oldFog;
         private FogMode oldFogMode;
         private float clock=8f;
@@ -46,7 +48,7 @@ namespace IslandSurvival.Player
             float maximum=deltaTime*catchupRate;
             return current+Mathf.Clamp(target-current,-maximum,maximum);
         }
-        private float weather;
+        private float weather, nextLightingUpdate;
         private bool initialized;
         private CameraClearFlags previousClear;
         private ParticleSystem rainParticles;
@@ -70,9 +72,15 @@ namespace IslandSurvival.Player
             sun=RenderSettings.sun;
             if(!sun)foreach(var light in FindObjectsByType<Light>(FindObjectsSortMode.None))if(light.type==LightType.Directional){sun=light;break;}
             if(sun){oldRotation=sun.transform.rotation;oldIntensity=sun.intensity;oldSunColor=sun.color;}
-            oldAmbient=RenderSettings.ambientLight;oldFog=RenderSettings.fog;oldFogColor=RenderSettings.fogColor;oldDensity=RenderSettings.fogDensity;oldFogMode=RenderSettings.fogMode;
-            var ocean=GameObject.Find("Ocean");var oceanShader=Shader.Find("IslandSurvival/Ocean");
-            if(ocean&&oceanShader){oceanRenderer=ocean.GetComponent<Renderer>();if(oceanRenderer){oldOcean=oceanRenderer.sharedMaterial;oceanMaterial=new Material(oceanShader);oceanRenderer.sharedMaterial=oceanMaterial;}}
+            oldAmbientMode=RenderSettings.ambientMode;
+            oldAmbient=RenderSettings.ambientSkyColor;
+            oldEquator=RenderSettings.ambientEquatorColor;
+            oldGround=RenderSettings.ambientGroundColor;
+            oldAmbientIntensity=RenderSettings.ambientIntensity;
+            oldFog=RenderSettings.fog;oldFogColor=RenderSettings.fogColor;oldDensity=RenderSettings.fogDensity;oldFogMode=RenderSettings.fogMode;
+            RenderSettings.ambientMode=AmbientMode.Trilight;
+            RenderSettings.ambientIntensity=1f;
+            InitializeOcean();
             initialized=true;
             CreateRainEmitter();
         }
@@ -93,16 +101,99 @@ namespace IslandSurvival.Player
             AirTemperatureC=CalculateAirTemperature(clock,weather,Mathf.Floor(worldHours/24f));
             WeatherLabel=AirTemperatureC<=1f&&state.rain>.12f?"Снег":state.Label;
             RelativeHumidity=CalculateHumidity(weather);
-            if(oceanMaterial)oceanMaterial.SetFloat("_LightLevel",day*(1-weather*.4f));
-            sky.SetFloat("_Daylight",day);sky.SetFloat("_Overcast",weather);
-            if(sun){sun.transform.rotation=Quaternion.Euler((clock-6)*15,135,0);sun.intensity=oldIntensity*day*(1-weather*.55f);sun.color=Color.Lerp(new Color(1,.55f,.32f),Color.white,Mathf.Clamp01(elevation*3));}
-            RenderSettings.ambientLight=Color.Lerp(new Color(.07f,.09f,.16f),oldAmbient,day);
-            RenderSettings.fog=true;RenderSettings.fogMode=FogMode.ExponentialSquared;
-            RenderSettings.fogColor=Color.Lerp(new Color(.025f,.04f,.08f),new Color(.65f,.72f,.76f),day);
-            RenderSettings.fogDensity=Mathf.Lerp(.001f,.012f,Mathf.Max(weather,state.fog));
+            if(Time.unscaledTime>=nextLightingUpdate)
+            {
+                UpdateLighting(elevation,day,state.fog);
+                nextLightingUpdate=Time.unscaledTime+.1f;
+            }
             UpdateRainEmitter();
             UpdateSnowEmitter(state.rain);
         }
+        private void InitializeOcean()
+        {
+            var ocean=GameObject.Find("Ocean");
+            var shader=Shader.Find("IslandSurvival/Ocean");
+            if(!ocean||!shader||!shader.isSupported)return;
+            oceanRenderer=ocean.GetComponent<Renderer>();
+            if(!oceanRenderer)return;
+            oldOcean=oceanRenderer.sharedMaterial;
+            oceanMaterial=new Material(shader);
+            oceanRenderer.sharedMaterial=oceanMaterial;
+
+            // Sample the original terrain once. The texture describes shallow water
+            // in world coordinates and needs no camera depth or reflection pass.
+            var terrain=Terrain.activeTerrain;
+            if(!terrain||!terrain.terrainData)return;
+            var data=terrain.terrainData;
+            var origin=terrain.transform.position;
+            var size=data.size;
+            const int resolution=256;
+            const float depthRange=12f;
+            float sea=ocean.transform.position.y;
+            var pixels=new Color32[resolution*resolution];
+            for(int z=0;z<resolution;z++)
+            for(int x=0;x<resolution;x++)
+            {
+                float height=data.GetInterpolatedHeight(x/(float)(resolution-1),z/(float)(resolution-1))+origin.y;
+                byte depth=(byte)Mathf.RoundToInt(Mathf.Clamp01((sea-height)/depthRange)*255f);
+                pixels[z*resolution+x]=new Color32(depth,depth,depth,255);
+            }
+            coastalDepth=new Texture2D(resolution,resolution,TextureFormat.RGBA32,false,true)
+            {
+                name="Глубина прибрежной зоны",wrapMode=TextureWrapMode.Clamp,filterMode=FilterMode.Bilinear
+            };
+            coastalDepth.SetPixels32(pixels);
+            coastalDepth.Apply(false,true);
+            oceanMaterial.SetTexture("_CoastalDepth",coastalDepth);
+            oceanMaterial.SetVector("_TerrainRect",new Vector4(origin.x,origin.z,size.x,size.z));
+            oceanMaterial.SetFloat("_HasCoast",1f);
+        }
+
+        private void UpdateLighting(float elevation,float day,float fog)
+        {
+            // Derive every surface from the same existing weather and clock.
+            float twilight=Mathf.Clamp01(1f-Mathf.Abs(elevation)*4f)*day*(1f-weather);
+            Color horizon=Color.Lerp(new Color(.07f,.10f,.16f),new Color(.72f,.80f,.85f),day);
+            horizon=Color.Lerp(horizon,new Color(.89f,.57f,.36f),twilight*.65f);
+            horizon=Color.Lerp(horizon,Color.Lerp(new Color(.09f,.12f,.16f),new Color(.53f,.59f,.63f),day),weather*.75f);
+            Color sunColor=Color.Lerp(new Color(1f,.57f,.33f),new Color(1f,.96f,.86f),Mathf.Clamp01(elevation*3f));
+            sunColor=Color.Lerp(sunColor,new Color(.82f,.86f,.91f),weather*.65f);
+            Quaternion sunRotation=Quaternion.Euler((clock-6)*15,135,0);
+            Vector3 sunDirection=-(sunRotation*Vector3.forward);
+            float sunlight=Mathf.SmoothStep(0f,1f,Mathf.InverseLerp(0f,.16f,elevation))*(1f-weather*.68f);
+            if(sun)
+            {
+                sun.transform.rotation=sunRotation;
+                sun.intensity=oldIntensity*sunlight;
+                sun.color=sunColor;
+            }
+            RenderSettings.ambientSkyColor=Color.Lerp(new Color(.085f,.115f,.18f),new Color(.60f,.68f,.76f),day);
+            RenderSettings.ambientEquatorColor=Color.Lerp(new Color(.065f,.085f,.12f),horizon*.68f,day);
+            RenderSettings.ambientGroundColor=Color.Lerp(new Color(.04f,.05f,.065f),new Color(.25f,.27f,.23f),day);
+            RenderSettings.fog=true;
+            RenderSettings.fogMode=FogMode.ExponentialSquared;
+            RenderSettings.fogColor=horizon;
+            // Keep the horizon readable in clear weather and soften distant
+            // terrain in the existing fog and overcast states.
+            RenderSettings.fogDensity=Mathf.Lerp(.0012f,.0095f,Mathf.Max(weather,fog));
+
+            sky.SetFloat("_Daylight",day);
+            sky.SetFloat("_Overcast",weather);
+            sky.SetColor("_HorizonColor",horizon);
+            sky.SetColor("_SunColor",sunColor);
+            sky.SetVector("_SunDirection",sunDirection);
+            sky.SetFloat("_WindStrength",windIntensity);
+            if(oceanMaterial)
+            {
+                oceanMaterial.SetFloat("_LightLevel",day);
+                oceanMaterial.SetFloat("_Overcast",weather);
+                oceanMaterial.SetFloat("_WindStrength",windIntensity);
+                oceanMaterial.SetColor("_HorizonColor",horizon);
+                oceanMaterial.SetColor("_SunColor",sunColor*sunlight);
+                oceanMaterial.SetVector("_SunDirection",sunDirection);
+            }
+        }
+
         internal static WeatherState CalculateWeather(float hours)
         {
             if(float.IsNaN(hours)||float.IsInfinity(hours)||hours<0) hours=0;
@@ -188,11 +279,12 @@ namespace IslandSurvival.Player
         private void OnDestroy()
         {
             if(oceanMaterial){if(oceanRenderer)oceanRenderer.sharedMaterial=oldOcean;Destroy(oceanMaterial);}
+            if(coastalDepth)Destroy(coastalDepth);
             if(rainParticles)Destroy(rainParticles.gameObject);
             if(snowParticles)Destroy(snowParticles.gameObject);
             if(rainMaterial)Destroy(rainMaterial);
             if(snowMaterial)Destroy(snowMaterial);
-            if(initialized){if(sun){sun.transform.rotation=oldRotation;sun.intensity=oldIntensity;sun.color=oldSunColor;}RenderSettings.ambientLight=oldAmbient;RenderSettings.fog=oldFog;RenderSettings.fogColor=oldFogColor;RenderSettings.fogDensity=oldDensity;RenderSettings.fogMode=oldFogMode;}
+            if(initialized){if(sun){sun.transform.rotation=oldRotation;sun.intensity=oldIntensity;sun.color=oldSunColor;}RenderSettings.ambientMode=oldAmbientMode;RenderSettings.ambientSkyColor=oldAmbient;RenderSettings.ambientEquatorColor=oldEquator;RenderSettings.ambientGroundColor=oldGround;RenderSettings.ambientIntensity=oldAmbientIntensity;RenderSettings.fog=oldFog;RenderSettings.fogColor=oldFogColor;RenderSettings.fogDensity=oldDensity;RenderSettings.fogMode=oldFogMode;}
             if(!sky)return;
             if(RenderSettings.skybox==sky)RenderSettings.skybox=previousSky;
             if(view)view.clearFlags=previousClear;
