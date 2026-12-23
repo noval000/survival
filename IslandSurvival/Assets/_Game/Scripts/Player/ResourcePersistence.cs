@@ -88,6 +88,7 @@ namespace IslandSurvival.Player
         {
             if (nodesInitialized) return true;
             IslandFoodSources.Generate();
+            IslandLocations.Generate();
             var found = new List<KeyValuePair<string, ResourceNode>>();
             var seen = new HashSet<string>();
             foreach(var node in FindObjectsByType<ResourceNode>(FindObjectsInactive.Include,FindObjectsSortMode.None))

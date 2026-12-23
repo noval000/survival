@@ -208,6 +208,28 @@ namespace IslandSurvival.Editor
                 throw new System.InvalidOperationException("Остров не даёт разнообразия биомов");
         }
 
+        // R24 (real-island half): the seed-driven island must also host a
+        // diverse, well-spaced set of exploration sites. This reuses the same
+        // HeightAt/SlopeDegreesAt the generator uses and the shared
+        // IslandLocations placement, tying the location half of R24 to the seed
+        // half without creating scenes, assets or saves. The synthetic contract
+        // (IslandLocations.CheckPlacementContract) already proves all five kinds;
+        // here we require the same four-plus kinds the biome check guarantees,
+        // plus spacing, spawn clearance and seed determinism.
+        internal static void CheckLocationDiversity()
+        {
+            GetNoiseOffset(DefaultSeed, out float ox, out float oz);
+            float Height(float u, float v) => HeightAt(ox, oz, u, v) * Height;
+            float Slope(float u, float v) => SlopeDegreesAt(ox, oz, u, v);
+            var same = IslandLocations.PlanLocations(DefaultSeed, Height, Slope, IslandBiomeDistribution.Moisture);
+            var repeat = IslandLocations.PlanLocations(DefaultSeed, Height, Slope, IslandBiomeDistribution.Moisture);
+            GetNoiseOffset(DefaultSeed + 1, out float ox2, out float oz2);
+            float Height2(float u, float v) => HeightAt(ox2, oz2, u, v) * Height;
+            float Slope2(float u, float v) => SlopeDegreesAt(ox2, oz2, u, v);
+            var other = IslandLocations.PlanLocations(DefaultSeed + 1, Height2, Slope2, IslandBiomeDistribution.Moisture);
+            IslandLocations.AssertPlacement(same, repeat, other, "остров 39", LocationCatalog.KindCount - 1);
+        }
+
         private static float SlopeDegreesAt(float ox, float oz, float u, float v)
         {
             float du = 1f / (Resolution - 1f);

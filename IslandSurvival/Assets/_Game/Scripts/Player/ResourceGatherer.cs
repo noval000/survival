@@ -28,7 +28,7 @@ namespace IslandSurvival.Player
         private const int MaximumHitBufferSize = 256;
         private RaycastHit[] rayHits = new RaycastHit[InitialHitBufferSize];
         private RaycastHit[] sphereHits = new RaycastHit[InitialHitBufferSize];
-        private void Awake() { view = GetComponentInChildren<Camera>(); inventory = GetComponent<PlayerInventory>(); toolView = GetComponent<ToolView>(); if (!toolView) toolView = gameObject.AddComponent<ToolView>(); if (!GetComponent<HouseBuilder>()) gameObject.AddComponent<HouseBuilder>(); if(!GetComponent<DropPersistence>())gameObject.AddComponent<DropPersistence>(); resourcePersistence=GetComponent<ResourcePersistence>(); if(!resourcePersistence)resourcePersistence=gameObject.AddComponent<ResourcePersistence>(); if(!GetComponent<IslandAtmosphere>())gameObject.AddComponent<IslandAtmosphere>(); if(!GetComponent<IslandGrass>())gameObject.AddComponent<IslandGrass>(); }
+        private void Awake() { view = GetComponentInChildren<Camera>(); inventory = GetComponent<PlayerInventory>(); toolView = GetComponent<ToolView>(); if (!toolView) toolView = gameObject.AddComponent<ToolView>(); if (!GetComponent<HouseBuilder>()) gameObject.AddComponent<HouseBuilder>(); if(!GetComponent<DropPersistence>())gameObject.AddComponent<DropPersistence>(); resourcePersistence=GetComponent<ResourcePersistence>(); if(!resourcePersistence)resourcePersistence=gameObject.AddComponent<ResourcePersistence>(); if(!GetComponent<IslandAtmosphere>())gameObject.AddComponent<IslandAtmosphere>(); if(!GetComponent<IslandGrass>())gameObject.AddComponent<IslandGrass>(); IslandLocations.BindPlayer(transform); }
         private bool CanGather => inventory && inventory.LocalWorldReady &&
             resourcePersistence && resourcePersistence.Ready;
 
@@ -351,7 +351,19 @@ namespace IslandSurvival.Player
             float pulse = 1f - IslandMotion.Ease((Time.unscaledTime - harvestAt) / .24f);
             reticle *= 1f + .25f * pulse;
             HudArtwork.Reticle(new Rect(center.x - reticle * .5f, center.y - reticle * .5f, reticle, reticle), resource || pulse > 0f);
-            if (!resource) return;
+            if (!resource)
+            {
+                var near = IslandLocations.Nearest(transform.position, IslandLocations.DiscoveryRadius);
+                if (near)
+                {
+                    float locationWidth = Mathf.Min(hud.Safe.width * .32f, hud.Unit * .48f);
+                    var locationHint = MobileControls.FitRectToArea(new Rect(center.x - locationWidth * .5f,
+                        center.y + gap + length + hud.Gap, locationWidth, hud.Unit * .077f), hud.Safe);
+                    HudArtwork.TargetHint(locationHint, near.DisplayName,
+                        near.Discovered ? "Исследовано" : "Неизведанное место • Подойдите");
+                }
+                return;
+            }
             float width = Mathf.Min(hud.Safe.width * .32f, hud.Unit * .48f);
             var hint = MobileControls.FitRectToArea(new Rect(center.x - width * .5f,
                 center.y + gap + length + hud.Gap, width, hud.Unit * .077f), hud.Safe);

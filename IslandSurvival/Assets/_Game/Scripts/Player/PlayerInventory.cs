@@ -608,6 +608,7 @@ namespace IslandSurvival.Player
             var controller = GetComponent<PlayerController>();
             if (controller && controller.HasBag)
                 DrawSoloMapMarker(rect, controller.BagPosition, "Спальник", new Color(.95f, .65f, .25f));
+            IslandLocations.DrawDiscoveredMarkers(rect, soloMapTerrain);
                         GameplayHud.Label(layout.Legend, "Вы • " + SoloMapSquare(transform.position) + "   Дом   Последняя смерть",
                 layout.Legend.height * .65f, IslandTheme.TextColor);
         }
