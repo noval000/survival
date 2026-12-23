@@ -171,7 +171,7 @@ namespace IslandSurvival.UI
                 R(.045f, .745f, .405f, .955f), R(.06f, .48f, .94f, .62f), 35, "play", ArtSurface.MenuPrimary);
             MenuButton(home.transform, "Сетевая игра", false, OpenNetworkServers,
                 R(.045f, .515f, .405f, .725f), R(.06f, .32f, .94f, .46f), 35, "network", ArtSurface.MenuSecondary);
-            MenuButton(home.transform, "Локальная песочница", false, () => LaunchIsland(1),
+            MenuButton(home.transform, "Локальная песочница", false, () => { SetScreen(home, false); SetScreen(lan, true); },
                 R(.045f, .285f, .405f, .495f), R(.06f, .16f, .94f, .30f), 35, "lan", ArtSurface.MenuSecondary);
             MenuButton(home.transform, "Настройки", false, () => ShowSettings(true),
                 R(.045f, .055f, .22f, .265f), R(.06f, .02f, .49f, .14f), 27, "settings", ArtSurface.MenuSecondary, true);
@@ -195,7 +195,7 @@ namespace IslandSurvival.UI
             Backplates(lan.transform, .50f);
             MenuText(lan.transform, "Локальная песочница", 46, true,
                 R(.05f, .73f, .45f, .95f), R(.06f, .87f, .94f, .97f));
-            MenuText(lan.transform, "Свободное строительство и крафт без расхода материалов. Создание игры не требует адреса.", 30, false,
+            MenuText(lan.transform, "Бесплатная локальная игра без регистрации и расхода материалов. Создайте игру или введите адрес ведущего и подключитесь.", 30, false,
                 R(.05f, .39f, .45f, .72f), R(.06f, .67f, .94f, .86f));
             lanNotice = BuildNotice(lan.transform, "LAN status",
                 R(.05f, .06f, .45f, .38f), R(.06f, .51f, .94f, .66f), system: true);
@@ -592,6 +592,7 @@ namespace IslandSurvival.UI
                 menu.CheckHomeArtwork(root.transform);
                 menu.CheckAccessArtwork();
                 menu.CheckSystemArtwork();
+                menu.CheckWorldConnectionFlow();
                 foreach (var screen in new[] { menu.home, menu.lan, menu.servers, menu.auth, menu.passwordScreen, menu.settings, menu.loadingPanel })
                     screen.SetActive(true);
                 foreach (bool activeSession in new[] { false, true })
@@ -687,6 +688,29 @@ namespace IslandSurvival.UI
                         throw new System.InvalidOperationException("Не подключено состояние уведомления");
                 }
             }
+        }
+
+        private void CheckWorldConnectionFlow()
+        {
+            // The free LAN sandbox must offer both world creation (host) and
+            // connection (join) without a registered account or an API.
+            var lanButtons = lan ? lan.GetComponentsInChildren<IslandButton>(true) : new IslandButton[0];
+            if (!System.Array.Exists(lanButtons, button => button != null && button.name == "Создать игру"))
+                throw new System.InvalidOperationException("Локальная песочница должна предлагать «Создать игру»");
+            if (!System.Array.Exists(lanButtons, button => button != null && button.name == "Подключиться"))
+                throw new System.InvalidOperationException("Локальная песочница должна предлагать «Подключиться»");
+            if (!lanAddress)
+                throw new System.InvalidOperationException("Локальная песочница должна содержать поле адреса ведущего");
+
+            // The network server list connects without typing an address: the
+            // host and port come from the API status, never from a manual field.
+            if (servers && servers.GetComponentInChildren<InputField>(true))
+                throw new System.InvalidOperationException("Список серверов не должен требовать ручного ввода адреса");
+            var serverButtons = servers ? servers.GetComponentsInChildren<IslandButton>(true) : new IslandButton[0];
+            if (!System.Array.Exists(serverButtons, button => button != null && button.name == "Подключиться"))
+                throw new System.InvalidOperationException("Список серверов должен содержать кнопку «Подключиться»");
+            if (!System.Array.Exists(serverButtons, button => button != null && button.name == "Обновить список"))
+                throw new System.InvalidOperationException("Список серверов должен содержать кнопку «Обновить список»");
         }
 
         private void CheckLayout(Rect area)
