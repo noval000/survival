@@ -497,6 +497,123 @@ namespace IslandSurvival.UI
             }
         }
 
+        // R20: the controls must stay inside the Safe Area, never overlap one
+        // another or the permanent HUD, and keep comfortable touch targets
+        // across the full range of phone and tablet resolutions and on screens
+        // with a notch, punch hole or other cutout. Everything is derived from
+        // the Safe Area and Unit, so the audit proves the contract
+        // deterministically; actual thumb reach and comfort on real hardware
+        // still need Play Mode on the Mac and on devices.
+        internal static void CheckControlsAcrossResolutionsCutoutsAndTablets()
+        {
+            foreach (Rect safe in ControlSafeAreas())
+            {
+                var hud = new GameplayHudLayout(safe);
+
+                void RequireContained(Rect rect, string label)
+                {
+                    if (rect.width <= 0f || rect.height <= 0f ||
+                        rect.xMin < safe.xMin - .01f || rect.yMin < safe.yMin - .01f ||
+                        rect.xMax > safe.xMax + .01f || rect.yMax > safe.yMax + .01f)
+                        throw new System.InvalidOperationException(
+                            label + " выходит за безопасную область на " + safe.width + "x" + safe.height);
+                }
+
+                // The permanent HUD stays inside the Safe Area and keeps its
+                // touch floors on every resolution, including tablets and
+                // cutouts.
+                Rect[] permanent =
+                {
+                    hud.Vitals, hud.Network, hud.ClaimStatus, hud.MiniMap,
+                    hud.Tab(HudTab.Inventory), hud.Tab(HudTab.Craft), hud.Tab(HudTab.Build),
+                    hud.Tab(HudTab.Maintenance), hud.Tab(HudTab.Map), hud.Tab(HudTab.Pause)
+                };
+                foreach (Rect rect in permanent)
+                    RequireContained(rect, "Постоянный элемент HUD");
+
+                for (int i = 0; i < 6; i++)
+                    RequireTouch(hud.Tab((HudTab)i), "вкладка HUD", safe);
+                foreach (bool mirrored in new[] { false, true })
+                foreach (bool mobile in new[] { false, true })
+                    for (int i = 0; i < 6; i++)
+                        RequireTouch(hud.QuickSlot(i, mirrored, mobile), "быстрый слот", safe);
+
+                // The game runs in landscape, so the joystick and the action
+                // buttons are audited there. They share the same Unit-scaled
+                // geometry on phones and tablets.
+                float screenHeight = safe.yMax + 27f;
+                Rect screen = MobileControls.ToGuiSafeArea(safe, screenHeight);
+                foreach (bool mirrored in new[] { false, true })
+                foreach (float scale in new[] { .75f, 1f, 1.4f })
+                {
+                    var controls = new MobileControls.ControlLayout(screen, mirrored, scale);
+                    Rect[] zones =
+                    {
+                        MobileControls.ToGuiSafeArea(controls.MoveZone, screenHeight),
+                        MobileControls.ToGuiSafeArea(controls.Jump, screenHeight),
+                        MobileControls.ToGuiSafeArea(controls.Attack, screenHeight),
+                        MobileControls.ToGuiSafeArea(controls.Sprint, screenHeight)
+                    };
+                    for (int i = 0; i < zones.Length; i++)
+                    {
+                        RequireContained(zones[i], "Зона управления");
+                        foreach (Rect hudRect in permanent)
+                            if (zones[i].Overlaps(hudRect))
+                                throw new System.InvalidOperationException(
+                                    "Зона управления пересекает постоянный элемент на " + safe.width + "x" + safe.height);
+                        foreach (bool quickMirrored in new[] { false, true })
+                        foreach (bool mobile in new[] { false, true })
+                            if (zones[i].Overlaps(hud.Quickbar(quickMirrored, mobile)) ||
+                                zones[i].Overlaps(hud.EquippedLabel(quickMirrored, mobile)) ||
+                                zones[i].Overlaps(hud.CompactVitals(quickMirrored, mobile)))
+                                throw new System.InvalidOperationException(
+                                    "Зона управления пересекает быстрый ряд на " + safe.width + "x" + safe.height);
+                        for (int j = 0; j < i; j++)
+                            if (zones[i].Overlaps(zones[j]))
+                                throw new System.InvalidOperationException(
+                                    "Пересечение зон управления на " + safe.width + "x" + safe.height);
+                    }
+
+                    // Action buttons keep their compact touch floors on every
+                    // screen: jump/attack are primary thumb actions, sprint is
+                    // a toggle.
+                    if (Mathf.Min(zones[1].width, zones[1].height) < IslandTheme.Compact.MinPrimaryAction ||
+                        Mathf.Min(zones[2].width, zones[2].height) < IslandTheme.Compact.MinPrimaryAction ||
+                        Mathf.Min(zones[3].width, zones[3].height) < IslandTheme.Compact.MinTouchTarget)
+                        throw new System.InvalidOperationException(
+                            "Кнопка действия меньше порога касания на " + safe.width + "x" + safe.height);
+
+                    // The joystick stays on the thumb half opposite the actions.
+                    bool actionsRight = !mirrored;
+                    if (actionsRight ? controls.Home.x >= screen.center.x : controls.Home.x <= screen.center.x)
+                        throw new System.InvalidOperationException(
+                            "Джойстик не на противоположной от кнопок стороне на " + safe.width + "x" + safe.height);
+                }
+            }
+        }
+
+        // Phone and tablet resolutions, plus Safe Areas with a left/right notch
+        // or a top/bottom cutout. Coordinates are IMGUI space (top-left origin).
+        private static Rect[] ControlSafeAreas() => new[]
+        {
+            // Phones: 16:9 up to 19.5:9.
+            new Rect(0f, 0f, 1136f, 640f), new Rect(0f, 0f, 1280f, 720f),
+            new Rect(0f, 0f, 1334f, 750f), new Rect(0f, 0f, 1920f, 1080f),
+            new Rect(0f, 0f, 2208f, 1080f), new Rect(0f, 0f, 2340f, 1080f),
+            new Rect(0f, 0f, 2400f, 1080f), new Rect(0f, 0f, 2556f, 1179f),
+            new Rect(0f, 0f, 2796f, 1290f),
+            // Tablets: 4:3, 3:2 and 16:10, plus the iPad Pro.
+            new Rect(0f, 0f, 1024f, 768f), new Rect(0f, 0f, 2048f, 1536f),
+            new Rect(0f, 0f, 2160f, 1440f), new Rect(0f, 0f, 2880f, 1920f),
+            new Rect(0f, 0f, 1280f, 800f), new Rect(0f, 0f, 2560f, 1600f),
+            new Rect(0f, 0f, 2388f, 1668f), new Rect(0f, 0f, 2732f, 2048f),
+            // Cutouts: left notch, right notch, both notches, and top/bottom
+            // insets on phones and tablets.
+            new Rect(132f, 0f, 2664f, 1290f), new Rect(0f, 0f, 2664f, 1290f),
+            new Rect(132f, 0f, 2532f, 1290f), new Rect(0f, 32f, 2796f, 1226f),
+            new Rect(90f, 32f, 2220f, 1016f), new Rect(96f, 0f, 2256f, 1152f)
+        };
+
         private static void RequireReduced(Rect rect, string label, Rect safe, float unit, float cap)
         {
             float maxHeight = unit * cap;
