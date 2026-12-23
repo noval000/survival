@@ -38,6 +38,22 @@ namespace IslandSurvival.UI
             Tab(HudTab.Inventory).yMax + Gap, Mathf.Min(Safe.width * .32f, Unit * .62f), Unit * .09f);
         internal Rect ClaimStatus => new Rect(Vitals.x, Vitals.yMax + Gap, Vitals.width, Unit * .115f);
 
+        // R19: a compact compass strip in the free top-left corner of the
+        // navigation row shows the player's facing direction (eight Russian
+        // cardinal points) with «С» as the fixed north reference. It stays
+        // clear of the tabs, the side panels, the minimap and the central aim
+        // band; the actual heading is computed from the player's forward.
+        internal Rect Compass
+        {
+            get
+            {
+                float height = Unit * .034f;
+                float leftTab = Tab(HudTab.Inventory).xMin;
+                float width = Mathf.Max(0f, Mathf.Min(Unit * .36f, leftTab - Safe.xMin - 2f * Gap));
+                return new Rect(Safe.xMin + Gap, Safe.yMin + Gap, width, height);
+            }
+        }
+
         private void CenterBounds(bool mirrored, bool mobile, out float left, out float right)
         {
             left = Safe.xMin + Gap;
@@ -403,6 +419,84 @@ namespace IslandSurvival.UI
             }
         }
 
+        // R19: the map, its markers, the compass and the player's home display
+        // form one deterministic contract. The compass maps the player's forward
+        // to one of eight Russian cardinal points (with «С» north, matching the
+        // north-up map), the compact compass strip stays inside the Safe Area
+        // clear of every permanent control, and marker labels (player, home,
+        // bed, death, peers) stay inside the map frame. Actual feel still needs
+        // Play Mode on the Mac and on devices.
+        internal static void CheckMapCompassAndHome()
+        {
+            // Eight cardinal + intercardinal directions and the neutral case.
+            var samples = new (Vector3 forward, string heading)[]
+            {
+                (Vector3.forward, "С"), (new Vector3(1f, 0f, 1f), "СВ"),
+                (Vector3.right, "В"), (new Vector3(1f, 0f, -1f), "ЮВ"),
+                (Vector3.back, "Ю"), (new Vector3(-1f, 0f, -1f), "ЮЗ"),
+                (Vector3.left, "З"), (new Vector3(-1f, 0f, 1f), "СЗ"),
+                (Vector3.zero, "—")
+            };
+            foreach (var (forward, heading) in samples)
+                if (GameplayHud.CompassHeading(forward) != heading)
+                    throw new System.InvalidOperationException(
+                        "Компас неверно определяет направление " + forward);
+
+            // All eight points round-trip through their own index.
+            for (int i = 0; i < GameplayHud.CompassPoints.Length; i++)
+                if (GameplayHud.CompassIndex(GameplayHud.CompassPointVector(i)) != i)
+                    throw new System.InvalidOperationException(
+                        "Компас неверно индексирует направление " + GameplayHud.CompassPoints[i]);
+
+            // Map squares follow the Russian grid (А–И columns, 1–10 rows).
+            if (GameplayMapLayout.Square(0, 0) != "А1" ||
+                GameplayMapLayout.Square(9, 9) != "И10" ||
+                GameplayMapLayout.Square(9, 0) != "И1" ||
+                GameplayMapLayout.Square(0, 9) != "А10")
+                throw new System.InvalidOperationException("Клетки карты неверно названы по русской сетке");
+
+            foreach (Rect safe in new[]
+            {
+                new Rect(0f, 0f, 1136f, 640f), new Rect(0f, 0f, 1280f, 720f),
+                new Rect(0f, 0f, 1334f, 750f), new Rect(0f, 0f, 1920f, 1080f),
+                new Rect(0f, 0f, 2208f, 1080f), new Rect(0f, 0f, 2340f, 1080f),
+                new Rect(0f, 0f, 2400f, 1080f), new Rect(0f, 0f, 2556f, 1179f),
+                new Rect(0f, 0f, 2796f, 1290f)
+            })
+            {
+                var hud = new GameplayHudLayout(safe);
+                Rect compass = hud.Compass;
+                if (compass.width <= 0f || compass.height <= 0f ||
+                    compass.xMin < safe.xMin - .01f || compass.yMin < safe.yMin - .01f ||
+                    compass.xMax > safe.xMax + .01f || compass.yMax > safe.yMax + .01f)
+                    throw new System.InvalidOperationException(
+                        "Компас выходит за безопасную область на " + safe.width + "x" + safe.height);
+
+                foreach (Rect permanent in new[]
+                {
+                    hud.Vitals, hud.Network, hud.ClaimStatus, hud.MiniMap,
+                    hud.Tab(HudTab.Inventory), hud.Tab(HudTab.Craft), hud.Tab(HudTab.Build),
+                    hud.Tab(HudTab.Maintenance), hud.Tab(HudTab.Map), hud.Tab(HudTab.Pause)
+                })
+                    if (compass.Overlaps(permanent))
+                        throw new System.InvalidOperationException(
+                            "Компас пересекает постоянный элемент на " + safe.width + "x" + safe.height);
+
+                // Marker labels (player, home, bed, death, peers) stay inside the map.
+                Rect map = new GameplayMapLayout(safe).Map;
+                foreach (Vector2 uv in new[] { Vector2.zero, Vector2.one, new Vector2(.5f, .5f),
+                    new Vector2(1f, 0f), new Vector2(0f, 1f) })
+                {
+                    Vector2 point = new Vector2(map.x + uv.x * map.width, map.y + uv.y * map.height);
+                    Rect label = GameplayHud.MapMarkerLabelRect(map, point);
+                    if (label.xMin < map.xMin - .01f || label.yMin < map.yMin - .01f ||
+                        label.xMax > map.xMax + .01f || label.yMax > map.yMax + .01f)
+                        throw new System.InvalidOperationException(
+                            "Подпись метки карты выходит за карту на " + safe.width + "x" + safe.height);
+                }
+            }
+        }
+
         private static void RequireReduced(Rect rect, string label, Rect safe, float unit, float cap)
         {
             float maxHeight = unit * cap;
@@ -616,6 +710,58 @@ namespace IslandSurvival.UI
             var p = inner.position + Vector2.Scale(position, inner.size);
             Fill(new Rect(p.x - 3f, p.y - 3f, 6f, 6f), Color.yellow);
             Label(new Rect(inner.x, inner.y, inner.width, inner.height * .15f), "С", inner.height * .11f, Color.white);
+        }
+
+        // R19: the in-game compass. The player's forward maps to one of eight
+        // Russian cardinal points, with «С» (north) matching the north-up map.
+        internal static readonly string[] CompassPoints =
+            { "С", "СВ", "В", "ЮВ", "Ю", "ЮЗ", "З", "СЗ" };
+
+        internal static Vector3 CompassPointVector(int index)
+        {
+            if (index < 0 || index >= CompassPoints.Length) return Vector3.zero;
+            float angle = index * 45f * Mathf.Deg2Rad;
+            return new Vector3(Mathf.Sin(angle), 0f, Mathf.Cos(angle));
+        }
+
+        internal static int CompassIndex(Vector3 forward)
+        {
+            if (float.IsNaN(forward.x) || float.IsInfinity(forward.x) ||
+                float.IsNaN(forward.z) || float.IsInfinity(forward.z))
+                return -1;
+            if (forward.x == 0f && forward.z == 0f) return -1;
+            float degrees = Mathf.Atan2(forward.x, forward.z) * Mathf.Rad2Deg;
+            degrees %= 360f;
+            if (degrees < 0f) degrees += 360f;
+            int index = Mathf.RoundToInt(degrees / 45f) % CompassPoints.Length;
+            if (index < 0) index += CompassPoints.Length;
+            return index;
+        }
+
+        internal static string CompassHeading(Vector3 forward)
+        {
+            int index = CompassIndex(forward);
+            return index < 0 ? "—" : CompassPoints[index];
+        }
+
+        internal static void DrawCompass(Rect rect, Vector3 forward)
+        {
+            if (Event.current.type != EventType.Repaint || rect.width <= 0f || rect.height <= 0f) return;
+            Panel(rect);
+            int current = CompassIndex(forward);
+            float cell = rect.width / CompassPoints.Length;
+            float size = Mathf.Max(IslandTheme.Compact.MinReadableFont, rect.height * .5f);
+            for (int i = 0; i < CompassPoints.Length; i++)
+            {
+                Rect cellRect = new Rect(rect.x + i * cell, rect.y, cell, rect.height);
+                bool active = i == current;
+                Color color = active ? IslandTheme.Accent
+                    : i == 0 ? IslandTheme.TextColor : IslandTheme.MutedText;
+                Label(cellRect, CompassPoints[i], size, color, TextAnchor.MiddleCenter, emphasis: active);
+                if (active)
+                    Fill(new Rect(cellRect.center.x - rect.height * .09f, rect.yMax - 3f,
+                        rect.height * .18f, 2f), IslandTheme.Accent);
+            }
         }
 
         internal static void Fill(Rect rect, Color color)

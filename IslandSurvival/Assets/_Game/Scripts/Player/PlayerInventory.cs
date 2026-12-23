@@ -3446,6 +3446,7 @@ namespace IslandSurvival.Player
                     GameplayHud.MiniMap(layout.MiniMap, soloMapTexture, soloMapVisible, position);
                     DrawMiniMapPins(layout.MiniMap, soloMapTerrain);
                 }
+                GameplayHud.DrawCompass(layout.Compass, transform.forward);
             }
             if (UsesTouchHud) GameplayHud.Tab(rect, title, soloMapOpen, "map");
             else if (GameplayHud.Button(rect, title, "map", soloMapOpen)) ToggleSoloMap();

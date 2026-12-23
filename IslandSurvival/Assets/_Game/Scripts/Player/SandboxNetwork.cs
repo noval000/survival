@@ -4181,6 +4181,7 @@ namespace IslandSurvival.Player
                             new Vector2(Mathf.Clamp01(local.x / size.x), 1f - Mathf.Clamp01(local.z / size.z)));
                         if (stationInventory) stationInventory.DrawMiniMapPins(layout.MiniMap, terrain);
                     }
+                    GameplayHud.DrawCompass(new GameplayHudLayout(safe).Compass, transform.forward);
                 }
                 DrawGameplayStatus(statusPanel);
             }
