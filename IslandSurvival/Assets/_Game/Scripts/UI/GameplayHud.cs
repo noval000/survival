@@ -25,15 +25,18 @@ namespace IslandSurvival.UI
             return new Rect(x, Safe.yMin + Gap, tab == HudTab.Build ? unit + extra : unit, Mathf.Min(TabHeight, unit * 1.15f));
         }
 
+        // R16: the side display panels (vitals, network, claim status) are
+        // reduced so they take less of the world view, while the touch targets
+        // (tabs, quick slots) and readable captions stay untouched.
         internal Rect Vitals => new Rect(Safe.xMin + Gap, Tab(HudTab.Inventory).yMax + Gap,
-            Mathf.Min(Safe.width * .32f, Unit * .62f), Unit * .285f);
+            Mathf.Min(Safe.width * .32f, Unit * .62f), Unit * .24f);
         internal Rect MiniMap => CoastMap;
         // R15: the map has a single tappable entry — the «Карта» tab. The
         // minimap stays a read-only display, so no duplicate button opens it.
         internal bool MapHit(Vector2 point) => Tab(HudTab.Map).Contains(point);
         internal Rect Network => new Rect(Safe.xMax - Gap - Mathf.Min(Safe.width * .32f, Unit * .62f),
-            Tab(HudTab.Inventory).yMax + Gap, Mathf.Min(Safe.width * .32f, Unit * .62f), Unit * .11f);
-        internal Rect ClaimStatus => new Rect(Vitals.x, Vitals.yMax + Gap, Vitals.width, Unit * .14f);
+            Tab(HudTab.Inventory).yMax + Gap, Mathf.Min(Safe.width * .32f, Unit * .62f), Unit * .09f);
+        internal Rect ClaimStatus => new Rect(Vitals.x, Vitals.yMax + Gap, Vitals.width, Unit * .115f);
 
         private void CenterBounds(bool mirrored, bool mobile, out float left, out float right)
         {
@@ -357,6 +360,67 @@ namespace IslandSurvival.UI
                     }
                 }
             }
+        }
+
+        // R16: reduce panels and fonts while preserving readability and
+        // comfortable touch zones. The shared IMGUI font shrinks to the
+        // readable floor, the side display panels (vitals, network, claim
+        // status) become smaller, and the primary touch targets (tabs, quick
+        // slots) stay at or above the compact floor. Actual visual feel still
+        // needs Play Mode on the Mac and on devices.
+        internal static void CheckCompactPanelsAndFonts()
+        {
+            if (IslandTheme.GuiFontSize != (int)IslandTheme.Compact.MinReadableFont ||
+                IslandTheme.GuiFontSize < IslandTheme.Compact.MinReadableFont)
+                throw new System.InvalidOperationException(
+                    "Базовый шрифт интерфейса не уменьшен до читаемого минимума");
+
+            foreach (Rect safe in new[]
+            {
+                new Rect(0f, 0f, 1136f, 640f), new Rect(0f, 0f, 1280f, 720f),
+                new Rect(0f, 0f, 1334f, 750f), new Rect(0f, 0f, 1920f, 1080f),
+                new Rect(0f, 0f, 2208f, 1080f), new Rect(0f, 0f, 2340f, 1080f),
+                new Rect(0f, 0f, 2400f, 1080f), new Rect(0f, 0f, 2556f, 1179f),
+                new Rect(0f, 0f, 2796f, 1290f)
+            })
+            {
+                var hud = new GameplayHudLayout(safe);
+                float unit = hud.Unit;
+
+                // The side display panels are genuinely reduced (their former
+                // heights were .285/.11/.14 of Unit) and stay within compact caps.
+                RequireReduced(hud.Vitals, "панель характеристик", safe, unit, .24f);
+                RequireReduced(hud.Network, "панель сети", safe, unit, .09f);
+                RequireReduced(hud.ClaimStatus, "статус дома", safe, unit, .115f);
+
+                // Comfortable touch zones are preserved after the reduction.
+                for (int i = 0; i < 6; i++)
+                    RequireTouch(hud.Tab((HudTab)i), "вкладка HUD", safe);
+                foreach (bool mirrored in new[] { false, true })
+                foreach (bool mobile in new[] { false, true })
+                    for (int i = 0; i < 6; i++)
+                        RequireTouch(hud.QuickSlot(i, mirrored, mobile), "быстрый слот", safe);
+            }
+        }
+
+        private static void RequireReduced(Rect rect, string label, Rect safe, float unit, float cap)
+        {
+            float maxHeight = unit * cap;
+            if (rect.height > maxHeight + .01f ||
+                rect.width / safe.width > IslandTheme.Compact.MaxPanelWidthRatio ||
+                rect.height / safe.height > IslandTheme.Compact.MaxPanelHeightRatio)
+                throw new System.InvalidOperationException(
+                    label + " не уменьшена или выходит за компактный предел на " + safe.width + "x" + safe.height);
+        }
+
+        private static void RequireTouch(Rect rect, string label, Rect safe)
+        {
+            float shortest = Mathf.Min(rect.width, rect.height);
+            if (rect.width <= 0f || rect.height <= 0f ||
+                shortest < IslandTheme.Compact.MinTouchTarget)
+                throw new System.InvalidOperationException(
+                    label + " меньше порога зоны касания на " + safe.width + "x" + safe.height + ": " +
+                    shortest.ToString("F1") + "px");
         }
 #endif
 

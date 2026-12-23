@@ -28,7 +28,11 @@ namespace IslandSurvival.UI
 
         internal const string RegularFontPath = "IslandUI/Fonts/DejaVuSans";
         internal const string BoldFontPath = "IslandUI/Fonts/DejaVuSans-Bold";
-        private const int GuiFontSize = 14;
+        // R16: the shared IMGUI skin font is reduced to the compact readable
+        // floor. Menus, fields, default labels and scrollbars therefore never
+        // render larger than the smallest comfortably readable size defined in
+        // Compact.MinReadableFont, while staying at or above that floor.
+        internal static int GuiFontSize => (int)Compact.MinReadableFont;
         private static Font regularFont, boldFont;
         private static GUISkin gameSkin;
 
