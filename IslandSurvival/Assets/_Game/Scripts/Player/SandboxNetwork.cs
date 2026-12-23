@@ -3962,6 +3962,40 @@ namespace IslandSurvival.Player
                 ValidEquipment((int)ResourceKind.CookedBerries + 1))
                 throw new System.InvalidOperationException("Сетевой снимок экипировки содержит недопустимый предмет");
         }
+
+        // Two or more players at once: resource respawn stays clear of every
+        // present player, and one player leaving never disturbs another's
+        // position, health or equipment. This is the deterministic core of the
+        // "two users play together" path that runs without a live transport.
+        internal static void CheckMultiplayerPresence()
+        {
+            var root = new GameObject("Проверка совместной игры двух игроков");
+            var network = root.AddComponent<SandboxNetwork>();
+            try
+            {
+                var first = new Vector3(100f, 0f, 100f);
+                var second = new Vector3(40f, 0f, 40f);
+                network.peerPositions[1] = first;
+                network.peerPositions[2] = second;
+                const float radius = 15f;
+                if (!network.HasPeerNear(first + Vector3.right * 14.9f, radius) ||
+                    !network.HasPeerNear(second + Vector3.right * 14.9f, radius) ||
+                    network.HasPeerNear(new Vector3(-100f, 0f, -100f), radius))
+                    throw new System.InvalidOperationException("Возрождение ресурса должно учитывать каждого из нескольких игроков");
+
+                network.peerHealth[1] = 62f;
+                network.peerHealth[2] = 30f;
+                network.peerEquipment[1] = (int)ResourceKind.StoneAxe;
+                network.peerEquipment[2] = (int)ResourceKind.WoodenSpear;
+                network.RemovePeer(1);
+                if (network.peerPositions.ContainsKey(1) || network.peerHealth.ContainsKey(1) ||
+                    network.peerEquipment.ContainsKey(1) ||
+                    !network.peerPositions.ContainsKey(2) || network.peerHealth[2] != 30f ||
+                    network.peerEquipment[2] != (int)ResourceKind.WoodenSpear)
+                    throw new System.InvalidOperationException("Выход одного игрока не должен затрагивать состояние других");
+            }
+            finally { DestroyImmediate(root); }
+        }
 #endif
 
         // Allow short bursts from transport jitter above the normal 10 Hz send rate.
