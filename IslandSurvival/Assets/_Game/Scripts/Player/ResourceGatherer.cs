@@ -300,7 +300,9 @@ namespace IslandSurvival.Player
             if (capacity == 0) return;
             bool food=node.Kind==ResourceKind.Berries||node.Kind==ResourceKind.DrinkingWater;
             int yield = YieldFor(node.Kind, attackItem);
-            int amount = Mathf.Min(yield, capacity);
+            // Clamp to the remaining stock so small loot grants (R25) and nearly
+            // depleted sources can still be fully harvested in one hit.
+            int amount = Mathf.Min(yield, capacity, node.Remaining);
             if (SandboxNetwork.RequestedMode == 0)
             {
                 if (!resourcePersistence.TryCommitLocalHarvest(node, amount, inventory)) return;

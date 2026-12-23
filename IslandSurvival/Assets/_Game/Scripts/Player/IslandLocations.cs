@@ -252,6 +252,37 @@ namespace IslandSurvival.Player
                 marker.transform.SetParent(root.transform, false);
                 marker.transform.position = position;
                 marker.AddComponent<WorldLocation>().Configure(site.Kind);
+                SpawnLoot(marker.transform, site.Kind, position);
+            }
+        }
+
+        // R25 (resource spawning half): each location also grants its declared
+        // loot as a small deterministic ring of gather-able ResourceNodes, so the
+        // R24 catalogue becomes real, collectable world content. The offsets are
+        // pure (no scene) so the contract check can verify them without a scene.
+        internal const float LootRadius = 1.4f;
+        internal const float LootColliderCenter = .45f;
+        internal const float LootColliderRadius = .5f;
+
+        internal static Vector3 LootOffset(int index, int total)
+        {
+            float angle = index * 2f * Mathf.PI / Mathf.Max(1, total);
+            return new Vector3(Mathf.Cos(angle) * LootRadius, 0f, Mathf.Sin(angle) * LootRadius);
+        }
+
+        private static void SpawnLoot(Transform parent, LocationKind kind, Vector3 position)
+        {
+            var loot = LocationCatalog.Get(kind).Loot;
+            for (int i = 0; i < loot.Length; i++)
+            {
+                var entry = loot[i];
+                var nodeObject = new GameObject(ItemCatalog.Get(entry.Kind).Name);
+                nodeObject.transform.SetParent(parent, false);
+                nodeObject.transform.position = position + LootOffset(i, loot.Length);
+                nodeObject.AddComponent<ResourceNode>().Configure(entry.Kind, entry.Count);
+                var collider = nodeObject.AddComponent<SphereCollider>();
+                collider.center = Vector3.up * LootColliderCenter;
+                collider.radius = LootColliderRadius;
             }
         }
 
@@ -375,6 +406,38 @@ namespace IslandSurvival.Player
             var other = PlanLocations(DefaultSeed + 1, SyntheticHeight, SyntheticSlope, IslandBiomeDistribution.Moisture);
             AssertPlacement(same, repeat, other, "синтетический остров", LocationCatalog.KindCount);
         }
+
+        // R25 (resource spawning half): the declared loot must be spawnable —
+        // every entry resolves in the item catalogue and yields a finite,
+        // bounded, mutually distinct offset, so each location's contents stay
+        // deterministic and collision-free. No scenes, assets or saves.
+        internal static void CheckLootSpawnContract()
+        {
+            foreach (LocationKind kind in Enum.GetValues(typeof(LocationKind)))
+            {
+                var loot = LocationCatalog.Get(kind).Loot;
+                if (loot == null || loot.Length == 0)
+                    throw new InvalidOperationException("Локация без содержимого: " + kind);
+                for (int i = 0; i < loot.Length; i++)
+                {
+                    if (loot[i].Count <= 0)
+                        throw new InvalidOperationException("Некорректное содержимое локации: " + kind);
+                    ItemCatalog.Get(loot[i].Kind); // must resolve to name the node
+                    var offset = LootOffset(i, loot.Length);
+                    if (!Finite(offset) || offset.magnitude > LootRadius + .001f)
+                        throw new InvalidOperationException("Смещение выдачи вне радиуса локации: " + kind);
+                }
+                for (int i = 0; i < loot.Length; i++)
+                for (int j = i + 1; j < loot.Length; j++)
+                    if ((LootOffset(i, loot.Length) - LootOffset(j, loot.Length)).sqrMagnitude < .000001f)
+                        throw new InvalidOperationException("Совпадающие места выдачи локации: " + kind);
+            }
+        }
+
+        private static bool Finite(Vector3 value) =>
+            !float.IsNaN(value.x) && !float.IsInfinity(value.x) &&
+            !float.IsNaN(value.y) && !float.IsInfinity(value.y) &&
+            !float.IsNaN(value.z) && !float.IsInfinity(value.z);
 
         internal static void AssertPlacement(List<LocationSite> sites, List<LocationSite> repeat,
             List<LocationSite> other, string label, int minimumDistinctKinds)
