@@ -2464,6 +2464,72 @@ namespace IslandSurvival.Player
                 if (kinds[i] != expectedKinds[i] || counts[i] != expectedCounts[i] || durability[i] != expectedWear[i]) return false;
             return true;
         }
+        // The Add/Remove/FreeFor primitives are the foundation every item move
+        // (gather, storage, craft, death drop, pickup) builds on. They must never
+        // lose, duplicate or overflow an item, so the systems above cannot either.
+        internal void CheckInventoryConservation()
+        {
+            var oldKinds = (ResourceKind[])kinds.Clone();
+            var oldCounts = (int[])counts.Clone();
+            var oldWear = (int[])durability.Clone();
+            int oldSelected = selected;
+            try
+            {
+                // Add fills existing stacks first, then empty slots, never above
+                // the stack limit, and returns exactly how much was stored.
+                System.Array.Clear(kinds, 0, Capacity);
+                System.Array.Clear(counts, 0, Capacity);
+                System.Array.Clear(durability, 0, Capacity);
+                kinds[0] = ResourceKind.Wood; counts[0] = Limit(ResourceKind.Wood) - 3;
+                kinds[1] = ResourceKind.Wood; counts[1] = Limit(ResourceKind.Wood) - 1;
+                int woodBefore = Count(ResourceKind.Wood);
+                if (Add(ResourceKind.Wood, 5) != 5 || Count(ResourceKind.Wood) != woodBefore + 5 ||
+                    counts[0] != Limit(ResourceKind.Wood) || counts[1] != Limit(ResourceKind.Wood) ||
+                    counts[2] != 1)
+                    throw new System.InvalidOperationException("Add потерял, продублировал или переполнил предметы");
+
+                // Add caps at FreeFor: an over-request stores only the free room
+                // and never exceeds a single stack limit.
+                System.Array.Clear(kinds, 0, Capacity);
+                System.Array.Clear(counts, 0, Capacity);
+                kinds[0] = ResourceKind.Stone; counts[0] = Limit(ResourceKind.Stone) - 2;
+                int stoneFree = FreeFor(ResourceKind.Stone);
+                int stoneBefore = Count(ResourceKind.Stone);
+                if (Add(ResourceKind.Stone, stoneFree + 1000) != stoneFree ||
+                    Count(ResourceKind.Stone) != stoneBefore + stoneFree)
+                    throw new System.InvalidOperationException("Add превысил свободное место инвентаря");
+                for (int i = 0; i < Capacity; i++)
+                    if (counts[i] < 0 || counts[i] > Limit(ResourceKind.Stone))
+                        throw new System.InvalidOperationException("Add нарушил границы слота");
+
+                // Remove takes exactly the requested amount from the back and
+                // never leaves a negative count.
+                System.Array.Clear(kinds, 0, Capacity);
+                System.Array.Clear(counts, 0, Capacity);
+                kinds[2] = ResourceKind.Metal; counts[2] = 3;
+                kinds[5] = ResourceKind.Metal; counts[5] = 4;
+                Remove(ResourceKind.Metal, 5);
+                if (Count(ResourceKind.Metal) != 2 || counts[2] != 2 || counts[5] != 0)
+                    throw new System.InvalidOperationException("Remove списал неверное количество или ушёл в минус");
+                for (int i = 0; i < Capacity; i++)
+                    if (counts[i] < 0)
+                        throw new System.InvalidOperationException("Remove оставил отрицательный слот");
+
+                // FreeFor and Add agree: after adding exactly the free room the
+                // inventory is full and nothing more can be added.
+                System.Array.Clear(kinds, 0, Capacity);
+                System.Array.Clear(counts, 0, Capacity);
+                kinds[0] = ResourceKind.Wood; counts[0] = Limit(ResourceKind.Wood) - 1;
+                int free = FreeFor(ResourceKind.Wood);
+                if (free <= 0 || Add(ResourceKind.Wood, free) != free || FreeFor(ResourceKind.Wood) != 0)
+                    throw new System.InvalidOperationException("FreeFor и Add расходятся в расчёте свободного места");
+            }
+            finally
+            {
+                oldKinds.CopyTo(kinds, 0); oldCounts.CopyTo(counts, 0); oldWear.CopyTo(durability, 0);
+                selected = oldSelected;
+            }
+        }
 #endif
         private bool MoveInventorySlots(int from, int to, System.Func<bool> persist)
         {
