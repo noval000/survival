@@ -138,7 +138,7 @@ def verify_integration():
     assert 'register ? "Регистрация…" : "Вход в учётную запись…"' in menu
     assert 'gameStatus.online ? NoticeTone.Success : NoticeTone.Offline' in menu
     assert 'DrawConnectionFailure(panel, "Сетевая игра недоступна"' in network
-    assert 'ConnectionArtwork.DrawIcon' in network
+    assert 'SystemArtwork.Notice' in network
     assert 'InitialSyncReady && (net.IsConnectedClient || net.IsServer && net.IsListening)' in network
     # All interactive and static art families must resolve to a sprite in Resources.
     art=(UI/'IslandArt.cs').read_text()
@@ -147,7 +147,7 @@ def verify_integration():
     assert len(enums)==len(families)
     for enum_name,family in zip(enums,families):
         states=access.STATES if enums.index(enum_name)<next(i for i,v in enumerate(enums) if v.strip()=='Panel') else ('',)
-        root=concept.ART if family.startswith(('Menu/','Access/')) else resources.ART
+        root=concept.ART if family.startswith(('Menu/','Access/','Hud/','Inventory/','Craft/','Construction/','Stations/','SystemUI/')) else resources.ART
         for state in states:
             path=root/(family+('_'+state if state else '')+'.png')
             assert path.exists(),path

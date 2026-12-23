@@ -84,7 +84,7 @@ namespace IslandSurvival.UI
                         if (servers) SetScreen(servers, true);
                         SetServerNotice(hostError, NoticeTone.Error);
                     }
-                    else if (lanHint) lanHint.text = hostError;
+                    else SetNotice(lanNotice, hostError, NoticeTone.Error);
                     return;
                 }
             }
@@ -116,7 +116,7 @@ namespace IslandSurvival.UI
                 if (servers) SetScreen(servers, false);
                 if (auth) SetScreen(auth, false);
                 if (lan) SetScreen(lan, true);
-                if (lanHint) lanHint.text = message;
+                SetNotice(lanNotice, message, NoticeTone.Error);
                 return;
             }
 
@@ -124,13 +124,13 @@ namespace IslandSurvival.UI
             if (servers) SetScreen(servers, false);
             if (auth) SetScreen(auth, false);
             if (home) SetScreen(home, true);
-            if (homeStatus) homeStatus.text = message;
+            SetNotice(homeNotice, message, NoticeTone.Error);
         }
 
         private IEnumerator LoadIsland(string scene, int mode, string host, bool requireSession)
         {
             launchBusy = true;
-            if (homeStatus) homeStatus.text = "";
+            SetNotice(homeNotice, "", NoticeTone.Info);
             AsyncOperation operation;
             try
             {

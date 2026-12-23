@@ -6,7 +6,7 @@ namespace IslandSurvival.UI
 {
     internal enum ArtState { Normal, Pressed, Active, Disabled }
     internal enum ArtSurface { Primary, Secondary, Tab, Field, Slot, Card, Action, JoystickTrack, JoystickKnob,
-        MenuPrimary, MenuSecondary, AccountField, Panel, Notice, Success, Error, Track, Amber, Health, Hunger, Thirst, Energy, ProgressError, AccessPanel, AccessInfo, AccessWaiting, AccessSuccess, AccessOffline, AccessError }
+        MenuPrimary, MenuSecondary, AccountField, HudAction, HudStickTrack, HudStickKnob, HudNav, HudSlot, InventorySlot, InventoryEquipment, InventoryAction, CraftCard, CraftCommand, CraftDial, BuildCard, BuildCommand, BuildDial, StationCard, StationCommand, StationDial, SystemCommand, SystemDial, Panel, Notice, Success, Error, Track, Amber, Health, Hunger, Thirst, Energy, ProgressError, AccessPanel, AccessInfo, AccessWaiting, AccessSuccess, AccessOffline, AccessError, HudPanel, HudHint, HudTrack, HudHealth, HudHunger, HudThirst, HudEnergy, InventoryPanel, InventoryDetail, InventoryBadge, InventoryLift, InventoryTarget, InventoryBlocked, CraftPanel, CraftPicture, CraftEnough, CraftMissing, CraftUnused, CraftEmpty, CraftTrack, CraftFill, CraftBlockedFill, BuildPanel, BuildTrack, BuildSafeFill, BuildRiskFill, StationPanel, StationTrack, StationFill, StationBlockedFill, SystemPanel, SystemTrack, SystemFill, SystemInfo, SystemWaiting, SystemSuccess, SystemOffline, SystemError }
 
     // Both UI renderers share the imported, full-rect sprites. The caches contain
     // only resources requested by a screen and live for the duration of the session.
@@ -15,17 +15,24 @@ namespace IslandSurvival.UI
         private const string Root = "IslandUI/Art/";
         private static readonly string[] Families = {
             "Surfaces/primary", "Surfaces/secondary", "Surfaces/tab", "Surfaces/field", "Surfaces/slot", "Surfaces/card",
-            "Controls/action", "Controls/joystick_track", "Controls/joystick_knob", "Menu/primary", "Menu/secondary", "Access/field", "Surfaces/panel", "Surfaces/notice",
+            "Controls/action", "Controls/joystick_track", "Controls/joystick_knob", "Menu/primary", "Menu/secondary", "Access/field",
+            "Hud/action", "Hud/stick_track", "Hud/stick_knob", "Hud/nav", "Hud/slot", "Inventory/slot", "Inventory/equipment", "Inventory/action", "Craft/card", "Craft/command", "Craft/dial", "Construction/card", "Construction/command", "Construction/dial", "Stations/card", "Stations/command", "Stations/dial", "SystemUI/command", "SystemUI/dial", "Surfaces/panel", "Surfaces/notice",
             "Surfaces/success", "Surfaces/error", "Progress/track", "Progress/amber", "Progress/health", "Progress/hunger",
             "Progress/thirst", "Progress/energy", "Progress/error",
             "Access/panel", "Access/notice_info", "Access/notice_waiting", "Access/notice_success",
-            "Access/notice_offline", "Access/notice_error"
+            "Access/notice_offline", "Access/notice_error",
+            "Hud/panel", "Hud/hint", "Hud/track", "Hud/health", "Hud/hunger", "Hud/thirst", "Hud/energy",
+            "Inventory/panel", "Inventory/detail", "Inventory/badge", "Inventory/lift", "Inventory/target", "Inventory/blocked",
+            "Craft/panel", "Craft/picture", "Craft/enough", "Craft/missing", "Craft/unused", "Craft/empty", "Craft/track", "Craft/fill", "Craft/blocked_fill",
+            "Construction/panel", "Construction/track", "Construction/safe_fill", "Construction/risk_fill", "Stations/panel", "Stations/track", "Stations/fill", "Stations/blocked_fill", "SystemUI/panel", "SystemUI/track", "SystemUI/fill",
+            "SystemUI/notice_info", "SystemUI/notice_waiting", "SystemUI/notice_success", "SystemUI/notice_offline", "SystemUI/notice_error"
         };
         private static readonly string[] Suffixes = { "_normal", "_pressed", "_active", "_disabled" };
         private static readonly Sprite[,] Sprites = new Sprite[Families.Length, Suffixes.Length];
         private static readonly bool[,] Loaded = new bool[Families.Length, Suffixes.Length];
         private static readonly GUIStyle[,] Frames = new GUIStyle[Families.Length, Suffixes.Length];
-        private static readonly Dictionary<string, Sprite> Glyphs = new Dictionary<string, Sprite>();
+        private static readonly Dictionary<(string, string, string, string), Sprite> Glyphs =
+            new Dictionary<(string, string, string, string), Sprite>();
 
         internal static ArtState State(bool enabled, bool active = false, bool pressed = false) =>
             !enabled ? ArtState.Disabled : pressed ? ArtState.Pressed : active ? ArtState.Active : ArtState.Normal;
@@ -47,7 +54,13 @@ namespace IslandSurvival.UI
                 Loaded[family, index] = true;
                 string familyPath = Families[family];
                 string prefix = familyPath.StartsWith("Menu/", System.StringComparison.Ordinal) ||
-                    familyPath.StartsWith("Access/", System.StringComparison.Ordinal) ? "IslandUI/" : Root;
+                    familyPath.StartsWith("Access/", System.StringComparison.Ordinal) ||
+                    familyPath.StartsWith("Hud/", System.StringComparison.Ordinal) ||
+                    familyPath.StartsWith("Inventory/", System.StringComparison.Ordinal) ||
+                    familyPath.StartsWith("Craft/", System.StringComparison.Ordinal) ||
+                    familyPath.StartsWith("Construction/", System.StringComparison.Ordinal) ||
+                    familyPath.StartsWith("Stations/", System.StringComparison.Ordinal) ||
+                    familyPath.StartsWith("SystemUI/", System.StringComparison.Ordinal) ? "IslandUI/" : Root;
                 string path = prefix + familyPath + ((int)surface < (int)ArtSurface.Panel ? Suffixes[index] : "");
                 Sprites[family, index] = Resources.Load<Sprite>(path);
                 if (!Sprites[family, index]) Debug.LogError("Не найден спрайт интерфейса: " + path);
@@ -61,27 +74,35 @@ namespace IslandSurvival.UI
             return sprite ? sprite.texture : null;
         }
 
-        private static Sprite Glyph(string name, string folder = "Icons/")
+        private static Sprite Glyph(string name, string folder = "Icons/", string root = Root, string prefix = "")
         {
-            if (!Glyphs.TryGetValue(name, out Sprite sprite))
+            // Build resource paths only on cache misses, including the namespace
+            // so that equal glyph names on different screens remain independent.
+            var key = (root, folder, prefix, name);
+            if (!Glyphs.TryGetValue(key, out Sprite sprite))
             {
-                string path = Root + folder + name;
+                string path = root + folder + prefix + name;
                 sprite = Resources.Load<Sprite>(path);
-                Glyphs.Add(name, sprite);
+                Glyphs.Add(key, sprite);
                 if (!sprite) Debug.LogError("Не найден знак интерфейса: " + path);
             }
             return sprite;
         }
 
+        internal static bool IsRound(ArtSurface surface) =>
+            surface == ArtSurface.Action || surface == ArtSurface.JoystickTrack || surface == ArtSurface.JoystickKnob ||
+            surface == ArtSurface.HudAction || surface == ArtSurface.HudStickTrack || surface == ArtSurface.HudStickKnob || surface == ArtSurface.CraftDial || surface == ArtSurface.BuildDial || surface == ArtSurface.StationDial || surface == ArtSurface.SystemDial;
+
         internal static void StyleImage(Image image, ArtSurface surface, ArtState state = ArtState.Normal)
         {
             image.overrideSprite = null;
             image.sprite = Sprite(surface, state);
-            image.type = (int)surface >= (int)ArtSurface.Action && (int)surface <= (int)ArtSurface.JoystickKnob
+            image.type = IsRound(surface)
                 ? Image.Type.Simple : Image.Type.Sliced;
             image.preserveAspect = image.type == Image.Type.Simple;
             image.pixelsPerUnitMultiplier = 2f;
-            image.color = Color.white;
+            image.color = IsRound(surface) ? new Color(1f, 1f, 1f, .62f) :
+                surface == ArtSurface.Panel || surface == ArtSurface.AccessPanel ? new Color(1f, 1f, 1f, .78f) : Color.white;
         }
 
         internal static void StyleSelectable(Selectable control, Image image, ArtSurface surface, bool selected = false)
@@ -124,8 +145,44 @@ namespace IslandSurvival.UI
         internal static void DrawStill(Rect rect, ArtSurface surface, ArtState state = ArtState.Normal)
         {
             if (Event.current.type != EventType.Repaint || rect.width <= 0f || rect.height <= 0f) return;
+            switch (surface)
+            {
+                case ArtSurface.SystemInfo:
+                case ArtSurface.InventoryPanel: case ArtSurface.InventoryDetail: case ArtSurface.Panel:
+                case ArtSurface.CraftPanel: case ArtSurface.BuildPanel: case ArtSurface.StationPanel:
+                case ArtSurface.SystemPanel: case ArtSurface.HudPanel: case ArtSurface.HudHint:
+                case ArtSurface.InventoryBadge: case ArtSurface.InventorySlot: case ArtSurface.InventoryEquipment:
+                case ArtSurface.HudSlot: case ArtSurface.Slot: case ArtSurface.CraftCard:
+                case ArtSurface.BuildCard: case ArtSurface.StationCard: case ArtSurface.CraftPicture:
+                case ArtSurface.HudAction: case ArtSurface.HudStickTrack: case ArtSurface.HudStickKnob:
+                case ArtSurface.HudNav: case ArtSurface.InventoryAction: case ArtSurface.CraftCommand:
+                case ArtSurface.BuildCommand: case ArtSurface.StationCommand: case ArtSurface.SystemCommand:
+                    bool selected = state == ArtState.Active || state == ArtState.Pressed;
+                    float radius = Mathf.Clamp(Mathf.Min(rect.width, rect.height) * .075f, 2f, 12f);
+                    Color fill = selected ? new Color32(47, 28, 8, 201) :
+                        new Color32(5, 6, 8, (byte)(surface == ArtSurface.HudNav ? 146 : 195));
+                    Color edge = selected ? IslandTheme.Accent : new Color(1f, 1f, 1f, .14f);
+                    if (surface == ArtSurface.HudNav || surface == ArtSurface.HudAction || surface == ArtSurface.HudStickTrack || surface == ArtSurface.HudStickKnob)
+                    {
+                        bool circle = rect.width < rect.height * 1.6f;
+                        rect = IslandMotion.Scale(rect, circle ? .83f : .96f);
+                        if (circle) radius = Mathf.Min(rect.height, rect.width) * .5f;
+                        if (surface == ArtSurface.HudStickTrack) fill = new Color(0,0,0,.13f);
+                        if (surface == ArtSurface.HudStickKnob) fill = new Color(1,1,1,.28f);
+                        if (surface == ArtSurface.HudAction && !selected) fill = new Color(0,0,0,.34f);
+                    }
+                    GUI.DrawTexture(rect, Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0f, fill, 0f, radius);
+                    GUI.DrawTexture(rect, Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0f, edge, selected ? 2f : 1f, radius);
+                    return;
+            }
             Sprite sprite = Sprite(surface, state);
             if (!sprite) return;
+            float horizontalBorder = sprite.border.x + sprite.border.z;
+            if (horizontalBorder == 0)
+            {
+                GUI.DrawTexture(rect, sprite.texture, ScaleMode.ScaleToFit, true);
+                return;
+            }
             int family = (int)surface;
             int index = (int)surface < (int)ArtSurface.Panel ? (int)state : 0;
             GUIStyle frame = Frames[family, index];
@@ -138,12 +195,6 @@ namespace IslandSurvival.UI
                     normal = { background = sprite.texture }
                 };
                 Frames[family, index] = frame;
-            }
-            float horizontalBorder = sprite.border.x + sprite.border.z;
-            if (horizontalBorder == 0)
-            {
-                GUI.DrawTexture(rect, sprite.texture, ScaleMode.ScaleToFit, true);
-                return;
             }
             float scale = Mathf.Min(1f, Mathf.Min(rect.width / (horizontalBorder * 1.15f),
                 rect.height / sprite.rect.height));
@@ -163,6 +214,24 @@ namespace IslandSurvival.UI
 
         internal static void DrawIcon(Rect rect, string icon, Color color) => DrawGlyph(rect, Glyph(icon), color);
         internal static void DrawReticle(Rect rect, Color color) => DrawGlyph(rect, Glyph("crosshair", "Controls/"), color);
+        internal static Sprite HudGlyph(string name) => Glyph(name, "Hud/", "IslandUI/", "hud_");
+        internal static void DrawHudIcon(Rect rect, string name, Color color) => DrawGlyph(rect, HudGlyph(name), color);
+
+        internal static Sprite InventoryGlyph(string name) => Glyph(name, "Inventory/", "IslandUI/", "glyph_");
+        internal static void DrawInventoryIcon(Rect rect, string name, Color color) => DrawGlyph(rect, InventoryGlyph(name), color);
+
+        internal static Sprite CraftGlyph(string name) => Glyph(name, "Craft/", "IslandUI/", "craft_");
+        internal static void DrawCraftIcon(Rect rect, string name, Color color) => DrawGlyph(rect, CraftGlyph(name), color);
+
+        internal static Sprite BuildGlyph(string name) => Glyph(name, "Construction/", "IslandUI/");
+
+        internal static void DrawBuildIcon(Rect rect, string name, Color color) => DrawGlyph(rect, BuildGlyph(name), color);
+
+        internal static Sprite StationGlyph(string name) => Glyph(name, "Stations/", "IslandUI/", "station_");
+        internal static void DrawStationIcon(Rect rect, string name, Color color) => DrawGlyph(rect, StationGlyph(name), color);
+
+        internal static Sprite SystemGlyph(string name) => Glyph(name, "SystemUI/", "IslandUI/", "system_");
+        internal static void DrawSystemIcon(Rect rect, string name, Color color) => DrawGlyph(rect, SystemGlyph(name), color);
 
         private static void DrawGlyph(Rect rect, Sprite sprite, Color color)
         {

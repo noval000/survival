@@ -11,7 +11,9 @@ namespace IslandSurvival.Player
         private bool confirm;
         private float oldScale=1;
         private Vector2 pauseScroll;
-        private GUIStyle pauseLabel, pauseButton, sliderTrack, sliderThumb;
+        private float settingsSavedUntil;
+        private GUIStyle sliderTrack, sliderThumb;
+        private readonly GuiWindowMotion confirmationWindow = new GuiWindowMotion();
         private readonly GuiWindowMotion pauseWindow = new GuiWindowMotion();
         private bool UsesTouchHud
         {
@@ -21,8 +23,7 @@ namespace IslandSurvival.Player
                 return Application.isMobilePlatform || (controls && controls.isActiveAndEnabled && controls.UsesTouchHud);
             }
         }
-        private Rect SafeGuiArea=>MobileControls.ToGuiSafeArea(Screen.safeArea.width>0f&&Screen.safeArea.height>0f?Screen.safeArea:new Rect(0f,0f,Screen.width,Screen.height),Screen.height);
-        private Rect PauseRect=>PausePanelRect(SafeGuiArea);
+        private Rect SafeGuiArea => IslandSafeArea.GuiArea;
         private Rect ButtonRect=>PauseButtonRect(SafeGuiArea);
         private const string FrameRateKey="game.fps";
         private const string GraphicsKey="game.graphics";
@@ -93,11 +94,51 @@ namespace IslandSurvival.Player
             new GameplayHudLayout(safeArea).Tab(HudTab.Pause);
         internal static Rect PausePanelRect(Rect safeArea)
         {
-            float width=Mathf.Min(Mathf.Max(320f,safeArea.height*.76f),safeArea.width);
-            float height=Mathf.Min(safeArea.height*.8f,safeArea.height);
-            return MobileControls.FitRectToArea(new Rect(safeArea.center.x-width*.5f,
+            bool wide = safeArea.width >= safeArea.height;
+            float width = wide ? Mathf.Min(safeArea.width * .45f, safeArea.height * .85f) :
+                Mathf.Min(Mathf.Max(320f, safeArea.height * .76f), safeArea.width);
+            float height = safeArea.height * (wide ? Mathf.Clamp(430f / safeArea.height, .70f, .92f) : .8f);
+            return MobileControls.FitRectToArea(new Rect(wide ? safeArea.xMax - width - safeArea.width * .025f : safeArea.center.x-width*.5f,
                 safeArea.center.y-height*.5f,width,height),safeArea);
         }
+        internal readonly struct PauseLayout
+        {
+            internal readonly Rect Panel, Header, Resume, Body, Notice, Cancel, Exit;
+            internal readonly float RowHeight;
+            internal bool TwoColumns => Body.width >= 760f;
+
+            internal PauseLayout(Rect safe)
+            {
+                Panel = PausePanelRect(safe);
+                RowHeight = Mathf.Clamp(safe.height * .065f, 48f, 68f);
+                float pad = Mathf.Clamp(Panel.height * .035f, 8f, 24f);
+                Header = new Rect(Panel.x + pad, Panel.y + pad, Panel.width - pad * 2f, RowHeight);
+                Resume = new Rect(Header.x + Header.width * .53f, Header.y, Header.width * .47f, RowHeight);
+                Body = Rect.MinMaxRect(Header.x, Header.yMax + pad, Header.xMax, Panel.yMax - pad);
+                float bottom = Panel.yMax - pad - RowHeight;
+                Notice = Rect.MinMaxRect(Header.x, Header.yMax + pad, Header.xMax, bottom - pad);
+                Cancel = new Rect(Header.x, bottom, (Header.width - pad) * .5f, RowHeight);
+                Exit = new Rect(Cancel.xMax + pad, bottom, Cancel.width, RowHeight);
+            }
+        }
+
+        internal static void CheckSystemLayout()
+        {
+            foreach (var safe in new[] { new Rect(0, 0, 480, 240), new Rect(40, 12, 844, 366),
+                new Rect(80, 40, 2300, 1060), new Rect(48, 24, 320, 568), new Rect(0, 0, 1024, 768) })
+            {
+                var layout = new PauseLayout(safe);
+                foreach (var rect in new[] { layout.Header, layout.Resume, layout.Body, layout.Notice, layout.Cancel, layout.Exit })
+                    if (rect.width <= 0f || rect.height <= 0f || rect.xMin < layout.Panel.xMin ||
+                        rect.yMin < layout.Panel.yMin || rect.xMax > layout.Panel.xMax || rect.yMax > layout.Panel.yMax)
+                        throw new System.InvalidOperationException("Системная панель выходит за границы");
+                if (layout.Body.Overlaps(layout.Header) || layout.Notice.Overlaps(layout.Header) ||
+                    layout.Notice.Overlaps(layout.Cancel) || layout.Notice.Overlaps(layout.Exit) || layout.Cancel.Overlaps(layout.Exit) ||
+                    Mathf.Min(layout.Resume.width, layout.Cancel.width, layout.Exit.width, layout.RowHeight) < 48f)
+                    throw new System.InvalidOperationException("Пересечение или малая зона системных действий");
+            }
+        }
+
         private void Update()
         {
             if(Keyboard.current!=null&&Keyboard.current.escapeKey.wasPressedThisFrame)
@@ -120,6 +161,7 @@ namespace IslandSurvival.Player
             {
                 Paused = false;
                 confirm = false;
+                settingsSavedUntil = 0f;
                 Time.timeScale = oldScale;
                 PlayerPrefs.Save();
                 if (!Application.isMobilePlatform)
@@ -133,49 +175,41 @@ namespace IslandSurvival.Player
         }
         private void PreparePauseStyles(float height)
         {
-            if (pauseLabel == null) pauseLabel = new GUIStyle(GUI.skin.label) { wordWrap = true };
-            if (pauseButton == null)
+            if (sliderTrack == null)
             {
-                pauseButton = new GUIStyle(GUI.skin.button);
-                foreach (var state in new[] { pauseButton.normal, pauseButton.hover, pauseButton.active,
-                    pauseButton.focused, pauseButton.onNormal, pauseButton.onHover, pauseButton.onActive, pauseButton.onFocused })
-                {
-                    state.background = null;
-#if UNITY_EDITOR
-                    state.scaledBackgrounds = System.Array.Empty<Texture2D>();
-#endif
-                    state.textColor = Color.clear;
-                }
+                sliderTrack = new GUIStyle(GUIStyle.none) { padding = new RectOffset(), margin = new RectOffset() };
+                sliderThumb = new GUIStyle(GUIStyle.none) { padding = new RectOffset(), margin = new RectOffset() };
             }
-            if (sliderTrack == null) sliderTrack = new GUIStyle(GUI.skin.horizontalSlider);
-            if (sliderThumb == null) sliderThumb = new GUIStyle(GUI.skin.horizontalSliderThumb);
-            pauseLabel.fontSize = pauseButton.fontSize = Mathf.Max(14, Mathf.RoundToInt(height * .42f));
-            sliderTrack.fixedHeight = sliderThumb.fixedHeight = height * .60f;
-            sliderThumb.fixedWidth = height * .65f;
+            sliderTrack.fixedHeight = height * .60f;
+            sliderThumb.fixedHeight = sliderThumb.fixedWidth = height * .65f;
         }
 
-        private bool PauseAction(string title, params GUILayoutOption[] options)
+        private bool PauseAction(string title, string glyph, float height, bool active = false)
         {
-            bool clicked = GUILayout.Button(title, pauseButton, options);
-            if (Event.current.type == EventType.Repaint)
-            {
-                Rect rect = GUILayoutUtility.GetLastRect();
-                var mouse = Mouse.current;
-                bool over = rect.Contains(Event.current.mousePosition);
-                bool pressed = over && (GUIUtility.hotControl != 0 || mouse != null && mouse.leftButton.isPressed);
-                var state = IslandArt.State(GUI.enabled, over, pressed);
-                Rect visual = IslandMotion.Animate(rect, ArtSurface.Secondary, state, out float flash);
-                IslandArt.DrawStill(visual, ArtSurface.Secondary, state);
-                IslandArt.FeedbackSheen(visual, flash);
-                GameplayHud.Label(visual, title, visual.height * .42f, IslandArt.Foreground(ArtSurface.Secondary, state), emphasis: true);
-            }
-            return clicked;
+            Rect rect = GUILayoutUtility.GetRect(GUIContent.none, GUIStyle.none, GUILayout.Height(height), GUILayout.ExpandWidth(true));
+            rect.xMin += 3f; rect.xMax -= 3f;
+            rect.yMin += 3f; rect.yMax -= 3f;
+            return SystemArtwork.Button(rect, title, glyph, active);
         }
 
-        private float PreferenceSlider(string title, float value, float min, float max, float height, string readout)
+        private void PreferenceHeading(string title, string glyph, float height, string readout = null)
         {
-            GUILayout.Label(title + "  " + readout, pauseLabel);
-            return GUILayout.HorizontalSlider(value, min, max, sliderTrack, sliderThumb, GUILayout.Height(height * .75f));
+            Rect rect = GUILayoutUtility.GetRect(GUIContent.none, GUIStyle.none, GUILayout.Height(height * .76f), GUILayout.ExpandWidth(true));
+            SystemArtwork.Heading(rect, title, glyph, readout);
+        }
+
+        private float PreferenceSlider(string title, string glyph, float value, float min, float max, float height, string readout)
+        {
+            Rect card = GUILayoutUtility.GetRect(GUIContent.none, GUIStyle.none, GUILayout.Height(height * 1.8f), GUILayout.ExpandWidth(true));
+            card.yMin += 3f; card.yMax -= 3f;
+            IslandArt.DrawStill(card, ArtSurface.SystemPanel);
+            float pad = height * .12f;
+            SystemArtwork.Heading(new Rect(card.x + pad, card.y, card.width - pad * 2f, height * .76f),
+                title, glyph, readout);
+            Rect rect = new Rect(card.x + pad, card.y + height * .76f, Mathf.Max(1f, card.width - pad * 2f), height * .83f);
+            float next = GUI.HorizontalSlider(rect, value, min, max, sliderTrack, sliderThumb);
+            SystemArtwork.Slider(rect, Mathf.InverseLerp(min, max, next), sliderThumb.fixedWidth, SystemArtwork.State(rect));
+            return next;
         }
 
         private static string DecimalValue(float value) =>
@@ -184,70 +218,88 @@ namespace IslandSurvival.Player
         private void OnGUI()
         {
             using var theme = IslandTheme.UseGuiSkin();
-            float alpha = pauseWindow.Sample(Paused ? 1 : 0, PauseRect, Time.unscaledTime);
+            var layout = new PauseLayout(SafeGuiArea);
+            float alpha = pauseWindow.Sample(Paused ? 1 : 0, layout.Panel, Time.unscaledTime);
             if (!Paused)
             {
-                pauseWindow.DrawExit(alpha);
-                if (UsesTouchHud) GameplayHud.Tab(ButtonRect, "Меню");
-                else if (GameplayHud.Button(ButtonRect, "Меню")) Toggle();
+                confirmationWindow.Reset();
+                pauseWindow.DrawExit(alpha, surface: ArtSurface.SystemPanel);
+                if (UsesTouchHud) GameplayHud.Tab(ButtonRect, "Меню", icon: "pause");
+                else if (GameplayHud.Button(ButtonRect, "Меню", "pause")) Toggle();
                 return;
             }
 
             using var fade = new IslandMotion.AlphaScope(alpha);
-            var old = GUI.color;
-            GUI.color = old * IslandTheme.Overlay;
-            GUI.DrawTexture(new Rect(0, 0, Screen.width, Screen.height), Texture2D.whiteTexture);
-            GUI.color = old;
-            Rect panel = PauseRect;
-            float h = Mathf.Clamp(SafeGuiArea.height * .075f, 36f, 96f);
-            PreparePauseStyles(h);
-            GUILayout.BeginArea(panel, GUI.skin.box);
-            pauseScroll = GUILayout.BeginScrollView(pauseScroll, GUILayout.Width(panel.width), GUILayout.Height(panel.height));
-            GUILayout.BeginVertical();
-            GUILayout.Label("Пауза", pauseLabel);
-            if (PauseAction("Продолжить", GUILayout.Height(h))) Toggle();
+            GameplayHud.Fill(new Rect(0, 0, Screen.width, Screen.height), IslandTheme.Overlay);
+            float h = layout.RowHeight;
+            Rect header = layout.Header;
+            IslandArt.DrawStill(layout.Panel, ArtSurface.SystemPanel);
+            if (confirm)
+            {
+                DrawExitConfirmation(layout);
+                return;
+            }
+            confirmationWindow.Reset();
+            SystemArtwork.Heading(new Rect(header.x, header.y, header.width * .50f, h), "Пауза", "pause");
+            if (SystemArtwork.Button(layout.Resume, "Продолжить", "play", true))
+            {
+                Toggle();
+                return;
+            }
 
+            PreparePauseStyles(h);
+            Rect body = layout.Body;
+            GUILayout.BeginArea(body);
+            pauseScroll = GUILayout.BeginScrollView(pauseScroll, GUILayout.Width(body.width), GUILayout.Height(body.height));
+            bool columns = layout.TwoColumns;
+            if (columns) GUILayout.BeginHorizontal();
+            GUILayout.BeginVertical(columns ? GUILayout.Width((body.width - 30f) * .5f) : GUILayout.ExpandWidth(true));
             float volume = NormalizeVolume(AudioListener.volume);
             AudioListener.volume = volume;
-            float nextVolume = PreferenceSlider("Громкость", volume, 0f, 1f, h, Mathf.RoundToInt(volume * 100f) + "%");
+            float nextVolume = PreferenceSlider("Громкость", "audio", volume, 0f, 1f, h, Mathf.RoundToInt(volume * 100f) + "%");
             if (nextVolume != volume)
             {
                 AudioListener.volume = nextVolume;
                 PlayerPrefs.SetFloat("menu.volume", nextVolume);
             }
             float sensitivity = NormalizeSensitivity(PlayerPrefs.GetFloat("game.sensitivity", .12f));
-            float next = PreferenceSlider("Чувствительность камеры", sensitivity, .04f, .35f, h, DecimalValue(sensitivity));
+            float next = PreferenceSlider("Чувствительность камеры", "camera", sensitivity, .04f, .35f, h, DecimalValue(sensitivity));
             if (next != PlayerPrefs.GetFloat("game.sensitivity", .12f)) PlayerPrefs.SetFloat("game.sensitivity", next);
 
             if (UsesTouchHud)
             {
                 float controlScale = MobileControls.GetLayoutScale(PlayerPrefs.GetFloat("game.mobileControlScale", 1f));
-                float nextScale = PreferenceSlider("Размер управления", controlScale, .75f, 1.4f, h,
+                float nextScale = PreferenceSlider("Размер управления", "scale", controlScale, .75f, 1.4f, h,
                     Mathf.RoundToInt(controlScale * 100f) + "%");
                 if (nextScale != PlayerPrefs.GetFloat("game.mobileControlScale", 1f))
                     PlayerPrefs.SetFloat("game.mobileControlScale", nextScale);
 
                 bool mirrored = PlayerPrefs.GetInt("game.mobileRightHanded", 0) != 0;
-                if (PauseAction(mirrored ? "Джойстик справа" : "Джойстик слева", GUILayout.Height(h)))
+                if (PauseAction(mirrored ? "Джойстик справа" : "Джойстик слева", "joystick", h, mirrored))
                     PlayerPrefs.SetInt("game.mobileRightHanded", mirrored ? 0 : 1);
 
                 bool gyroEnabled = PlayerPrefs.GetInt("game.gyro", 0) != 0;
                 if (UnityEngine.InputSystem.Gyroscope.current == null)
-                    GUILayout.Label("Гироскоп недоступен", pauseLabel);
+                {
+                    bool enabled = GUI.enabled;
+                    GUI.enabled = false;
+                    PauseAction("Гироскоп недоступен", "gyro", h);
+                    GUI.enabled = enabled;
+                }
                 else
                 {
                     if (PauseAction(gyroEnabled ? "Гироскопический обзор: включён" : "Гироскопический обзор: выключен",
-                        GUILayout.Height(h)))
+                        "gyro", h, gyroEnabled))
                         PlayerPrefs.SetInt("game.gyro", gyroEnabled ? 0 : 1);
                     if (gyroEnabled)
                     {
                         float gyroSensitivity = NormalizeGyroSensitivity(PlayerPrefs.GetFloat("game.gyroSensitivity", 1f));
-                        float nextGyro = PreferenceSlider("Чувствительность гироскопа", gyroSensitivity, .2f, 2f, h, DecimalValue(gyroSensitivity));
+                        float nextGyro = PreferenceSlider("Чувствительность гироскопа", "gyro", gyroSensitivity, .2f, 2f, h, DecimalValue(gyroSensitivity));
                         if (nextGyro != PlayerPrefs.GetFloat("game.gyroSensitivity", 1f))
                             PlayerPrefs.SetFloat("game.gyroSensitivity", nextGyro);
                     }
                 }
-                if (PauseAction("Сбросить настройки управления", GUILayout.Height(h)))
+                if (PauseAction("Сбросить настройки управления", "reset", h))
                 {
                     PlayerPrefs.SetFloat("game.sensitivity", .12f);
                     PlayerPrefs.SetFloat("game.mobileControlScale", 1f);
@@ -257,34 +309,54 @@ namespace IslandSurvival.Player
                 }
             }
 
-            GUILayout.Label("Качество графики: " + new[] { "низкое", "среднее", "высокое" }[NormalizeGraphicsLevel(PlayerPrefs.GetInt(GraphicsKey, 1))], pauseLabel);
+            GUILayout.EndVertical();
+            GUILayout.Space(10f);
+            GUILayout.BeginVertical(columns ? GUILayout.Width((body.width - 30f) * .5f) : GUILayout.ExpandWidth(true));
+            PreferenceHeading("Качество графики", "graphics", h);
+            int quality = NormalizeGraphicsLevel(PlayerPrefs.GetInt(GraphicsKey, 1));
             GUILayout.BeginHorizontal();
-            if (PauseAction("Низкое", GUILayout.Height(h))) ApplyGraphics(0);
-            if (PauseAction("Среднее", GUILayout.Height(h))) ApplyGraphics(1);
-            if (PauseAction("Высокое", GUILayout.Height(h))) ApplyGraphics(2);
+            if (PauseAction("Низкое", null, h, quality == 0)) ApplyGraphics(0);
+            if (PauseAction("Среднее", null, h, quality == 1)) ApplyGraphics(1);
+            if (PauseAction("Высокое", null, h, quality == 2)) ApplyGraphics(2);
             GUILayout.EndHorizontal();
 
-            GUILayout.Label("Частота кадров", pauseLabel);
+            PreferenceHeading("Частота кадров", "fps", h);
+            int rate = NormalizeFrameRate(PlayerPrefs.GetInt(FrameRateKey, 30));
             GUILayout.BeginHorizontal();
-            if (PauseAction(NormalizeFrameRate(PlayerPrefs.GetInt(FrameRateKey, 30)) == 30 ? "✓ 30 кадр/с" : "30 кадр/с", GUILayout.Height(h))) ApplyFrameRate(30);
-            if (PauseAction(NormalizeFrameRate(PlayerPrefs.GetInt(FrameRateKey, 30)) == 60 ? "✓ 60 кадр/с" : "60 кадр/с", GUILayout.Height(h))) ApplyFrameRate(60);
+            if (PauseAction("30 кадр/с", null, h, rate == 30)) ApplyFrameRate(30);
+            if (PauseAction("60 кадр/с", null, h, rate == 60)) ApplyFrameRate(60);
             GUILayout.EndHorizontal();
-            if (PauseAction("Сохранить настройки", GUILayout.Height(h))) PlayerPrefs.Save();
-            if (PauseAction("Выйти в главное меню", GUILayout.Height(h))) confirm = true;
-            if (confirm)
+            bool saved = Time.unscaledTime < settingsSavedUntil;
+            if (PauseAction(saved ? "Настройки сохранены" : "Сохранить настройки", saved ? "success" : "save", h, saved))
             {
-                GUILayout.Label("Локальный прогресс будет сохранён.", pauseLabel);
-                if (PauseAction("Подтвердить выход", GUILayout.Height(h)))
-                {
-                    GetComponent<PlayerInventory>().SaveForExit();
-                    GetComponent<HouseBuilder>().SaveBuildings();
-                    Toggle();
-                    SceneManager.LoadScene(0);
-                }
+                PlayerPrefs.Save();
+                settingsSavedUntil = Time.unscaledTime + 1.5f;
             }
+            if (PauseAction("Выйти в главное меню", "exit", h)) confirm = true;
             GUILayout.EndVertical();
+            if (columns) GUILayout.EndHorizontal();
             GUILayout.EndScrollView();
             GUILayout.EndArea();
+        }
+
+        private void DrawExitConfirmation(PauseLayout layout)
+        {
+            float alpha = confirmationWindow.Sample(1, layout.Panel, Time.unscaledTime);
+            using var fade = new IslandMotion.AlphaScope(alpha);
+            SystemArtwork.Heading(layout.Header, "Выход в главное меню", "exit");
+            SystemArtwork.Notice(layout.Notice, "Локальный прогресс будет сохранён.", NoticeTone.Info, layout.RowHeight * .46f);
+            if (SystemArtwork.Button(layout.Cancel, "Назад", "back"))
+            {
+                confirm = false;
+                confirmationWindow.Reset();
+            }
+            if (SystemArtwork.Button(layout.Exit, "Подтвердить выход", "exit", true))
+            {
+                GetComponent<PlayerInventory>().SaveForExit();
+                GetComponent<HouseBuilder>().SaveBuildings();
+                Toggle();
+                SceneManager.LoadScene(0);
+            }
         }
         private void OnDestroy(){if(Paused){Paused=false;Time.timeScale=oldScale;}}
     }

@@ -24,9 +24,10 @@ namespace IslandSurvival.Editor
         public static void CheckGameplayHud()
         {
             GameplayHudLayout.CheckLayout();
+            GameplayHudPreview.CheckArtwork();
             IslandSurvival.Player.SandboxNetwork.CheckGameplayHudLayout();
             IslandSurvival.Player.GamePause.CheckGraphicsSettings();
-            EditorUtility.DisplayDialog("Проверка игрового HUD", "Проверены границы панелей, быстрых слотов и пересечения с зонами сенсорного управления в альбомной ориентации. Отображение и ввод принимаются на физических устройствах.", "ОК");
+            EditorUtility.DisplayDialog("Проверка игрового HUD", "Проверены спрайты и состояния HUD, границы панелей, быстрых слотов и пересечения с сенсорными зонами. Отображение и ввод принимаются на физических устройствах.", "ОК");
         }
 
         [MenuItem("Island Survival/Проверить сенсорное управление")]

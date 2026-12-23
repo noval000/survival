@@ -27,6 +27,9 @@ namespace IslandSurvival.Player
         private Vector2Int lastScreenSize;
         private ScreenOrientation lastOrientation;
         private bool hasLayout;
+        private ControlLayout paintedLayout;
+        private Vector2 paintedCenter, paintedMovement;
+        private float paintedAt = float.NegativeInfinity;
 
         internal bool UsesTouchHud => active;
         private bool NetworkLoading => SandboxNetwork.RequestedMode != 0 &&
@@ -40,8 +43,7 @@ namespace IslandSurvival.Player
             Mathf.Min(Mathf.Min(area.width, area.height) * .115f,
                 Mathf.Min(area.width * .14f, area.height * .18f)) * GetLayoutScale(scale);
 
-        private Rect SafeArea => Screen.safeArea.width > 0f && Screen.safeArea.height > 0f
-            ? Screen.safeArea : new Rect(0f, 0f, Screen.width, Screen.height);
+        private Rect SafeArea => IslandSafeArea.ScreenArea;
 
         private ControlLayout Layout => new ControlLayout(SafeArea,
             PlayerPrefs.GetInt("game.mobileRightHanded", 0) != 0,
@@ -89,7 +91,7 @@ namespace IslandSurvival.Player
         }
 
         internal static Rect ToGuiSafeArea(Rect safeArea, float screenHeight) =>
-            new Rect(safeArea.xMin, screenHeight - safeArea.yMax, safeArea.width, safeArea.height);
+            IslandSafeArea.ToGui(safeArea, screenHeight);
 
         internal static Rect FitRectToArea(Rect rect, Rect area)
         {
@@ -520,14 +522,32 @@ namespace IslandSurvival.Player
             using var theme = IslandTheme.UseGuiSkin();
             if (!vitals) vitals = GetComponent<SurvivalVitals>();
             ControlLayout layout = Layout;
-            Vector2 center = moveId >= 0 ? joystickCenter : layout.Home;
-            ArtState joystickState = IslandArt.State(!GameplayInputBlocked, moveId >= 0);
-            IslandArt.Draw(ToGuiSafeArea(layout.Joystick(center), Screen.height), ArtSurface.JoystickTrack, joystickState);
+            bool held = moveId >= 0;
+            Vector2 center = held ? joystickCenter : layout.Home;
+            float now = Time.unscaledTime;
+            float elapsed = now - paintedAt;
+            if (held || elapsed < 0f || elapsed > .35f || !paintedLayout.Matches(layout))
+            {
+                paintedCenter = center;
+                paintedMovement = movement;
+            }
+            else
+            {
+                float blend = 1f - Mathf.Exp(-elapsed / .045f);
+                paintedCenter = Vector2.Lerp(paintedCenter, center, blend);
+                paintedMovement = Vector2.Lerp(paintedMovement, Vector2.zero, blend);
+            }
+            paintedAt = now;
+            paintedLayout = layout;
             float knobRadius = layout.Radius * .36f;
-            Vector2 knob = center + movement * layout.Radius * .64f;
-            IslandArt.Draw(ToGuiSafeArea(new Rect(knob.x - knobRadius, knob.y - knobRadius,
-                knobRadius * 2f, knobRadius * 2f), Screen.height), ArtSurface.JoystickKnob,
-                IslandArt.State(!GameplayInputBlocked, pressed: moveId >= 0));
+            Vector2 knob = paintedCenter + paintedMovement * layout.Radius * .64f;
+            bool moving = held && movement.sqrMagnitude > .0001f;
+            bool returning = !held && paintedMovement.sqrMagnitude > .0001f;
+            HudArtwork.Joystick(ToGuiSafeArea(layout.Joystick(paintedCenter), Screen.height),
+                ToGuiSafeArea(new Rect(knob.x - knobRadius, knob.y - knobRadius,
+                    knobRadius * 2f, knobRadius * 2f), Screen.height),
+                IslandArt.State(!GameplayInputBlocked, moving, held && !moving),
+                IslandArt.State(!GameplayInputBlocked, returning, held));
             DrawAction(layout.Jump, "jump", "Прыжок", jumpId >= 0, !vitals || vitals.Stamina >= 8f);
             if (!builder || !builder.Active)
             {
@@ -542,7 +562,7 @@ namespace IslandSurvival.Player
 
         private Rect DrawAction(Rect rect, string icon, string label, bool pressed, bool enabled, bool activeState = false)
         {
-            return IslandArt.RoundAction(ToGuiSafeArea(rect, Screen.height), icon, label,
+            return HudArtwork.Action(ToGuiSafeArea(rect, Screen.height), icon, label,
                 IslandArt.State(!GameplayInputBlocked && enabled, activeState, pressed));
         }
     }

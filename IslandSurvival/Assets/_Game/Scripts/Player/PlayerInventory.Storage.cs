@@ -46,8 +46,8 @@ namespace IslandSurvival.Player
             return null;
         }
         private Rect StorageOpenRect => StorageOpenButton(GameplayHudLayout.Current);
-        private static Rect StorageOpenButton(GameplayHudLayout hud) => new Rect(hud.Safe.xMin + hud.Safe.width * .35f,
-            hud.Safe.yMin + hud.Safe.height * .29f, hud.Safe.width * .30f, hud.Safe.height * .09f);
+        private static Rect StorageOpenButton(GameplayHudLayout hud) => new Rect(hud.Safe.xMin + hud.Safe.width * .61f,
+            hud.Safe.yMin + hud.Safe.height * .519f, hud.Safe.width * .083f, hud.Safe.height * .076f);
         private Rect QuickStorageTransferRect => InventoryPanel.Transfer;
         private Rect StorageUpgradeRect => InventoryPanel.Upgrade;
         private Rect StoragePageBackRect => InventoryPanel.Page(0);
@@ -1890,12 +1890,22 @@ namespace IslandSurvival.Player
         }
 #endif
         private Rect FurnaceToggleRect => InventoryPanel.FurnaceToggle;
+        private FurnaceProgressMotion furnaceProgressMotion;
+
+        private ArtState StorageCommandState(Rect rect, bool enabled = true, bool active = false)
+        {
+            bool pressed = inventoryPointer != -1 && !pointerDragged &&
+                rect.Contains(pointerStart) && rect.Contains(pointerPosition);
+            return IslandArt.State(enabled, active, pressed);
+        }
+
         private void DrawStorage()
         {
             var layout = InventoryPanel;
             if (!StorageAccessible || !TryContainer(activeStorage, out var storage))
             {
-                GameplayHud.WrappedLabel(layout.Row(layout.Side, .7f, 2f), "Контейнер недоступен", layout.Cell * .3f);
+                if (Event.current.type == EventType.Repaint)
+                    StationArtwork.Heading(layout.Row(layout.Side, .7f, 2f), "Контейнер недоступен", "locked", CraftArtwork.Missing);
                 return;
             }
             bool editableName = SandboxNetwork.RequestedMode != 2;
@@ -1905,16 +1915,19 @@ namespace IslandSurvival.Player
                 containerNameDraft = NormalizeContainerName(activeStorage.name, DefaultContainerName(claimContainers.ContainsKey(activeStorage) ? ResourceKind.ClaimCore : furnaceStates.ContainsKey(activeStorage) ? ResourceKind.Furnace : ResourceKind.WoodenStorage));
             }
             bool furnace = furnaceStates.TryGetValue(activeStorage, out var state);
+            bool claim = claimContainers.ContainsKey(activeStorage);
+            string glyph = furnace ? "furnace" : claim ? "claim" : "box";
+            if (editableName) DrawContainerNameField();
+            if (Event.current.type != EventType.Repaint) return;
+
             int occupied = 0;
             foreach (int count in storage.counts) if (count > 0) occupied++;
-            GameplayHud.Label(layout.Row(layout.Side, 0, .58f), $"{activeStorage.name}  •  {occupied}/{storage.counts.Length}",
-                layout.Cell * .29f, IslandTheme.Accent, emphasis: true);
+            Rect title = layout.Row(layout.Side, 0, .58f);
+            StationArtwork.Heading(StationArtwork.Region(title, 0, 0, .73f, 1), activeStorage.name, glyph, IslandTheme.Accent);
+            StationArtwork.Capacity(StationArtwork.Region(title, .75f, 0, .25f, 1), occupied, storage.counts.Length);
             if (editableName)
-            {
-                DrawContainerNameField();
-                InventoryButton(ContainerNameSaveRect, "Сохранить", true);
-            }
-            else GameplayHud.Label(layout.Row(layout.Side, .68f, .66f), "Имя меняет хост", layout.Cell * .25f, IslandTheme.MutedText);
+                StationArtwork.Command(ContainerNameSaveRect, "Сохранить", "save", StorageCommandState(ContainerNameSaveRect));
+            else StationArtwork.Heading(layout.Row(layout.Side, .68f, .66f), "Имя меняет хост", "locked", IslandTheme.MutedText);
 
             int pages = Mathf.Max(1, (storage.counts.Length + 11) / 12);
             for (int i = activeStoragePage * 12; i < Mathf.Min(storage.counts.Length, activeStoragePage * 12 + 12); i++)
@@ -1923,51 +1936,64 @@ namespace IslandSurvival.Player
                 bool pressed = inventoryPointer != -1 && pointerStorageSlot == i && !pointerDragged;
                 bool source = pointerDragged && pointerStorageSlot == i && pointerCount > 0;
                 bool hovered = pointerDragged && pointerSlot >= 0 && pointerCount > 0 && rect.Contains(pointerPosition);
-                bool fits = hovered && storage.counts[i] < Limit(pointerKind) &&
-                    (storage.counts[i] == 0 || storage.kinds[i] == pointerKind && !IsTool(pointerKind)) &&
-                    (!furnace || i < 2 && FurnaceKindFits(i, pointerKind));
+                bool fits = hovered && StorageDestinationCompatible(storage, i, furnace);
                 var tile = rect;
                 if (furnace)
                 {
-                    string role = i == 0 ? "Сырьё" : i == 1 ? "Топливо" : i == 2 ? "Продукт" : "Уголь";
-                    var label = new Rect(rect.x, rect.y, rect.width, layout.Cell * .3f);
-                    GameplayHud.Label(label, role, layout.Cell * .25f, IslandTheme.MutedText);
-                    tile.yMin = label.yMax;
+                    ArtState bayState = IslandArt.State(!hovered || fits, source || fits || state.running && i < 2, pressed);
+                    tile = StationArtwork.FurnaceBay(rect, i, bayState);
                     if (storage.counts[i] == 0)
                     {
-                        IslandArt.Draw(tile, ArtSurface.Slot, IslandArt.State(true, fits, pressed));
-                        GameplayHud.WrappedLabel(tile, i == 0 ? "Руда или ягоды" : i == 1 ? "Дерево" : i == 2 ? "Слиток или запечённые ягоды" : "Древесный уголь", layout.Cell * .22f);
-                        if (hovered) GameplayHud.Fill(new Rect(tile.x, tile.y, tile.width, layout.Cell * .045f), fits ? IslandTheme.Success : IslandTheme.Health);
+                        IslandArt.DrawStill(tile, ArtSurface.InventorySlot);
+                        float size = Mathf.Min(tile.width, tile.height) * .46f;
+                        IslandArt.DrawStationIcon(new Rect(tile.center.x - size / 2f, tile.y + tile.height * .05f, size, size),
+                            StationArtwork.RoleGlyphs[i], IslandTheme.MutedText);
+                        GameplayHud.WrappedLabel(StationArtwork.Region(tile, .04f, .59f, .92f, .35f),
+                            StationArtwork.RoleHints[i], layout.Cell * .21f);
+                        if (hovered) InventoryArtwork.Destination(tile, fits);
                         continue;
                     }
                 }
                 DrawItemTile(tile, storage.kinds[i], storage.counts[i], storage.durability[i], storage.counts[i] > 0,
-                    moving: source || fits, pressed: pressed);
-                if (hovered && !fits) GameplayHud.Fill(new Rect(tile.x, tile.y, tile.width, layout.Cell * .045f), IslandTheme.Health);
+                    moving: source || fits, pressed: pressed && !furnace, source: source);
+                if (hovered) InventoryArtwork.Destination(tile, fits);
             }
             if (furnace)
             {
-                GameplayHud.Label(layout.Row(layout.Side, 4.28f, .29f),
-                    "10 сырья + 5 дерева → 5 продукта + 2 угля", layout.Cell * .23f, IslandTheme.MutedText);
-                InventoryButton(FurnaceToggleRect, SandboxNetwork.RequestedMode == 2 ? "Режим меняет хост" :
-                    state.enabled ? "Остановить печь" : "Запустить печь", LocalInventoryEditable, state.enabled);
+                StationArtwork.Heading(layout.Row(layout.Side, 4.28f, .29f),
+                    "10 сырья + 5 дерева → 5 продукта + 2 угля", "product", IslandTheme.MutedText);
+                StationArtwork.Command(FurnaceToggleRect, SandboxNetwork.RequestedMode == 2 ? "Режим меняет хост" :
+                    state.enabled ? "Остановить печь" : "Запустить печь", "power",
+                    StorageCommandState(FurnaceToggleRect, LocalInventoryEditable, state.enabled));
                 DrawFurnaceProgress(layout, state);
             }
             else
             {
-                InventoryButton(StoragePageBackRect, "‹", activeStoragePage > 0);
-                InventoryButton(StoragePageNextRect, "›", activeStoragePage + 1 < pages);
-                GameplayHud.Label(layout.Page(1), $"{activeStoragePage + 1}/{pages}", layout.Cell * .29f, IslandTheme.TextColor);
+                StationArtwork.Dial(StoragePageBackRect, "back", StorageCommandState(StoragePageBackRect, activeStoragePage > 0));
+                StationArtwork.Dial(StoragePageNextRect, "next", StorageCommandState(StoragePageNextRect, activeStoragePage + 1 < pages));
+                GameplayHud.Label(layout.Page(1), $"{activeStoragePage + 1}/{pages}", layout.Cell * .29f, IslandTheme.TextColor, emphasis: true);
                 if (storages.ContainsKey(activeStorage))
                 {
                     string upgrade = SandboxNetwork.RequestedMode == 2 ? "Улучшает хост" : storage.counts.Length == 12 ? "До 30: 30 дерева, 15 камня" : storage.counts.Length == 30 ? "До 48: 60 дерева, 30 камня" : "Максимальная вместимость";
-                    InventoryButton(StorageUpgradeRect, upgrade, LocalInventoryEditable && storage.counts.Length < 48);
+                    StationArtwork.Command(StorageUpgradeRect, upgrade, "upgrade",
+                        StorageCommandState(StorageUpgradeRect, LocalInventoryEditable && storage.counts.Length < 48));
+                }
+                else if (claim && claimHealth.TryGetValue(activeStorage, out int health))
+                {
+                    string reserve = "";
+                    if (TryClaimReadout(activeStorage, storage, out float days))
+                        reserve = float.IsPositiveInfinity(days) ? " • Содержание обеспечено" : $" • Запас: {days * 24f:F1} ч";
+                    StationArtwork.Status(layout.Upgrade, $"Прочность: {health}/250" + reserve,
+                        health / 250f, health <= 63, false, Time.unscaledTime);
                 }
             }
-            InventoryButton(QuickStorageTransferRect, "Перенести в контейнер", HasSelection || pointerDragged && pointerSlot >= 0,
-                pointerDragged && pointerSlot >= 0 && QuickStorageTransferRect.Contains(pointerPosition));
+            bool dragging = pointerDragged && pointerSlot >= 0;
+            StationArtwork.Command(QuickStorageTransferRect, "Перенести в контейнер", "transfer",
+                StorageCommandState(QuickStorageTransferRect, HasSelection || dragging,
+                    dragging && QuickStorageTransferRect.Contains(pointerPosition)));
         }
-        private static void DrawFurnaceProgress(InventoryLayout layout, FurnaceState state)
+
+        private void DrawFurnaceProgress(InventoryLayout layout, FurnaceState state)
         {
             var slots = state.storage;
             bool cooking = slots.kinds[0] == ResourceKind.Berries;
@@ -1983,13 +2009,11 @@ namespace IslandSurvival.Player
             else if (slots.counts[0] < 10) status = "Нужно 10 единиц сырья";
             else if (slots.counts[1] < 5) status = "Нужно 5 единиц дерева";
             else status = productFits ? "Ожидание запуска" : "Освободите выходные ячейки";
-            Rect rect = layout.Row(layout.Side, 6.16f, .72f);
-            GameplayHud.Panel(rect);
-            GameplayHud.Label(new Rect(rect.x, rect.y, rect.width, rect.height * .76f),
-                status, layout.Cell * .25f, IslandTheme.TextColor);
-            Rect bar = new Rect(rect.x + 2, rect.yMax - rect.height * .19f, rect.width - 4, rect.height * .12f);
-            IslandArt.Progress(bar, state.running ? Mathf.Clamp01(1f - state.remaining / 30f) : 0f,
-                productFits ? ArtSurface.Amber : ArtSurface.ProgressError, state.running && productFits);
+            float now = Time.unscaledTime;
+            float fraction = furnaceProgressMotion.Sample(state, 1f - state.remaining / 30f, state.running, now);
+            bool warning = !productFits || !state.running && state.enabled && (slots.counts[0] < 10 || slots.counts[1] < 5);
+            StationArtwork.Status(layout.Row(layout.Side, 6.16f, .72f), status, fraction, warning,
+                state.running && state.remaining > 0f && productFits, now);
         }
 
         private static GameObject CreateStorageVisual()

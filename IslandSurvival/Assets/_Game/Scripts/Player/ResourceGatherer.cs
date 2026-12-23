@@ -288,19 +288,14 @@ namespace IslandSurvival.Player
             bool resource = target && target.Remaining > 0 && (!builder || !builder.Active);
             float gap = Mathf.Max(2f, hud.Unit * .006f);
             float length = Mathf.Max(3f, hud.Unit * .012f);
-            Color color = resource ? IslandTheme.Accent : IslandTheme.TextColor;
             float reticle = (gap + length) * 2.56f;
-            IslandArt.DrawReticle(new Rect(center.x - reticle * .5f, center.y - reticle * .5f, reticle, reticle), color);
+            HudArtwork.Reticle(new Rect(center.x - reticle * .5f, center.y - reticle * .5f, reticle, reticle), resource);
             if (!resource) return;
             float width = Mathf.Min(hud.Safe.width * .32f, hud.Unit * .48f);
             var hint = MobileControls.FitRectToArea(new Rect(center.x - width * .5f,
                 center.y + gap + length + hud.Gap, width, hud.Unit * .077f), hud.Safe);
-            GameplayHud.Panel(hint);
-            GameplayHud.Label(new Rect(hint.x, hint.y, hint.width, hint.height * .53f),
-                ItemCatalog.Get(target.Kind).Name, hint.height * .39f, IslandTheme.TextColor, emphasis: true);
-            GameplayHud.Label(new Rect(hint.x, hint.y + hint.height * .53f, hint.width, hint.height * .47f),
-                "Осталось: " + target.Remaining + (inventory.UsesTouchHud ? " • Удар" : " • Добывать [E]"),
-                hint.height * .32f, IslandTheme.MutedText);
+            HudArtwork.TargetHint(hint, ItemCatalog.Get(target.Kind).Name,
+                "Осталось: " + target.Remaining + (inventory.UsesTouchHud ? " • Удар" : " • Добывать [E]"));
         }
 
     }

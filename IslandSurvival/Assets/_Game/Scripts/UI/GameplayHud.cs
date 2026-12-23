@@ -10,22 +10,24 @@ namespace IslandSurvival.UI
     {
         internal readonly Rect Safe;
         internal GameplayHudLayout(Rect safe) => Safe = safe;
-        internal static GameplayHudLayout Current => new GameplayHudLayout(MobileControls.ToGuiSafeArea(
-            Screen.safeArea.width > 0f && Screen.safeArea.height > 0f
-                ? Screen.safeArea : new Rect(0f, 0f, Screen.width, Screen.height), Screen.height));
+        internal static GameplayHudLayout Current => new GameplayHudLayout(IslandSafeArea.GuiArea);
 
         internal float Unit => Mathf.Min(Safe.height, Safe.width * .75f);
         internal float Gap => Unit * .012f;
+        internal Rect CoastMap => new Rect(Safe.xMin + Gap, Vitals.y + Unit * .235f + Gap, Unit * .155f, Unit * .155f);
         private float TabHeight => Unit * .085f;
         internal Rect Tab(HudTab tab)
         {
-            float width = (Safe.width - 7f * Gap) / 6f;
-            return new Rect(Safe.xMin + Gap + (int)tab * (width + Gap), Safe.yMin + Gap, width, TabHeight);
+            float unit = Mathf.Min(TabHeight, (Safe.width * .49f - 7f * Gap) / 7.6f);
+            float extra = unit * 1.6f;
+            float x = Safe.xMax - (6 - (int)tab) * (unit + Gap);
+            if ((int)tab <= (int)HudTab.Build) x -= extra;
+            return new Rect(x, Safe.yMin + Gap, tab == HudTab.Build ? unit + extra : unit, Mathf.Min(TabHeight, unit * 1.15f));
         }
 
         internal Rect Vitals => new Rect(Safe.xMin + Gap, Tab(HudTab.Inventory).yMax + Gap,
             Mathf.Min(Safe.width * .32f, Unit * .62f), Unit * .285f);
-        internal Rect MiniMap => new Rect(Vitals.x, Vitals.y, Vitals.height, Vitals.height);
+        internal Rect MiniMap => CoastMap;
         internal bool MapHit(Vector2 point) => Tab(HudTab.Map).Contains(point) || MiniMap.Contains(point);
         internal Rect Network => new Rect(Safe.xMax - Gap - Mathf.Min(Safe.width * .32f, Unit * .62f),
             Tab(HudTab.Inventory).yMax + Gap, Mathf.Min(Safe.width * .32f, Unit * .62f), Unit * .11f);
@@ -44,34 +46,24 @@ namespace IslandSurvival.UI
 
         internal Rect StationAction(int index, bool mobile = false, bool mirrored = false)
         {
-            float height = Safe.height * .0735f;
-            if (Safe.width >= Safe.height)
-            {
-                // Place context actions between the thumb zones, above the quickbar.
-                CenterBounds(mirrored, mobile, out float left, out float right);
-                float width = Mathf.Min(right - left, Unit * .95f);
-                float x = Mathf.Clamp(Safe.center.x - width * .5f, left, right - width);
-                float cell = (width - 2f * Gap) / 3f;
-                return new Rect(x + index * (cell + Gap), Safe.yMin + Safe.height * .65f, cell, height);
-            }
-            return new Rect(Safe.xMin + Safe.width * .68f,
-                Safe.yMin + Safe.height * .57f + index * (height + Gap / 3f),
-                Mathf.Min(Safe.height * .231f, Safe.width * .30f), height);
+            return new Rect(Safe.xMin + Safe.width * .61f,
+                Safe.yMin + Safe.height * (.23f + index * .067f), Safe.width * .174f, Safe.height * .061f);
         }
 
         internal Rect Quickbar(bool mirrored, bool mobile)
         {
             CenterBounds(mirrored, mobile, out float left, out float right);
-            float width = Mathf.Min(right - left, Unit * .79f);
-            float cell = (width - 5f * Gap) / 6f;
-            float x = Mathf.Clamp(Safe.center.x - width * .5f, left, right - width);
-            return new Rect(x, Safe.yMax - Gap - cell, width, cell);
+            left = Mathf.Max(left, Safe.xMin + Safe.width * .54f);
+            float cell = Mathf.Min(Unit * .09f, (right - left - 2f * Gap) / 3f);
+            float width = 3f * cell + 2f * Gap;
+            return new Rect(right - width, Safe.yMax - Gap * 2f - 2f * cell, width, 2f * cell + Gap);
         }
 
         internal Rect QuickSlot(int index, bool mirrored, bool mobile)
         {
             Rect row = Quickbar(mirrored, mobile);
-            return new Rect(row.x + index * (row.height + Gap), row.y, row.height, row.height);
+            float cell = (row.height - Gap) * .5f;
+            return new Rect(row.x + index % 3 * (cell + Gap), row.y + index / 3 * (cell + Gap), cell, cell);
         }
 
         internal Rect EquippedLabel(bool mirrored, bool mobile)
@@ -83,9 +75,7 @@ namespace IslandSurvival.UI
         internal Rect CompactVitals(bool mirrored, bool mobile)
         {
             Rect label = EquippedLabel(mirrored, mobile);
-            // Keep the compact summary on the left side of the equipped label.
-            float width = Mathf.Min(label.width, Safe.xMin + Safe.width * .64f - label.x);
-            return new Rect(label.x, label.y - Gap - Unit * .05f, width, Unit * .05f);
+            return new Rect(label.x, label.y - Gap - Unit * .05f, label.width, Unit * .05f);
         }
 
 #if UNITY_EDITOR
@@ -186,12 +176,13 @@ namespace IslandSurvival.UI
         internal ConstructionHudLayout(GameplayHudLayout hud) => safe = hud.Safe;
         private Rect R(float x, float y, float width, float height) => new Rect(
             safe.x + safe.width * x, safe.y + safe.height * y, safe.width * width, safe.height * height);
-        internal Rect LeftPanel => R(.015f, .115f, .305f, .495f);
-        internal Rect RightPanel => R(.68f, .23f, .305f, .39f);
-        internal Rect Left(int index) => R(.022f, .122f + index * .097f, .291f, .09f);
-        internal Rect Right(int index) => R(.687f, .236f + index * .076f, .291f, .07f);
-        internal Rect Target => R(.34f, .235f, .32f, .05f);
-        internal Rect Pickup => R(.35f, .60f, .30f, .045f);
+        // Maintenance shares a lane with station placement: the hammer and a station cannot be equipped together.
+        internal Rect LeftPanel => R(.61f, .23f, .174f, .193f);
+        internal Rect RightPanel => R(.795f, .23f, .19f, .365f);
+        internal Rect Left(int index) => R(.613f, .233f + index * .038f, .168f, .035f);
+        internal Rect Right(int index) => R(.799f, .235f + index * .072f, .182f, .067f);
+        internal Rect Target => R(.018f, .521f, .205f, .058f);
+        internal Rect Pickup => R(.701f, .519f, .083f, .076f);
 
         internal static void Card(Rect rect, string title, string detail, bool enabled = true, bool selected = false)
         {
@@ -229,10 +220,11 @@ namespace IslandSurvival.UI
                 for (int i = 0; i < panels.Length; i++)
                 {
                     Contained(safe, panels[i]);
-                    for (int j = 0; j < i; j++) Disjoint(panels[i], panels[j]);
+                    for (int j = 0; j < i; j++)
+                        Disjoint(panels[i], panels[j]);
                     for (int j = 0; j < 6; j++) Disjoint(panels[i], hud.Tab((HudTab)j));
                     Disjoint(panels[i], hud.Network);
-                    if (i != 0) Disjoint(panels[i], hud.Vitals);
+                    Disjoint(panels[i], hud.Vitals);
                 }
                 for (int i = 0; i < 5; i++)
                 {
@@ -251,7 +243,7 @@ namespace IslandSurvival.UI
                             Disjoint(panel, MobileControls.ToGuiSafeArea(control, screenHeight));
                         foreach (Rect other in new[] { hud.Quickbar(mirrored, true), hud.EquippedLabel(mirrored, true), hud.CompactVitals(mirrored, true) })
                             Disjoint(panel, other);
-                        if (safe.width >= safe.height)
+                        if (safe.width >= safe.height && panel != layout.LeftPanel)
                             for (int i = 0; i < 3; i++)
                             {
                                 Disjoint(panel, hud.StationAction(i, true, mirrored));
@@ -335,14 +327,37 @@ namespace IslandSurvival.UI
             GUI.Label(rect, value, wrapped);
         }
 
-        internal static void Tab(Rect rect, string value, bool active = false)
+        internal static Rect MapMarkerLabelRect(Rect map, Vector2 point)
         {
+            float width = Mathf.Min(180f, map.width * .48f);
+            float height = Mathf.Min(24f, map.height * .12f);
+            float x = point.x + 7f;
+            if (x + width > map.xMax) x = point.x - 7f - width;
+            return MobileControls.FitRectToArea(new Rect(x, point.y - height * .5f, width, height), map);
+        }
+
+        internal static void MapMarker(Rect map, Vector2 point, string value, Color color)
+        {
+            if (Event.current.type != EventType.Repaint || map.width <= 0f || map.height <= 0f) return;
+            Fill(MobileControls.FitRectToArea(new Rect(point.x - 5f, point.y - 5f, 10f, 10f), map), color);
+            Rect labelRect = MapMarkerLabelRect(map, point);
+            Label(labelRect, value, Mathf.Min(14f, labelRect.height * .65f), color,
+                labelRect.center.x < point.x ? TextAnchor.MiddleRight : TextAnchor.MiddleLeft, true);
+        }
+
+        internal static void Tab(Rect rect, string value, bool active = false, string icon = null)
+        {
+            if (icon != null)
+            {
+                HudArtwork.Navigation(rect, icon, value, IslandArt.State(GUI.enabled, active, HudArtwork.PointerPressed(rect)));
+                return;
+            }
             IslandArt.Draw(rect, ArtSurface.Tab, IslandArt.State(true, active));
             Label(rect, value, rect.height * .42f, active ? IslandTheme.Accent : IslandTheme.TextColor,
                 emphasis: true);
         }
 
-        internal static bool Button(Rect rect, string value)
+        internal static bool Button(Rect rect, string value, string icon = null, bool active = false)
         {
             if (button == null) button = new GUIStyle(GUIStyle.none);
             bool clicked = GUI.Button(rect, GUIContent.none, button);
@@ -351,7 +366,12 @@ namespace IslandSurvival.UI
                 var mouse = UnityEngine.InputSystem.Mouse.current;
                 bool pressed = rect.Contains(Event.current.mousePosition) &&
                     (GUIUtility.hotControl != 0 || mouse != null && mouse.leftButton.isPressed);
-                var state = IslandArt.State(GUI.enabled, rect.Contains(Event.current.mousePosition), pressed);
+                var state = IslandArt.State(GUI.enabled, active || rect.Contains(Event.current.mousePosition), pressed);
+                if (icon != null)
+                {
+                    HudArtwork.Navigation(rect, icon, value, state);
+                    return clicked;
+                }
                 Rect visual = IslandMotion.Animate(rect, ArtSurface.Secondary, state, out float flash);
                 IslandArt.DrawStill(visual, ArtSurface.Secondary, state);
                 IslandArt.FeedbackSheen(visual, flash);

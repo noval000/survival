@@ -1638,19 +1638,19 @@ namespace IslandSurvival.Player
                 float h=d.GetInterpolatedHeight(x/255f,y/255f)+terrain.transform.position.y;
                 pixels[y*256+x]=h<22?new Color(.16f,.32f,.42f):h<28?new Color(.72f,.65f,.45f):Color.Lerp(new Color(.22f,.39f,.20f),new Color(.68f,.69f,.64f),Mathf.InverseLerp(30,150,h));
             }
-            mapTexture.SetPixels(pixels);mapTexture.Apply();
+            mapTexture.SetPixels(pixels);mapTexture.Apply(false, true);
         }
         private void Marker(Rect rect,Vector3 p,string label,Color color)
         {
             var v=p-terrain.transform.position;var s=terrain.terrainData.size;
             float x=rect.x+Mathf.Clamp01(v.x/s.x)*rect.width,y=rect.y+(1-Mathf.Clamp01(v.z/s.z))*rect.height;
-            var old=GUI.color;GUI.color=old*color;GUI.DrawTexture(new Rect(x-5,y-5,10,10),Texture2D.whiteTexture);GUI.Label(new Rect(x+7,y-12,180,25),label);GUI.color=old;
+            GameplayHud.MapMarker(rect, new Vector2(x, y), label, color);
         }
         private void DrawMap()
         {
             RevealMap();
             if(!mapTexture)BuildMap();if(!mapTexture)return;
-            var safe=MobileControls.ToGuiSafeArea(Screen.safeArea.width>0f?Screen.safeArea:new Rect(0f,0f,Screen.width,Screen.height),Screen.height);
+            var safe = IslandSafeArea.GuiArea;
             float size=Mathf.Min(Mathf.Min(safe.height*.76f,safe.width*.65f),Mathf.Min(safe.width-60,safe.height-60));size=Mathf.Max(0,size);
             var rect=new Rect(safe.center.x-size/2,safe.center.y-size/2,size,size);
             GUI.Box(MobileControls.FitRectToArea(new Rect(rect.x-30,rect.y-30,size+60,size+60),safe),"");GUI.DrawTexture(rect,mapTexture);
@@ -1727,9 +1727,7 @@ namespace IslandSurvival.Player
 
         internal bool BlocksMobileHudTouch(Vector2 touchPoint) =>
             net && RequestedMode != 0 && IsGameplayHudTouch(touchPoint,
-                Screen.safeArea.width > 0f && Screen.safeArea.height > 0f
-                    ? Screen.safeArea : new Rect(0f, 0f, Screen.width, Screen.height),
-                Screen.height, mapOpen);
+                IslandSafeArea.ScreenArea, Screen.height, mapOpen);
 
         internal static string FormatConnectionStatus(int mode, bool connected, bool listening)
         {
@@ -4037,19 +4035,19 @@ namespace IslandSurvival.Player
         {
             if (RequestedMode == 0) return;
             using var theme = IslandTheme.UseGuiSkin();
-            var safe=MobileControls.ToGuiSafeArea(Screen.safeArea.width>0f?Screen.safeArea:new Rect(0f,0f,Screen.width,Screen.height),Screen.height);
+            var safe = IslandSafeArea.GuiArea;
             if(clientStartupFailure!=null)
             {
                 var panel=MobileControls.FitRectToArea(new Rect(Screen.width*.08f,safe.center.y-115,Screen.width*.84f,230),safe);
                 DrawConnectionFailure(panel, "Сетевая игра недоступна", clientStartupFailure);
                 LayoutStartupFailureActions(panel, safe, out var retry, out var menu);
-                if(GameplayHud.Button(retry,"Повторить"))
+                if(SystemArtwork.Button(retry, "Повторить", "retry", true))
                 {
                     clientStartupFailure=null;
                     clientStartupDeadline=0f;
                     SceneManager.LoadScene(gameObject.scene.name,LoadSceneMode.Single);
                 }
-                if(GameplayHud.Button(menu,"В меню"))
+                if(SystemArtwork.Button(menu, "В меню", "back"))
                 {
                     RequestedMode=0;
                     ClearPendingSecureJoin();
@@ -4063,9 +4061,9 @@ namespace IslandSurvival.Player
                     new Rect(Screen.width * .08f, safe.center.y - 115f, Screen.width * .84f, 230f), safe);
                 DrawConnectionFailure(panel, "Локальная песочница: сервер недоступен", "Проверьте данные острова — " + hostLoadFailure + ".");
                 LayoutStartupFailureActions(panel, safe, out var retry, out var menu);
-                if (GameplayHud.Button(retry, "Повторить"))
+                if (SystemArtwork.Button(retry, "Повторить", "retry", true))
                     SceneManager.LoadScene(gameObject.scene.name, LoadSceneMode.Single);
-                if (GameplayHud.Button(menu, "В меню"))
+                if (SystemArtwork.Button(menu, "В меню", "back"))
                 {
                     RequestedMode = 0;
                     RequireSecureGameTransport = false;
@@ -4090,8 +4088,8 @@ namespace IslandSurvival.Player
             LayoutGameplayHud(safe, out var mapButton, out var statusPanel);
             string mapTitle = mapOpen ? "Закрыть карту" : "Карта • " + Square(transform.position);
             if (Application.isMobilePlatform || (stationInventory && stationInventory.UsesTouchHud))
-                GameplayHud.Tab(mapButton, mapTitle, mapOpen);
-            else if (GameplayHud.Button(mapButton, mapTitle))
+                GameplayHud.Tab(mapButton, mapTitle, mapOpen, "map");
+            else if (GameplayHud.Button(mapButton, mapTitle, "map", mapOpen))
                 mapOpen = !mapOpen;
             if (!mapOpen)
             {
@@ -4116,35 +4114,27 @@ namespace IslandSurvival.Player
         }
         private void DrawConnectionFailure(Rect panel, string title, string reason)
         {
-            IslandArt.DrawStill(panel, ArtSurface.AccessPanel);
+            IslandArt.DrawStill(panel, ArtSurface.SystemPanel);
             float pad = panel.height * .06f;
             var header = new Rect(panel.x + pad, panel.y + pad, panel.width - pad * 2f, panel.height * .19f);
-            GameplayHud.Label(header, title, header.height * .68f, IslandTheme.TextColor, emphasis: true);
+            SystemArtwork.Heading(header, title, "error");
             float noticeTop = header.yMax + pad * .4f;
             var notice = new Rect(header.x, noticeTop, header.width, Mathf.Max(0f, panel.yMax - 66f - noticeTop));
-            IslandArt.DrawStill(notice, ArtSurface.AccessError);
-            float iconSize = Mathf.Min(notice.height * .66f, notice.width * .16f);
-            var symbol = new Rect(notice.x + pad, notice.center.y - iconSize * .5f, iconSize, iconSize);
-            ConnectionArtwork.DrawIcon(symbol, NoticeTone.Error);
-            var text = new Rect(symbol.xMax + pad, notice.y + pad * .4f,
-                notice.xMax - symbol.xMax - pad * 2f, notice.height - pad * .8f);
-            GameplayHud.WrappedLabel(text, reason, Mathf.Min(23f, notice.height * .28f));
-            startupFeedback.Draw(new Rect(notice.x + pad, notice.y, notice.width - pad * 2f, pad * .35f), reason, ArtSurface.AccessError);
+            SystemArtwork.Notice(notice, reason, NoticeTone.Error, Mathf.Min(23f, notice.height * .28f),
+                startupFeedback.Sample(reason));
         }
 
         private void DrawGameplayStatus(Rect panel)
         {
-            GameplayHud.Panel(panel);
+            IslandArt.DrawStill(panel, ArtSurface.HudPanel);
             float pad = panel.height * .05f;
             float row = panel.height * .30f;
             var title = new Rect(panel.x + pad, panel.y + pad, panel.width - pad * 2f, row);
             NoticeTone connection = InitialSyncReady && (net.IsConnectedClient || net.IsServer && net.IsListening)
-                ? NoticeTone.Success : NoticeTone.Waiting;
-            float iconSize = Mathf.Min(row * .82f, title.width * .16f);
-            ConnectionArtwork.DrawIcon(new Rect(title.x, title.center.y - iconSize * .5f, iconSize, iconSize), connection);
-            var connectionTitle = new Rect(title.x + iconSize + pad, title.y, title.width - iconSize - pad, title.height);
-            GameplayHud.Label(connectionTitle, FormatConnectionStatus(RequestedMode, net.IsConnectedClient, net.IsListening),
-                row * .75f, IslandTheme.TextColor, TextAnchor.MiddleLeft, true);
+                ? NoticeTone.Success : RequestedMode == 1 && !net.IsConnectedClient && !net.IsListening
+                    ? NoticeTone.Offline : NoticeTone.Waiting;
+            SystemArtwork.Notice(title, FormatConnectionStatus(RequestedMode, net.IsConnectedClient, net.IsListening),
+                connection, row * .67f);
             title.y += row;
             GameplayHud.Label(title, InitialSyncReady ? "Вы: " + Square(transform.position) : "Загрузка состояния острова…",
                 row * .75f, IslandTheme.MutedText, TextAnchor.MiddleLeft);

@@ -144,7 +144,7 @@ namespace IslandSurvival.UI
             return opacity.Value(now);
         }
 
-        internal void DrawExit(float alpha, bool shade = true)
+        internal void DrawExit(float alpha, bool shade = true, ArtSurface surface = ArtSurface.Panel)
         {
             if (Event.current.type != EventType.Repaint || alpha <= .001f) return;
             using var fade = new IslandMotion.AlphaScope(alpha);
@@ -153,7 +153,7 @@ namespace IslandSurvival.UI
             Rect clipped = Rect.MinMaxRect(Mathf.Max(lastPanel.xMin, safe.xMin), Mathf.Max(lastPanel.yMin, safe.yMin),
                 Mathf.Min(lastPanel.xMax, safe.xMax), Mathf.Min(lastPanel.yMax, safe.yMax));
             if (clipped.width > 0f && clipped.height > 0f)
-                IslandArt.Draw(IslandMotion.Scale(clipped, Mathf.Lerp(.97f, 1f, alpha)), ArtSurface.Panel);
+                IslandArt.Draw(IslandMotion.Scale(clipped, Mathf.Lerp(.97f, 1f, alpha)), surface);
         }
 
         internal void Reset()
@@ -169,16 +169,20 @@ namespace IslandSurvival.UI
         private string previous;
         private float changedAt = float.NegativeInfinity;
 
-        internal void Draw(Rect rect, string message, ArtSurface surface = ArtSurface.Notice)
+        internal float Sample(string message)
         {
-            if (Event.current.type != EventType.Repaint) return;
+            if (Event.current.type != EventType.Repaint) return 0f;
             if (previous != message)
             {
                 previous = message;
                 changedAt = Time.unscaledTime;
             }
-            if (string.IsNullOrEmpty(message)) return;
-            float pulse = IslandMotion.Pulse(Time.unscaledTime - changedAt);
+            return string.IsNullOrEmpty(message) ? 0f : IslandMotion.Pulse(Time.unscaledTime - changedAt);
+        }
+
+        internal void Draw(Rect rect, string message, ArtSurface surface = ArtSurface.Notice)
+        {
+            float pulse = Sample(message);
             if (pulse <= 0f) return;
             using var fade = new IslandMotion.AlphaScope(pulse);
             IslandArt.Draw(rect, surface);
