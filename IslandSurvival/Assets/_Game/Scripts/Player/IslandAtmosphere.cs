@@ -29,6 +29,9 @@ namespace IslandSurvival.Player
         private float networkClockTarget;
         private bool networkClockTargetReady;
         private const float ClockCatchupRate=1.5f;
+        // Depth below the sea level (in metres) that still counts as the coastal
+        // shallow band. Shared by the runtime ocean texture and the R22 contract.
+        internal const float CoastalDepthRange=12f;
         public float WorldHours=>worldHours;
         public float AirTemperatureC { get; private set; } = 14f;
         public float RelativeHumidity { get; private set; } = 65f;
@@ -128,14 +131,13 @@ namespace IslandSurvival.Player
             var origin=terrain.transform.position;
             var size=data.size;
             const int resolution=256;
-            const float depthRange=12f;
             float sea=ocean.transform.position.y;
             var pixels=new Color32[resolution*resolution];
             for(int z=0;z<resolution;z++)
             for(int x=0;x<resolution;x++)
             {
                 float height=data.GetInterpolatedHeight(x/(float)(resolution-1),z/(float)(resolution-1))+origin.y;
-                byte depth=(byte)Mathf.RoundToInt(Mathf.Clamp01((sea-height)/depthRange)*255f);
+                byte depth=(byte)Mathf.RoundToInt(CalculateCoastalDepth(sea,height,CoastalDepthRange)*255f);
                 pixels[z*resolution+x]=new Color32(depth,depth,depth,255);
             }
             coastalDepth=new Texture2D(resolution,resolution,TextureFormat.RGBA32,false,true)
@@ -152,15 +154,11 @@ namespace IslandSurvival.Player
         private void UpdateLighting(float elevation,float day,float fog)
         {
             // Derive every surface from the same existing weather and clock.
-            float twilight=Mathf.Clamp01(1f-Mathf.Abs(elevation)*4f)*day*(1f-weather);
-            Color horizon=Color.Lerp(new Color(.07f,.10f,.16f),new Color(.72f,.80f,.85f),day);
-            horizon=Color.Lerp(horizon,new Color(.89f,.57f,.36f),twilight*.65f);
-            horizon=Color.Lerp(horizon,Color.Lerp(new Color(.09f,.12f,.16f),new Color(.53f,.59f,.63f),day),weather*.75f);
-            Color sunColor=Color.Lerp(new Color(1f,.57f,.33f),new Color(1f,.96f,.86f),Mathf.Clamp01(elevation*3f));
-            sunColor=Color.Lerp(sunColor,new Color(.82f,.86f,.91f),weather*.65f);
-            Quaternion sunRotation=Quaternion.Euler((clock-6)*15,135,0);
-            Vector3 sunDirection=-(sunRotation*Vector3.forward);
-            float sunlight=Mathf.SmoothStep(0f,1f,Mathf.InverseLerp(0f,.16f,elevation))*(1f-weather*.68f);
+            Color horizon=CalculateHorizonColor(elevation,day,weather);
+            Color sunColor=CalculateSunColor(elevation,weather);
+            Quaternion sunRotation=CalculateSunRotation(clock);
+            Vector3 sunDirection=CalculateSunDirection(clock);
+            float sunlight=CalculateSunlight(elevation,weather);
             if(sun)
             {
                 sun.transform.rotation=sunRotation;
@@ -175,7 +173,7 @@ namespace IslandSurvival.Player
             RenderSettings.fogColor=horizon;
             // Keep the horizon readable in clear weather and soften distant
             // terrain in the existing fog and overcast states.
-            RenderSettings.fogDensity=Mathf.Lerp(.0012f,.0095f,Mathf.Max(weather,fog));
+            RenderSettings.fogDensity=CalculateFogDensity(weather,fog);
 
             sky.SetFloat("_Daylight",day);
             sky.SetFloat("_Overcast",weather);
@@ -192,6 +190,45 @@ namespace IslandSurvival.Player
                 oceanMaterial.SetColor("_SunColor",sunColor*sunlight);
                 oceanMaterial.SetVector("_SunDirection",sunDirection);
             }
+        }
+
+        // Pure derivations shared by the runtime UpdateLighting and the R22
+        // contract check, so the check validates the exact values the game uses.
+        internal static float CalculateTwilight(float elevation,float day,float weather)
+            => Mathf.Clamp01(1f-Mathf.Abs(elevation)*4f)*day*(1f-weather);
+
+        internal static Color CalculateHorizonColor(float elevation,float day,float weather)
+        {
+            float twilight=CalculateTwilight(elevation,day,weather);
+            Color horizon=Color.Lerp(new Color(.07f,.10f,.16f),new Color(.72f,.80f,.85f),day);
+            horizon=Color.Lerp(horizon,new Color(.89f,.57f,.36f),twilight*.65f);
+            horizon=Color.Lerp(horizon,Color.Lerp(new Color(.09f,.12f,.16f),new Color(.53f,.59f,.63f),day),weather*.75f);
+            return horizon;
+        }
+
+        internal static Color CalculateSunColor(float elevation,float weather)
+        {
+            Color sunColor=Color.Lerp(new Color(1f,.57f,.33f),new Color(1f,.96f,.86f),Mathf.Clamp01(elevation*3f));
+            return Color.Lerp(sunColor,new Color(.82f,.86f,.91f),weather*.65f);
+        }
+
+        internal static Quaternion CalculateSunRotation(float clock)
+            => Quaternion.Euler((clock-6f)*15f,135f,0f);
+
+        internal static Vector3 CalculateSunDirection(float clock)
+            => -(CalculateSunRotation(clock)*Vector3.forward);
+
+        internal static float CalculateSunlight(float elevation,float weather)
+            => Mathf.SmoothStep(0f,1f,Mathf.InverseLerp(0f,.16f,elevation))*(1f-weather*.68f);
+
+        internal static float CalculateFogDensity(float weather,float fog)
+            => Mathf.Lerp(.0012f,.0095f,Mathf.Max(weather,fog));
+
+        internal static float CalculateCoastalDepth(float sea,float height,float depthRange)
+        {
+            if(float.IsNaN(sea)||float.IsInfinity(sea)||float.IsNaN(height)||float.IsInfinity(height)||
+                float.IsNaN(depthRange)||float.IsInfinity(depthRange)||depthRange<=0f)return 0f;
+            return Mathf.Clamp01((sea-height)/depthRange);
         }
 
         internal static WeatherState CalculateWeather(float hours)
@@ -290,6 +327,56 @@ namespace IslandSurvival.Player
             if(view)view.clearFlags=previousClear;
             Destroy(sky);
         }
+        // R22 contract: terrain coast, water, lighting, sky and fog stay
+        // deterministic and inside their authored ranges. This verifies the
+        // pure math the runtime applies to RenderSettings and the ocean/sky
+        // materials without a scene, assets or saves.
+        public static void CheckAtmosphereAndEnvironment()
+        {
+            float[] levels={0f,.25f,.5f,.75f,1f};
+            foreach(float weather in levels)
+            foreach(float fog in levels)
+            {
+                float density=CalculateFogDensity(weather,fog);
+                if(float.IsNaN(density)||float.IsInfinity(density)||density<.0012f-.0001f||density>.0095f+.0001f)
+                    throw new System.InvalidOperationException("Плотность тумана вне заданного диапазона");
+                if(CalculateFogDensity(weather,Mathf.Clamp01(fog+.2f))+.0001f<density)
+                    throw new System.InvalidOperationException("Плотность тумана не растёт с туманом");
+                if(CalculateFogDensity(Mathf.Clamp01(weather+.2f),fog)+.0001f<density)
+                    throw new System.InvalidOperationException("Плотность тумана не растёт с облачностью");
+            }
+            for(int step=0;step<=48;step++)
+            {
+                float clock=step*.5f;
+                float elevation=Mathf.Sin((clock-6f)*Mathf.PI/12f);
+                float day=Mathf.SmoothStep(0f,1f,Mathf.InverseLerp(-.12f,.25f,elevation));
+                Vector3 direction=CalculateSunDirection(clock);
+                if(Mathf.Abs(direction.sqrMagnitude-1f)>.0001f)
+                    throw new System.InvalidOperationException("Направление солнца не нормировано");
+                foreach(float weather in levels)
+                {
+                    if(!Bounded(CalculateHorizonColor(elevation,day,weather))||!Bounded(CalculateSunColor(elevation,weather)))
+                        throw new System.InvalidOperationException("Цвета неба или солнца вне диапазона");
+                    float sunlight=CalculateSunlight(elevation,weather);
+                    if(float.IsNaN(sunlight)||float.IsInfinity(sunlight)||sunlight<0f||sunlight>1f)
+                        throw new System.InvalidOperationException("Солнечный свет вне диапазона");
+                }
+            }
+            const float sea=22f;
+            if(CalculateCoastalDepth(sea,sea,CoastalDepthRange)!=0f||
+                CalculateCoastalDepth(sea,sea-CoastalDepthRange-1f,CoastalDepthRange)!=1f||
+                CalculateCoastalDepth(sea,sea+CoastalDepthRange+1f,CoastalDepthRange)!=0f||
+                CalculateCoastalDepth(sea,sea-2f,CoastalDepthRange)<=CalculateCoastalDepth(sea,sea+2f,CoastalDepthRange))
+                throw new System.InvalidOperationException("Глубина прибрежной зоны вне заданного диапазона");
+            if(CoastalDepthRange<=0f)
+                throw new System.InvalidOperationException("Некорректный диапазон прибрежной глубины");
+        }
+
+        private static bool Bounded(Color color)
+            => !float.IsNaN(color.r)&&!float.IsInfinity(color.r)&&color.r>=0f&&color.r<=1f&&
+               !float.IsNaN(color.g)&&!float.IsInfinity(color.g)&&color.g>=0f&&color.g<=1f&&
+               !float.IsNaN(color.b)&&!float.IsInfinity(color.b)&&color.b>=0f&&color.b<=1f;
+
         internal static void CheckWeatherCalculation()
         {
             var initial=CalculateWeather(0);

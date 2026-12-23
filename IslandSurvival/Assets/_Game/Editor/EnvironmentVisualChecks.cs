@@ -86,8 +86,10 @@ namespace IslandSurvival.Editor
             }
         }
 
-        [MenuItem("Island Survival/Проверить графику окружения")]
-        private static void CheckEnvironment()
+        // R22 contract: the six tiled terrain surfaces and the environment
+        // shaders (sky, ocean, grass) are present and valid. Shared by the
+        // existing environment check and the R22 read-only audit command.
+        internal static void CheckTerrainSurfaceAssets()
         {
             CheckTextures();
             foreach (string name in new[] { "IslandSky", "Ocean", "Grass" })
@@ -96,6 +98,12 @@ namespace IslandSurvival.Editor
                 if (!shader || !shader.isSupported || ShaderUtil.ShaderHasError(shader))
                     throw new InvalidOperationException($"Ошибка шейдера окружения: {name}");
             }
+        }
+
+        [MenuItem("Island Survival/Проверить графику окружения")]
+        private static void CheckEnvironment()
+        {
+            CheckTerrainSurfaceAssets();
             IslandGrass.CheckGrassStreaming();
             var terrain = new TerrainData { heightmapResolution = 33, alphamapResolution = 32 };
             var layer = new TerrainLayer();
