@@ -169,7 +169,12 @@ namespace IslandSurvival.Player
                 return true;
             }
             if (StorageAccessible && !GrantVisible && StorageTouch(point)) return true;
-            if (layout.Equipment.Contains(point)) return true;
+            if (layout.Equipment.Contains(point))
+            {
+                for (int i = 0; i < EquipmentNames.Length; i++)
+                    if (EquipmentRect(i).Contains(point)) { if (equippedGear[i].HasValue) UnequipGear((EquipSlot)i); return true; }
+                return true;
+            }
             if (HasSelection && counts[moveFrom] > 1 && LocalInventoryEditable && SplitRect.Contains(point))
             {
                 if (HasSelection && counts[moveFrom] > 1 && LocalInventoryEditable) SplitSelected();
@@ -400,7 +405,9 @@ namespace IslandSurvival.Player
                 for (int i = 0; i < EquipmentNames.Length; i++)
                 {
                     Rect rect = EquipmentRect(i);
-                    InventoryArtwork.Equipment(rect, i, EquipmentNames[i], ArtState.Disabled);
+                    bool worn = equippedGear[i].HasValue;
+                    InventoryArtwork.Equipment(rect, i, worn ? GearCatalog.Get(equippedGear[i].Value).Name : EquipmentNames[i],
+                        worn ? ArtState.Normal : ArtState.Disabled);
                     if (pointerDragged && pointerCount > 0 && rect.Contains(pointerPosition))
                         InventoryArtwork.Destination(rect, false);
                 }

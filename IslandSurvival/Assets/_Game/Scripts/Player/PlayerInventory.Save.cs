@@ -251,6 +251,9 @@ namespace IslandSurvival.Player
             public ResourceKind[] kinds;
             public int[] counts, durability;
             public int selected;
+            // Worn gear: -1 for an empty slot, otherwise the GearKind value. Optional
+            // in v1 saves; omitted entries mean "nothing equipped".
+            public int[] equippedGear;
             public ResourceKind[] queue;
             public bool[] legacyLockpick;
             public ResourceKind[] learned;
@@ -1007,6 +1010,19 @@ namespace IslandSurvival.Player
                 else if (wear != 0)
                     throw new InvalidDataException("У предмета нет прочности");
             }
+            if (data.equippedGear != null)
+            {
+                if (data.equippedGear.Length != GearCatalog.SlotCount)
+                    throw new InvalidDataException("Повреждена экипировка");
+                for (int i = 0; i < GearCatalog.SlotCount; i++)
+                {
+                    int value = data.equippedGear[i];
+                    if (value == -1) continue;
+                    if (!Enum.IsDefined(typeof(GearKind), value) ||
+                        !GearCatalog.FitsSlot((GearKind)value, (EquipSlot)i))
+                        throw new InvalidDataException("Повреждён слот экипировки");
+                }
+            }
             return restoredJobs;
         }
 
@@ -1309,6 +1325,7 @@ namespace IslandSurvival.Player
             Array.Copy(data.counts, counts, Capacity);
             Array.Copy(data.durability, durability, Capacity);
             selected = Mathf.Clamp(data.selected, 0, HotbarSize - 1);
+            RestoreEquippedGear(data.equippedGear);
             learnedRecipes.Clear();
             if (data.learned != null)
                 foreach (var kind in data.learned)
@@ -1853,6 +1870,9 @@ namespace IslandSurvival.Player
                     hasPosition = true, position = transform.position,
                     yaw = transform.eulerAngles.y, scene = gameObject.scene.name
                 };
+                data.equippedGear = new int[GearCatalog.SlotCount];
+                for (int i = 0; i < GearCatalog.SlotCount; i++)
+                    data.equippedGear[i] = equippedGear[i].HasValue ? (int)equippedGear[i].Value : -1;
                 WriteProfileStations(data, SandboxNetwork.RequestedMode == 2, stagedStations);
                 if (hasDeathPosition)
                 {

@@ -64,6 +64,7 @@ namespace IslandSurvival.Player
         internal System.Func<bool> consumableSaveOverride;
         internal System.Func<bool> dropSaveOverride;
         internal System.Func<bool> craftSaveOverride;
+        internal System.Func<bool> equipSaveOverride;
         internal System.Func<bool> buildingSaveOverride;
         internal System.Func<bool> researchSaveOverride;
         internal System.Func<bool> mapSaveOverride;
@@ -424,6 +425,18 @@ namespace IslandSurvival.Player
         private int moveFrom = -1;
         private string inventoryMessage = "";
         private static readonly string[] EquipmentNames = { "Шапка", "Куртка", "Штаны", "Ботинки", "Рюкзак" };
+        // Worn gear lives only in the equipment slots, never in the backpack grid.
+        private readonly GearKind?[] equippedGear = new GearKind?[GearCatalog.SlotCount];
+        internal GearKind?[] CopyEquippedGear() => (GearKind?[])equippedGear.Clone();
+        internal void RestoreEquippedGear(int[] values)
+        {
+            System.Array.Clear(equippedGear, 0, equippedGear.Length);
+            if (values == null) return;
+            for (int i = 0; i < equippedGear.Length && i < values.Length; i++)
+                if (values[i] >= 0 && System.Enum.IsDefined(typeof(GearKind), values[i]) &&
+                    GearCatalog.FitsSlot((GearKind)values[i], (EquipSlot)i))
+                    equippedGear[i] = (GearKind)values[i];
+        }
         private readonly Queue<CraftRecipe> jobs = new Queue<CraftRecipe>();
         private float craftRemaining;
         private bool outputBlocked;
@@ -2212,6 +2225,125 @@ namespace IslandSurvival.Player
         public void GrantStarterTool() { if (Count(ResourceKind.StoneAxe) == 0) Add(ResourceKind.StoneAxe, 1); }
         public bool IsOpen => expanded;
         public ResourceKind? Equipped => counts[selected] > 0 ? kinds[selected] : (ResourceKind?)null;
+        public GearKind? GetEquipped(EquipSlot slot) =>
+            System.Enum.IsDefined(typeof(EquipSlot), slot) ? equippedGear[(int)slot] : null;
+        public int ArmorRating
+        {
+            get
+            {
+                int total = 0;
+                for (int i = 0; i < GearCatalog.SlotCount; i++)
+                    if (equippedGear[i].HasValue) total += GearCatalog.Get(equippedGear[i].Value).Armor;
+                return total;
+            }
+        }
+        public int BackpackBonus
+        {
+            get
+            {
+                var pack = equippedGear[(int)EquipSlot.Backpack];
+                return pack.HasValue ? GearCatalog.Get(pack.Value).BackpackBonus : 0;
+            }
+        }
+        public float ReduceIncomingDamage(float damage) => Mathf.Max(0f, damage - ArmorRating);
+        public bool EquipGear(GearKind kind)
+        {
+            if (!saveReady || !System.Enum.IsDefined(typeof(GearKind), kind)) return false;
+            var definition = GearCatalog.Get(kind);
+            int slot = (int)definition.Slot;
+            var previous = equippedGear[slot];
+            equippedGear[slot] = kind;
+            if (PersistEquipment())
+            {
+                inventoryMessage = definition.Name + " надета";
+                return true;
+            }
+            equippedGear[slot] = previous;
+            inventoryMessage = "Не удалось сохранить экипировку";
+            return false;
+        }
+        public bool UnequipGear(EquipSlot slot)
+        {
+            if (!saveReady || !System.Enum.IsDefined(typeof(EquipSlot), slot)) return false;
+            int index = (int)slot;
+            if (!equippedGear[index].HasValue) return false;
+            var previous = equippedGear[index];
+            equippedGear[index] = null;
+            if (PersistEquipment())
+            {
+                inventoryMessage = GearCatalog.Get(previous.Value).Name + " снята";
+                return true;
+            }
+            equippedGear[index] = previous;
+            inventoryMessage = "Не удалось сохранить экипировку";
+            return false;
+        }
+        private bool PersistEquipment()
+        {
+#if UNITY_EDITOR
+            if (equipSaveOverride != null) return equipSaveOverride();
+#endif
+            return SaveNow();
+        }
+#if UNITY_EDITOR
+        internal void CheckEquipmentConservation()
+        {
+            var previous = (GearKind?[])equippedGear.Clone();
+            bool ready = saveReady;
+            int mode = SandboxNetwork.RequestedMode;
+            try
+            {
+                SandboxNetwork.RequestedMode = 0;
+                saveReady = true;
+                System.Array.Clear(equippedGear, 0, equippedGear.Length);
+
+                equipSaveOverride = () => false;
+                if (EquipGear(GearKind.ClothJacket) || equippedGear[(int)EquipSlot.Body].HasValue)
+                    throw new System.InvalidOperationException("Отказ записи экипировки изменил слот");
+                equipSaveOverride = () => true;
+                if (!EquipGear(GearKind.ClothJacket) || equippedGear[(int)EquipSlot.Body] != GearKind.ClothJacket)
+                    throw new System.InvalidOperationException("Экипировка не сохранилась");
+                if (!EquipGear(GearKind.ClothCap) || !EquipGear(GearKind.ClothPants) || !EquipGear(GearKind.ClothBoots))
+                    throw new System.InvalidOperationException("Не удалось надеть комплект брони");
+                if (ArmorRating != 11 || BackpackBonus != 0)
+                    throw new System.InvalidOperationException("Неверный суммарный показатель брони");
+                if (!EquipGear(GearKind.HikingPack) || BackpackBonus != 24 || ArmorRating != 11)
+                    throw new System.InvalidOperationException("Рюкзак не дал бонус вместимости");
+                if (!EquipGear(GearKind.SmallPack) || BackpackBonus != 6 || equippedGear[(int)EquipSlot.Backpack] != GearKind.SmallPack)
+                    throw new System.InvalidOperationException("Замена рюкзака не обновила бонус");
+
+                equipSaveOverride = () => false;
+                if (UnequipGear(EquipSlot.Head) || !equippedGear[(int)EquipSlot.Head].HasValue)
+                    throw new System.InvalidOperationException("Отказ записи снятия изменил слот");
+                equipSaveOverride = () => true;
+                if (!UnequipGear(EquipSlot.Head) || equippedGear[(int)EquipSlot.Head].HasValue || ArmorRating != 9)
+                    throw new System.InvalidOperationException("Снятие брони не сохранилось");
+
+                if (!EquipGear(GearKind.ClothCap) || ArmorRating != 11)
+                    throw new System.InvalidOperationException("Возврат брони не восстановил показатель");
+                if (Mathf.Abs(ReduceIncomingDamage(15f) - 4f) > .001f ||
+                    Mathf.Abs(ReduceIncomingDamage(3f)) > .001f ||
+                    Mathf.Abs(ReduceIncomingDamage(0f)) > .001f)
+                    throw new System.InvalidOperationException("Неверное снижение входящего урона");
+
+                var data = new SaveData { equippedGear = new int[GearCatalog.SlotCount] };
+                for (int i = 0; i < GearCatalog.SlotCount; i++)
+                    data.equippedGear[i] = equippedGear[i].HasValue ? (int)equippedGear[i].Value : -1;
+                var restored = JsonUtility.FromJson<SaveData>(JsonUtility.ToJson(data));
+                if (restored.equippedGear == null || restored.equippedGear.Length != GearCatalog.SlotCount ||
+                    restored.equippedGear[(int)EquipSlot.Body] != (int)GearKind.ClothJacket ||
+                    restored.equippedGear[(int)EquipSlot.Backpack] != (int)GearKind.SmallPack)
+                    throw new System.InvalidOperationException("Экипировка не сохраняется в формате профиля");
+            }
+            finally
+            {
+                equipSaveOverride = null;
+                System.Array.Copy(previous, equippedGear, previous.Length);
+                saveReady = ready;
+                SandboxNetwork.RequestedMode = mode;
+            }
+        }
+#endif
         private static int Limit(ResourceKind kind) => ItemCatalog.Get(kind).StackLimit;
         public int Count(ResourceKind kind) { int total = 0; for (int i = 0; i < Capacity; i++) if (kinds[i] == kind) total += counts[i]; return total; }
         private SandboxNetwork localNetwork;
