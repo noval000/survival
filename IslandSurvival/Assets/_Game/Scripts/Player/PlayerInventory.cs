@@ -423,7 +423,7 @@ namespace IslandSurvival.Player
         }
         private int moveFrom = -1;
         private string inventoryMessage = "";
-        private static readonly string[] EquipmentNames = { "Голова", "Лицо", "Тело", "Руки", "Ноги", "Ступни", "Рюкзак", "Аксессуар" };
+        private static readonly string[] EquipmentNames = { "Шапка", "Куртка", "Штаны", "Ботинки", "Рюкзак" };
         private readonly Queue<CraftRecipe> jobs = new Queue<CraftRecipe>();
         private float craftRemaining;
         private bool outputBlocked;

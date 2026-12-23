@@ -17,8 +17,8 @@ namespace IslandSurvival.UI
         private float TabHeight => Unit * .085f;
         internal Rect Tab(HudTab tab)
         {
-            float width = (Safe.width - 7f * Gap) / 6f;
-            return new Rect(Safe.xMin + Gap + (int)tab * (width + Gap), Safe.yMin + Gap, width, TabHeight);
+            float width = Mathf.Min(TabHeight * 1.18f, (Safe.width - 7f * Gap) / 6f);
+            return new Rect(Safe.xMax - (6 - (int)tab) * (width + Gap), Safe.yMin + Gap, width, TabHeight);
         }
 
         internal Rect Vitals => new Rect(Safe.xMin + Gap, Tab(HudTab.Inventory).yMax + Gap,
@@ -58,7 +58,7 @@ namespace IslandSurvival.UI
         internal Rect Quickbar(bool mirrored, bool mobile)
         {
             CenterBounds(mirrored, mobile, out float left, out float right);
-            float width = Mathf.Min(right - left, Unit * .79f);
+            float width = Mathf.Min(right - left, Unit * .69f);
             float cell = (width - 5f * Gap) / 6f;
             float x = Mathf.Clamp(Safe.center.x - width * .5f, left, right - width);
             return new Rect(x, Safe.yMax - Gap - cell, width, cell);

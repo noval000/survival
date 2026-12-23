@@ -11,9 +11,32 @@ namespace IslandSurvival.UI
         internal static Rect Region(Rect rect, float x, float y, float w, float h) =>
             new Rect(rect.x + rect.width * x, rect.y + rect.height * y, rect.width * w, rect.height * h);
 
-        internal static void Picture(Rect rect, Texture2D texture)
+        private static bool DrawSupply(Rect rect, string title)
+        {
+            switch (title)
+            {
+                case "Спальный мешок": return InventoryArtwork.Supply(rect, "sleeping_bag");
+                case "Ягоды": return InventoryArtwork.Supply(rect, "berries");
+                case "Питьевая вода": return InventoryArtwork.Supply(rect, "drinking_water");
+                case "Бинт": return InventoryArtwork.Supply(rect, "bandage");
+                case "Металлический слиток": return InventoryArtwork.Supply(rect, "metal");
+                case "Древесный уголь": return InventoryArtwork.Supply(rect, "charcoal");
+                case "Печь": return InventoryArtwork.Supply(rect, "furnace");
+                case "Молоток": return InventoryArtwork.Supply(rect, "building_hammer");
+                case "Копьё": return InventoryArtwork.Supply(rect, "wooden_spear");
+                case "Деревянный ящик": return InventoryArtwork.Supply(rect, "wooden_storage");
+                case "Дерево": return InventoryArtwork.Supply(rect, "wood");
+                case "Камень": return InventoryArtwork.Supply(rect, "stone");
+                case "Топор": return InventoryArtwork.Supply(rect, "stone_axe");
+                case "Кирка": return InventoryArtwork.Supply(rect, "stone_pickaxe");
+                default: return false;
+            }
+        }
+
+        internal static void Picture(Rect rect, Texture2D texture, string title = null)
         {
             IslandArt.DrawStill(rect, ArtSurface.CraftPicture);
+            if (DrawSupply(IslandMotion.Scale(rect, .85f), title)) return;
             if (texture) GUI.DrawTexture(IslandMotion.Scale(rect, .85f), texture, ScaleMode.ScaleToFit, true);
             else IslandArt.DrawCraftIcon(IslandMotion.Scale(rect, .55f), "blueprint", IslandTheme.MutedText);
         }
@@ -52,7 +75,7 @@ namespace IslandSurvival.UI
             IslandArt.DrawStill(rect, ArtSurface.CraftCard, state);
             float size = Mathf.Min(rect.height * .84f, rect.width * .27f);
             float pad = rect.height * .08f;
-            Picture(new Rect(rect.x + pad, rect.y + pad, size, size), texture);
+            Picture(new Rect(rect.x + pad, rect.y + pad, size, size), texture, title);
             Rect content = Rect.MinMaxRect(rect.x + pad * 2f + size, rect.y, rect.xMax - Mathf.Max(pad, rect.width * .035f), rect.yMax);
             GameplayHud.Label(Region(content, 0, .09f, 1f, .43f), title, rect.height * .34f,
                 IslandTheme.TextColor, TextAnchor.MiddleLeft, true);
@@ -76,7 +99,7 @@ namespace IslandSurvival.UI
             float size = Mathf.Min(rect.width * .29f, rect.height * .66f);
             float pad = rect.width * .055f;
             var picture = new Rect(rect.x + pad, rect.y + rect.height * .11f, size, size);
-            if (texture) GUI.DrawTexture(picture, texture, ScaleMode.ScaleToFit, true);
+            if (!DrawSupply(picture, title) && texture) GUI.DrawTexture(picture, texture, ScaleMode.ScaleToFit, true);
             Rect content = Rect.MinMaxRect(picture.xMax + pad * .4f, rect.y, rect.xMax - pad, rect.yMax);
             GameplayHud.Label(Region(content, 0, .06f, 1f, .38f), title, rect.height * .28f,
                 IslandTheme.MutedText, TextAnchor.MiddleLeft);
@@ -107,7 +130,7 @@ namespace IslandSurvival.UI
             rect = IslandMotion.Animate(rect, ArtSurface.CraftCard, state, out float flash);
             IslandArt.DrawStill(rect, ArtSurface.CraftCard, state);
             float size = Mathf.Min(rect.width * .3f, rect.height * .46f);
-            Picture(new Rect(rect.x + rect.width * .05f, rect.y + rect.height * .06f, size, size), texture);
+            Picture(new Rect(rect.x + rect.width * .05f, rect.y + rect.height * .06f, size, size), texture, title);
             var label = Rect.MinMaxRect(rect.x + rect.width * .08f + size, rect.y + rect.height * .06f,
                 rect.xMax - rect.width * .045f, rect.y + rect.height * .53f);
             GameplayHud.WrappedLabel(label, title, rect.height * .26f);

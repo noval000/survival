@@ -101,7 +101,8 @@ namespace IslandSurvival.UI
                 ? Image.Type.Simple : Image.Type.Sliced;
             image.preserveAspect = image.type == Image.Type.Simple;
             image.pixelsPerUnitMultiplier = 2f;
-            image.color = Color.white;
+            image.color = IsRound(surface) ? new Color(1f, 1f, 1f, .62f) :
+                surface == ArtSurface.Panel || surface == ArtSurface.AccessPanel ? new Color(1f, 1f, 1f, .78f) : Color.white;
         }
 
         internal static void StyleSelectable(Selectable control, Image image, ArtSurface surface, bool selected = false)
@@ -144,6 +145,25 @@ namespace IslandSurvival.UI
         internal static void DrawStill(Rect rect, ArtSurface surface, ArtState state = ArtState.Normal)
         {
             if (Event.current.type != EventType.Repaint || rect.width <= 0f || rect.height <= 0f) return;
+            switch (surface)
+            {
+                case ArtSurface.InventoryPanel: case ArtSurface.InventoryDetail: case ArtSurface.Panel:
+                case ArtSurface.CraftPanel: case ArtSurface.BuildPanel: case ArtSurface.StationPanel:
+                case ArtSurface.SystemPanel: case ArtSurface.HudPanel: case ArtSurface.HudHint:
+                case ArtSurface.InventoryBadge: case ArtSurface.InventorySlot: case ArtSurface.InventoryEquipment:
+                case ArtSurface.HudSlot: case ArtSurface.Slot: case ArtSurface.CraftCard:
+                case ArtSurface.BuildCard: case ArtSurface.StationCard: case ArtSurface.CraftPicture:
+                case ArtSurface.HudNav: case ArtSurface.InventoryAction: case ArtSurface.CraftCommand:
+                case ArtSurface.BuildCommand: case ArtSurface.StationCommand: case ArtSurface.SystemCommand:
+                    bool selected = state == ArtState.Active || state == ArtState.Pressed;
+                    float radius = Mathf.Clamp(Mathf.Min(rect.width, rect.height) * .075f, 2f, 12f);
+                    Color fill = selected ? new Color32(99, 60, 17, 211) :
+                        new Color32(21, 22, 23, (byte)(surface == ArtSurface.InventoryBadge ? 108 : 175));
+                    Color edge = selected ? IslandTheme.Accent : new Color(1f, 1f, 1f, .21f);
+                    GUI.DrawTexture(rect, Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0f, fill, 0f, radius);
+                    GUI.DrawTexture(rect, Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0f, edge, selected ? 2f : 1f, radius);
+                    return;
+            }
             Sprite sprite = Sprite(surface, state);
             if (!sprite) return;
             float horizontalBorder = sprite.border.x + sprite.border.z;

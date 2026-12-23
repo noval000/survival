@@ -20,6 +20,14 @@ namespace IslandSurvival.UI
             if (Event.current.type != EventType.Repaint) return;
             rect = IslandMotion.Animate(rect, ArtSurface.HudNav, state, out float flash);
             IslandArt.DrawStill(rect, ArtSurface.HudNav, state);
+            if (rect.width < rect.height * 1.6f)
+            {
+                float side = Mathf.Min(rect.width, rect.height) * .64f;
+                IslandArt.DrawIcon(new Rect(rect.center - Vector2.one * side * .5f, Vector2.one * side), icon,
+                    state == ArtState.Active ? IslandTheme.Accent : IslandTheme.TextColor);
+                IslandArt.FeedbackSheen(rect, flash);
+                return;
+            }
             float size = Mathf.Min(rect.height * .54f, rect.width * .19f);
             float pad = rect.height * .13f;
             Color color = IslandArt.Foreground(ArtSurface.HudNav, state);

@@ -38,7 +38,7 @@ namespace IslandSurvival.Player
             internal Rect InventorySlot(int index) => index < HotbarSize
                 ? Row(Pack, 5.12f, .92f, index, 6)
                 : Row(Pack, .65f + (index - HotbarSize) / 6, .92f, (index - HotbarSize) % 6, 6);
-            internal Rect EquipmentSlot(int index) => Row(Equipment, .65f + index / 2, .92f, index % 2, 2);
+            internal Rect EquipmentSlot(int index) => new Rect(Equipment.x + Gap, Equipment.y + (.65f + index * .93f) * Cell, .87f * Cell, .87f * Cell);
             internal Rect Action(int index) => Row(Pack, 6.25f, .68f, index, 3);
             internal Rect StorageSlot(int local, bool furnace) => furnace
                 ? Row(Side, 1.48f + local / 2 * 1.42f, 1.31f, local % 2, 2)
@@ -400,7 +400,9 @@ namespace IslandSurvival.Player
                 if (pointerDragged && pointerCount > 0 && rect.Contains(pointerPosition))
                     InventoryArtwork.Destination(rect, false);
             }
-            GameplayHud.WrappedLabel(layout.Row(layout.Equipment, 4.72f, 1.24f), "Ячейки экипировки\nпока недоступны", layout.Cell * .24f);
+            InventoryArtwork.Survivor(new Rect(layout.Equipment.x + layout.Cell, layout.Equipment.y + .65f * layout.Cell,
+                1.48f * layout.Cell, 4.59f * layout.Cell));
+            GameplayHud.WrappedLabel(layout.Row(layout.Equipment, 5.32f, .76f), "Пример экипировки", layout.Cell * .22f);
             if (CanShowGrant) InventoryButton(layout.GrantToggle, GrantVisible ? "Закрыть выдачу" : "Выдать предметы",
                 true, GrantVisible, icon: GrantVisible ? "close" : "plus");
             int occupied = 0;
@@ -558,7 +560,7 @@ namespace IslandSurvival.Player
                 for (int i = 0; i < Capacity; i++) pack.Add(layout.InventorySlot(i));
                 for (int i = 0; i < 3; i++) pack.Add(layout.Action(i));
                 CheckGroup(layout.Pack, pack);
-                var equipment = new System.Collections.Generic.List<Rect> { layout.Row(layout.Equipment, 0, .58f), layout.Row(layout.Equipment, 4.72f, 1.24f), layout.GrantToggle };
+                var equipment = new System.Collections.Generic.List<Rect> { layout.Row(layout.Equipment, 0, .58f), layout.Row(layout.Equipment, 5.32f, .76f), layout.GrantToggle };
                 for (int i = 0; i < EquipmentNames.Length; i++) equipment.Add(layout.EquipmentSlot(i));
                 CheckGroup(layout.Equipment, equipment);
                 foreach (int capacity in new[] { 4, 12, 20, 30, 48 })
