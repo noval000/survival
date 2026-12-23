@@ -227,7 +227,42 @@ namespace IslandSurvival.Player
                     if (objects[i]) Object.DestroyImmediate(objects[i]);
             }
         }
+        internal static void CheckGatheringYields()
+        {
+            CheckYield(ResourceKind.Wood, null, 10);
+            CheckYield(ResourceKind.Wood, ResourceKind.StoneAxe, 25);
+            CheckYield(ResourceKind.Wood, ResourceKind.StonePickaxe, 10);
+            CheckYield(ResourceKind.Stone, null, 2);
+            CheckYield(ResourceKind.Stone, ResourceKind.StoneAxe, 5);
+            CheckYield(ResourceKind.Stone, ResourceKind.StonePickaxe, 25);
+            CheckYield(ResourceKind.IronOre, null, 1);
+            CheckYield(ResourceKind.IronOre, ResourceKind.StoneAxe, 3);
+            CheckYield(ResourceKind.IronOre, ResourceKind.StonePickaxe, 25);
+            CheckYield(ResourceKind.Berries, null, 1);
+            CheckYield(ResourceKind.DrinkingWater, ResourceKind.StoneAxe, 1);
+            CheckYield(ResourceKind.WoodenStorage, null, 10);
+        }
+        private static void CheckYield(ResourceKind kind, ResourceKind? equipped, int expected)
+        {
+            if (YieldFor(kind, equipped) != expected)
+                throw new System.InvalidOperationException("Некорректная добыча: " + kind + " / " + equipped);
+        }
 #endif
+        // Natural-material yield per kind and equipped tool, shared by Impact
+        // and the R23 contract check (food is always 1, a matched tool gives 25,
+        // an axe gives a partial stone/iron yield and a pickaxe is required for
+        // the full 25 on rock/ore).
+        internal static int YieldFor(ResourceKind kind, ResourceKind? equipped)
+        {
+            bool food = kind == ResourceKind.Berries || kind == ResourceKind.DrinkingWater;
+            bool matching = (kind == ResourceKind.Wood && equipped == ResourceKind.StoneAxe) ||
+                ((kind == ResourceKind.Stone || kind == ResourceKind.IronOre) && equipped == ResourceKind.StonePickaxe);
+            if (food) return 1;
+            if (matching) return 25;
+            if (kind == ResourceKind.Stone) return equipped == ResourceKind.StoneAxe ? 5 : 2;
+            if (kind == ResourceKind.IronOre) return equipped == ResourceKind.StoneAxe ? 3 : 1;
+            return 10;
+        }
         public void Gather()
         {
             if (!CanGather) return;
@@ -263,9 +298,8 @@ namespace IslandSurvival.Player
             Vector3 normal = targetNormal;
             int capacity = inventory.FreeFor(node.Kind);
             if (capacity == 0) return;
-            bool matching = (node.Kind == ResourceKind.Wood && inventory.Equipped == ResourceKind.StoneAxe) || ((node.Kind == ResourceKind.Stone || node.Kind == ResourceKind.IronOre) && inventory.Equipped == ResourceKind.StonePickaxe);
             bool food=node.Kind==ResourceKind.Berries||node.Kind==ResourceKind.DrinkingWater;
-            int yield = food?1:matching ? 25 : node.Kind == ResourceKind.Stone ? (attackItem == ResourceKind.StoneAxe ? 5 : 2) : node.Kind == ResourceKind.IronOre ? (attackItem == ResourceKind.StoneAxe ? 3 : 1) : 10;
+            int yield = YieldFor(node.Kind, attackItem);
             int amount = Mathf.Min(yield, capacity);
             if (SandboxNetwork.RequestedMode == 0)
             {
