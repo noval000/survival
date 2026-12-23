@@ -268,7 +268,10 @@ namespace IslandSurvival.UI
         internal Rect LeftPanel => R(.61f, .23f, .174f, .193f);
         internal Rect RightPanel => R(.795f, .23f, .19f, .365f);
         internal Rect Left(int index) => R(.613f, .233f + index * .038f, .168f, .035f);
-        internal Rect Right(int index) => R(.799f, .235f + index * .072f, .182f, .067f);
+        // Five compact selection cards fill the right build panel. The height
+        // keeps each card at or above the 44 px touch floor on the smallest
+        // supported landscape (1136x640), so the compact choice stays tappable.
+        internal Rect Right(int index) => R(.799f, .235f + index * .072f, .182f, .069f);
         internal Rect Target => R(.018f, .521f, .205f, .058f);
         internal Rect Pickup => R(.701f, .519f, .083f, .076f);
 
@@ -338,6 +341,55 @@ namespace IslandSurvival.UI
                                 Disjoint(panel, hud.StationAction(i, false, mirrored));
                             }
                     }
+                }
+            }
+        }
+
+        // R14: a single "Построить" tab opens a compact selection of the five
+        // construction pieces. The tab is the only "Построить" control — the
+        // placement confirmation is "Разместить" — and the compact selection
+        // stays comfortably tappable inside the right build panel. Actual feel
+        // still needs Play Mode on the Mac and on devices.
+        internal static void CheckSingleBuildButton()
+        {
+            foreach (Rect safe in new[]
+            {
+                new Rect(0f, 0f, 1136f, 640f), new Rect(0f, 0f, 1280f, 720f),
+                new Rect(0f, 0f, 1334f, 750f), new Rect(0f, 0f, 1920f, 1080f),
+                new Rect(0f, 0f, 2208f, 1080f), new Rect(0f, 0f, 2340f, 1080f),
+                new Rect(0f, 0f, 2400f, 1080f), new Rect(0f, 0f, 2556f, 1179f),
+                new Rect(0f, 0f, 2796f, 1290f)
+            })
+            {
+                var hud = new GameplayHudLayout(safe);
+                var layout = new ConstructionHudLayout(hud);
+
+                // The single build entry is a primary thumb action, like jump
+                // and attack: building is listed as a primary action in the
+                // compact style contract.
+                Rect tab = hud.Tab(HudTab.Build);
+                if (tab.width <= 0f || tab.height <= 0f ||
+                    Mathf.Min(tab.width, tab.height) < IslandTheme.Compact.MinPrimaryAction)
+                    throw new System.InvalidOperationException(
+                        "Кнопка «Построить» меньше порога главного действия на " + safe.width + "x" + safe.height);
+
+                // Five compact construction cards stay inside the right build
+                // panel, do not overlap each other, and remain tappable.
+                for (int i = 0; i < 5; i++)
+                {
+                    Rect card = layout.Right(i);
+                    if (card.xMin < layout.RightPanel.xMin - .01f ||
+                        card.yMin < layout.RightPanel.yMin - .01f ||
+                        card.xMax > layout.RightPanel.xMax + .01f ||
+                        card.yMax > layout.RightPanel.yMax + .01f)
+                        throw new System.InvalidOperationException(
+                            "Карточка выбора конструкции выходит за панель строительства на " + safe.width + "x" + safe.height);
+                    if (i > 0 && card.Overlaps(layout.Right(i - 1)))
+                        throw new System.InvalidOperationException("Перекрытие карточек выбора конструкции");
+                    if (Mathf.Min(card.width, card.height) < IslandTheme.Compact.MinTouchTarget)
+                        throw new System.InvalidOperationException(
+                            "Карточка выбора конструкции меньше порога касания на " + safe.width + "x" + safe.height + ": " +
+                            Mathf.Min(card.width, card.height).ToString("F1") + "px");
                 }
             }
         }

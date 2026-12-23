@@ -972,7 +972,7 @@ namespace IslandSurvival.Player
                 "tool_rotate", ConstructionArtwork.State(RotateRect));
             string hint = canPlace ? (free ? "" : Costs[selected] + " дерева") :
                 (string.IsNullOrEmpty(reason) ? PieceHints[selected] : reason);
-            ConstructionArtwork.Command(PlaceRect, "Построить", hint,
+            ConstructionArtwork.Command(PlaceRect, "Разместить", hint,
                 "tool_place", ConstructionArtwork.State(PlaceRect, canPlace, canPlace));
         }
         [System.Serializable]
