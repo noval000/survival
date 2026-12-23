@@ -147,6 +147,7 @@ namespace IslandSurvival.UI
             if (Event.current.type != EventType.Repaint || rect.width <= 0f || rect.height <= 0f) return;
             switch (surface)
             {
+                case ArtSurface.SystemInfo:
                 case ArtSurface.InventoryPanel: case ArtSurface.InventoryDetail: case ArtSurface.Panel:
                 case ArtSurface.CraftPanel: case ArtSurface.BuildPanel: case ArtSurface.StationPanel:
                 case ArtSurface.SystemPanel: case ArtSurface.HudPanel: case ArtSurface.HudHint:
@@ -157,9 +158,14 @@ namespace IslandSurvival.UI
                 case ArtSurface.BuildCommand: case ArtSurface.StationCommand: case ArtSurface.SystemCommand:
                     bool selected = state == ArtState.Active || state == ArtState.Pressed;
                     float radius = Mathf.Clamp(Mathf.Min(rect.width, rect.height) * .075f, 2f, 12f);
-                    Color fill = selected ? new Color32(99, 60, 17, 211) :
-                        new Color32(21, 22, 23, (byte)(surface == ArtSurface.InventoryBadge ? 108 : 175));
-                    Color edge = selected ? IslandTheme.Accent : new Color(1f, 1f, 1f, .21f);
+                    Color fill = selected ? new Color32(47, 28, 8, 201) :
+                        new Color32(5, 6, 8, (byte)(surface == ArtSurface.HudNav ? 146 : 195));
+                    Color edge = selected ? IslandTheme.Accent : new Color(1f, 1f, 1f, .14f);
+                    if (surface == ArtSurface.HudNav)
+                    {
+                        rect = IslandMotion.Scale(rect, .85f);
+                        radius = Mathf.Min(rect.height, rect.width) * .5f;
+                    }
                     GUI.DrawTexture(rect, Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0f, fill, 0f, radius);
                     GUI.DrawTexture(rect, Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0f, edge, selected ? 2f : 1f, radius);
                     return;

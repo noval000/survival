@@ -14,10 +14,11 @@ namespace IslandSurvival.UI
 
         internal float Unit => Mathf.Min(Safe.height, Safe.width * .75f);
         internal float Gap => Unit * .012f;
+        internal Rect CoastMap => new Rect(Safe.xMin + Gap, Vitals.y + Unit * .235f + Gap, Unit * .155f, Unit * .155f);
         private float TabHeight => Unit * .085f;
         internal Rect Tab(HudTab tab)
         {
-            float width = Mathf.Min(TabHeight * 1.18f, (Safe.width - 7f * Gap) / 6f);
+            float width = Mathf.Min(TabHeight, (Safe.width - 7f * Gap) / 6f);
             return new Rect(Safe.xMax - (6 - (int)tab) * (width + Gap), Safe.yMin + Gap, width, TabHeight);
         }
 
@@ -58,7 +59,7 @@ namespace IslandSurvival.UI
         internal Rect Quickbar(bool mirrored, bool mobile)
         {
             CenterBounds(mirrored, mobile, out float left, out float right);
-            float width = Mathf.Min(right - left, Unit * .69f);
+            float width = Mathf.Min(right - left, Unit * .62f);
             float cell = (width - 5f * Gap) / 6f;
             float x = Mathf.Clamp(Safe.center.x - width * .5f, left, right - width);
             return new Rect(x, Safe.yMax - Gap - cell, width, cell);
@@ -182,10 +183,10 @@ namespace IslandSurvival.UI
         internal ConstructionHudLayout(GameplayHudLayout hud) => safe = hud.Safe;
         private Rect R(float x, float y, float width, float height) => new Rect(
             safe.x + safe.width * x, safe.y + safe.height * y, safe.width * width, safe.height * height);
-        internal Rect LeftPanel => R(.015f, .115f, .305f, .495f);
-        internal Rect RightPanel => R(.68f, .23f, .305f, .39f);
-        internal Rect Left(int index) => R(.022f, .122f + index * .097f, .291f, .09f);
-        internal Rect Right(int index) => R(.687f, .236f + index * .076f, .291f, .07f);
+        internal Rect LeftPanel => R(.018f, .157f, .224f, .408f);
+        internal Rect RightPanel => R(.753f, .23f, .229f, .39f);
+        internal Rect Left(int index) => R(.024f, .164f + index * .08f, .212f, .074f);
+        internal Rect Right(int index) => R(.759f, .236f + index * .076f, .217f, .07f);
         internal Rect Target => R(.34f, .235f, .32f, .05f);
         internal Rect Pickup => R(.35f, .60f, .30f, .045f);
 

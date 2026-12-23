@@ -61,15 +61,13 @@ namespace IslandSurvival.UI
 
         internal static void Empty(Rect rect)
         {
-            float size = Mathf.Min(rect.width, rect.height) * .38f;
-            IslandArt.DrawInventoryIcon(new Rect(rect.center - Vector2.one * size * .5f, Vector2.one * size),
-                "empty", IslandTheme.MutedText);
+            // The slot frame alone denotes free space.
         }
 
         internal static void Amount(Rect rect, string value, float size)
         {
             // Reserve enough width for full stack limits and durability ratios.
-            IslandArt.DrawStill(rect, ArtSurface.InventoryBadge);
+
             GameplayHud.Label(rect, value, size, IslandTheme.TextColor, TextAnchor.MiddleRight, true);
         }
 
@@ -87,7 +85,7 @@ namespace IslandSurvival.UI
             bool tool = definition.Durability > 0;
             var amount = new Rect(rect.x + rect.width * .26f, rect.y + rect.height * .73f,
                 rect.width * .69f, rect.height * .20f);
-            Amount(amount, tool ? condition + "/" + definition.Durability : "×" + count, rect.height * .19f);
+            Amount(amount, tool ? "" : count > 1 ? count.ToString() : "", rect.height * .19f);
             if (tool)
             {
                 var wear = new Rect(rect.x + pad, rect.y + rect.height * .93f, rect.width - 2f * pad, rect.height * .045f);

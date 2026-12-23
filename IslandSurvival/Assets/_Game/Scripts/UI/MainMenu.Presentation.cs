@@ -141,6 +141,7 @@ namespace IslandSurvival.UI
             var scrim = MenuSprite("scrim");
             var shade = Panel(parent, "Shade", scrim ? Color.white : IslandTheme.WithAlpha(IslandTheme.Overlay, .48f));
             shade.sprite = scrim;
+            shade.color = new Color(1f, 1f, 1f, .32f);
             shade.raycastTarget = false;
         }
 
@@ -155,14 +156,14 @@ namespace IslandSurvival.UI
                 title.sprite = mark;
                 title.preserveAspect = true;
                 title.raycastTarget = false;
-                Place(title.rectTransform, R(.51f, .64f, .965f, .955f), R(.09f, .75f, .91f, .98f));
+                Place(title.rectTransform, R(.055f, .742f, .365f, .925f), R(.09f, .75f, .91f, .98f));
             }
             else
                 MenuText(home.transform, "ВЫЖИВАНИЕ НА ОСТРОВЕ\nОстров 39", 62, true,
-                    R(.51f, .64f, .965f, .955f), R(.09f, .75f, .91f, .98f), TextAnchor.MiddleCenter);
+                    R(.055f, .742f, .365f, .925f), R(.09f, .75f, .91f, .98f), TextAnchor.MiddleCenter);
             homeNotice = BuildNotice(home.transform, "Home status",
-                R(.51f, .055f, .965f, .23f), R(.06f, .635f, .94f, .745f), system: true);
-            SetNotice(homeNotice, "Одиночная и локальная игра доступны без учётной записи.", NoticeTone.Info);
+                R(.055f, .044f, .365f, .133f), R(.06f, .635f, .94f, .745f), system: true);
+            SetNotice(homeNotice, "Офлайн можно играть без входа.", NoticeTone.Info);
             MenuButton(home.transform, "Одиночная игра", true, () => LaunchIsland(0),
                 R(.045f, .745f, .405f, .955f), R(.06f, .48f, .94f, .62f), 35, "play", ArtSurface.MenuPrimary);
             MenuButton(home.transform, "Сетевая игра", false, OpenNetworkServers,
@@ -408,15 +409,40 @@ namespace IslandSurvival.UI
             SetRect(safe, R(area.xMin / width, area.yMin / height, area.xMax / width, area.yMax / height));
             bool wide = UseWideLayout(area);
             scaler.scaleFactor = IslandSafeArea.MenuScale(area, wide);
-            ApplyLayout(wide);
+            ApplyLayout(wide, area.height);
         }
 
         private static bool UseWideLayout(Rect area) => area.width >= area.height;
 
-        private void ApplyLayout(bool wide)
+        private void ApplyLayout(bool wide, float height)
         {
             foreach (var element in elements)
-                SetRect(element.Transform, wide ? element.Wide : element.Narrow);
+            {
+                Rect frame = wide ? element.Wide : element.Narrow;
+                if (wide && home && element.Transform.parent == home.transform)
+                {
+                    bool compact = height >= 450f;
+                    if (element.TouchTarget)
+                    {
+                        int row = element.Wide.yMin > .70f ? 0 : element.Wide.yMin > .5f ? 1 :
+                            element.Wide.yMin > .27f ? 2 : 3;
+                        float h = compact ? .108f : Mathf.Max(.14f, 48.5f / height);
+                        float top = compact ? .69f : .965f;
+                        float y = top - row * (h + .018f);
+                        float left = .055f, right = compact ? .365f : .46f;
+                        if (row == 3)
+                        {
+                            float mid = (left + right) * .5f;
+                            if (element.Wide.xMin < .2f) right = mid - .005f;
+                            else left = mid + .005f;
+                        }
+                        frame = R(left, y - h, right, y);
+                    }
+                    else if (!compact)
+                        frame = frame.yMin > .5f ? R(.53f,.62f,.95f,.91f) : R(.53f,.08f,.95f,.26f);
+                }
+                SetRect(element.Transform, frame);
+            }
         }
 
         private void Place(RectTransform target, Rect wide, Rect narrow, bool touchTarget = false, bool layoutContent = false)
@@ -469,6 +495,8 @@ namespace IslandSurvival.UI
 
         private IslandButton MenuButton(Transform parent, string title, bool primary, UnityAction action, Rect wide, Rect narrow, int size = 36, string icon = null, ArtSurface? surface = null, bool stackedIcon = false, Sprite customIcon = null)
         {
+            bool homeAction = home && parent == home.transform;
+            if (homeAction) { size = stackedIcon ? 20 : 26; stackedIcon = false; }
             var image = Panel(parent, title, IslandTheme.Secondary);
             Place(image.rectTransform, wide, narrow, true);
             var button = image.gameObject.AddComponent<IslandButton>();
@@ -494,6 +522,14 @@ namespace IslandSurvival.UI
                     if (menuGlyph) glyph.sprite = menuGlyph;
                 }
                 SetRect(text.rectTransform, stackedIcon ? R(.06f, .08f, .94f, .42f) : R(.25f, .02f, .95f, .98f));
+            }
+            if (homeAction)
+            {
+                text.alignment = TextAnchor.MiddleLeft;
+                text.fontStyle = FontStyle.Normal;
+                text.horizontalOverflow = HorizontalWrapMode.Wrap;
+                SetRect(text.rectTransform, R(.215f,.09f,.975f,.91f));
+                if (glyph) SetRect(glyph.rectTransform, R(.046f,.20f,.17f,.80f));
             }
             button.ApplyArt(text, surface ?? (primary ? ArtSurface.Primary : ArtSurface.Secondary), glyph: glyph);
             button.onClick.AddListener(action);
@@ -638,7 +674,7 @@ namespace IslandSurvival.UI
 
         private void CheckLayout(Rect area)
         {
-            ApplyLayout(UseWideLayout(area));
+            ApplyLayout(UseWideLayout(area), area.height);
             for (int i = 0; i < elements.Count; i++)
             {
                 var element = elements[i];

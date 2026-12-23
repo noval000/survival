@@ -73,12 +73,14 @@ namespace IslandSurvival.UI
             if (Event.current.type != EventType.Repaint) return;
             float travel = Mathf.Max(0f, rect.width - diameter);
             float center = rect.x + diameter / 2f + travel * Mathf.Clamp01(fraction);
-            var track = new Rect(rect.x + diameter / 2f, rect.center.y - rect.height * .13f, travel, rect.height * .26f);
-            Progress(track, fraction);
-            var knob = new Rect(center - diameter / 2f, rect.center.y - diameter / 2f, diameter, diameter);
-            knob = IslandMotion.Animate(knob, ArtSurface.SystemDial, state, out float flash);
-            IslandArt.DrawStill(knob, ArtSurface.SystemDial, state);
-            IslandArt.FeedbackSheen(knob, flash);
+            float thickness = Mathf.Clamp(rect.height * .084f, 2f, 5f);
+            Rect track = new Rect(rect.x + diameter * .5f, rect.center.y - thickness * .5f, travel, thickness);
+            GUI.DrawTexture(track, Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0, new Color(1f,1f,1f,.19f), 0, thickness);
+            track.width = center - track.x;
+            if (track.width > 0) GUI.DrawTexture(track, Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0, IslandTheme.Accent, 0, thickness);
+            float radius = diameter * .27f;
+            GUI.DrawTexture(new Rect(center-radius, rect.center.y-radius, radius*2, radius*2),
+                Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0, IslandTheme.TextColor, 0, radius);
         }
 
         internal static void Progress(Rect rect, float fraction)

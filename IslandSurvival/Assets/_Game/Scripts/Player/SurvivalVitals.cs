@@ -314,6 +314,8 @@ namespace IslandSurvival.Player
             else
             {
                 Rect panel = hud.Vitals;
+                panel.width = Mathf.Min(panel.width, hud.Unit * .375f);
+                panel.height = hud.Unit * .235f;
                 IslandArt.DrawStill(panel, ArtSurface.HudPanel);
                 Rect line = HudArtwork.VitalRow(panel, hud.Gap, 0, false);
                 float row = line.height;

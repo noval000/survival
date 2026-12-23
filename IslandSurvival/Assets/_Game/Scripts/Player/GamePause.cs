@@ -95,9 +95,9 @@ namespace IslandSurvival.Player
         internal static Rect PausePanelRect(Rect safeArea)
         {
             bool wide = safeArea.width >= safeArea.height;
-            float width = wide ? Mathf.Min(safeArea.width * .94f, safeArea.height * 1.65f) :
+            float width = wide ? Mathf.Min(safeArea.width * .84f, safeArea.height * 1.48f) :
                 Mathf.Min(Mathf.Max(320f, safeArea.height * .76f), safeArea.width);
-            float height = safeArea.height * (wide ? .90f : .8f);
+            float height = safeArea.height * (wide ? Mathf.Clamp(430f / safeArea.height, .70f, .92f) : .8f);
             return MobileControls.FitRectToArea(new Rect(safeArea.center.x-width*.5f,
                 safeArea.center.y-height*.5f,width,height),safeArea);
         }
@@ -105,7 +105,7 @@ namespace IslandSurvival.Player
         {
             internal readonly Rect Panel, Header, Resume, Body, Notice, Cancel, Exit;
             internal readonly float RowHeight;
-            internal bool TwoColumns => Body.width >= 650f;
+            internal bool TwoColumns => Body.width >= 560f;
 
             internal PauseLayout(Rect safe)
             {
@@ -187,6 +187,8 @@ namespace IslandSurvival.Player
         private bool PauseAction(string title, string glyph, float height, bool active = false)
         {
             Rect rect = GUILayoutUtility.GetRect(GUIContent.none, GUIStyle.none, GUILayout.Height(height), GUILayout.ExpandWidth(true));
+            rect.xMin += 3f; rect.xMax -= 3f;
+            rect.yMin += 3f; rect.yMax -= 3f;
             return SystemArtwork.Button(rect, title, glyph, active);
         }
 
@@ -199,11 +201,12 @@ namespace IslandSurvival.Player
         private float PreferenceSlider(string title, string glyph, float value, float min, float max, float height, string readout)
         {
             Rect card = GUILayoutUtility.GetRect(GUIContent.none, GUIStyle.none, GUILayout.Height(height * 1.8f), GUILayout.ExpandWidth(true));
+            card.yMin += 3f; card.yMax -= 3f;
             IslandArt.DrawStill(card, ArtSurface.SystemPanel);
             float pad = height * .12f;
             SystemArtwork.Heading(new Rect(card.x + pad, card.y, card.width - pad * 2f, height * .76f),
                 title, glyph, readout);
-            Rect rect = new Rect(card.x + pad, card.y + height * .76f, Mathf.Max(1f, card.width - pad * 2f), height);
+            Rect rect = new Rect(card.x + pad, card.y + height * .76f, Mathf.Max(1f, card.width - pad * 2f), height * .83f);
             float next = GUI.HorizontalSlider(rect, value, min, max, sliderTrack, sliderThumb);
             SystemArtwork.Slider(rect, Mathf.InverseLerp(min, max, next), sliderThumb.fixedWidth, SystemArtwork.State(rect));
             return next;
@@ -307,6 +310,7 @@ namespace IslandSurvival.Player
             }
 
             GUILayout.EndVertical();
+            GUILayout.Space(10f);
             GUILayout.BeginVertical(columns ? GUILayout.Width((body.width - 30f) * .5f) : GUILayout.ExpandWidth(true));
             PreferenceHeading("Качество графики", "graphics", h);
             int quality = NormalizeGraphicsLevel(PlayerPrefs.GetInt(GraphicsKey, 1));
