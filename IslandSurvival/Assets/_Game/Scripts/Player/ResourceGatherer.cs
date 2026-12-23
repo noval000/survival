@@ -9,6 +9,9 @@ namespace IslandSurvival.Player
     {
         private Camera view;
         private ResourceNode target;
+        private Vector3 targetPoint, targetNormal;
+        private float harvestAt = float.NegativeInfinity;
+        private IslandAudio audioFeedback;
         private const float SwingInterval = .55f;
         private float nextGather, impactAt;
         internal bool GatherReady => CanGather;
@@ -35,9 +38,15 @@ namespace IslandSurvival.Player
             {
                 swinging = false;
                 pending = target = null;
+                harvestAt = float.NegativeInfinity;
                 return;
             }
-            if(GamePause.Paused)return;
+            if (GamePause.Paused)
+            {
+                harvestAt = float.NegativeInfinity;
+                return;
+            }
+            if (inventory.IsOpen || inventory.GameplayMapOpen) harvestAt = float.NegativeInfinity;
             target = FindTarget();
             if (swinging && Time.time >= impactAt) Impact();
             if (!Application.isMobilePlatform && ((Keyboard.current != null && Keyboard.current.eKey.isPressed) || (Mouse.current != null && Mouse.current.leftButton.isPressed && Cursor.lockState == CursorLockMode.Locked))) Gather();
@@ -54,7 +63,12 @@ namespace IslandSurvival.Player
                 var hit = rayHits[i];
                 if(hit.collider.transform.IsChildOf(transform))continue;
                 var node=hit.collider.GetComponentInParent<ResourceNode>();
-                if(node&&node.Remaining>0)return node;
+                if (node && node.Remaining > 0)
+                {
+                    targetPoint = hit.point;
+                    targetNormal = hit.normal;
+                    return node;
+                }
                 limit=hit.distance;
                 break;
             }
@@ -65,7 +79,12 @@ namespace IslandSurvival.Player
                 var hit = sphereHits[i];
                 if(hit.collider.transform.IsChildOf(transform))continue;
                 var node=hit.collider.GetComponentInParent<ResourceNode>();
-                if(node&&node.Remaining>0)return node;
+                if (node && node.Remaining > 0)
+                {
+                    targetPoint = hit.point;
+                    targetNormal = hit.normal;
+                    return node;
+                }
                 if(!(hit.collider is TerrainCollider))break;
             }
             return null;
@@ -219,6 +238,8 @@ namespace IslandSurvival.Player
             pending = FindTarget(); attackItem = inventory.Equipped;
             swinging = true; impactAt = Time.time + .16f; nextGather = Time.time + SwingInterval;
             toolView.Swing(SwingInterval);
+            if (!audioFeedback) audioFeedback = GetComponent<IslandAudio>();
+            if (audioFeedback) audioFeedback.PlaySwing();
         }
         private void Impact()
         {
@@ -238,6 +259,8 @@ namespace IslandSurvival.Player
                 return;
             }
             if (!node.gameObject.activeInHierarchy || node.Remaining <= 0 || FindTarget() != node) return;
+            Vector3 contact = targetPoint;
+            Vector3 normal = targetNormal;
             int capacity = inventory.FreeFor(node.Kind);
             if (capacity == 0) return;
             bool matching = (node.Kind == ResourceKind.Wood && inventory.Equipped == ResourceKind.StoneAxe) || ((node.Kind == ResourceKind.Stone || node.Kind == ResourceKind.IronOre) && inventory.Equipped == ResourceKind.StonePickaxe);
@@ -255,6 +278,8 @@ namespace IslandSurvival.Player
             }
             if (!food && amount > 0 && attackItem.HasValue && PlayerInventory.IsTool(attackItem.Value)) inventory.WearTool();
             target = FindTarget();
+            RaidEffects.Harvest(contact, normal, node.Kind);
+            harvestAt = Time.unscaledTime;
         }
 #if UNITY_EDITOR
         internal void CheckBlockedImpact(PlayerInventory profile, ResourcePersistence resources, ResourceNode node)
@@ -289,7 +314,9 @@ namespace IslandSurvival.Player
             float gap = Mathf.Max(2f, hud.Unit * .006f);
             float length = Mathf.Max(3f, hud.Unit * .012f);
             float reticle = (gap + length) * 2.56f;
-            HudArtwork.Reticle(new Rect(center.x - reticle * .5f, center.y - reticle * .5f, reticle, reticle), resource);
+            float pulse = 1f - IslandMotion.Ease((Time.unscaledTime - harvestAt) / .24f);
+            reticle *= 1f + .25f * pulse;
+            HudArtwork.Reticle(new Rect(center.x - reticle * .5f, center.y - reticle * .5f, reticle, reticle), resource || pulse > 0f);
             if (!resource) return;
             float width = Mathf.Min(hud.Safe.width * .32f, hud.Unit * .48f);
             var hint = MobileControls.FitRectToArea(new Rect(center.x - width * .5f,
