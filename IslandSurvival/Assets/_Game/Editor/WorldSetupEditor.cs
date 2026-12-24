@@ -219,12 +219,12 @@ namespace IslandSurvival.Editor
         internal static void CheckLocationDiversity()
         {
             GetNoiseOffset(DefaultSeed, out float ox, out float oz);
-            float HeightAtSite(float u, float v) => HeightAt(ox, oz, u, v) * WorldHeight;
+            float HeightAtSite(float u, float v) => HeightAt(ox, oz, u, v) * Height;
             float SlopeAtSite(float u, float v) => SlopeDegreesAt(ox, oz, u, v);
             var same = IslandLocations.PlanLocations(DefaultSeed, HeightAtSite, SlopeAtSite, IslandBiomeDistribution.Moisture);
             var repeat = IslandLocations.PlanLocations(DefaultSeed, HeightAtSite, SlopeAtSite, IslandBiomeDistribution.Moisture);
             GetNoiseOffset(DefaultSeed + 1, out float ox2, out float oz2);
-            float HeightAtOther(float u, float v) => HeightAt(ox2, oz2, u, v) * WorldHeight;
+            float HeightAtOther(float u, float v) => HeightAt(ox2, oz2, u, v) * Height;
             float SlopeAtOther(float u, float v) => SlopeDegreesAt(ox2, oz2, u, v);
             var other = IslandLocations.PlanLocations(DefaultSeed + 1, HeightAtOther, SlopeAtOther, IslandBiomeDistribution.Moisture);
             IslandLocations.AssertPlacement(same, repeat, other, "остров 39", LocationCatalog.KindCount - 1);
