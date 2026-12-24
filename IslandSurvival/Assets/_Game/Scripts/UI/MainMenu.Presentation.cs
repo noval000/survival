@@ -186,9 +186,9 @@ namespace IslandSurvival.UI
             MenuButton(home.transform, "Локальная песочница", false, () => { SetScreen(home, false); SetScreen(lan, true); },
                 R(.715f, .46f, .955f, .555f), R(.10f, .315f, .90f, .405f), 18, "lan", ArtSurface.MenuSecondary);
             MenuButton(home.transform, "Настройки", false, () => ShowSettings(true),
-                R(.715f, .345f, .955f, .44f), R(.10f, .205f, .48f, .295f), 16, "settings", ArtSurface.MenuSecondary);
+                R(.715f, .345f, .835f, .44f), R(.10f, .205f, .48f, .295f), 16, "settings", ArtSurface.MenuSecondary);
             MenuButton(home.transform, "Профиль", false, OpenAuth,
-                R(.715f, .23f, .955f, .325f), R(.52f, .205f, .90f, .295f), 16, "person", ArtSurface.MenuSecondary);
+                R(.835f, .23f, .955f, .325f), R(.52f, .205f, .90f, .295f), 16, "person", ArtSurface.MenuSecondary);
         }
 
         private void AnimateBackdrop()
@@ -450,7 +450,7 @@ namespace IslandSurvival.UI
                     bool compact = height >= 450f;
                     if (element.TouchTarget)
                     {
-                        int row = element.Wide.yMin > .66f ? 0 : element.Wide.yMin > .55f ? 1 :
+                        int row = element.Wide.yMin > .66f ? 0 : element.Wide.yMin > .50f ? 1 :
                             element.Wide.yMin > .44f ? 2 : element.Wide.yMin > .32f ? 3 : 4;
                         float h = compact ? Mathf.Max(.066f, 48.5f / height) : Mathf.Max(.14f, 48.5f / height);
                         float top = compact ? .79f : .965f;
