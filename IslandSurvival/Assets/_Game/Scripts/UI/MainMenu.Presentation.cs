@@ -151,6 +151,14 @@ namespace IslandSurvival.UI
         private void BuildHome()
         {
             home = ScreenPanel("Home");
+
+            // A restrained navigation plate keeps the scenic side of the menu visible.
+            var navigationPlate = Panel(home.transform, "Navigation plate", IslandTheme.Panel);
+            navigationPlate.color = IslandTheme.WithAlpha(IslandTheme.Overlay, .88f);
+            navigationPlate.raycastTarget = false;
+            IslandArt.StyleImage(navigationPlate, ArtSurface.SystemPanel);
+            Place(navigationPlate.rectTransform, R(.69f, .105f, .975f, .895f), R(.035f, .105f, .965f, .66f));
+
             var mark = MenuSprite("wordmark");
             if (!mark) mark = Resources.Load<Sprite>("IslandUI/Art/Brand/logo_ru");
             if (mark)
@@ -159,25 +167,28 @@ namespace IslandSurvival.UI
                 title.sprite = mark;
                 title.preserveAspect = true;
                 title.raycastTarget = false;
-                Place(title.rectTransform, R(.055f, .742f, .365f, .925f), R(.09f, .75f, .91f, .98f));
+                Place(title.rectTransform, R(.045f, .70f, .40f, .91f), R(.10f, .72f, .90f, .91f));
             }
             else
-                MenuText(home.transform, "ВЫЖИВАНИЕ НА ОСТРОВЕ\nОстров 39", 62, true,
-                    R(.055f, .742f, .365f, .925f), R(.09f, .75f, .91f, .98f), TextAnchor.MiddleCenter);
+                MenuText(home.transform, "ОСТРОВ 39", 52, true,
+                    R(.055f, .74f, .43f, .88f), R(.08f, .72f, .92f, .90f));
+            MenuText(home.transform, "ВЫЖИВИ. ПОСТРОЙ. ОСТАНЬСЯ.", 15, false,
+                R(.065f, .65f, .43f, .71f), R(.08f, .66f, .92f, .71f));
+
             homeNotice = BuildNotice(home.transform, "Home status",
-                R(.055f, .044f, .365f, .133f), R(.06f, .635f, .94f, .745f), system: true);
+                R(.055f, .044f, .40f, .12f), R(.06f, .025f, .94f, .10f), system: true);
             SetNotice(homeNotice, "Офлайн можно играть без входа.", NoticeTone.Info);
-            // Keep the landscape artwork clear and group compact navigation on the right.
+
             MenuButton(home.transform, "Одиночная игра", true, () => LaunchIsland(0),
-                R(.62f, .67f, .95f, .80f), R(.50f, .56f, .94f, .68f), 22, "play", ArtSurface.MenuPrimary);
+                R(.715f, .69f, .955f, .785f), R(.10f, .535f, .90f, .625f), 18, "play", ArtSurface.MenuPrimary);
             MenuButton(home.transform, "Сетевая игра", false, OpenNetworkServers,
-                R(.62f, .51f, .95f, .64f), R(.50f, .43f, .94f, .55f), 22, "network", ArtSurface.MenuSecondary);
+                R(.715f, .575f, .955f, .67f), R(.10f, .425f, .90f, .515f), 18, "network", ArtSurface.MenuSecondary);
             MenuButton(home.transform, "Локальная песочница", false, () => { SetScreen(home, false); SetScreen(lan, true); },
-                R(.62f, .35f, .95f, .48f), R(.50f, .30f, .94f, .42f), 22, "lan", ArtSurface.MenuSecondary);
+                R(.715f, .46f, .955f, .555f), R(.10f, .315f, .90f, .405f), 18, "lan", ArtSurface.MenuSecondary);
             MenuButton(home.transform, "Настройки", false, () => ShowSettings(true),
-                R(.62f, .19f, .775f, .32f), R(.50f, .16f, .71f, .27f), 18, "settings", ArtSurface.MenuSecondary);
+                R(.715f, .345f, .955f, .44f), R(.10f, .205f, .48f, .295f), 16, "settings", ArtSurface.MenuSecondary);
             MenuButton(home.transform, "Профиль", false, OpenAuth,
-                R(.795f, .19f, .95f, .32f), R(.73f, .16f, .94f, .27f), 18, "person", ArtSurface.MenuSecondary);
+                R(.715f, .23f, .955f, .325f), R(.52f, .205f, .90f, .295f), 16, "person", ArtSurface.MenuSecondary);
         }
 
         private void AnimateBackdrop()
@@ -439,23 +450,20 @@ namespace IslandSurvival.UI
                     bool compact = height >= 450f;
                     if (element.TouchTarget)
                     {
-                        int row = element.Wide.yMin > .70f ? 0 : element.Wide.yMin > .5f ? 1 :
-                            element.Wide.yMin > .27f ? 2 : 3;
-                        float h = compact ? Mathf.Max(.088f, 48.5f / height) : Mathf.Max(.14f, 48.5f / height);
-                        float top = compact ? .69f : .965f;
+                        int row = element.Wide.yMin > .66f ? 0 : element.Wide.yMin > .55f ? 1 :
+                            element.Wide.yMin > .44f ? 2 : element.Wide.yMin > .32f ? 3 : 4;
+                        float h = compact ? Mathf.Max(.066f, 48.5f / height) : Mathf.Max(.14f, 48.5f / height);
+                        float top = compact ? .79f : .965f;
                         float y = top - row * (h + .018f);
-                        float left = compact ? .665f : .54f, right = .945f;
-                        if (row == 3)
+                        float left = .715f, right = .955f;
+                        if (row == 3 || row == 4)
                         {
                             float mid = (left + right) * .5f;
-                            if (element.Wide.xMin < .2f) right = mid - .005f;
-                            else left = mid + .005f;
+                            if (element.Wide.xMin < .8f) right = mid - .006f;
+                            else left = mid + .006f;
                         }
                         frame = R(left, y - h, right, y);
                     }
-                    else if (!compact)
-                        frame = frame.yMin > .5f ? R(.05f,.62f,.47f,.91f) : R(.05f,.08f,.47f,.26f);
-                    else if (frame.yMin < .5f) frame = R(.665f,.145f,.945f,.225f);
                 }
                 SetRect(element.Transform, frame);
             }
