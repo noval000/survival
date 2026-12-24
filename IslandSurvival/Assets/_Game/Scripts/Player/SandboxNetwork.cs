@@ -4213,6 +4213,67 @@ namespace IslandSurvival.Player
             }
             finally { Object.DestroyImmediate(avatar); }
         }
+
+        // Resources, buildings and containers agree on a single authoritative
+        // world snapshot: a LAN client tracks the four world components
+        // (buildings, resources, drops, stations) with distinct initial-sync bits
+        // and never acts until it holds every authoritative snapshot. Each
+        // component owns exactly one bit, accepting one clears only that bit, and
+        // a reconnect clears all four at once. This is the deterministic core of
+        // R35 that runs without a live transport; the actual two-device
+        // convergence of the world still needs Play Mode on the Mac and devices.
+        internal static void CheckWorldStateConsistency()
+        {
+            const byte worldBit = 1, resourcesBit = 2, dropsBit = 4, stationsBit = 8;
+            if (AllInitialState != 0x0F || (worldBit | resourcesBit | dropsBit | stationsBit) != AllInitialState)
+                throw new System.InvalidOperationException(
+                    "Согласование мира LAN должно покрывать постройки, ресурсы, предметы и станции отдельными битами");
+
+            var root = new GameObject("Проверка согласованности мира LAN");
+            var network = root.AddComponent<SandboxNetwork>();
+            try
+            {
+                // A fresh client needs every authoritative component before acting.
+                network.worldReady = false;
+                network.baseline = null;
+                network.resourceBaseline = null;
+                network.dropBaseline = null;
+                network.stationBaseline = null;
+                if (network.MissingInitialState() != AllInitialState)
+                    throw new System.InvalidOperationException("Новый клиент LAN должен запросить все четыре снимка мира");
+
+                // Every combination of available/missing components maps to an
+                // exact mask, so a partial world is never mistaken for a complete one.
+                for (int mask = 0; mask <= AllInitialState; mask++)
+                {
+                    network.worldReady = (mask & worldBit) == 0;
+                    network.resourceBaseline = (mask & resourcesBit) == 0 ? null : "{}";
+                    network.dropBaseline = (mask & dropsBit) == 0 ? null : "{}";
+                    network.stationBaseline = (mask & stationsBit) == 0 ? null : "{}";
+                    if (network.MissingInitialState() != mask)
+                        throw new System.InvalidOperationException("Маска согласования мира LAN не отражает недостающие компоненты");
+                }
+
+                // Accepting one component clears exactly its own bit, never another's.
+                network.worldReady = true;
+                network.resourceBaseline = null;
+                network.dropBaseline = null;
+                network.stationBaseline = null;
+                if (network.MissingInitialState() != (resourcesBit | dropsBit | stationsBit))
+                    throw new System.InvalidOperationException("Снимок построек LAN закрыл чужой бит согласования");
+                network.resourceBaseline = "{}";
+                if (network.MissingInitialState() != (dropsBit | stationsBit))
+                    throw new System.InvalidOperationException("Снимок ресурсов LAN закрыл чужой бит согласования");
+
+                // A reconnect clears every component at once; no stale snapshot survives.
+                network.ResetClientSync();
+                if (network.MissingInitialState() != AllInitialState || network.worldReady ||
+                    network.baseline != null || network.resourceBaseline != null ||
+                    network.dropBaseline != null || network.stationBaseline != null)
+                    throw new System.InvalidOperationException("Переподключение LAN сохранило старый снимок мира");
+            }
+            finally { DestroyImmediate(root); }
+        }
 #endif
 
         // Allow short bursts from transport jitter above the normal 10 Hz send rate.
