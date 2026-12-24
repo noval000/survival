@@ -46,6 +46,21 @@ namespace IslandSurvival.Player
             health>0f&&health<100f&&hunger>0f&&thirst>0f&&bleeding<=0f;
         internal static bool NearRestPlace(Vector3 position,bool hasBag,Vector3 bagPosition)=>
             hasBag&&(position-bagPosition).sqrMagnitude<=RestProximity*RestProximity;
+        // R77 death/respawn contract: respawn restores fixed vitals, clears
+        // bleeding and rest, and throttles retries; the death notice duration is
+        // shared by the runtime and the deterministic check.
+        internal const float RespawnHealth=100f;
+        internal const float RespawnHunger=65f;
+        internal const float RespawnThirst=65f;
+        internal const float RespawnStamina=100f;
+        internal const float DeathNoticeDuration=8f;
+        internal const float RespawnRetrySeconds=1f;
+        internal static void RestoreAfterRespawn(SurvivalVitals vitals)
+        {
+            vitals.Restore(RespawnHealth,RespawnHunger,RespawnThirst,RespawnStamina);
+            vitals.RestoreBleeding(0f);
+            vitals.Resting=false;
+        }
         public bool CanRestHere()
         {
             if(!CanRest(Health,Hunger,Thirst,Bleeding))return false;
@@ -255,6 +270,24 @@ namespace IslandSurvival.Player
                 inventory.EditorSaveReady=ready;
             }
         }
+        internal static void CheckDeathRespawnContract()
+        {
+            if(RespawnHealth<=0f||RespawnHealth>100f||RespawnHunger<=0f||RespawnThirst<=0f||
+                RespawnStamina<=0f||DeathNoticeDuration<=0f||RespawnRetrySeconds<=0f)
+                throw new System.InvalidOperationException("Некорректные константы смерти и возрождения");
+            var root=new GameObject("Проверка восстановления показателей после смерти");
+            try
+            {
+                var vitals=root.AddComponent<SurvivalVitals>();
+                vitals.Restore(1f,0f,0f,0f);vitals.RestoreBleeding(3f);vitals.Resting=true;
+                RestoreAfterRespawn(vitals);
+                if(vitals.Health!=RespawnHealth||vitals.Hunger!=RespawnHunger||
+                    vitals.Thirst!=RespawnThirst||vitals.Stamina!=RespawnStamina||
+                    vitals.Bleeding!=0f||vitals.Resting)
+                    throw new System.InvalidOperationException("Возрождение не восстановило показатели или не сняло кровотечение/отдых");
+            }
+            finally{Object.DestroyImmediate(root);}
+        }
         internal static void CheckRestContract()
         {
             if(!CanRest(70,50,50,0)||CanRest(0,50,50,0)||CanRest(100,50,50,0)||CanRest(70,0,50,0)||
@@ -400,11 +433,11 @@ namespace IslandSurvival.Player
             if(SandboxNetwork.RequestedMode==2&&(!network||!network.TryBeginNetworkRespawn()))return;
             if(!controller.TryRespawn(inventory.DropOnDeath))
             {
-                deathRetryAt=Time.unscaledTime+1f;
+                deathRetryAt=Time.unscaledTime+RespawnRetrySeconds;
                 return;
             }
-            Restore(100,65,65,100);Bleeding=0;Resting=false;
-            deathNoticeUntil=Time.unscaledTime+8;
+            RestoreAfterRespawn(this);
+            deathNoticeUntil=Time.unscaledTime+DeathNoticeDuration;
             inventory.SaveForExit();
             network?.CompleteNetworkRespawn();
         }
@@ -460,7 +493,7 @@ namespace IslandSurvival.Player
                 var notice = new Rect(left, hud.Safe.yMin + hud.Unit * .25f, right - left, hud.Unit * .075f);
                 float remaining = deathNoticeUntil - Time.unscaledTime;
                 using var fade = new IslandMotion.AlphaScope(Mathf.Min(
-                    IslandMotion.Ease((8f - remaining) / IslandMotion.EnterDuration),
+                    IslandMotion.Ease((DeathNoticeDuration - remaining) / IslandMotion.EnterDuration),
                     IslandMotion.Ease(remaining / IslandMotion.ExitDuration)));
                 SystemArtwork.Notice(notice, "Вы погибли. Предметы остались на месте смерти.",
                     NoticeTone.Error, notice.height * .45f);

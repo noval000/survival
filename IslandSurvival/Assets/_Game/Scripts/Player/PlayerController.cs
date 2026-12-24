@@ -35,6 +35,9 @@ namespace IslandSurvival.Player
         public bool HasBag {get;private set;}
         public Vector3 BagPosition {get;private set;}
         public long BagReadyAt {get;private set;}
+        // R77: the sleeping-bag respawn anchor cools down for a fixed window
+        // after each respawn; shared by the runtime and the deterministic check.
+        internal const long SleepingBagCooldownSeconds = 300;
         private GameObject bagVisual;
         public bool PlaceSpawnBag(){if(HasBag||!motor.isGrounded)return false;var p=transform.position+transform.forward*1.5f;if(!Physics.Raycast(p+Vector3.up*2,Vector3.down,out var hit,4f)||hit.normal.y<.85f)return false;RestoreBag(hit.point,0);return true;}
         public void RestoreBag(Vector3 p, long ready)
@@ -62,7 +65,7 @@ namespace IslandSurvival.Player
             bool found=bagAvailable&&TryFindRespawnPosition(BagPosition+Vector3.up*.3f,out preparedRespawnPosition);
             respawnUsesBag=found;
             if(!found&&!TryFindRespawnPosition(initialSpawn,out preparedRespawnPosition))return false;
-            if(respawnUsesBag)BagReadyAt=now+300;
+            if(respawnUsesBag)BagReadyAt=now+SleepingBagCooldownSeconds;
             respawnPrepared=true;
             bool committed=false;
             try{committed=commitDeath();}
@@ -148,8 +151,9 @@ namespace IslandSurvival.Player
             if(TryRespawn(()=>false)||BagReadyAt!=initialReady||transform.position!=initialPosition)
                 throw new System.InvalidOperationException("Отказ записи смерти изменил точку возрождения или перезарядку спальника");
             bool persistedReady=false;
-            if(!TryRespawn(()=>{persistedReady=BagReadyAt>=System.DateTimeOffset.UtcNow.ToUnixTimeSeconds()+299;return true;})||
-                !persistedReady||BagReadyAt<System.DateTimeOffset.UtcNow.ToUnixTimeSeconds()+299||
+            long cooldownFloor=System.DateTimeOffset.UtcNow.ToUnixTimeSeconds()+SleepingBagCooldownSeconds-1;
+            if(!TryRespawn(()=>{persistedReady=BagReadyAt>=cooldownFloor;return true;})||
+                !persistedReady||BagReadyAt<cooldownFloor||
                 Vector3.Distance(transform.position,new Vector3(12,.3f,9))>.001f)
                 throw new System.InvalidOperationException("Успешная запись смерти не сохранила перезарядку до возрождения у спальника");
         }

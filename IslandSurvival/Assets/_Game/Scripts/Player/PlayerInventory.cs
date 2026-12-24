@@ -56,6 +56,8 @@ namespace IslandSurvival.Player
         }
 
         private const int Capacity = 30, HotbarSize = 6;
+        // R77: items dropped on death stay recoverable for a bounded window.
+        internal const long DeathDropExpirySeconds = 1800;
         private readonly ResourceKind[] kinds = new ResourceKind[Capacity];
         private readonly int[] counts = new int[Capacity];
         private readonly int[] durability = new int[Capacity];
@@ -2945,7 +2947,7 @@ namespace IslandSurvival.Player
                 {
                     id = System.Guid.NewGuid().ToString("N"), position = drop.position,
                     kind = drop.kind, count = drop.count, durability = drop.wear,
-                    expiresAt = System.DateTimeOffset.UtcNow.ToUnixTimeSeconds() + 1800
+                    expiresAt = System.DateTimeOffset.UtcNow.ToUnixTimeSeconds() + DeathDropExpirySeconds
                 });
             if (!SaveNow())
             {
@@ -3056,6 +3058,9 @@ namespace IslandSurvival.Player
                 if(!DropOnDeath()||counts[0]!=0||Count(ResourceKind.StoneAxe)!=1||!TryGetDeathPosition(out var savedDeath)||savedDeath!=transform.position||deathJournal.Count!=1)
                     throw new System.InvalidOperationException("Повтор потери не зафиксировал сброс и стартовый топор");
                 var journalEntry=deathJournal[0];
+                long now=System.DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+                if(journalEntry.expiresAt<now||journalEntry.expiresAt>now+DeathDropExpirySeconds)
+                    throw new System.InvalidOperationException("Журнал смерти не фиксирует ограниченный срок жизни выпавших предметов");
                 var saveData=new SaveData
                 {
                     kinds=new ResourceKind[Capacity],counts=new int[Capacity],durability=new int[Capacity],
