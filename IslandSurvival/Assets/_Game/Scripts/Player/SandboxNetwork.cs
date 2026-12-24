@@ -1634,6 +1634,12 @@ namespace IslandSurvival.Player
             return GameplayMapLayout.Square(Mathf.Clamp(Mathf.FloorToInt(v.x/s.x*10),0,9),
                 Mathf.Clamp(Mathf.FloorToInt((1-v.z/s.z)*10),0,9));
         }
+
+        // Single source of truth for how another player is labelled on the map
+        // marker and in the network status panel; the R33 check asserts these.
+        internal static string PeerMapLabel(ulong id, string square) => "Игрок " + id + " • " + square;
+        internal static string PeerStatusLabel(ulong id, string square, float distance, string healthText) =>
+            "Игрок " + id + ": " + square + " • " + Mathf.RoundToInt(distance) + " м • " + healthText + " ОЗ";
         private void BuildMap()
         {
             terrain=Terrain.activeTerrain;if(!terrain)return;
@@ -1674,7 +1680,7 @@ namespace IslandSurvival.Player
             var controller = GetComponent<PlayerController>();
             if (controller && controller.HasBag && MapCell(controller.BagPosition) >= 0)
                 Marker(rect, controller.BagPosition, "Спальник • " + Square(controller.BagPosition), new Color(.95f,.65f,.25f));
-            foreach(var p in peers)if(p.Value)Marker(rect,p.Value.transform.position,"Игрок "+p.Key+" • "+Square(p.Value.transform.position),Color.green);
+            foreach(var p in peers)if(p.Value)Marker(rect,p.Value.transform.position,PeerMapLabel(p.Key,Square(p.Value.transform.position)),Color.green);
             IslandLocations.DrawDiscoveredMarkers(rect, terrain);
         }
         private string hostLoadFailure;
@@ -3921,6 +3927,24 @@ namespace IslandSurvival.Player
         private static bool ValidEquipment(int value) => value == -1 ||
             (value >= (int)ResourceKind.Wood && value <= (int)ResourceKind.CookedBerries);
 
+        // Build the remote avatar once per peer: a named GameObject carrying the
+        // procedural humanoid body (R31) and the carried-item view. Shared by the
+        // runtime and the R33 appearance check so they cannot drift apart.
+        internal static GameObject CreatePeerAvatar(ulong id, Vector3 position, Quaternion rotation)
+        {
+            var avatar = new GameObject("Игрок " + id);
+            avatar.transform.SetPositionAndRotation(position + Vector3.up, rotation);
+            var body = avatar.AddComponent<CharacterBody>();
+            body.Build();
+            avatar.AddComponent<PeerItemView>();
+            return avatar;
+        }
+
+        // The pose carries the selected quickbar item as an int; empty and invalid
+        // values mean no carried item.
+        internal static ResourceKind? EquipmentToKind(int equipment) =>
+            equipment >= 0 && ValidEquipment(equipment) ? (ResourceKind)equipment : (ResourceKind?)null;
+
         private void Receive(ulong sender, FastBufferReader reader)
         {
             if (net.IsServer ? !net.ConnectedClients.ContainsKey(sender) :
@@ -3930,19 +3954,14 @@ namespace IslandSurvival.Player
             var rotation = pose.rotation;
             if(!peers.TryGetValue(id,out var avatar))
             {
-                avatar=new GameObject("Игрок "+id);
-                peers[id]=avatar;
-                avatar.transform.SetPositionAndRotation(position+Vector3.up,rotation);
-                // R31: procedural humanoid body replaces the old capsule fallback.
-                var body=avatar.AddComponent<CharacterBody>();
-                body.Build();
-                avatar.AddComponent<PeerItemView>();
+                avatar = CreatePeerAvatar(id, position, rotation);
+                peers[id] = avatar;
             }
             peerPositions[id]=position+Vector3.up;peerRotations[id]=rotation;
             peerHealth[id] = MergePeerHealth(peerHealth.TryGetValue(id, out float acceptedHealth), acceptedHealth, pose.health);
             peerEquipment[id] = pose.equipment;
             var itemView = avatar.GetComponent<PeerItemView>();
-            if (itemView) itemView.SetItem(pose.equipment < 0 ? (ResourceKind?)null : (ResourceKind)pose.equipment);
+            if (itemView) itemView.SetItem(EquipmentToKind(pose.equipment));
         }
 
         // Client poses may report damage, but they must never restore health after
@@ -3963,6 +3982,46 @@ namespace IslandSurvival.Player
                 !ValidEquipment((int)ResourceKind.CookedBerries) || ValidEquipment(-2) ||
                 ValidEquipment((int)ResourceKind.CookedBerries + 1))
                 throw new System.InvalidOperationException("Сетевой снимок экипировки содержит недопустимый предмет");
+        }
+
+        // Appearance and display of other players: one named avatar per peer with
+        // the humanoid body and the carried-item view, placed at the pose, plus the
+        // shared map/status labels. This is the deterministic core of R33 that runs
+        // without a live transport; the actual second device still needs Play Mode.
+        internal static void CheckPeerAppearance()
+        {
+            var position = new Vector3(120f, 0f, 80f);
+            var rotation = Quaternion.Euler(0f, 90f, 0f);
+            var avatar = CreatePeerAvatar(3, position, rotation);
+            try
+            {
+                if (avatar.name != "Игрок 3")
+                    throw new System.InvalidOperationException("Аватар игрока имеет неверное имя: " + avatar.name);
+                if (!avatar.GetComponent<CharacterBody>() || !avatar.GetComponent<PeerItemView>())
+                    throw new System.InvalidOperationException("Аватар игрока не содержит тело и переносимый предмет");
+                if ((avatar.transform.position - (position + Vector3.up)).sqrMagnitude > .0001f ||
+                    Quaternion.Angle(avatar.transform.rotation, rotation) > .0001f)
+                    throw new System.InvalidOperationException("Аватар игрока не помещён в сетевую позу");
+                if (avatar.transform.childCount != 7)
+                    throw new System.InvalidOperationException("Тело аватара игрока не построено: " + avatar.transform.childCount + " частей");
+
+                // The selected quickbar item is the only per-peer equipment the pose
+                // carries; empty (-1) and invalid values mean no carried item.
+                if (EquipmentToKind(-1) != null || EquipmentToKind(-2) != null ||
+                    EquipmentToKind((int)ResourceKind.StoneAxe) != ResourceKind.StoneAxe ||
+                    EquipmentToKind((int)ResourceKind.WoodenSpear) != ResourceKind.WoodenSpear)
+                    throw new System.InvalidOperationException("Неверное сопоставление переносимого предмета игрока");
+
+                // Display labels shared by the map marker and the status panel.
+                if (PeerMapLabel(3, "А4") != "Игрок 3 • А4" ||
+                    PeerMapLabel(4, "Ж7") != "Игрок 4 • Ж7")
+                    throw new System.InvalidOperationException("Неверная подпись игрока на карте");
+                if (PeerStatusLabel(3, "А4", 12.4f, "62") != "Игрок 3: А4 • 12 м • 62 ОЗ" ||
+                    PeerStatusLabel(4, "Ж7", 3f, "30") != "Игрок 4: Ж7 • 3 м • 30 ОЗ" ||
+                    PeerStatusLabel(5, "—", 0f, "—") != "Игрок 5: — • 0 м • — ОЗ")
+                    throw new System.InvalidOperationException("Неверная строка статуса игрока");
+            }
+            finally { Object.DestroyImmediate(avatar); }
         }
 
         // Two or more players at once: resource respawn stays clear of every
@@ -4223,8 +4282,8 @@ namespace IslandSurvival.Player
             {
                 if (!peer.Value) continue;
                 string health = peerHealth.TryGetValue(peer.Key, out var hp) ? Mathf.RoundToInt(hp).ToString() : "—";
-                GameplayHud.Label(line, "Игрок " + peer.Key + ": " + Square(peer.Value.transform.position) + " • " +
-                    Mathf.RoundToInt(Vector3.Distance(transform.position, peer.Value.transform.position)) + " м • " + health + " ОЗ",
+                GameplayHud.Label(line, PeerStatusLabel(peer.Key, Square(peer.Value.transform.position),
+                    Vector3.Distance(transform.position, peer.Value.transform.position), health),
                     row * .7f, IslandTheme.MutedText, TextAnchor.MiddleLeft);
                 line.y += row;
             }
