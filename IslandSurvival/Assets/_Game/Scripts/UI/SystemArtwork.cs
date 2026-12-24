@@ -22,9 +22,11 @@ namespace IslandSurvival.UI
             return IslandArt.State(GUI.enabled, active || over, pressed);
         }
 
-        internal static bool Button(Rect rect, string title, string glyph, bool active = false)
+        internal static bool Button(Rect rect, string title, string glyph, bool active = false,
+            IslandUiAudio.Sound clickSound = IslandUiAudio.Sound.Click)
         {
             bool clicked = GUI.Button(rect, GUIContent.none, GUIStyle.none);
+            if (clicked) IslandUiAudio.Play(clickSound);
             Command(rect, title, glyph, State(rect, active));
             return clicked;
         }

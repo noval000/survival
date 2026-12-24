@@ -8,7 +8,7 @@ namespace IslandSurvival.Editor
     internal static class GameplayFeedbackChecks
     {
         [MenuItem("Island Survival/Проверить звуки и эффекты")]
-        private static void Check()
+        internal static void CheckAudioAssets()
         {
             string[] names =
             {

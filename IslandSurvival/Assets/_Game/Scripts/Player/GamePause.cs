@@ -241,7 +241,7 @@ namespace IslandSurvival.Player
             }
             confirmationWindow.Reset();
             SystemArtwork.Heading(new Rect(header.x, header.y, header.width * .50f, h), "Пауза", "pause");
-            if (SystemArtwork.Button(layout.Resume, "Продолжить", "play", true))
+            if (SystemArtwork.Button(layout.Resume, "Продолжить", "play", true, IslandUiAudio.Sound.Confirm))
             {
                 Toggle();
                 return;
@@ -345,12 +345,12 @@ namespace IslandSurvival.Player
             using var fade = new IslandMotion.AlphaScope(alpha);
             SystemArtwork.Heading(layout.Header, "Выход в главное меню", "exit");
             SystemArtwork.Notice(layout.Notice, "Локальный прогресс будет сохранён.", NoticeTone.Info, layout.RowHeight * .46f);
-            if (SystemArtwork.Button(layout.Cancel, "Назад", "back"))
+            if (SystemArtwork.Button(layout.Cancel, "Назад", "back", false, IslandUiAudio.Sound.Back))
             {
                 confirm = false;
                 confirmationWindow.Reset();
             }
-            if (SystemArtwork.Button(layout.Exit, "Подтвердить выход", "exit", true))
+            if (SystemArtwork.Button(layout.Exit, "Подтвердить выход", "exit", true, IslandUiAudio.Sound.Confirm))
             {
                 GetComponent<PlayerInventory>().SaveForExit();
                 GetComponent<HouseBuilder>().SaveBuildings();

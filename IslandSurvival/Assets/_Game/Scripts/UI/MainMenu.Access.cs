@@ -96,6 +96,8 @@ namespace IslandSurvival.UI
             notice.Label.text = message;
             notice.Tone = tone;
             notice.ChangedAt = Time.unscaledTime;
+            if (tone == NoticeTone.Error) IslandUiAudio.Error();
+            else if (tone == NoticeTone.Success) IslandUiAudio.Confirm();
         }
 
         private void SetAuthNotice(string message, NoticeTone tone) => SetNotice(authNotice, message, tone);

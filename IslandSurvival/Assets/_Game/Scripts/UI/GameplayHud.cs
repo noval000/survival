@@ -1020,6 +1020,7 @@ namespace IslandSurvival.UI
         {
             if (button == null) button = new GUIStyle(GUIStyle.none);
             bool clicked = GUI.Button(rect, GUIContent.none, button);
+            if (clicked) IslandUiAudio.Click();
             if (Event.current.type == EventType.Repaint)
             {
                 var mouse = UnityEngine.InputSystem.Mouse.current;

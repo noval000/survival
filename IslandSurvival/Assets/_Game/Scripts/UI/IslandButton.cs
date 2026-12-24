@@ -1,4 +1,5 @@
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
 namespace IslandSurvival.UI
@@ -50,6 +51,17 @@ namespace IslandSurvival.UI
             }
             IslandArt.StyleSelectable(this, artwork, surface, selected);
             DoStateTransition(currentSelectionState, true);
+        }
+
+        // The main menu buttons (uGUI) own input through Unity's Button; a click
+        // on an active, interactable button emits the interface tap sound. The
+        // IMGUI system buttons and HUD buttons do the same through
+        // SystemArtwork.Button and GameplayHud.Button.
+        public override void OnPointerClick(PointerEventData eventData)
+        {
+            bool canFire = IsActive() && IsInteractable();
+            base.OnPointerClick(eventData);
+            if (canFire) IslandUiAudio.Click();
         }
 
         protected override void DoStateTransition(SelectionState state, bool instant)
