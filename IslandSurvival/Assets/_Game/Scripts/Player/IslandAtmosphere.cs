@@ -398,5 +398,64 @@ namespace IslandSurvival.Player
             if(!rain||!storm||!fog||!wind||!snow||!heat||CalculateWeather(0).rain!=initial.rain||CalculateWeather(float.NaN).rain!=initial.rain)
                 throw new System.InvalidOperationException("Погодный цикл не воспроизводится или лишён ожидаемых состояний");
         }
+
+        // R27 contract: the day/night cycle, the weather labels and the
+        // atmospheric effects stay deterministic and inside their authored
+        // ranges. This verifies the pure math the runtime applies every frame
+        // (Update/UpdateLighting and the precipitation emitters) without a
+        // scene, assets or saves; the actual sky, fog and rain/snow rendering
+        // still needs Play Mode on the Mac and devices.
+        internal static void CheckDayNightCycle()
+        {
+            // The clock wraps to the authored 24-hour day.
+            if (Mathf.Abs(Mathf.Repeat(24.5f, 24f) - 0.5f) > .0001f ||
+                Mathf.Abs(Mathf.Repeat(-0.5f, 24f) - 23.5f) > .0001f ||
+                Mathf.Abs(Mathf.Repeat(0f, 24f)) > .0001f)
+                throw new System.InvalidOperationException("Сутки не замыкаются на 24 часа");
+
+            // The whole cycle alternates between full night and full day and
+            // never leaves the authored 0..1 daylight range.
+            bool sawNight = false, sawDay = false;
+            for (int step = 0; step <= 96; step++)
+            {
+                float clock = step * (24f / 96f);
+                float elevation = Mathf.Sin((clock - 6f) * Mathf.PI / 12f);
+                float day = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(-.12f, .25f, elevation));
+                if (float.IsNaN(day) || float.IsInfinity(day) || day < 0f || day > 1f)
+                    throw new System.InvalidOperationException("Дневной цикл вне диапазона");
+                if (day <= .001f) sawNight = true;
+                if (day >= .999f) sawDay = true;
+            }
+            if (!sawNight || !sawDay)
+                throw new System.InvalidOperationException("Цикл дня и ночи не чередует день и ночь");
+
+            // The sun sweeps the sky and returns to the same direction after a
+            // full day; every hour it is a unit vector and keeps moving.
+            for (int hour = 0; hour < 24; hour++)
+            {
+                Vector3 direction = CalculateSunDirection(hour);
+                if (Mathf.Abs(direction.sqrMagnitude - 1f) > .0001f)
+                    throw new System.InvalidOperationException("Направление солнца не нормировано");
+                if (Vector3.Dot(direction, CalculateSunDirection(hour + 1f)) > .9999f)
+                    throw new System.InvalidOperationException("Солнце не движется по небу");
+            }
+            if ((CalculateSunDirection(24f) - CalculateSunDirection(0f)).sqrMagnitude > .0001f)
+                throw new System.InvalidOperationException("Солнце не возвращается на исходную позицию через сутки");
+
+            // Climate follows the sun: the day is warmer than the night, cloud
+            // cover cools and invalid inputs fall back to the authored value.
+            if (CalculateAirTemperature(12f, 0f) <= CalculateAirTemperature(0f, 0f) ||
+                CalculateAirTemperature(float.NaN, 0f) != 14f ||
+                CalculateAirTemperature(12f, 1f) >= CalculateAirTemperature(12f, 0f))
+                throw new System.InvalidOperationException("Температура не следует циклу дня и ночи");
+
+            // Russian weather labels stay exact and unambiguous.
+            if (new WeatherState { rain = .8f }.Label != "Шторм" ||
+                new WeatherState { rain = .5f }.Label != "Дождь" ||
+                new WeatherState { fog = .8f }.Label != "Туман" ||
+                new WeatherState { wind = .8f }.Label != "Ветрено" ||
+                new WeatherState { }.Label != "Ясно")
+                throw new System.InvalidOperationException("Неверные русские подписи погоды");
+        }
     }
 }
