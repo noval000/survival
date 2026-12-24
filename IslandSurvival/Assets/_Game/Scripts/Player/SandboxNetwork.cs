@@ -246,6 +246,7 @@ namespace IslandSurvival.Player
         private readonly Dictionary<ulong,Quaternion> peerRotations=new();
         private readonly Dictionary<ulong,float> peerHealth=new();
         private readonly Dictionary<ulong,int> peerEquipment=new();
+        private readonly Dictionary<ulong,GearKind?[]> peerGear=new();
         private readonly Dictionary<ulong,double> peerRespawnRequests=new();
         private bool respawnGranted;
         private float nextRespawnRequest;
@@ -275,6 +276,8 @@ namespace IslandSurvival.Player
         private string pendingDoorDestroyKey;
         private float nextDoorDestroyRetry;
         private float LocalHealth=>GetComponent<SurvivalVitals>() is SurvivalVitals v?Mathf.Clamp(v.Health,0,100):100;
+        private int LocalGear(EquipSlot slot) =>
+            GetComponent<PlayerInventory>() is PlayerInventory inv ? EncodeGear(inv.GetEquipped(slot)) : -1;
         private void SmoothPeers()
         {
             float blend=1-Mathf.Exp(-15f*Time.unscaledDeltaTime);
@@ -317,7 +320,7 @@ namespace IslandSurvival.Player
             stationCommandBudgets.Remove(id);
             initialSyncDeadlines.Remove(id);
             peerRespawnRequests.Remove(id);
-            peers.Remove(id);peerPositions.Remove(id);peerRotations.Remove(id);peerHealth.Remove(id);peerEquipment.Remove(id);nextMelee.Remove(id);meleeBudgets.Remove(id);nextCombatReceipt.Remove(id);
+            peers.Remove(id);peerPositions.Remove(id);peerRotations.Remove(id);peerHealth.Remove(id);peerEquipment.Remove(id);peerGear.Remove(id);nextMelee.Remove(id);meleeBudgets.Remove(id);nextCombatReceipt.Remove(id);
         }
         internal bool TryBeginNetworkRespawn()
         {
@@ -520,6 +523,8 @@ namespace IslandSurvival.Player
         {
             if(!net.IsServer || !net.ConnectedClients.ContainsKey(target) ||
                 !peerHealth.TryGetValue(target, out float targetHealth) || !FiniteVital(targetHealth))return;
+            damage = ReduceDamageByArmor(damage, PeerArmorRating(target));
+            if(damage <= 0f)return;
             if(!nextCombatReceipt.TryGetValue(target,out ulong sequence))sequence=0;
             if(sequence==ulong.MaxValue)return;
             float health = Mathf.Max(0, targetHealth - damage);
@@ -548,9 +553,16 @@ namespace IslandSurvival.Player
         private void ApplyRaidDamage(float damage)
         {
             if(float.IsNaN(damage)||float.IsInfinity(damage)||damage<=0||damage>100)return;
+            var inventory = GetComponent<PlayerInventory>();
+            if (inventory) damage = inventory.ReduceIncomingDamage(damage);
+            if(damage <= 0f)return;
             var vitals=GetComponent<SurvivalVitals>();
             if(vitals)vitals.Damage(damage,true);
         }
+        private int PeerArmorRating(ulong id) =>
+            peerGear.TryGetValue(id, out var set) ? GearCatalog.ArmorRatingOf(set) : 0;
+        internal static float ReduceDamageByArmor(float damage,int armorRating) =>
+            float.IsNaN(damage)||float.IsInfinity(damage)||damage<=0f?0f:Mathf.Max(0f,damage-armorRating);
 #if UNITY_EDITOR
         internal static bool IsNewCombatReceipt(ulong received,ulong last)=>received!=0&&received>last;
         internal static bool IsExpectedCombatHealth(float current,float authoritative)=>
@@ -2070,7 +2082,8 @@ namespace IslandSurvival.Player
                 int sizeChange = 0)
             {
                 using var writer = new FastBufferWriter(PoseBytes + 1, Allocator.Temp);
-                var sample = new PoseSample { position = position, rotation = rotation, health = health, equipment = (int)ResourceKind.StoneAxe };
+                var sample = new PoseSample { position = position, rotation = rotation, health = health, equipment = (int)ResourceKind.StoneAxe,
+                    gearHead = -1, gearBody = -1, gearLegs = -1, gearFeet = -1, gearBackpack = -1 };
                 sample.Write(writer, 73);
                 if (writer.Length != PoseBytes)
                     throw new System.InvalidOperationException("Изменился формат позы LAN");
@@ -2103,7 +2116,8 @@ namespace IslandSurvival.Player
             bool Submit(ulong sender, float health, bool host = true, double now = 0, ulong subject = 73)
             {
                 using var writer = new FastBufferWriter(PoseBytes, Allocator.Temp);
-                var sample = new PoseSample { position = point, rotation = Quaternion.identity, health = health, equipment = -1 };
+                var sample = new PoseSample { position = point, rotation = Quaternion.identity, health = health, equipment = -1,
+                    gearHead = -1, gearBody = -1, gearLegs = -1, gearFeet = -1, gearBackpack = -1 };
                 sample.Write(writer, subject);
                 using var reader = new FastBufferReader(writer, Allocator.Temp);
                 return AcceptPose(reader, host, sender, host ? 0UL : 9UL, now, out _, out _);
@@ -3878,8 +3892,10 @@ namespace IslandSurvival.Player
                 throw new System.InvalidOperationException("Допуск не должен создавать NGO PlayerObject: аватары строятся из авторизованных поз");
         }
 #endif
-        // sandbox.pose carries identity, transform, health, and the selected quickbar item.
-        private const int PoseBytes = sizeof(ulong) + 8 * sizeof(float) + sizeof(int);
+        // sandbox.pose carries identity, transform, health, the selected quickbar
+        // item and the equipped gear set (five slots), so peers show the same worn
+        // gear and the host can apply armor to incoming melee/raid damage.
+        private const int PoseBytes = sizeof(ulong) + 8 * sizeof(float) + sizeof(int) + GearCatalog.SlotCount * sizeof(int);
         private const float PoseInterval = .1f;
         private struct PoseSample
         {
@@ -3887,13 +3903,21 @@ namespace IslandSurvival.Player
             public Quaternion rotation;
             public float health;
             public int equipment;
+            public int gearHead;
+            public int gearBody;
+            public int gearLegs;
+            public int gearFeet;
+            public int gearBackpack;
 
             public bool Validate()
             {
                 float norm = Quaternion.Dot(rotation, rotation);
                 if (!(norm >= .99f && norm <= 1.01f) ||
                     !(position.sqrMagnitude <= 20000f * 20000f) ||
-                    float.IsNaN(health) || float.IsInfinity(health) || !ValidEquipment(equipment)) return false;
+                    float.IsNaN(health) || float.IsInfinity(health) || !ValidEquipment(equipment) ||
+                    !ValidGearInSlot(gearHead, 0) || !ValidGearInSlot(gearBody, 1) ||
+                    !ValidGearInSlot(gearLegs, 2) || !ValidGearInSlot(gearFeet, 3) ||
+                    !ValidGearInSlot(gearBackpack, 4)) return false;
                 rotation = rotation.normalized;
                 health = Mathf.Clamp(health, 0, 100);
                 return true;
@@ -3906,7 +3930,21 @@ namespace IslandSurvival.Player
                 writer.WriteValueSafe(rotation);
                 writer.WriteValueSafe(health);
                 writer.WriteValueSafe(equipment);
+                writer.WriteValueSafe(gearHead);
+                writer.WriteValueSafe(gearBody);
+                writer.WriteValueSafe(gearLegs);
+                writer.WriteValueSafe(gearFeet);
+                writer.WriteValueSafe(gearBackpack);
             }
+
+            public GearKind?[] GearSet() => new GearKind?[]
+            {
+                DecodeGear(gearHead, EquipSlot.Head),
+                DecodeGear(gearBody, EquipSlot.Body),
+                DecodeGear(gearLegs, EquipSlot.Legs),
+                DecodeGear(gearFeet, EquipSlot.Feet),
+                DecodeGear(gearBackpack, EquipSlot.Backpack)
+            };
         }
 
         private readonly Dictionary<ulong, PoseSample> pendingPoses = new();
@@ -3921,11 +3959,29 @@ namespace IslandSurvival.Player
             reader.ReadValueSafe(out pose.rotation);
             reader.ReadValueSafe(out pose.health);
             reader.ReadValueSafe(out pose.equipment);
+            reader.ReadValueSafe(out pose.gearHead);
+            reader.ReadValueSafe(out pose.gearBody);
+            reader.ReadValueSafe(out pose.gearLegs);
+            reader.ReadValueSafe(out pose.gearFeet);
+            reader.ReadValueSafe(out pose.gearBackpack);
             return pose.Validate();
         }
 
         private static bool ValidEquipment(int value) => value == -1 ||
             (value >= (int)ResourceKind.Wood && value <= (int)ResourceKind.CookedBerries);
+
+        // The equipped gear set (five slots matching GearCatalog.SlotCount). A
+        // slot carries -1 (empty) or a GearKind that belongs to that slot; the
+        // shared Encode/Decode keep the runtime and the R34 check in lockstep.
+        private static bool ValidGearInSlot(int value, int slot) =>
+            slot >= 0 && slot < GearCatalog.SlotCount && (value == -1 ||
+                (value >= 0 && System.Enum.IsDefined(typeof(GearKind), value) &&
+                 GearCatalog.FitsSlot((GearKind)value, (EquipSlot)slot)));
+
+        internal static GearKind? DecodeGear(int value, EquipSlot slot) =>
+            value != -1 && ValidGearInSlot(value, (int)slot) ? (GearKind)value : (GearKind?)null;
+
+        internal static int EncodeGear(GearKind? kind) => kind.HasValue ? (int)kind.Value : -1;
 
         // Build the remote avatar once per peer: a named GameObject carrying the
         // procedural humanoid body (R31) and the carried-item view. Shared by the
@@ -3960,6 +4016,10 @@ namespace IslandSurvival.Player
             peerPositions[id]=position+Vector3.up;peerRotations[id]=rotation;
             peerHealth[id] = MergePeerHealth(peerHealth.TryGetValue(id, out float acceptedHealth), acceptedHealth, pose.health);
             peerEquipment[id] = pose.equipment;
+            var gearSet = pose.GearSet();
+            peerGear[id] = gearSet;
+            var body = avatar.GetComponent<CharacterBody>();
+            if (body) body.SetGear(gearSet);
             var itemView = avatar.GetComponent<PeerItemView>();
             if (itemView) itemView.SetItem(EquipmentToKind(pose.equipment));
         }
@@ -4005,8 +4065,8 @@ namespace IslandSurvival.Player
                 if (avatar.transform.childCount != 7)
                     throw new System.InvalidOperationException("Тело аватара игрока не построено: " + avatar.transform.childCount + " частей");
 
-                // The selected quickbar item is the only per-peer equipment the pose
-                // carries; empty (-1) and invalid values mean no carried item.
+                // The selected quickbar item maps through EquipmentToKind; empty
+                // (-1) and invalid values mean no carried item.
                 if (EquipmentToKind(-1) != null || EquipmentToKind(-2) != null ||
                     EquipmentToKind((int)ResourceKind.StoneAxe) != ResourceKind.StoneAxe ||
                     EquipmentToKind((int)ResourceKind.WoodenSpear) != ResourceKind.WoodenSpear)
@@ -4056,6 +4116,102 @@ namespace IslandSurvival.Player
                     throw new System.InvalidOperationException("Выход одного игрока не должен затрагивать состояние других");
             }
             finally { DestroyImmediate(root); }
+        }
+
+        // Movement, state and equipment sync (R34): the pose carries the equipped
+        // gear set, the host applies each peer's armor to incoming damage, and the
+        // peer avatar renders the synchronized set. This is the deterministic core
+        // that runs without a live transport; the actual two-device session still
+        // needs Play Mode.
+        internal static void CheckEquipmentSync()
+        {
+            // Encode/decode and slot validation of the synchronized gear set.
+            if (EncodeGear(null) != -1 || EncodeGear(GearKind.ClothCap) != (int)GearKind.ClothCap ||
+                EncodeGear(GearKind.HikingPack) != (int)GearKind.HikingPack)
+                throw new System.InvalidOperationException("Неверное кодирование экипировки в сетевой позе");
+            if (!ValidGearInSlot(-1, 0) || !ValidGearInSlot((int)GearKind.ClothCap, 0) ||
+                !ValidGearInSlot((int)GearKind.HikingPack, 4) ||
+                ValidGearInSlot((int)GearKind.ClothCap, 1) || ValidGearInSlot((int)GearKind.SmallPack, 0) ||
+                ValidGearInSlot(-2, 0) || ValidGearInSlot(0, -1) || ValidGearInSlot(0, 5) ||
+                ValidGearInSlot((int)GearKind.HikingPack + 1, 4))
+                throw new System.InvalidOperationException("Неверная проверка слота экипировки в сетевой позе");
+            if (DecodeGear(-1, EquipSlot.Head) != null ||
+                DecodeGear((int)GearKind.ClothCap, EquipSlot.Head) != GearKind.ClothCap ||
+                DecodeGear((int)GearKind.ClothCap, EquipSlot.Body) != null ||
+                DecodeGear((int)GearKind.HikingPack, EquipSlot.Backpack) != GearKind.HikingPack)
+                throw new System.InvalidOperationException("Неверное декодирование экипировки из сетевой позы");
+
+            // Full pose round-trip: position, rotation, health, the selected item
+            // and the equipped set survive encode/decode without drift.
+            using (var writer = new FastBufferWriter(PoseBytes + 1, Allocator.Temp))
+            {
+                var sample = new PoseSample
+                {
+                    position = new Vector3(120f, 2f, 80f),
+                    rotation = Quaternion.Euler(0f, 90f, 0f),
+                    health = 80f,
+                    equipment = (int)ResourceKind.WoodenSpear,
+                    gearHead = (int)GearKind.ClothCap,
+                    gearBody = (int)GearKind.ClothJacket,
+                    gearLegs = (int)GearKind.ClothPants,
+                    gearFeet = (int)GearKind.ClothBoots,
+                    gearBackpack = (int)GearKind.HikingPack
+                };
+                sample.Write(writer, 7);
+                if (writer.Length != PoseBytes)
+                    throw new System.InvalidOperationException("Изменился формат позы LAN с экипировкой");
+                using var reader = new FastBufferReader(writer, Allocator.Temp);
+                if (!TryReadPose(reader, out var id, out var decoded) || id != 7 ||
+                    decoded.position != sample.position || decoded.health != 80f ||
+                    decoded.equipment != (int)ResourceKind.WoodenSpear ||
+                    Mathf.Abs(Quaternion.Dot(decoded.rotation, sample.rotation.normalized) - 1f) > .00001f)
+                    throw new System.InvalidOperationException("Поза с экипировкой не прошла чтение");
+                var set = decoded.GearSet();
+                if (set.Length != GearCatalog.SlotCount ||
+                    set[(int)EquipSlot.Head] != GearKind.ClothCap ||
+                    set[(int)EquipSlot.Body] != GearKind.ClothJacket ||
+                    set[(int)EquipSlot.Legs] != GearKind.ClothPants ||
+                    set[(int)EquipSlot.Feet] != GearKind.ClothBoots ||
+                    set[(int)EquipSlot.Backpack] != GearKind.HikingPack)
+                    throw new System.InvalidOperationException("Набор экипировки не восстановился из позы");
+            }
+
+            // Armor rating of the four armor pieces (2 + 4 + 3 + 2 = 11); an empty
+            // or absent set contributes nothing.
+            var fullSet = new GearKind?[] { GearKind.ClothCap, GearKind.ClothJacket, GearKind.ClothPants, GearKind.ClothBoots, GearKind.HikingPack };
+            if (GearCatalog.ArmorRatingOf(fullSet) != 11 ||
+                GearCatalog.ArmorRatingOf(null) != 0 ||
+                GearCatalog.ArmorRatingOf(new GearKind?[GearCatalog.SlotCount]) != 0)
+                throw new System.InvalidOperationException("Неверный суммарный показатель брони набора");
+
+            // Armor reduces incoming damage to zero but never below, and rejects
+            // non-finite or non-positive damage.
+            if (Mathf.Abs(ReduceDamageByArmor(15f, 11) - 4f) > .001f ||
+                Mathf.Abs(ReduceDamageByArmor(3f, 11)) > .001f ||
+                Mathf.Abs(ReduceDamageByArmor(0f, 11)) > .001f ||
+                ReduceDamageByArmor(float.NaN, 11) != 0f ||
+                ReduceDamageByArmor(float.PositiveInfinity, 11) != 0f ||
+                ReduceDamageByArmor(-5f, 11) != 0f)
+                throw new System.InvalidOperationException("Неверное снижение урона бронёй");
+
+            // The synchronized set renders on the peer avatar and is fully removed
+            // when unequipped (15 body parts + 5 gear = 20 renderers).
+            var avatar = CreatePeerAvatar(9, new Vector3(10f, 0f, 10f), Quaternion.identity);
+            try
+            {
+                var body = avatar.GetComponent<CharacterBody>();
+                if (!body)
+                    throw new System.InvalidOperationException("Аватар не содержит тело для экипировки");
+                if (avatar.GetComponentsInChildren<Renderer>(true).Length != 15)
+                    throw new System.InvalidOperationException("Тело аватара построено не полностью");
+                body.SetGear(fullSet);
+                if (avatar.GetComponentsInChildren<Renderer>(true).Length != 20)
+                    throw new System.InvalidOperationException("Экипировка peer не отобразилась на аватаре");
+                body.SetGear(null);
+                if (avatar.GetComponentsInChildren<Renderer>(true).Length != 15)
+                    throw new System.InvalidOperationException("Снятие экипировки peer оставило модели");
+            }
+            finally { Object.DestroyImmediate(avatar); }
         }
 #endif
 
@@ -4149,7 +4305,12 @@ namespace IslandSurvival.Player
             var local = new PoseSample
             {
                 position = transform.position, rotation = transform.rotation, health = LocalHealth,
-                equipment = GetComponent<PlayerInventory>()?.Equipped is ResourceKind equipped ? (int)equipped : -1
+                equipment = GetComponent<PlayerInventory>()?.Equipped is ResourceKind equipped ? (int)equipped : -1,
+                gearHead = LocalGear(EquipSlot.Head),
+                gearBody = LocalGear(EquipSlot.Body),
+                gearLegs = LocalGear(EquipSlot.Legs),
+                gearFeet = LocalGear(EquipSlot.Feet),
+                gearBackpack = LocalGear(EquipSlot.Backpack)
             };
             if (net.IsServer)
             {

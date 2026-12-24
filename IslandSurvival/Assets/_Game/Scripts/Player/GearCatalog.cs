@@ -72,6 +72,18 @@ namespace IslandSurvival.Player
 
         public static bool FitsSlot(GearKind kind, EquipSlot slot) => Get(kind).Slot == slot;
 
+        // Single source of truth for the total armor of an equipped set, shared by
+        // the local player (PlayerInventory.ArmorRating) and the LAN host's peer
+        // armor reduction (SandboxNetwork.PeerArmorRating).
+        public static int ArmorRatingOf(GearKind?[] equipped)
+        {
+            if (equipped == null) return 0;
+            int total = 0;
+            for (int i = 0; i < equipped.Length; i++)
+                if (equipped[i].HasValue) total += Get(equipped[i].Value).Armor;
+            return total;
+        }
+
 #if UNITY_EDITOR
         internal static void CheckGearCatalog()
         {

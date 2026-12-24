@@ -2304,16 +2304,7 @@ namespace IslandSurvival.Player
         public ResourceKind? Equipped => counts[selected] > 0 ? kinds[selected] : (ResourceKind?)null;
         public GearKind? GetEquipped(EquipSlot slot) =>
             System.Enum.IsDefined(typeof(EquipSlot), slot) ? equippedGear[(int)slot] : null;
-        public int ArmorRating
-        {
-            get
-            {
-                int total = 0;
-                for (int i = 0; i < GearCatalog.SlotCount; i++)
-                    if (equippedGear[i].HasValue) total += GearCatalog.Get(equippedGear[i].Value).Armor;
-                return total;
-            }
-        }
+        public int ArmorRating => GearCatalog.ArmorRatingOf(equippedGear);
         public int BackpackBonus
         {
             get
