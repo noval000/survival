@@ -378,8 +378,7 @@ namespace IslandSurvival.Player
             => IsUpgradeCommand(value) || value == BoxLockCost || value == UnlockCommand || value == LockCommand;
 
         private bool OwnsClaim(GameObject root, string identity) =>
-            root && !string.IsNullOrEmpty(identity) && claimAccess.TryGetValue(root, out var access) &&
-            access.owner == identity;
+            root && claimAccess.TryGetValue(root, out var access) && IsClaimOwner(access.owner, identity);
 
         internal bool BeginClaimLock(string endpoint, GameObject root, string identity, bool upgrade)
         {

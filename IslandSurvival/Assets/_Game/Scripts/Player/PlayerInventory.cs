@@ -110,6 +110,88 @@ namespace IslandSurvival.Player
                 saveReady = ready; SandboxNetwork.RequestedMode = mode; DestroyImmediate(core);
             }
         }
+        // R36: deterministic contract of base and team owner rights. The runtime
+        // and the check share ClaimRightFor/IsClaimOwner/LockOpensFor, so this
+        // verifies the exact tiering without a scene, transport or saves: the owner
+        // builds, opens and manages the lock; a team member uses the base but never
+        // counts as its owner; a stranger neither opens a locked lock nor accesses
+        // the claim. Actual multi-device enforcement still needs Play Mode.
+        internal void CheckOwnerRights()
+        {
+            const string owner = "owner-1";
+            const string member = "member-2";
+            const string stranger = "stranger-3";
+
+            // Pure rights matrix: owner > team member > stranger. Empty or missing
+            // identities grant nothing, and duplicate/empty authorized entries never
+            // promote a player.
+            if (ClaimRightFor(null, null, owner) != ClaimRight.None ||
+                ClaimRightFor(owner, null, null) != ClaimRight.None ||
+                ClaimRightFor("", new[] { member }, member) != ClaimRight.None ||
+                ClaimRightFor(owner, null, member) != ClaimRight.None ||
+                ClaimRightFor(owner, new[] { member }, stranger) != ClaimRight.None)
+                throw new System.InvalidOperationException("Чужой игрок получил право на базу");
+            if (ClaimRightFor(owner, null, owner) != ClaimRight.Owner ||
+                ClaimRightFor(owner, new[] { owner }, owner) != ClaimRight.Owner ||
+                ClaimRightFor(owner, new[] { member, member }, member) != ClaimRight.Member ||
+                ClaimRightFor(owner, new[] { "" }, "") != ClaimRight.None)
+                throw new System.InvalidOperationException("Неверное различие владельца и участника команды");
+            if (!IsClaimOwner(owner, owner) || IsClaimOwner(owner, member) || IsClaimOwner(owner, stranger) ||
+                IsClaimOwner(owner, "") || IsClaimOwner(null, owner))
+                throw new System.InvalidOperationException("Владелец базы определён неверно");
+
+            // Lock management belongs to the lock's owner: a locked lock opens only
+            // for its owner, while an unlocked or missing lock opens for everyone.
+            var mine = new LockData { owner = owner, tier = 1, locked = true };
+            if (!LockOpensFor(mine, owner) || LockOpensFor(mine, member) || LockOpensFor(mine, stranger) ||
+                LockOpensFor(mine, null) || LockOpensFor(mine, ""))
+                throw new System.InvalidOperationException("Запертый замок открывается не владельцем");
+            var open = new LockData { owner = owner, tier = 1, locked = false };
+            if (!LockOpensFor(open, owner) || !LockOpensFor(open, member) || !LockOpensFor(open, stranger) ||
+                !LockOpensFor(null, stranger))
+                throw new System.InvalidOperationException("Открытый или отсутствующий замок ограничивает доступ");
+
+            // The live access check and the "my home" map markers use the same
+            // source: a team member may use a claim but never counts as its owner.
+            var created = new List<GameObject>();
+            int mode = SandboxNetwork.RequestedMode;
+            try
+            {
+                SandboxNetwork.RequestedMode = 0;
+                var owned = new GameObject("Сердце проверки владельца"); created.Add(owned);
+                var team = new GameObject("Сердце проверки команды"); created.Add(team);
+                var foreign = new GameObject("Сердце проверки чужого дома"); created.Add(foreign);
+                RegisterClaim(owned, owner);
+                RegisterClaim(team, "other-owner");
+                claimAccess[team] = new ClaimAccess { owner = "other-owner", authorized = new[] { member } };
+                RegisterClaim(foreign, "other-owner");
+                if (!CanAccessClaim(owned, owner) || CanAccessClaim(owned, member) || CanAccessClaim(owned, stranger) ||
+                    !CanAccessClaim(team, member) || !CanAccessClaim(team, "other-owner") ||
+                    CanAccessClaim(team, stranger) || CanAccessClaim(team, owner))
+                    throw new System.InvalidOperationException("Проверка доступа к сердцу не совпала с правами");
+
+                var home = new GameObject("Дом владельца проверки"); created.Add(home);
+                RegisterClaim(home, databasePlayer);
+                var homes = new Vector3[4];
+                int ownedHomes = CopyOwnedHomePositions(homes);
+                if (ownedHomes != 1 || (homes[0] - home.transform.position).sqrMagnitude > .0001f)
+                    throw new System.InvalidOperationException("Карта не отличает дом владельца от чужих и командных баз");
+            }
+            finally
+            {
+                foreach (var root in created)
+                {
+                    claimCores.Remove(root);
+                    claimHealth.Remove(root);
+                    claimAccess.Remove(root);
+                    claimStocks.Remove(root);
+                    claimContainers.Remove(root);
+                    ForgetLock(root);
+                    if (root) DestroyImmediate(root);
+                }
+                SandboxNetwork.RequestedMode = mode;
+            }
+        }
         private bool SaveClaimState(GameObject removed = null)
         {
             var snapshot = removed ? CaptureStationsWithout(removed) : CaptureStations();
@@ -563,6 +645,22 @@ namespace IslandSurvival.Player
             public string[] authorized = new string[0];
         }
         private readonly Dictionary<GameObject, ClaimAccess> claimAccess = new Dictionary<GameObject, ClaimAccess>();
+        // R36 ownership contract: a base has exactly one owner, an optional list of
+        // authorized team members, and everyone else is a stranger. The runtime and
+        // the deterministic check share this single source for who may build, open
+        // and manage a claim.
+        internal enum ClaimRight { None = 0, Member = 1, Owner = 2 }
+        internal static ClaimRight ClaimRightFor(string owner, string[] authorized, string player)
+        {
+            if (string.IsNullOrEmpty(owner) || string.IsNullOrEmpty(player)) return ClaimRight.None;
+            if (owner == player) return ClaimRight.Owner;
+            if (authorized != null && System.Array.IndexOf(authorized, player) >= 0) return ClaimRight.Member;
+            return ClaimRight.None;
+        }
+        internal static bool IsClaimOwner(string owner, string player) =>
+            ClaimRightFor(owner, null, player) == ClaimRight.Owner;
+        internal static bool LockOpensFor(LockData data, string player) =>
+            data == null || !data.locked || (!string.IsNullOrEmpty(player) && data.owner == player);
         private bool hasDeathPosition;
         private Vector3 deathPosition;
         private bool[] exploredMap;
@@ -865,7 +963,7 @@ namespace IslandSurvival.Player
             string owner = ClaimPlayer;
             if (string.IsNullOrEmpty(owner)) return 0;
             foreach (var core in claimCores)
-                if (core && claimAccess.TryGetValue(core, out var access) && access.owner == owner && count < destination.Length)
+                if (core && claimAccess.TryGetValue(core, out var access) && IsClaimOwner(access.owner, owner) && count < destination.Length)
                     destination[count++] = core.transform.position;
             return count;
         }
@@ -875,8 +973,7 @@ namespace IslandSurvival.Player
         private bool CanAccessClaim(GameObject core, string player)
         {
             if (string.IsNullOrEmpty(player) || !claimAccess.TryGetValue(core, out var access)) return false;
-            if (access.owner == player) return true;
-            return access.authorized != null && System.Array.IndexOf(access.authorized, player) >= 0;
+            return ClaimRightFor(access.owner, access.authorized, player) != ClaimRight.None;
         }
         public bool CanBuildAt(Vector3 point) => CanBuildAt(point, ClaimPlayer);
         internal bool CanBuildAt(Vector3 point, string player)
@@ -907,13 +1004,13 @@ namespace IslandSurvival.Player
         public bool CanOpenLock(GameObject root)
         {
             var data = GetLock(root);
-            if (data == null || !data.locked) return true;
             if (SandboxNetwork.RequestedMode == 2 && (storages.ContainsKey(root) || claimContainers.ContainsKey(root)))
             {
+                if (data == null || !data.locked) return true;
                 var network = GetComponent<SandboxNetwork>();
                 return network && network.VerifiedBoxOwner != null && data.owner == network.VerifiedBoxOwner;
             }
-            return data.owner == databasePlayer;
+            return LockOpensFor(data, databasePlayer);
         }
         private GameObject FindLockTarget()
         {
