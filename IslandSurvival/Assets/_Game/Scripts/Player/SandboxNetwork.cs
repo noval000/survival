@@ -446,6 +446,11 @@ namespace IslandSurvival.Player
         private readonly Dictionary<ulong, MessageBudget> meleeBudgets = new();
         private const int MeleeBurst = 2;
         private const double MeleesPerSecond = 2;
+        // A single player's repeated melee hits are spaced by this per-player
+        // cooldown so overlapping swings from one sender are serialized; another
+        // player's cooldown is independent and never blocked by it.
+        private const float MeleeCooldownSeconds = .5f;
+        private static bool MeleeOnCooldown(float nextDeadline, float now) => now < nextDeadline;
         private static float MeleeDamage(int kind)
         {
             if(kind==-1)return 5;
@@ -514,7 +519,7 @@ namespace IslandSurvival.Player
         {
             if(!IsWorldChangeSender(sender)||sender==target||!net.ConnectedClients.ContainsKey(target))return;
             float damage=MeleeDamage(kind);if(damage<=0)return;
-            if(nextMelee.TryGetValue(sender,out var deadline)&&Time.unscaledTime<deadline)return;
+            if(nextMelee.TryGetValue(sender,out var deadline)&&MeleeOnCooldown(deadline,Time.unscaledTime))return;
             Vector3 from,to;
             if(sender==net.LocalClientId)from=transform.position+Vector3.up;
             else if(peerPositions.TryGetValue(sender,out var p))from=p;else return;
@@ -530,7 +535,7 @@ namespace IslandSurvival.Player
             if(offset.sqrMagnitude>12.25f)return;
             foreach(var hit in Physics.RaycastAll(from,offset.normalized,offset.magnitude,~0,QueryTriggerInteraction.Ignore))
                 if(!hit.collider.transform.IsChildOf(transform))return;
-            nextMelee[sender]=Time.unscaledTime+.5f;
+            nextMelee[sender]=Time.unscaledTime+MeleeCooldownSeconds;
             if(target==net.LocalClientId)ApplyRaidDamage(damage);
             else
             {
@@ -736,6 +741,16 @@ namespace IslandSurvival.Player
         private const int StationCommandBurst = 16;
         private const double StationCommandsPerSecond = 4;
         private readonly Dictionary<ulong, MessageBudget> stationCommandBudgets = new();
+
+        // A player may hold at most one in-flight transaction per endpoint, keyed
+        // by the transaction's owner id. Retrying the same transaction is accepted;
+        // a different owner is a second, simultaneous transaction on the same
+        // endpoint and is rejected, so overlapping actions from one player cannot
+        // duplicate or lose items. Two players act independently because the
+        // binding is keyed by sender.
+        private static bool EndpointOwnerMatches(Dictionary<ulong, ulong> owners, ulong sender, ulong owner) =>
+            !owners.TryGetValue(sender, out var bound) || bound == owner;
+
         private string DepositEndpoint => "box-put-client:" + pickupEndpoint;
         private float boxDeadline;
         private string BoxEndpoint => "box-client:" + pickupEndpoint;
@@ -809,7 +824,7 @@ namespace IslandSurvival.Player
             if (!IsWorldChangeSender(sender) || !stationInventory || !verifiedOwners.TryGetValue(sender, out var identity) ||
                 !SpendToken(stationCommandBudgets, sender, Time.unscaledTimeAsDouble, StationCommandBurst, StationCommandsPerSecond) ||
                 !TryReadPickup(reader, PickupMessage.Request, out var packet) ||
-                (journals.TryGetValue(sender, out var bound) && bound != packet.owner)) return;
+                !EndpointOwnerMatches(journals, sender, packet.owner)) return;
             Vector3? position = peerPositions.TryGetValue(sender, out var peer) ? peer : null;
             var result = placement
                 ? stationInventory.GrantPlacement(packet.owner, packet.sequence, packet.id, packet.kind, packet.amount, position, identity)
@@ -898,7 +913,7 @@ namespace IslandSurvival.Player
             if (!IsWorldChangeSender(sender) || !stationInventory ||
                 !SpendToken(stationCommandBudgets, sender, Time.unscaledTimeAsDouble, StationCommandBurst, StationCommandsPerSecond) ||
                 !TryReadPickup(reader, deposit ? PickupMessage.Grant : PickupMessage.Request, out var packet) ||
-                (owners.TryGetValue(sender, out var bound) && bound != packet.owner)) return;
+                !EndpointOwnerMatches(owners, sender, packet.owner)) return;
             Vector3? position = peerPositions.TryGetValue(sender, out var peer) ? peer : null;
             verifiedOwners.TryGetValue(sender, out var identity);
             var result = stationInventory.GrantBox(packet.owner, packet.sequence, packet.id,
@@ -994,7 +1009,7 @@ namespace IslandSurvival.Player
             packet = default;
             return SpendToken(pickupBudgets, sender, now, PickupBurst, PickupMessagesPerSecond) &&
                 TryReadPickup(reader, message, out packet) &&
-                (!pickupOwners.TryGetValue(sender, out var bound) || bound == packet.owner);
+                EndpointOwnerMatches(pickupOwners, sender, packet.owner);
         }
 
         private void SendPickup(PlayerInventory inventory)
@@ -4510,6 +4525,61 @@ namespace IslandSurvival.Player
                     throw new System.InvalidOperationException("Без команды соратников быть не должно");
             }
             finally { DestroyImmediate(root); }
+        }
+
+        // Simultaneous actions of several players (R38): the host serializes every
+        // overlapping request so no two players duplicate or lose an item. Each
+        // player holds an independent action budget, at most one in-flight
+        // transaction per endpoint (retrying the same one is accepted), repeated
+        // melee hits are spaced by a per-player cooldown, and combat receipts stay
+        // monotonic under concurrent damage. This is the deterministic core that
+        // runs without a live transport; actual simultaneous play on two or more
+        // devices still needs Play Mode.
+        internal static void CheckSimultaneousActions()
+        {
+            // One in-flight transaction per player per endpoint. An empty binding
+            // accepts any owner; a matching owner is a retry of the same
+            // transaction; a different owner is a second, conflicting transaction
+            // on the same endpoint and is rejected. Two players are independent.
+            var owners = new Dictionary<ulong, ulong>();
+            if (!EndpointOwnerMatches(owners, 1, 100) || !EndpointOwnerMatches(owners, 1, 200))
+                throw new System.InvalidOperationException("Первый запрос игрока на конечную точку не принят");
+            owners[1] = 100;
+            if (!EndpointOwnerMatches(owners, 1, 100))
+                throw new System.InvalidOperationException("Повтор той же операции игрока отклонён");
+            if (EndpointOwnerMatches(owners, 1, 200))
+                throw new System.InvalidOperationException("Принята вторая одновременная операция игрока на той же конечной точке");
+            if (!EndpointOwnerMatches(owners, 2, 300))
+                throw new System.InvalidOperationException("Операция второго игрока ошибочно зависит от первого");
+
+            // Per-player action budgets are independent: two players acting at the
+            // same instant each spend their own burst, and one player's exhaustion
+            // never starves another, while a third player gets a fresh budget.
+            var budgets = new Dictionary<ulong, MessageBudget>();
+            for (int i = 0; i < StationCommandBurst; i++)
+            {
+                if (!SpendToken(budgets, 1, 0, StationCommandBurst, StationCommandsPerSecond) ||
+                    !SpendToken(budgets, 2, 0, StationCommandBurst, StationCommandsPerSecond))
+                    throw new System.InvalidOperationException("Игроки не получают независимый лимит одновременных действий");
+            }
+            if (SpendToken(budgets, 1, 0, StationCommandBurst, StationCommandsPerSecond) ||
+                SpendToken(budgets, 2, 0, StationCommandBurst, StationCommandsPerSecond))
+                throw new System.InvalidOperationException("Превышен индивидуальный лимит одновременных действий игрока");
+            if (budgets.Count != 2 || !SpendToken(budgets, 3, 0, StationCommandBurst, StationCommandsPerSecond))
+                throw new System.InvalidOperationException("Третий игрок не получает собственный лимит действий");
+
+            // Repeated melee hits from one player are spaced by the per-player
+            // cooldown; a second player is never blocked by it.
+            if (!MeleeOnCooldown(10f, 9.5f) || MeleeOnCooldown(10f, 10f) || MeleeOnCooldown(10f, 10.001f))
+                throw new System.InvalidOperationException("Неверный интервал повторного удара игрока");
+            if (MeleeCooldownSeconds <= 0f)
+                throw new System.InvalidOperationException("Не задан интервал повторного удара игрока");
+
+            // Concurrent combat receipts stay monotonic: a newer sequence wins, an
+            // older receipt is ignored, and health never rises from a later hit.
+            if (!IsNewCombatReceipt(3, 1) || IsNewCombatReceipt(1, 3) || IsNewCombatReceipt(2, 2) ||
+                !IsExpectedCombatHealth(100, 80) || !IsExpectedCombatHealth(80, 60) || IsExpectedCombatHealth(60, 80))
+                throw new System.InvalidOperationException("Одновременный боевой урон нарушает монотонность здоровья");
         }
 #endif
 
