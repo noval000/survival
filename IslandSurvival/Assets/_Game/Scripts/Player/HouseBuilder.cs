@@ -28,6 +28,16 @@ namespace IslandSurvival.Player
         }
         private static readonly int[] MaxHealth = { 50, 250, 500, 1000, 2000 };
         private static readonly string[] TierNames = { "Ветки", "Дерево", "Камень", "Металл", "Железобетон" };
+        // R28 placement geometry: foundations snap on a 3 m grid, walls and
+        // doorways sit on a foundation edge 1.5 m out and 0.4 m up, roofs float
+        // 3.1 m above their foundation, and a new foundation may not come closer
+        // than 2.95 m to an existing one. Shared by the runtime and the
+        // deterministic contract check.
+        internal const float FoundationSpacing = 3f;
+        internal const float FoundationOverlapTolerance = 2.95f;
+        internal const float WallEdgeOffset = 1.5f;
+        internal const float WallEdgeHeight = .4f;
+        internal const float RoofHeightOffset = 3.1f;
         private Material twig, stone, metal, concrete;
         private bool maintenance;
         private Rect MaintenanceRect => GameplayHudLayout.Current.Tab(HudTab.Maintenance);
@@ -217,7 +227,7 @@ namespace IslandSurvival.Player
                 {
                     if (p.Kind != Piece.Foundation || !p.Root || visited.Contains(p.Position)) continue;
                     var d = p.Position - current;
-                    if (Mathf.Abs(d.y) < .15f && ((Mathf.Abs(Mathf.Abs(d.x)-3f)<.15f && Mathf.Abs(d.z)<.15f) || (Mathf.Abs(Mathf.Abs(d.z)-3f)<.15f && Mathf.Abs(d.x)<.15f)))
+                    if (Mathf.Abs(d.y) < .15f && ((Mathf.Abs(Mathf.Abs(d.x)-FoundationSpacing)<.15f && Mathf.Abs(d.z)<.15f) || (Mathf.Abs(Mathf.Abs(d.z)-FoundationSpacing)<.15f && Mathf.Abs(d.x)<.15f)))
                     { visited.Add(p.Position); queue.Enqueue(p.Position); }
                 }
             }
@@ -253,11 +263,11 @@ namespace IslandSurvival.Player
                     bool belongs;
                     if (p.Kind == Piece.Foundation) belongs = d.sqrMagnitude < .0225f;
                     else if (p.Kind == Piece.Roof)
-                        belongs = Mathf.Abs(d.y - 3.1f) < .15f && Mathf.Abs(d.x) < .15f && Mathf.Abs(d.z) < .15f;
+                        belongs = Mathf.Abs(d.y - RoofHeightOffset) < .15f && Mathf.Abs(d.x) < .15f && Mathf.Abs(d.z) < .15f;
                     else
-                        belongs = Mathf.Abs(d.y - .4f) < .15f &&
-                            ((Mathf.Abs(Mathf.Abs(d.x)-1.5f)<.15f && Mathf.Abs(d.z)<.15f) ||
-                             (Mathf.Abs(Mathf.Abs(d.z)-1.5f)<.15f && Mathf.Abs(d.x)<.15f));
+                        belongs = Mathf.Abs(d.y - WallEdgeHeight) < .15f &&
+                            ((Mathf.Abs(Mathf.Abs(d.x)-WallEdgeOffset)<.15f && Mathf.Abs(d.z)<.15f) ||
+                             (Mathf.Abs(Mathf.Abs(d.z)-WallEdgeOffset)<.15f && Mathf.Abs(d.x)<.15f));
                     if (belongs) { members.Add(p); break; }
                 }
             }
@@ -279,16 +289,30 @@ namespace IslandSurvival.Player
             foreach (var p in members)
             {
                 pieces++;
-                float rate = pieces <= 20 ? .05f : pieces <= 50 ? .10f :
-                    pieces <= 100 ? .15f : pieces <= 200 ? .20f : .30f;
-                float cost = Costs[(int)p.Kind] * (p.Tier == 0 ? 1f : 2f) * rate;
-                if (p.Tier == 4) { stoneCost += cost; metalCost += cost; }
-                else if (p.Tier == 3) metalCost += cost;
-                else if (p.Tier == 2) stoneCost += cost;
-                else wood += cost;
+                float cost = Costs[(int)p.Kind] * UpkeepTierFactor(p.Tier) * UpkeepRateForPieces(pieces);
+                UpkeepMaterialForTier(p.Tier, cost, out float w, out float s, out float m);
+                wood += w; stoneCost += s; metalCost += m;
             }
             return true;
         }
+
+        // R28 maintenance contract: the progressive upkeep rate, the tier factor
+        // (higher tiers cost double), the per-tier resource assignment and the
+        // decay durations are shared by the runtime and the deterministic check.
+        internal static float UpkeepRateForPieces(int pieces) =>
+            pieces <= 20 ? .05f : pieces <= 50 ? .10f : pieces <= 100 ? .15f : pieces <= 200 ? .20f : .30f;
+        internal static float UpkeepTierFactor(int tier) => tier == 0 ? 1f : 2f;
+        internal static void UpkeepMaterialForTier(int tier, float cost, out float wood, out float stone, out float metal)
+        {
+            wood = 0; stone = 0; metal = 0;
+            if (tier == 4) { stone = cost; metal = cost; }
+            else if (tier == 3) metal = cost;
+            else if (tier == 2) stone = cost;
+            else wood = cost;
+        }
+        internal static float DecayDurationSeconds(int tier) =>
+            tier == 0 ? 10800f : tier == 1 ? 86400f : tier == 2 ? 172800f : tier == 3 ? 259200f : 345600f;
+
         public void TickClaimDecay(Vector3 corePosition, bool woodMissing, bool stoneMissing, bool metalMissing, float seconds)
         {
             if (SandboxNetwork.RequestedMode != 0 || !CanEdit) return;
@@ -296,7 +320,7 @@ namespace IslandSurvival.Player
             foreach (var p in ClaimMembers(corePosition))
             {
                 if (p.Tier == 4 ? !(stoneMissing || metalMissing) : p.Tier == 3 ? !metalMissing : p.Tier == 2 ? !stoneMissing : !woodMissing) continue;
-                float duration = p.Tier == 0 ? 10800f : p.Tier == 1 ? 86400f : p.Tier == 2 ? 172800f : p.Tier == 3 ? 259200f : 345600f;
+                float duration = DecayDurationSeconds(p.Tier);
                 p.DecayFraction += MaxHealth[p.Tier] * seconds / duration;
                 int damage = Mathf.FloorToInt(p.DecayFraction);
                 if (damage <= 0) continue;
@@ -337,11 +361,11 @@ namespace IslandSurvival.Player
                 var delta = p.Position - support.Position;
                 if (p.Kind == Piece.Roof)
                 {
-                    if (Mathf.Abs(delta.y - 3.1f) < .15f && Mathf.Abs(delta.x) < .15f && Mathf.Abs(delta.z) < .15f) return true;
+                    if (Mathf.Abs(delta.y - RoofHeightOffset) < .15f && Mathf.Abs(delta.x) < .15f && Mathf.Abs(delta.z) < .15f) return true;
                 }
-                else if (Mathf.Abs(delta.y - .4f) < .15f &&
-                    ((Mathf.Abs(Mathf.Abs(delta.x) - 1.5f) < .15f && Mathf.Abs(delta.z) < .15f) ||
-                     (Mathf.Abs(Mathf.Abs(delta.z) - 1.5f) < .15f && Mathf.Abs(delta.x) < .15f))) return true;
+                else if (Mathf.Abs(delta.y - WallEdgeHeight) < .15f &&
+                    ((Mathf.Abs(Mathf.Abs(delta.x) - WallEdgeOffset) < .15f && Mathf.Abs(delta.z) < .15f) ||
+                     (Mathf.Abs(Mathf.Abs(delta.z) - WallEdgeOffset) < .15f && Mathf.Abs(delta.x) < .15f))) return true;
             }
             return false;
         }
@@ -524,6 +548,60 @@ namespace IslandSurvival.Player
                     tier < 4 && (MaintenanceCost(piece, 0) != Costs[kind] * 2 || MaintenanceMaterial(piece, 0) != expectedUpgradeMaterial[tier]))
                     throw new System.InvalidOperationException("Стоимость обслуживания не соответствует действующей механике");
             }
+        }
+
+        // R28: deterministic contract of building, placement, upgrade and base
+        // maintenance. The runtime applies these pure derivations every place/
+        // upgrade/repair/upkeep tick; this verifies them without a scene, assets
+        // or saves. Actual placement, tiering and decay still need Play Mode.
+        internal static void CheckBuildingContract()
+        {
+            // Piece and tier catalogs stay complete, non-empty and monotonic.
+            if (Costs.Length != 5 || Names.Length != 5 || MaxHealth.Length != 5 || TierNames.Length != 5)
+                throw new System.InvalidOperationException("Некорректный каталог конструкций и уровней");
+            for (int kind = 0; kind < 5; kind++)
+                if (Costs[kind] <= 0 || string.IsNullOrWhiteSpace(Names[kind]))
+                    throw new System.InvalidOperationException("Некорректная стоимость или название конструкции");
+            for (int tier = 1; tier < 5; tier++)
+                if (MaxHealth[tier] <= MaxHealth[tier - 1] || string.IsNullOrWhiteSpace(TierNames[tier]))
+                    throw new System.InvalidOperationException("Прочность и названия уровней не возрастают");
+
+            // Placement geometry stays on its authored grid: foundations snap
+            // 3 m apart, walls/doorways sit on an edge 1.5 m out and 0.4 m up,
+            // roofs float 3.1 m above, and foundations never overlap closer
+            // than 2.95 m.
+            if (Mathf.Abs(FoundationSpacing - 3f) > .0001f ||
+                Mathf.Abs(FoundationOverlapTolerance - 2.95f) > .0001f ||
+                Mathf.Abs(WallEdgeOffset - 1.5f) > .0001f ||
+                Mathf.Abs(WallEdgeHeight - .4f) > .0001f ||
+                Mathf.Abs(RoofHeightOffset - 3.1f) > .0001f)
+                throw new System.InvalidOperationException("Геометрия размещения конструкций некорректна");
+
+            // The upkeep rate grows with the piece count across all thresholds.
+            if (UpkeepRateForPieces(0) != .05f || UpkeepRateForPieces(20) != .05f ||
+                UpkeepRateForPieces(21) != .10f || UpkeepRateForPieces(50) != .10f ||
+                UpkeepRateForPieces(51) != .15f || UpkeepRateForPieces(100) != .15f ||
+                UpkeepRateForPieces(101) != .20f || UpkeepRateForPieces(200) != .20f ||
+                UpkeepRateForPieces(201) != .30f)
+                throw new System.InvalidOperationException("Прогрессивная ставка содержания некорректна");
+            if (UpkeepTierFactor(0) != 1f || UpkeepTierFactor(1) != 2f || UpkeepTierFactor(4) != 2f)
+                throw new System.InvalidOperationException("Множитель уровня содержания некорректен");
+
+            // Each tier consumes its authored resource: wood (0/1), stone (2),
+            // metal (3) and stone+metal for concrete (4).
+            UpkeepMaterialForTier(0, 1f, out var w0, out var s0, out var m0);
+            UpkeepMaterialForTier(2, 1f, out var w2, out var s2, out var m2);
+            UpkeepMaterialForTier(3, 1f, out var w3, out var s3, out var m3);
+            UpkeepMaterialForTier(4, 1f, out var w4, out var s4, out var m4);
+            if (w0 != 1f || s0 != 0f || m0 != 0f || w2 != 0f || s2 != 1f || m2 != 0f ||
+                w3 != 0f || s3 != 0f || m3 != 1f || w4 != 0f || s4 != 1f || m4 != 1f)
+                throw new System.InvalidOperationException("Назначение ресурсов содержания некорректно");
+
+            // Decay durations grow with the tier and mirror the authored values.
+            if (DecayDurationSeconds(0) != 10800f || DecayDurationSeconds(1) != 86400f ||
+                DecayDurationSeconds(2) != 172800f || DecayDurationSeconds(3) != 259200f ||
+                DecayDurationSeconds(4) != 345600f)
+                throw new System.InvalidOperationException("Сроки износа уровней некорректны");
         }
 #endif
         private void Start()
@@ -713,7 +791,7 @@ namespace IslandSurvival.Player
                     if(p.Kind!=Piece.Foundation) continue;
                     for(int side=0;side<4;side++)
                     {
-                        var candidate=p.Position+Quaternion.Euler(0,side*90,0)*Vector3.forward*3;
+                        var candidate=p.Position+Quaternion.Euler(0,side*90,0)*Vector3.forward*FoundationSpacing;
                         float d=Vector2.Distance(new Vector2(candidate.x,candidate.z),new Vector2(aim.x,aim.z));
                         if(d<nearest) { nearest=d; position=candidate; snapped=p; }
                     }
@@ -732,7 +810,7 @@ namespace IslandSurvival.Player
                 if(high>position.y+.23f) { valid=false; reason="Мешает грунт"; }
                 if(position.y-low>1.5f) { valid=false; reason="Слишком крутой склон"; }
                 foreach(var p in placed)
-                    if(p.Kind==Piece.Foundation && Mathf.Abs(p.Position.x-position.x)<2.95f && Mathf.Abs(p.Position.z-position.z)<2.95f)
+                    if(p.Kind==Piece.Foundation && Mathf.Abs(p.Position.x-position.x)<FoundationOverlapTolerance && Mathf.Abs(p.Position.z-position.z)<FoundationOverlapTolerance)
                     { valid=false; reason="Фундамент пересекается"; }
                 foreach(var c in Physics.OverlapBox(position+Vector3.up*.5f,new Vector3(1.42f,.35f,1.42f),Quaternion.identity,~0,QueryTriggerInteraction.Ignore))
                 {
@@ -753,8 +831,8 @@ namespace IslandSurvival.Player
                     {
                         var candidate=p.Position;
                         int candidateAngle=kind==Piece.Door?p.Rotation:rotation;
-                        if(kind==Piece.Roof) candidate.y+=3.1f;
-                        else if(sides==4) { candidateAngle=(side+rotation)%4; candidate+=Quaternion.Euler(0,candidateAngle*90,0)*new Vector3(0,.4f,1.5f); }
+                        if(kind==Piece.Roof) candidate.y+=RoofHeightOffset;
+                        else if(sides==4) { candidateAngle=(side+rotation)%4; candidate+=Quaternion.Euler(0,candidateAngle*90,0)*new Vector3(0,WallEdgeHeight,WallEdgeOffset); }
                         float d=Vector3.Distance(aim,candidate+(sides==4?Vector3.up:Vector3.zero));
                         if(d<distance) { distance=d; best=p; bestPosition=candidate; angle=candidateAngle; }
                     }
