@@ -6,6 +6,10 @@ namespace IslandSurvival.Player
     {
         public float Health=100,Hunger=100,Thirst=100,Stamina=100;
         public float Bleeding {get;private set;}
+        // R26: «отдых» — the player recovers health and stamina at a placed
+        // sleeping bag. The state itself is transient and never persisted; only
+        // the resulting vitals are saved, so existing v1 profiles stay valid.
+        public bool Resting {get;private set;}
         public void RestoreBleeding(float value){Bleeding=float.IsNaN(value)||float.IsInfinity(value)?0:Mathf.Clamp(value,0,3);}
         public void Damage(float amount,bool wound=false)
         {
@@ -31,8 +35,31 @@ namespace IslandSurvival.Player
         private static float Valid(float v,float min=0)=>float.IsNaN(v)||float.IsInfinity(v)?100:Mathf.Clamp(v,min,100);
         public void Restore(float health,float hunger,float thirst,float stamina){Health=Valid(health,0);Hunger=Valid(hunger);Thirst=Valid(thirst);Stamina=Valid(stamina);exhausted=Stamina<25;}
         public void Nourish(float food,float water,float healing){Hunger=Valid(Hunger+food);Thirst=Valid(Thirst+water);if(Health>0)Health=Valid(Health+healing,0);}
-        public bool CanSprint=>!exhausted&&Stamina>0;
+        public bool CanSprint=>!exhausted&&Stamina>0&&!Resting;
         internal const float MeleeStaminaCost=8f;
+        // R26 rest contract: resting requires a nearby sleeping bag and a body
+        // that can actually benefit (not full, fed, hydrated and not bleeding).
+        internal const float RestProximity=3f;
+        internal const float RestHealthPerSecond=1.5f;
+        internal const float RestStaminaPerSecond=25f;
+        internal static bool CanRest(float health,float hunger,float thirst,float bleeding)=>
+            health>0f&&health<100f&&hunger>0f&&thirst>0f&&bleeding<=0f;
+        internal static bool NearRestPlace(Vector3 position,bool hasBag,Vector3 bagPosition)=>
+            hasBag&&(position-bagPosition).sqrMagnitude<=RestProximity*RestProximity;
+        public bool CanRestHere()
+        {
+            if(!CanRest(Health,Hunger,Thirst,Bleeding))return false;
+            var controller=GetComponent<PlayerController>();
+            return controller&&NearRestPlace(transform.position,controller.HasBag,controller.BagPosition);
+        }
+        public void EndRest(){Resting=false;}
+        public bool TryToggleRest()
+        {
+            if(Resting){EndRest();return true;}
+            if(GamePause.Paused||Health<=0)return false;
+            if(!CanRestHere())return false;
+            Resting=true;return true;
+        }
         public bool TrySpendMeleeStamina()
         {
             if(GamePause.Paused||Health<=0||Stamina<MeleeStaminaCost)return false;
@@ -92,7 +119,12 @@ namespace IslandSurvival.Player
             if(GamePause.Paused||!GetComponent<PlayerInventory>().SaveReady)return;
             UpdateShelterExposure();
             if(Health<=0){Respawn();return;}
-            TickSurvival(Time.deltaTime);
+            if(Resting)
+            {
+                if(!CanRestHere())EndRest();
+                else TickRest(Time.deltaTime);
+            }
+            else TickSurvival(Time.deltaTime);
             if(Health<=0)Respawn();
         }
         private void TickSurvival(float deltaTime)
@@ -118,6 +150,31 @@ namespace IslandSurvival.Player
             var inventory=GetComponent<PlayerInventory>();
             if(inventory&&inventory.SaveVitalsTick())return;
             Health=oldHealth;Hunger=oldHunger;Thirst=oldThirst;
+            nextSurvivalSave=Time.unscaledTime+1f;
+        }
+        private void TickRest(float deltaTime)
+        {
+            if(float.IsNaN(deltaTime)||float.IsInfinity(deltaTime)||deltaTime<=0)return;
+            float oldHealth=Health,oldHunger=Hunger,oldThirst=Thirst,oldStamina=Stamina;
+            airTemperature=atmosphere?atmosphere.AirTemperatureC:14f;
+            relativeHumidity=atmosphere?atmosphere.RelativeHumidity:65f;
+            float humidity=CalculateShelterHumidity(relativeHumidity,atmosphere?atmosphere.Overcast:0f,shelterExposure);
+            float heatStress=CalculateHeatStress(airTemperature,humidity);
+            // Resting still consumes food and water, but instead of survival
+            // stress it recovers health and recharges stamina.
+            float hunger=Mathf.Max(0,Hunger-deltaTime*.035f);
+            float thirst=Mathf.Max(0,Thirst-deltaTime*(.055f+heatStress*.012f));
+            float health=Health;
+            if(hunger>0&&thirst>0)health=Mathf.Min(100,health+deltaTime*RestHealthPerSecond);
+            else health=Mathf.Max(0,health-deltaTime*.5f);
+            float stamina=Mathf.Min(100,Stamina+deltaTime*RestStaminaPerSecond);
+            Hunger=hunger;Thirst=thirst;Health=health;Stamina=stamina;
+            if(stamina>=25)exhausted=false;
+            if(Time.unscaledTime<nextSurvivalSave)return;
+            nextSurvivalSave=Time.unscaledTime+5f;
+            var inventory=GetComponent<PlayerInventory>();
+            if(inventory&&inventory.SaveVitalsTick())return;
+            Health=oldHealth;Hunger=oldHunger;Thirst=oldThirst;Stamina=oldStamina;
             nextSurvivalSave=Time.unscaledTime+1f;
         }
         internal static float CalculateHeatStress(float celsius,float humidity=50f)
@@ -196,6 +253,66 @@ namespace IslandSurvival.Player
             {
                 inventory.vitalsTickSaveOverride=null;Restore(oldHealth,50,40,100);RestoreBleeding(oldBleeding);
                 inventory.EditorSaveReady=ready;
+            }
+        }
+        internal static void CheckRestContract()
+        {
+            if(!CanRest(70,50,50,0)||CanRest(0,50,50,0)||CanRest(100,50,50,0)||CanRest(70,0,50,0)||
+                CanRest(70,50,0,0)||CanRest(70,50,50,1))
+                throw new System.InvalidOperationException("Некорректные условия отдыха");
+            if(!NearRestPlace(new Vector3(0,0,0),true,new Vector3(2,0,0))||
+                NearRestPlace(new Vector3(0,0,0),true,new Vector3(4,0,0))||
+                NearRestPlace(new Vector3(0,0,0),false,new Vector3(0,0,0))||
+                NearRestPlace(new Vector3(0,0,0),true,new Vector3(float.NaN,0,0)))
+                throw new System.InvalidOperationException("Некорректная близость к месту отдыха");
+            if(RestHealthPerSecond<=0f||RestStaminaPerSecond<=0f||RestStaminaPerSecond<=9f)
+                throw new System.InvalidOperationException("Некорректная скорость отдыха");
+        }
+        internal void CheckRestTick(float deltaTime)
+        {
+            var old=atmosphere;atmosphere=null;
+            nextSurvivalSave=0f;
+            try{TickRest(deltaTime);}finally{atmosphere=old;}
+        }
+        internal void CheckRestRecovery(PlayerController controller,PlayerInventory inventory)
+        {
+            if(!controller||!inventory)throw new System.InvalidOperationException("Нет компонентов для проверки отдыха");
+            float oldHealth=Health,oldHunger=Hunger,oldThirst=Thirst,oldStamina=Stamina,oldBleeding=Bleeding;
+            bool oldExhausted=exhausted,oldResting=Resting,ready=inventory.SaveReady;
+            bool oldHasBag=controller.HasBag;Vector3 oldBag=controller.BagPosition;long oldReady=controller.BagReadyAt;
+            try
+            {
+                inventory.EditorSaveReady=true;
+                Restore(70,50,40,20);RestoreBleeding(0);EndRest();
+                if(TryToggleRest()||Resting)throw new System.InvalidOperationException("Отдых разрешён без спального места");
+                controller.RestoreBag(transform.position,0);
+                if(!TryToggleRest()||!Resting)throw new System.InvalidOperationException("Отдых не начался у спального места");
+                EndRest();
+                Restore(100,50,40,20);
+                if(TryToggleRest())throw new System.InvalidOperationException("Отдых разрешён при полном здоровье");
+                Restore(70,0,40,20);
+                if(TryToggleRest())throw new System.InvalidOperationException("Отдых разрешён при голоде");
+                Restore(70,50,0,20);
+                if(TryToggleRest())throw new System.InvalidOperationException("Отдых разрешён при жажде");
+                Restore(70,50,40,20);RestoreBleeding(1);
+                if(TryToggleRest())throw new System.InvalidOperationException("Отдых разрешён при кровотечении");
+                RestoreBleeding(0);
+                Restore(70,50,40,20);
+                inventory.vitalsTickSaveOverride=()=>false;
+                CheckRestTick(1f);
+                if(Health!=70||Hunger!=50||Thirst!=40||Stamina!=20)throw new System.InvalidOperationException("Отказ записи отдыха изменил показатели");
+                inventory.vitalsTickSaveOverride=()=>true;
+                CheckRestTick(1f);
+                if(Mathf.Abs(Health-71.5f)>.001f||Mathf.Abs(Hunger-49.965f)>.001f||
+                    Mathf.Abs(Thirst-39.945f)>.001f||Stamina!=45f)
+                    throw new System.InvalidOperationException("Отдых не восстановил здоровье и силы и не израсходовал пищу");
+            }
+            finally
+            {
+                inventory.vitalsTickSaveOverride=null;
+                Restore(oldHealth,oldHunger,oldThirst,oldStamina);RestoreBleeding(oldBleeding);
+                exhausted=oldExhausted;Resting=oldResting;inventory.EditorSaveReady=ready;
+                if(oldHasBag)controller.RestoreBag(oldBag,oldReady);else controller.RemoveSpawnBag();
             }
         }
         internal static void CheckClimateExposure()
@@ -286,7 +403,7 @@ namespace IslandSurvival.Player
                 deathRetryAt=Time.unscaledTime+1f;
                 return;
             }
-            Restore(100,65,65,100);Bleeding=0;
+            Restore(100,65,65,100);Bleeding=0;Resting=false;
             deathNoticeUntil=Time.unscaledTime+8;
             inventory.SaveForExit();
             network?.CompleteNetworkRespawn();

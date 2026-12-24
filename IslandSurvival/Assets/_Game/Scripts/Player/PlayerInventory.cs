@@ -3125,6 +3125,13 @@ namespace IslandSurvival.Player
         public void Toggle() { CancelInventoryPointer(); CloseInventoryKeyboard(); grantOpen=false; expanded = !expanded; craftOpen = false; researchOpen=false; if (!expanded) activeStorage = null; moveFrom = -1; if (!Application.isMobilePlatform) { Cursor.lockState = expanded ? CursorLockMode.None : CursorLockMode.Locked; Cursor.visible = expanded; } }
         private bool ConsumableSelected=>Equipped==ResourceKind.RaidGrenade||Equipped==ResourceKind.RaidCharge||Equipped==ResourceKind.SleepingBag||Equipped==ResourceKind.Berries||Equipped==ResourceKind.CookedBerries||Equipped==ResourceKind.DrinkingWater||Equipped==ResourceKind.Bandage;
         private Rect ConsumeRect => GameplayHudLayout.Current.StationAction(1, UsesTouchHud, MirroredHud);
+        private Rect RestRect => GameplayHudLayout.Current.StationAction(0, UsesTouchHud, MirroredHud);
+        private void RestSelected()
+        {
+            if(!LocalWorldReady)return;
+            var v=GetComponent<SurvivalVitals>();if(!v)return;
+            if(v.Resting||v.CanRestHere())v.TryToggleRest();
+        }
         private void ConsumeSelected()
         {
             if(!LocalWorldReady||!ConsumableSelected)return;
@@ -3348,6 +3355,7 @@ namespace IslandSurvival.Player
                     return true;
             }
             if (worldContext && ConsumableSelected && ConsumeRect.Contains(point)) { ConsumeSelected(); return true; }
+            if (worldContext && !StationSelected && RestRect.Contains(point)) { RestSelected(); return true; }
             if (worldContext && StorageOpenRect.Contains(point)) { var storage = FindStorage(); if (storage) { OpenStorage(storage); return true; } }
             if(worldContext && StationSelected && MagnetRect.Contains(point)){stationMagnet=!stationMagnet;return true;}
             if(worldContext && StationSelected && StationRotateRect.Contains(point)){stationYaw=(stationYaw+90)%360;return true;}
@@ -3396,6 +3404,7 @@ namespace IslandSurvival.Player
             if (!expanded && keyboard.oKey.wasPressedThisFrame) OpenStorage(FindStorage());
             if (!expanded && keyboard.pKey.wasPressedThisFrame) PlaceStation();
             if(!expanded&&keyboard.vKey.wasPressedThisFrame)ConsumeSelected();
+            if(!expanded&&keyboard.eKey.wasPressedThisFrame)RestSelected();
             if (!expanded && keyboard.fKey.wasPressedThisFrame) { var item = FindDropped(); if (item) item.Take(this); }
             if (expanded && !craftOpen && !researchOpen && inventoryPointer == -1 && keyboard.deleteKey.wasPressedThisFrame) DropSelected();
             if (expanded && !craftOpen && !researchOpen && inventoryPointer == -1 && keyboard.hKey.wasPressedThisFrame) SplitSelected();
@@ -3753,6 +3762,13 @@ namespace IslandSurvival.Player
                 {
                     string action = Equipped == ResourceKind.SleepingBag ? "Разместить" : "Использовать";
                     HudArtwork.ContextAction(ConsumeRect, "hand", action + (UsesTouchHud ? "" : " [V]"));
+                }
+                var vitals = GetComponent<SurvivalVitals>();
+                if (vitals && !StationSelected && (vitals.Resting || vitals.CanRestHere()))
+                {
+                    HudArtwork.ContextAction(RestRect, "energy",
+                        (vitals.Resting ? "Встать" : "Отдых") + (UsesTouchHud ? "" : " [E]"),
+                        enabled: true, active: vitals.Resting);
                 }
                 var item = FindDropped();
                 if (item) HudArtwork.ContextAction(PickupRect, "pickup", $"Поднять: {ItemCatalog.Get(item.Kind).Name} ×{item.Count}" + (UsesTouchHud ? "" : " [F]"));
