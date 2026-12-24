@@ -135,6 +135,9 @@ namespace IslandSurvival.Player
             departedPeers.Clear();
             worldReady=false;baseline=null;resourceBaseline=null;dropBaseline=null;stationBaseline=null;
             nextInitialSync=0;pickupDeadline = 0;
+            team = null;
+            teamInvites.Clear();
+            teamBudgets.Clear();
             foreach(var key in new List<ulong>(peers.Keys))RemovePeer(key);
         }
         private void TickReconnect()
@@ -248,6 +251,13 @@ namespace IslandSurvival.Player
         private readonly Dictionary<ulong,int> peerEquipment=new();
         private readonly Dictionary<ulong,GearKind?[]> peerGear=new();
         private readonly Dictionary<ulong,double> peerRespawnRequests=new();
+        // Team (P2.21 / R37): a host-authoritative roster of cooperative players
+        // keyed by client id strings. The host is the initial leader; guests
+        // receive the roster and render teammates as group markers. Invitations
+        // live in a host-side ledger keyed by the invitee id.
+        private TeamRoster team;
+        private readonly Dictionary<string, TeamInvite> teamInvites = new();
+        private readonly Dictionary<ulong, MessageBudget> teamBudgets = new();
         private bool respawnGranted;
         private float nextRespawnRequest;
         internal bool HasPeerNear(Vector3 position, float radius)
@@ -320,6 +330,13 @@ namespace IslandSurvival.Player
             stationCommandBudgets.Remove(id);
             initialSyncDeadlines.Remove(id);
             peerRespawnRequests.Remove(id);
+            teamBudgets.Remove(id);
+            teamInvites.Remove(id.ToString());
+            if (team != null && team.IsMember(id.ToString()))
+            {
+                // A member leaving just drops out; the host leaving disbands.
+                PlayerTeam.Leave(team, id.ToString());
+            }
             peers.Remove(id);peerPositions.Remove(id);peerRotations.Remove(id);peerHealth.Remove(id);peerEquipment.Remove(id);peerGear.Remove(id);nextMelee.Remove(id);meleeBudgets.Remove(id);nextCombatReceipt.Remove(id);
         }
         internal bool TryBeginNetworkRespawn()
@@ -397,6 +414,7 @@ namespace IslandSurvival.Player
             writer.WriteValueSafe(id);
             foreach(var client in net.ConnectedClientsIds)
                 if(client!=id&&client!=net.LocalClientId)net.CustomMessagingManager.SendNamedMessage("sandbox.leave",client,writer,NetworkDelivery.ReliableSequenced);
+            PublishTeamState();
         }
         // Reliable leave and unreliable poses have no shared delivery order.
         // Keep departed IDs until the client starts a new session.
@@ -1576,6 +1594,7 @@ namespace IslandSurvival.Player
             if (net.IsServer && id != net.LocalClientId && CanProcessHostMessages &&
                 ReserveInitialSync(id, Time.unscaledTimeAsDouble))
                 SendInitialState(id, AllInitialState);
+            if (net.IsServer && id != net.LocalClientId) PublishTeamState();
         }
         private bool mapOpen;
         private Vector2 hudStatusScroll;
@@ -1652,6 +1671,148 @@ namespace IslandSurvival.Player
         internal static string PeerMapLabel(ulong id, string square) => "Игрок " + id + " • " + square;
         internal static string PeerStatusLabel(ulong id, string square, float distance, string healthText) =>
             "Игрок " + id + ": " + square + " • " + Mathf.RoundToInt(distance) + " м • " + healthText + " ОЗ";
+
+        // Team members (group markers, R37) are labelled distinctly from other
+        // players and drawn with a dedicated colour, so a teammate is instantly
+        // distinguishable on the map and in the status panel.
+        internal static Color TeamMarkerColor => new Color(.35f, .65f, 1f);
+        internal static string TeamMapLabel(ulong id, string square) => "Соратник " + id + " • " + square;
+        internal static string TeamStatusLabel(ulong id, string square, float distance, string healthText) =>
+            "Соратник " + id + ": " + square + " • " + Mathf.RoundToInt(distance) + " м • " + healthText + " ОЗ";
+        internal bool IsTeammate(ulong clientId) =>
+            team != null && team.IsMember(clientId.ToString());
+
+        // Session team sync (R37). The host owns the roster; guests receive a
+        // snapshot and render teammates as group markers. Invitations are host-
+        // side, so a guest only ever sends accept/decline/leave, never a forged
+        // roster. The team tiers follow PlayerTeam.MaxMembers.
+        internal static TeamMode DefaultTeamMode => TeamMode.Squad;
+        private const int TeamCommandBurst = 8;
+        private const double TeamCommandsPerSecond = 2;
+        private const int TeamStateCapacityBytes = sizeof(int) + sizeof(ulong) + sizeof(int) + 16 * sizeof(ulong);
+
+        private void EnsureSessionTeam()
+        {
+            if (net != null && net.IsServer && team == null)
+                team = TeamRoster.Create(net.LocalClientId.ToString(), DefaultTeamMode);
+        }
+
+        private static ulong ClientId(string member) =>
+            ulong.TryParse(member, out var id) ? id : 0UL;
+
+        private static void WriteTeam(FastBufferWriter writer, TeamRoster roster)
+        {
+            writer.WriteValueSafe((int)roster.Mode);
+            writer.WriteValueSafe(ClientId(roster.Leader));
+            writer.WriteValueSafe(roster.Count);
+            foreach (var member in roster.Members) writer.WriteValueSafe(ClientId(member));
+        }
+
+        private static bool TryReadTeamState(FastBufferReader reader, out TeamRoster roster)
+        {
+            roster = null;
+            int remaining = reader.Length - reader.Position;
+            if (remaining < sizeof(int) + sizeof(ulong) + sizeof(int)) return false;
+            reader.ReadValueSafe(out int mode);
+            reader.ReadValueSafe(out ulong leader);
+            reader.ReadValueSafe(out int count);
+            if (!PlayerTeam.IsValidMode((TeamMode)mode) || count < 1 || count > 16) return false;
+            if (remaining != sizeof(int) + sizeof(ulong) + sizeof(int) + count * sizeof(ulong)) return false;
+            var created = TeamRoster.Create(leader.ToString(), (TeamMode)mode);
+            if (created == null) return false;
+            for (int i = 1; i < count; i++)
+            {
+                reader.ReadValueSafe(out ulong member);
+                if (!created.AddMember(member.ToString())) return false;
+            }
+            roster = created;
+            return true;
+        }
+
+        private void PublishTeamState()
+        {
+            if (net == null || !net.IsServer || !net.IsListening) return;
+            EnsureSessionTeam();
+            if (team == null) return;
+            using var writer = new FastBufferWriter(TeamStateCapacityBytes, Allocator.Temp);
+            WriteTeam(writer, team);
+            foreach (var id in net.ConnectedClientsIds)
+                if (id != net.LocalClientId)
+                    net.CustomMessagingManager.SendNamedMessage("sandbox.teamState1", id, writer, NetworkDelivery.ReliableSequenced);
+        }
+
+        private void ReceiveTeamState(ulong sender, FastBufferReader reader)
+        {
+            if (net.IsServer || !net.IsConnectedClient || sender != NetworkManager.ServerClientId) return;
+            if (TryReadTeamState(reader, out var roster)) team = roster;
+        }
+
+        // Host API: invite a connected player into the session team. Only the
+        // leader (the host) may invite, and the roster cap is enforced.
+        internal bool RequestTeamInvite(ulong targetClientId)
+        {
+            if (net == null || !net.IsServer || !net.IsListening ||
+                !net.ConnectedClients.ContainsKey(targetClientId)) return false;
+            if (targetClientId == net.LocalClientId) return false;
+            EnsureSessionTeam();
+            if (team == null || !team.IsLeader(net.LocalClientId.ToString())) return false;
+            var invite = PlayerTeam.CreateInvite(team, net.LocalClientId.ToString(),
+                targetClientId.ToString(), Time.unscaledTimeAsDouble);
+            if (invite == null) return false;
+            teamInvites[targetClientId.ToString()] = invite;
+            PublishTeamState();
+            return true;
+        }
+
+        private void ReceiveTeamAccept(ulong sender, FastBufferReader reader)
+        {
+            if (!net.IsServer || !IsWorldChangeSender(sender) ||
+                !SpendToken(teamBudgets, sender, Time.unscaledTimeAsDouble, TeamCommandBurst, TeamCommandsPerSecond) ||
+                reader.Length - reader.Position != sizeof(byte)) return;
+            reader.ReadValueSafe(out byte _);
+            EnsureSessionTeam();
+            if (team == null) return;
+            if (!teamInvites.TryGetValue(sender.ToString(), out var invite)) return;
+            if (!PlayerTeam.Accept(team, invite, sender.ToString(), Time.unscaledTimeAsDouble)) return;
+            teamInvites.Remove(sender.ToString());
+            PublishTeamState();
+        }
+
+        private void ReceiveTeamDecline(ulong sender, FastBufferReader reader)
+        {
+            if (!net.IsServer || !IsWorldChangeSender(sender) ||
+                !SpendToken(teamBudgets, sender, Time.unscaledTimeAsDouble, TeamCommandBurst, TeamCommandsPerSecond) ||
+                reader.Length - reader.Position != sizeof(byte)) return;
+            reader.ReadValueSafe(out byte _);
+            teamInvites.Remove(sender.ToString());
+        }
+
+        private void ReceiveTeamLeave(ulong sender, FastBufferReader reader)
+        {
+            if (!net.IsServer || !IsWorldChangeSender(sender) ||
+                !SpendToken(teamBudgets, sender, Time.unscaledTimeAsDouble, TeamCommandBurst, TeamCommandsPerSecond) ||
+                reader.Length - reader.Position != sizeof(byte)) return;
+            reader.ReadValueSafe(out byte _);
+            EnsureSessionTeam();
+            if (team == null) return;
+            if (!team.IsMember(sender.ToString())) return;
+            PlayerTeam.Leave(team, sender.ToString());
+            PublishTeamState();
+        }
+
+        // Guest API: send a local decision to the host, which re-validates it.
+        private void SendTeamCommand(string message)
+        {
+            if (net == null || !net.IsConnectedClient || net.IsServer) return;
+            using var writer = new FastBufferWriter(sizeof(byte), Allocator.Temp);
+            writer.WriteValueSafe((byte)0);
+            net.CustomMessagingManager.SendNamedMessage(message, NetworkManager.ServerClientId, writer, NetworkDelivery.ReliableSequenced);
+        }
+
+        internal void AcceptTeamInvite() => SendTeamCommand("sandbox.teamAccept1");
+        internal void DeclineTeamInvite() => SendTeamCommand("sandbox.teamDecline1");
+        internal void LeaveTeam() => SendTeamCommand("sandbox.teamLeave1");
+
         private void BuildMap()
         {
             terrain=Terrain.activeTerrain;if(!terrain)return;
@@ -1692,7 +1853,15 @@ namespace IslandSurvival.Player
             var controller = GetComponent<PlayerController>();
             if (controller && controller.HasBag && MapCell(controller.BagPosition) >= 0)
                 Marker(rect, controller.BagPosition, "Спальник • " + Square(controller.BagPosition), new Color(.95f,.65f,.25f));
-            foreach(var p in peers)if(p.Value)Marker(rect,p.Value.transform.position,PeerMapLabel(p.Key,Square(p.Value.transform.position)),Color.green);
+            foreach(var p in peers)
+                if(p.Value)
+                {
+                    bool teammate = IsTeammate(p.Key);
+                    Marker(rect, p.Value.transform.position,
+                        teammate ? TeamMapLabel(p.Key, Square(p.Value.transform.position))
+                                 : PeerMapLabel(p.Key, Square(p.Value.transform.position)),
+                        teammate ? TeamMarkerColor : Color.green);
+                }
             IslandLocations.DrawDiscoveredMarkers(rect, terrain);
         }
         private string hostLoadFailure;
@@ -3666,6 +3835,10 @@ namespace IslandSurvival.Player
                 Register("sandbox.melee",ReceiveMelee);
                 Register("sandbox.clock",ReceiveClock);
                 Register("sandbox.initialSync",ReceiveInitialSync);
+                Register("sandbox.teamState1",ReceiveTeamState);
+                Register("sandbox.teamAccept1",ReceiveTeamAccept);
+                Register("sandbox.teamDecline1",ReceiveTeamDecline);
+                Register("sandbox.teamLeave1",ReceiveTeamLeave);
                 Register("sandbox.boxHello1", ReceiveHello);
                 Register("sandbox.boxChallenge1", ReceiveChallenge);
                 Register("sandbox.boxProof1", ReceiveProof);
@@ -4274,6 +4447,70 @@ namespace IslandSurvival.Player
             }
             finally { DestroyImmediate(root); }
         }
+
+        // Invitations, cooperative connection and group markers (R37): the host
+        // owns a tier-capped roster, guests receive it and render teammates with
+        // a dedicated label and colour. The pure roster/invite lifecycle lives in
+        // PlayerTeam.CheckTeamContract; this verifies the wire snapshot and the
+        // marker formatting without a live transport.
+        internal static void CheckTeamInvites()
+        {
+            PlayerTeam.CheckTeamContract();
+
+            // Marker labels and colour are distinct from plain peer labels.
+            if (TeamMapLabel(3, "А4") != "Соратник 3 • А4" ||
+                TeamMapLabel(4, "Ж7") != "Соратник 4 • Ж7")
+                throw new System.InvalidOperationException("Неверная подпись соратника на карте");
+            if (TeamStatusLabel(3, "А4", 12.4f, "62") != "Соратник 3: А4 • 12 м • 62 ОЗ" ||
+                TeamStatusLabel(4, "Ж7", 3f, "30") != "Соратник 4: Ж7 • 3 м • 30 ОЗ")
+                throw new System.InvalidOperationException("Неверная строка статуса соратника");
+            if (TeamMarkerColor == Color.green || TeamMarkerColor == Color.yellow)
+                throw new System.InvalidOperationException("Цвет соратника должен отличаться от чужих игроков и вас");
+
+            // The roster snapshot survives a write/read round-trip exactly.
+            var roster = TeamRoster.Create("0", DefaultTeamMode);
+            if (roster == null || !roster.AddMember("3") || !roster.AddMember("5"))
+                throw new System.InvalidOperationException("Не удалось собрать команду для снимка");
+            using (var writer = new FastBufferWriter(TeamStateCapacityBytes, Allocator.Temp))
+            {
+                WriteTeam(writer, roster);
+                using var reader = new FastBufferReader(writer, Allocator.Temp);
+                if (!TryReadTeamState(reader, out var decoded) || decoded == null ||
+                    decoded.Mode != DefaultTeamMode || decoded.Leader != "0" ||
+                    decoded.Count != 3 || !decoded.IsMember("0") || !decoded.IsMember("3") ||
+                    !decoded.IsMember("5") || !decoded.IsValid())
+                    throw new System.InvalidOperationException("Снимок команды не прошёл кодирование/декодирование");
+            }
+
+            // Reject malformed snapshots without throwing: count says two members
+            // but only one is present, so the length check must reject it.
+            using (var bad = new FastBufferWriter(sizeof(int) + sizeof(ulong) + sizeof(int) + sizeof(ulong), Allocator.Temp))
+            {
+                bad.WriteValueSafe((int)DefaultTeamMode);
+                bad.WriteValueSafe(0UL);
+                bad.WriteValueSafe(2);
+                bad.WriteValueSafe(0UL);
+                using var reader = new FastBufferReader(bad, Allocator.Temp);
+                if (TryReadTeamState(reader, out _))
+                    throw new System.InvalidOperationException("Снимок команды с неверной длиной принят");
+            }
+
+            // Teammate detection uses the roster, not the transport.
+            var root = new GameObject("Проверка командных меток");
+            var network = root.AddComponent<SandboxNetwork>();
+            try
+            {
+                network.team = TeamRoster.Create("0", DefaultTeamMode);
+                network.team.AddMember("3");
+                if (!network.IsTeammate(0) || !network.IsTeammate(3) || network.IsTeammate(9) ||
+                    network.IsTeammate(ulong.MaxValue))
+                    throw new System.InvalidOperationException("Определение соратника не совпало с составом");
+                network.team = null;
+                if (network.IsTeammate(3))
+                    throw new System.InvalidOperationException("Без команды соратников быть не должно");
+            }
+            finally { DestroyImmediate(root); }
+        }
 #endif
 
         // Allow short bursts from transport jitter above the normal 10 Hz send rate.
@@ -4504,9 +4741,12 @@ namespace IslandSurvival.Player
             {
                 if (!peer.Value) continue;
                 string health = peerHealth.TryGetValue(peer.Key, out var hp) ? Mathf.RoundToInt(hp).ToString() : "—";
-                GameplayHud.Label(line, PeerStatusLabel(peer.Key, Square(peer.Value.transform.position),
-                    Vector3.Distance(transform.position, peer.Value.transform.position), health),
-                    row * .7f, IslandTheme.MutedText, TextAnchor.MiddleLeft);
+                string label = IsTeammate(peer.Key)
+                    ? TeamStatusLabel(peer.Key, Square(peer.Value.transform.position),
+                        Vector3.Distance(transform.position, peer.Value.transform.position), health)
+                    : PeerStatusLabel(peer.Key, Square(peer.Value.transform.position),
+                        Vector3.Distance(transform.position, peer.Value.transform.position), health);
+                GameplayHud.Label(line, label, row * .7f, IslandTheme.MutedText, TextAnchor.MiddleLeft);
                 line.y += row;
             }
             GUI.EndScrollView();
