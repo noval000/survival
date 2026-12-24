@@ -235,7 +235,7 @@ namespace IslandSurvival.Player
         public static void Generate()
         {
             var terrain = Terrain.activeTerrain;
-            if (!terrain || FindFirstObjectByType<WorldLocation>()) return;
+            if (!terrain || UnityEngine.Object.FindFirstObjectByType<WorldLocation>()) return;
             var data = terrain.terrainData;
             var sites = PlanLocations(DefaultSeed,
                 (u, v) => data.GetInterpolatedHeight(u, v),
