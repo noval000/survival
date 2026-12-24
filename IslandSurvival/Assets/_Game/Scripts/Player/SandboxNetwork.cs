@@ -1989,6 +1989,84 @@ namespace IslandSurvival.Player
                 throw new System.InvalidOperationException("Обрыв сети LAN должен запускать новый срок допуска, но не продлевать активную попытку");
         }
 
+        // Poor internet means repeated drops (a flapping link), not a single
+        // outage: the client reconnects on a bounded interval and every reconnect
+        // must reset the whole session so a stale transaction, endpoint owner,
+        // box identity, team or world snapshot can never leak into the next
+        // session or be replayed. This is the deterministic core that runs
+        // without a live transport; the actual flapping link still needs Play
+        // Mode on the Mac and devices.
+        internal static void CheckPoorInternetReconnect()
+        {
+            var root = new GameObject("Проверка переподключения при плохом интернете");
+            var network = root.AddComponent<SandboxNetwork>();
+            try
+            {
+                // Seed the transient state a flapping client would have built.
+                network.boxOwners[7] = 9;
+                network.furnaceOwners[7] = 9;
+                network.depositOwners[7] = 9;
+                network.fuelOwners[7] = 9;
+                network.claimOwners[7] = 9;
+                network.claimPutOwners[7] = 9;
+                network.pickupOwners[7] = 9;
+                network.placementJournals[7] = 3;
+                network.claimLockJournals[7] = 2;
+                network.lockJournals[7] = 4;
+                network.poseBudgets[7] = new MessageBudget { updatedAt = 1d, available = 0d };
+                network.meleeBudgets[7] = new MessageBudget { updatedAt = 1d, available = 0d };
+                network.pickupBudgets[7] = new MessageBudget { updatedAt = 1d, available = 0d };
+                network.stationCommandBudgets[7] = new MessageBudget { updatedAt = 1d, available = 0d };
+                network.teamBudgets[7] = new MessageBudget { updatedAt = 1d, available = 0d };
+                network.pendingPoses[7] = default;
+                network.initialSyncDeadlines[7] = 123d;
+                network.departedPeers.Add(7);
+                network.respawnGranted = true;
+                network.nextRespawnRequest = 5f;
+                network.boxDeadline = 9f;
+                network.pickupDeadline = 9f;
+                network.nextInitialSync = 9f;
+                network.worldReady = true;
+                network.baseline = "{}";
+                network.resourceBaseline = "{}";
+                network.dropBaseline = "{}";
+                network.stationBaseline = "{}";
+                network.team = TeamRoster.Create("0", DefaultTeamMode);
+                network.teamInvites["7"] = new TeamInvite("0", "7", DefaultTeamMode, 999d);
+
+                network.ResetClientSync();
+
+                bool cleared = network.boxOwners.Count == 0 && network.furnaceOwners.Count == 0 &&
+                    network.depositOwners.Count == 0 && network.fuelOwners.Count == 0 &&
+                    network.claimOwners.Count == 0 && network.claimPutOwners.Count == 0 &&
+                    network.pickupOwners.Count == 0 && network.placementJournals.Count == 0 &&
+                    network.claimLockJournals.Count == 0 && network.lockJournals.Count == 0 &&
+                    network.poseBudgets.Count == 0 && network.meleeBudgets.Count == 0 &&
+                    network.pickupBudgets.Count == 0 && network.stationCommandBudgets.Count == 0 &&
+                    network.teamBudgets.Count == 0 && network.pendingPoses.Count == 0 &&
+                    network.initialSyncDeadlines.Count == 0 && network.departedPeers.Count == 0 &&
+                    !network.respawnGranted && network.nextRespawnRequest == 0f &&
+                    network.boxDeadline == 0f && network.pickupDeadline == 0f &&
+                    network.nextInitialSync == 0f && !network.worldReady &&
+                    network.baseline == null && network.resourceBaseline == null &&
+                    network.dropBaseline == null && network.stationBaseline == null &&
+                    network.team == null && network.teamInvites.Count == 0;
+                if (!cleared)
+                    throw new System.InvalidOperationException("Переподключение при плохом интернете сохранило состояние прошлой сессии");
+
+                // The reconnect re-requests the full world snapshot; no stale
+                // component from the previous session is trusted.
+                if (network.MissingInitialState() != AllInitialState)
+                    throw new System.InvalidOperationException("Переподключение LAN не запросило полный снимок мира");
+
+                // Repeated drops are safe: the reset is idempotent.
+                network.ResetClientSync();
+                if (network.MissingInitialState() != AllInitialState)
+                    throw new System.InvalidOperationException("Повторный сброс при переподключении LAN не идемпотентен");
+            }
+            finally { DestroyImmediate(root); }
+        }
+
         internal static void CheckStartupFailureActionsLayout()
         {
             foreach (var safeArea in new[]
