@@ -70,8 +70,8 @@ namespace IslandSurvival.Player
             var collider = gear.GetComponent<Collider>();
             if (collider)
             {
-                if (Application.isPlaying) Object.Destroy(collider);
-                else Object.DestroyImmediate(collider);
+                if (Application.isPlaying) UnityEngine.Object.Destroy(collider);
+                else UnityEngine.Object.DestroyImmediate(collider);
             }
             var renderer = gear.GetComponent<Renderer>();
             if (renderer)
