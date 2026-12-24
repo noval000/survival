@@ -4659,6 +4659,163 @@ namespace IslandSurvival.Player
                 !IsExpectedCombatHealth(100, 80) || !IsExpectedCombatHealth(80, 60) || IsExpectedCombatHealth(60, 80))
                 throw new System.InvalidOperationException("Одновременный боевой урон нарушает монотонность здоровья");
         }
+
+        // Long-duration network test with several players (R40): a session that
+        // runs for a long time with many players must not accumulate state or
+        // permanently throttle anyone. The deterministic core asserts that action
+        // budgets replenish and clamp to their burst over arbitrarily long idle
+        // (never starving a player, never granting unbounded credit), that host
+        // bookkeeping stays bounded by the number of connected peers across join/
+        // leave churn (nothing leaks over time), that a long chain of combat
+        // receipts stays monotonic and bounded, and that many pose samples
+        // round-trip exactly with health clamped and transforms validated. The
+        // actual soak run (several devices, hours of play, memory/CPU/network
+        // observation) still needs Play Mode on the Mac and devices.
+        internal static void CheckLongSessionStability()
+        {
+            // (a) Budgets replenish and clamp to the burst over long idle time.
+            //     A hammering player is throttled, a patient player is never
+            //     permanently starved, and no amount of idle grants extra credit.
+            (int burst, double rate, string label)[] families =
+            {
+                (PoseBurst, PosesPerSecond, "поз"),
+                (MeleeBurst, MeleesPerSecond, "ближнего боя"),
+                (RaidBurst, RaidsPerSecond, "взрывов"),
+                (PickupBurst, PickupMessagesPerSecond, "подбора"),
+                (StationCommandBurst, StationCommandsPerSecond, "контейнеров и станций"),
+                (TeamCommandBurst, TeamCommandsPerSecond, "команд"),
+            };
+            foreach (var family in families)
+            {
+                var budgets = new Dictionary<ulong, MessageBudget>();
+                for (int i = 0; i < family.burst; i++)
+                    if (!SpendToken(budgets, 1, 0, family.burst, family.rate))
+                        throw new System.InvalidOperationException("Лимит " + family.label + " исчерпан преждевременно");
+                if (SpendToken(budgets, 1, 0, family.burst, family.rate))
+                    throw new System.InvalidOperationException("Лимит " + family.label + " пропустил сверхлимитную попытку");
+                // A one-hour idle refills exactly the burst, never unbounded credit.
+                for (int i = 0; i < family.burst; i++)
+                    if (!SpendToken(budgets, 1, 3600d, family.burst, family.rate))
+                        throw new System.InvalidOperationException("После долгого простоя лимит " + family.label + " не восстановился");
+                if (SpendToken(budgets, 1, 3600d, family.burst, family.rate))
+                    throw new System.InvalidOperationException("Долгий простой накопил неограниченный запас " + family.label);
+                // A second player keeps an independent budget over the same window.
+                if (!SpendToken(budgets, 2, 3600d, family.burst, family.rate))
+                    throw new System.InvalidOperationException("Второй игрок не получил независимый лимит " + family.label);
+            }
+
+            // (b) Host bookkeeping stays bounded by connected peers across churn:
+            //     many players join and leave over a long session and each leave
+            //     releases every per-peer dictionary, so nothing accumulates.
+            var root = new GameObject("Проверка длительной сетевой сессии");
+            var network = root.AddComponent<SandboxNetwork>();
+            try
+            {
+                const int peerCount = 16;
+                for (int cycle = 0; cycle < 4; cycle++)
+                {
+                    for (ulong id = 1; id <= peerCount; id++)
+                    {
+                        network.peerPositions[id] = new Vector3((float)id, 0f, (float)id);
+                        network.peerRotations[id] = Quaternion.identity;
+                        network.peerHealth[id] = 100f;
+                        network.peerEquipment[id] = (int)ResourceKind.StoneAxe;
+                        network.peerGear[id] = new GearKind?[GearCatalog.SlotCount];
+                        network.pendingPoses[id] = default;
+                        network.poseBudgets[id] = new MessageBudget { updatedAt = 1d, available = 0d };
+                        network.meleeBudgets[id] = new MessageBudget { updatedAt = 1d, available = 0d };
+                        network.raidBudgets[id] = new MessageBudget { updatedAt = 1d, available = 0d };
+                        network.pickupBudgets[id] = new MessageBudget { updatedAt = 1d, available = 0d };
+                        network.stationCommandBudgets[id] = new MessageBudget { updatedAt = 1d, available = 0d };
+                        network.teamBudgets[id] = new MessageBudget { updatedAt = 1d, available = 0d };
+                        network.nextMelee[id] = 5f;
+                        network.nextCombatReceipt[id] = 1;
+                        network.pickupOwners[id] = 9;
+                        network.boxOwners[id] = 9;
+                        network.furnaceOwners[id] = 9;
+                        network.depositOwners[id] = 9;
+                        network.fuelOwners[id] = 9;
+                        network.claimOwners[id] = 9;
+                        network.claimPutOwners[id] = 9;
+                        network.placementJournals[id] = 3;
+                        network.claimLockJournals[id] = 2;
+                        network.lockJournals[id] = 4;
+                        network.initialSyncDeadlines[id] = 123d;
+                        network.peerRespawnRequests[id] = 456d;
+                        network.doorDestroySequences[id] = 1;
+                        network.doorDestroyKeys[id] = "k";
+                        network.doorDestroyBudgets[id] = new MessageBudget { updatedAt = 1d, available = 0d };
+                    }
+                    for (ulong id = 1; id <= peerCount; id++)
+                        network.RemovePeer(id);
+                    if (!network.AllPeerBookkeepingReleased())
+                        throw new System.InvalidOperationException("Смена игроков за длительную сессию оставила состояние peer");
+                }
+            }
+            finally { Object.DestroyImmediate(root); }
+
+            // (c) A long chain of authoritative combat receipts stays monotonic
+            //     and bounded in [0, 100]: health never rises and reaches zero
+            //     without going negative.
+            float health = 100f;
+            ulong receipt = 0;
+            while (health > 0f)
+            {
+                float next = Mathf.Max(0f, health - 1f);
+                if (!IsNewCombatReceipt(receipt + 1, receipt) ||
+                    !IsExpectedCombatHealth(health, next) || !IsNewCombatHealth(health, next))
+                    throw new System.InvalidOperationException("Длинная цепочка боевого урона нарушила монотонность здоровья");
+                health = next;
+                receipt++;
+            }
+            if (health != 0f || IsExpectedCombatHealth(0f, -1f) || IsNewCombatHealth(0f, -1f))
+                throw new System.InvalidOperationException("Здоровье ушло в минус после длительной цепочки урона");
+
+            // (d) Many pose samples round-trip exactly: health clamps to [0, 100],
+            //     positions stay finite, rotations normalize, and no sample drifts.
+            for (int i = 0; i < 256; i++)
+            {
+                var sample = new PoseSample
+                {
+                    position = new Vector3(i % 101, (i % 17) - 8, -i),
+                    rotation = Quaternion.Euler(i * 1.37f, 0f, i * 0.5f),
+                    health = (i % 13) * 10f - 20f,
+                    equipment = i % 2 == 0 ? (int)ResourceKind.StoneAxe : -1,
+                    gearHead = i % 3 == 0 ? (int)GearKind.ClothCap : -1,
+                    gearBody = -1,
+                    gearLegs = -1,
+                    gearFeet = -1,
+                    gearBackpack = -1
+                };
+                using (var writer = new FastBufferWriter(PoseBytes, Allocator.Temp))
+                {
+                    sample.Write(writer, (ulong)(i + 1));
+                    if (writer.Length != PoseBytes)
+                        throw new System.InvalidOperationException("Изменился формат позы LAN при длительной проверке");
+                    using var reader = new FastBufferReader(writer, Allocator.Temp);
+                    if (!TryReadPose(reader, out var id, out var decoded) || id != (ulong)(i + 1) ||
+                        decoded.position != sample.position ||
+                        decoded.health != Mathf.Clamp(sample.health, 0f, 100f) ||
+                        decoded.equipment != sample.equipment ||
+                        Mathf.Abs(Quaternion.Dot(decoded.rotation, sample.rotation.normalized) - 1f) > .00001f)
+                        throw new System.InvalidOperationException("Поза LAN дрейфует в длинной последовательности сэмплов");
+                }
+            }
+        }
+
+        private bool AllPeerBookkeepingReleased() =>
+            pendingPoses.Count == 0 && poseBudgets.Count == 0 && meleeBudgets.Count == 0 &&
+            raidBudgets.Count == 0 && pickupBudgets.Count == 0 && stationCommandBudgets.Count == 0 &&
+            teamBudgets.Count == 0 && doorDestroyBudgets.Count == 0 &&
+            pickupOwners.Count == 0 && boxOwners.Count == 0 && furnaceOwners.Count == 0 &&
+            depositOwners.Count == 0 && fuelOwners.Count == 0 && claimOwners.Count == 0 &&
+            claimPutOwners.Count == 0 && placementJournals.Count == 0 &&
+            claimLockJournals.Count == 0 && lockJournals.Count == 0 &&
+            doorDestroySequences.Count == 0 && doorDestroyKeys.Count == 0 &&
+            initialSyncDeadlines.Count == 0 && peerRespawnRequests.Count == 0 &&
+            peers.Count == 0 && peerPositions.Count == 0 && peerRotations.Count == 0 &&
+            peerHealth.Count == 0 && peerEquipment.Count == 0 && peerGear.Count == 0 &&
+            nextMelee.Count == 0 && nextCombatReceipt.Count == 0 && teamInvites.Count == 0;
 #endif
 
         // Allow short bursts from transport jitter above the normal 10 Hz send rate.
