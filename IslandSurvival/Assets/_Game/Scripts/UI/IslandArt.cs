@@ -145,38 +145,16 @@ namespace IslandSurvival.UI
         internal static void DrawStill(Rect rect, ArtSurface surface, ArtState state = ArtState.Normal)
         {
             if (Event.current.type != EventType.Repaint || rect.width <= 0f || rect.height <= 0f) return;
-            switch (surface)
-            {
-                case ArtSurface.SystemInfo:
-                case ArtSurface.InventoryPanel: case ArtSurface.InventoryDetail: case ArtSurface.Panel:
-                case ArtSurface.CraftPanel: case ArtSurface.BuildPanel: case ArtSurface.StationPanel:
-                case ArtSurface.SystemPanel: case ArtSurface.HudPanel: case ArtSurface.HudHint:
-                case ArtSurface.InventoryBadge: case ArtSurface.InventorySlot: case ArtSurface.InventoryEquipment:
-                case ArtSurface.HudSlot: case ArtSurface.Slot: case ArtSurface.CraftCard:
-                case ArtSurface.BuildCard: case ArtSurface.StationCard: case ArtSurface.CraftPicture:
-                case ArtSurface.HudAction: case ArtSurface.HudStickTrack: case ArtSurface.HudStickKnob:
-                case ArtSurface.HudNav: case ArtSurface.InventoryAction: case ArtSurface.CraftCommand:
-                case ArtSurface.BuildCommand: case ArtSurface.StationCommand: case ArtSurface.SystemCommand:
-                    bool selected = state == ArtState.Active || state == ArtState.Pressed;
-                    float radius = Mathf.Clamp(Mathf.Min(rect.width, rect.height) * .075f, 2f, 12f);
-                    Color fill = selected ? new Color32(47, 28, 8, 201) :
-                        new Color32(5, 6, 8, (byte)(surface == ArtSurface.HudNav ? 146 : 195));
-                    Color edge = selected ? IslandTheme.Accent : new Color(1f, 1f, 1f, .14f);
-                    if (surface == ArtSurface.HudNav || surface == ArtSurface.HudAction || surface == ArtSurface.HudStickTrack || surface == ArtSurface.HudStickKnob)
-                    {
-                        bool circle = rect.width < rect.height * 1.6f;
-                        rect = IslandMotion.Scale(rect, circle ? .83f : .96f);
-                        if (circle) radius = Mathf.Min(rect.height, rect.width) * .5f;
-                        if (surface == ArtSurface.HudStickTrack) fill = new Color(0,0,0,.13f);
-                        if (surface == ArtSurface.HudStickKnob) fill = new Color(1,1,1,.28f);
-                        if (surface == ArtSurface.HudAction && !selected) fill = new Color(0,0,0,.34f);
-                    }
-                    GUI.DrawTexture(rect, Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0f, fill, 0f, radius);
-                    GUI.DrawTexture(rect, Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0f, edge, selected ? 2f : 1f, radius);
-                    return;
-            }
+            // R30: the runtime game screens now draw their authored textured
+            // surfaces (normal/pressed/active/disabled) instead of flat rounded
+            // placeholders. The flat path below remains only as a fallback so a
+            // missing sprite can never leave a control invisible.
             Sprite sprite = Sprite(surface, state);
-            if (!sprite) return;
+            if (!sprite)
+            {
+                DrawFlatSurface(rect, surface, state);
+                return;
+            }
             float horizontalBorder = sprite.border.x + sprite.border.z;
             if (horizontalBorder == 0)
             {
@@ -210,6 +188,28 @@ namespace IslandSurvival.UI
                 frame.Draw(new Rect(0, 0, rect.width / scale, rect.height / scale), GUIContent.none, false, false, false, false);
             }
             finally { GUI.matrix = previous; }
+        }
+
+        // Minimal flat rounded rectangle used only when an authored surface
+        // sprite is unavailable, so a control stays visible as a last resort.
+        private static void DrawFlatSurface(Rect rect, ArtSurface surface, ArtState state)
+        {
+            bool selected = state == ArtState.Active || state == ArtState.Pressed;
+            float radius = Mathf.Clamp(Mathf.Min(rect.width, rect.height) * .075f, 2f, 12f);
+            Color fill = selected ? new Color32(47, 28, 8, 201) :
+                new Color32(5, 6, 8, (byte)(surface == ArtSurface.HudNav ? 146 : 195));
+            Color edge = selected ? IslandTheme.Accent : new Color(1f, 1f, 1f, .14f);
+            if (surface == ArtSurface.HudNav || surface == ArtSurface.HudAction || surface == ArtSurface.HudStickTrack || surface == ArtSurface.HudStickKnob)
+            {
+                bool circle = rect.width < rect.height * 1.6f;
+                rect = IslandMotion.Scale(rect, circle ? .83f : .96f);
+                if (circle) radius = Mathf.Min(rect.height, rect.width) * .5f;
+                if (surface == ArtSurface.HudStickTrack) fill = new Color(0, 0, 0, .13f);
+                if (surface == ArtSurface.HudStickKnob) fill = new Color(1, 1, 1, .28f);
+                if (surface == ArtSurface.HudAction && !selected) fill = new Color(0, 0, 0, .34f);
+            }
+            GUI.DrawTexture(rect, Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0f, fill, 0f, radius);
+            GUI.DrawTexture(rect, Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0f, edge, selected ? 2f : 1f, radius);
         }
 
         internal static void DrawIcon(Rect rect, string icon, Color color) => DrawGlyph(rect, Glyph(icon), color);
@@ -330,6 +330,30 @@ namespace IslandSurvival.UI
                 var sprite = FeedbackSprite();
                 if (sprite) GUI.DrawTexture(new Rect(rect.x + (rect.width - width) * phase,
                     rect.y, width, rect.height), sprite.texture, ScaleMode.StretchToFill, true);
+            }
+        }
+
+        // R30: the runtime now renders every gameplay surface through its
+        // authored sprite. This guards the single mapping that DrawStill relies
+        // on, so no surface can silently fall back to the flat placeholder.
+        internal static void CheckRuntimeSurfaceContract()
+        {
+            var surfaces = System.Enum.GetValues(typeof(ArtSurface));
+            if (surfaces.Length != Families.Length)
+                throw new System.InvalidOperationException(
+                    "Число поверхностей интерфейса не совпадает с каталогом спрайтов");
+            var seen = new HashSet<string>();
+            for (int i = 0; i < Families.Length; i++)
+            {
+                if (string.IsNullOrEmpty(Families[i]) || !seen.Add(Families[i]))
+                    throw new System.InvalidOperationException("Пустое или повторяющееся семейство поверхности: " + i);
+                int states = i < (int)ArtSurface.Panel ? Suffixes.Length : 1;
+                for (int s = 0; s < states; s++)
+                {
+                    if (!Sprite((ArtSurface)i, (ArtState)s))
+                        throw new System.InvalidOperationException(
+                            "Не найден спрайт игрового экрана: " + (ArtSurface)i);
+                }
             }
         }
     }

@@ -18,6 +18,7 @@ namespace IslandSurvival.Editor
             CheckContrast(IslandTheme.Panel);
             CheckContrast(IslandTheme.Surface);
             CheckSprites();
+            IslandArt.CheckRuntimeSurfaceContract();
             CheckCooldown();
 
             var root = new GameObject("Проверка оформления", typeof(RectTransform), typeof(Image), typeof(IslandButton));
