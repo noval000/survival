@@ -167,16 +167,17 @@ namespace IslandSurvival.UI
             homeNotice = BuildNotice(home.transform, "Home status",
                 R(.055f, .044f, .365f, .133f), R(.06f, .635f, .94f, .745f), system: true);
             SetNotice(homeNotice, "Офлайн можно играть без входа.", NoticeTone.Info);
+            // Keep the landscape artwork clear and group compact navigation on the right.
             MenuButton(home.transform, "Одиночная игра", true, () => LaunchIsland(0),
-                R(.045f, .745f, .405f, .955f), R(.06f, .48f, .94f, .62f), 35, "play", ArtSurface.MenuPrimary);
+                R(.62f, .67f, .95f, .80f), R(.50f, .56f, .94f, .68f), 22, "play", ArtSurface.MenuPrimary);
             MenuButton(home.transform, "Сетевая игра", false, OpenNetworkServers,
-                R(.045f, .515f, .405f, .725f), R(.06f, .32f, .94f, .46f), 35, "network", ArtSurface.MenuSecondary);
+                R(.62f, .51f, .95f, .64f), R(.50f, .43f, .94f, .55f), 22, "network", ArtSurface.MenuSecondary);
             MenuButton(home.transform, "Локальная песочница", false, () => { SetScreen(home, false); SetScreen(lan, true); },
-                R(.045f, .285f, .405f, .495f), R(.06f, .16f, .94f, .30f), 35, "lan", ArtSurface.MenuSecondary);
+                R(.62f, .35f, .95f, .48f), R(.50f, .30f, .94f, .42f), 22, "lan", ArtSurface.MenuSecondary);
             MenuButton(home.transform, "Настройки", false, () => ShowSettings(true),
-                R(.045f, .055f, .22f, .265f), R(.06f, .02f, .49f, .14f), 27, "settings", ArtSurface.MenuSecondary, true);
+                R(.62f, .19f, .775f, .32f), R(.50f, .16f, .71f, .27f), 18, "settings", ArtSurface.MenuSecondary);
             MenuButton(home.transform, "Профиль", false, OpenAuth,
-                R(.23f, .055f, .405f, .265f), R(.51f, .02f, .94f, .14f), 27, "person", ArtSurface.MenuSecondary, true);
+                R(.795f, .19f, .95f, .32f), R(.73f, .16f, .94f, .27f), 18, "person", ArtSurface.MenuSecondary);
         }
 
         private void AnimateBackdrop()
