@@ -401,7 +401,7 @@ namespace IslandSurvival.Player
             if (activeStorage || GrantVisible) IslandArt.DrawStill(layout.Side, activeStorage && !GrantVisible ? ArtSurface.StationPanel : ArtSurface.InventoryPanel);
             if (!inspect)
             {
-                GameplayHud.Label(layout.Row(layout.Equipment, .04f, .54f), "Экипировка", layout.Cell * .265f, IslandTheme.TextColor, emphasis: false);
+                GameplayHud.Heading(layout.Row(layout.Equipment, .04f, .54f), "Экипировка", "equipment", IslandTheme.Accent);
                 for (int i = 0; i < EquipmentNames.Length; i++)
                 {
                     Rect rect = EquipmentRect(i);
@@ -420,7 +420,8 @@ namespace IslandSurvival.Player
                 true, GrantVisible, icon: GrantVisible ? "close" : "plus");
             int occupied = 0;
             for (int i = HotbarSize; i < Capacity; i++) if (counts[i] > 0) occupied++;
-            GameplayHud.Label(layout.Row(layout.Pack, .04f, .54f), $"Инвентарь   {occupied} / {Capacity - HotbarSize}", layout.Cell * .265f, IslandTheme.TextColor, emphasis: false);
+            GameplayHud.Heading(layout.Row(layout.Pack, .04f, .54f), "Инвентарь", "bag", IslandTheme.Accent,
+                $"{occupied} / {Capacity - HotbarSize}");
             GameplayHud.Label(layout.Row(layout.Pack, 4.65f, .4f), "Быстрые слоты • " + (Equipped.HasValue ? ItemCatalog.Get(Equipped.Value).Name : "Пустые руки"), layout.Cell * .22f, IslandTheme.MutedText);
             for (int i = 0; i < Capacity; i++) DrawSlot(i, i >= HotbarSize);
             if (HasSelection && counts[moveFrom] > 1 && LocalInventoryEditable) InventoryButton(SplitRect, "Разделить", true, icon: "split");

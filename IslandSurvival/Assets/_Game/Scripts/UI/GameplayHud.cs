@@ -944,13 +944,39 @@ namespace IslandSurvival.UI
             GUI.Label(rect, value, wrapped);
         }
 
+        // R30: a shared panel heading ties the runtime screens to one visual
+        // hierarchy — a thin amber accent tick, an authored icon, a bold title
+        // and an optional muted readout. It composes over the panel surface the
+        // caller already drew, so it never adds a second background. The three
+        // call sites (inventory equipment, inventory pack, map title) used to
+        // render as plain labels, which broke the cohesion with the station and
+        // system headings.
+        internal static void Heading(Rect rect, string title, string icon, Color accent, string readout = null)
+        {
+            if (Event.current.type != EventType.Repaint || rect.width <= 0f || rect.height <= 0f) return;
+            float tick = Mathf.Max(2f, rect.height * .16f);
+            Fill(new Rect(rect.x, rect.y + rect.height * .12f, tick, rect.height * .76f), accent);
+            float size = Mathf.Min(rect.height * .72f, rect.width * .16f);
+            float pad = rect.height * .14f;
+            IslandArt.DrawIcon(new Rect(rect.x + tick + pad, rect.center.y - size * .5f, size, size), icon, accent);
+            float titleLeft = rect.x + tick + pad + size + rect.height * .12f;
+            bool hasReadout = !string.IsNullOrEmpty(readout);
+            float readoutWidth = hasReadout ? Mathf.Min(rect.width * .30f, rect.height * 3.2f) : 0f;
+            Rect titleRect = new Rect(titleLeft, rect.y,
+                Mathf.Max(0f, rect.xMax - readoutWidth - pad - titleLeft), rect.height);
+            GameplayHud.Label(titleRect, title, rect.height * .5f, IslandTheme.TextColor, TextAnchor.MiddleLeft, true);
+            if (hasReadout)
+                GameplayHud.Label(new Rect(rect.xMax - readoutWidth - pad, rect.y, readoutWidth, rect.height),
+                    readout, rect.height * .40f, IslandTheme.MutedText, TextAnchor.MiddleRight, true);
+        }
+
         internal static void DrawMapBase(GameplayMapLayout layout, Texture2D texture, bool[] visible)
         {
             if (Event.current.type != EventType.Repaint || !texture) return;
             Rect map = layout.Map;
             if (map.width <= 0f || map.height <= 0f) return;
             IslandArt.DrawStill(layout.Frame, ArtSurface.Panel);
-            Label(layout.Title, "Карта острова", layout.Title.height * .68f, IslandTheme.TextColor, emphasis: true);
+            Heading(layout.Title, "Карта острова", "map", IslandTheme.Accent);
             GUI.DrawTexture(map, texture);
             float cell = map.width / GameplayMapLayout.Cells;
             // Merge adjacent hidden cells into horizontal strips confined to the map.
