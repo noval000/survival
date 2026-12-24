@@ -413,6 +413,78 @@ namespace IslandSurvival.Player
                 jobs.Clear();
             }
         }
+        // R29 (crafting, queues, material consumption and storage). The wood and
+        // stone craft path, queue ordering, cancel, wear and forge gate are
+        // covered by CheckCraftAndWearSave; storage transfers by CheckStorageSave.
+        // This fills the uncovered edges of the same contract: the metal-spending
+        // path, the fixed 5-job queue limit and the output-blocked guard that
+        // keeps a full inventory from losing the finished item.
+        internal void CheckCraftQueueStorage()
+        {
+            var oldKinds = (ResourceKind[])kinds.Clone();
+            var oldCounts = (int[])counts.Clone();
+            var oldWear = (int[])durability.Clone();
+            var oldJobs = jobs.ToArray();
+            int oldSelected = selected;
+            float oldRemaining = craftRemaining;
+            bool oldBlocked = outputBlocked;
+            bool oldReady = saveReady;
+            int previousMode = SandboxNetwork.RequestedMode;
+            try
+            {
+                SandboxNetwork.RequestedMode = 0;
+                saveReady = true;
+                System.Array.Clear(kinds, 0, kinds.Length);
+                System.Array.Clear(counts, 0, counts.Length);
+                System.Array.Clear(durability, 0, durability.Length);
+                jobs.Clear(); selected = 0; craftRemaining = 0f; outputBlocked = false;
+
+                // Metal-consuming recipes pay metal and roll back on a failed save.
+                var lockpick = RecipeCatalog.Get(ResourceKind.Lockpick);
+                if (lockpick == null || lockpick.Metal <= 0)
+                    throw new System.InvalidOperationException("Отмычка должна требовать металл");
+                kinds[0] = ResourceKind.Metal; counts[0] = lockpick.Metal;
+                craftSaveOverride = () => false;
+                if (Craft(ResourceKind.Lockpick) || counts[0] != lockpick.Metal || jobs.Count != 0)
+                    throw new System.InvalidOperationException("Отказ записи металлического крафта не откатил металл");
+                craftSaveOverride = () => true;
+                if (!Craft(ResourceKind.Lockpick) || jobs.Count != 1 || Count(ResourceKind.Metal) != 0)
+                    throw new System.InvalidOperationException("Металлический крафт не списал металл");
+                jobs.Clear(); craftRemaining = 0f; outputBlocked = false;
+
+                // The queue caps at QueueLimit; a sixth job is rejected without
+                // consuming materials.
+                System.Array.Clear(kinds, 0, kinds.Length);
+                System.Array.Clear(counts, 0, counts.Length);
+                var axe = RecipeCatalog.Get(ResourceKind.StoneAxe);
+                kinds[0] = ResourceKind.Wood; counts[0] = axe.Wood * (QueueLimit + 1);
+                for (int i = 0; i < QueueLimit; i++)
+                    if (!Craft(ResourceKind.StoneAxe) || jobs.Count != i + 1)
+                        throw new System.InvalidOperationException("Не удалось поставить задание в очередь");
+                int woodBeforeSixth = counts[0];
+                if (Craft(ResourceKind.StoneAxe) || jobs.Count != QueueLimit || counts[0] != woodBeforeSixth)
+                    throw new System.InvalidOperationException("Шестое задание превысило лимит очереди или списало материалы");
+                jobs.Clear(); craftRemaining = 0f; outputBlocked = false;
+
+                // A full inventory blocks the finished output instead of losing it.
+                System.Array.Clear(kinds, 0, kinds.Length);
+                System.Array.Clear(counts, 0, counts.Length);
+                for (int i = 0; i < Capacity; i++) { kinds[i] = ResourceKind.Wood; counts[i] = Limit(ResourceKind.Wood); }
+                jobs.Enqueue(axe); craftRemaining = 0f;
+                craftSaveOverride = () => true;
+                TickCraftWithElapsed(axe.Seconds);
+                if (jobs.Count != 1 || !outputBlocked || Count(ResourceKind.StoneAxe) != 0)
+                    throw new System.InvalidOperationException("Переполненный инвентарь не заблокировал выдачу результата");
+            }
+            finally
+            {
+                craftSaveOverride = null;
+                oldKinds.CopyTo(kinds, 0); oldCounts.CopyTo(counts, 0); oldWear.CopyTo(durability, 0);
+                jobs.Clear(); foreach (var job in oldJobs) jobs.Enqueue(job);
+                selected = oldSelected; craftRemaining = oldRemaining; outputBlocked = oldBlocked; saveReady = oldReady;
+                SandboxNetwork.RequestedMode = previousMode;
+            }
+        }
 #endif
         private bool PersistInventory()
         {

@@ -125,5 +125,45 @@ namespace IslandSurvival.Player
                 default: return null;
             }
         }
+
+#if UNITY_EDITOR
+        // Recipes gated behind the weapon forge or the research table must stay
+        // declared that way, or the runtime gates silently stop applying.
+        private static readonly ResourceKind[] ForgeGatedRecipes = {
+            ResourceKind.WoodenSpear, ResourceKind.RaidGrenade, ResourceKind.RaidCharge
+        };
+        private static readonly ResourceKind[] ResearchGatedRecipes = {
+            ResourceKind.BuildingHammer, ResourceKind.WoodenSpear, ResourceKind.WoodenStorage
+        };
+
+        // Deterministic contract for the regular (non-gear) recipe catalog. The
+        // live craft loop runs in Play Mode, but a broken catalog entry would
+        // corrupt every craft, queue and material spend, so it is checked here.
+        internal static void CheckRecipes()
+        {
+            foreach (ResourceKind kind in System.Enum.GetValues(typeof(ResourceKind)))
+            {
+                var recipe = Get(kind);
+                if (recipe == null) continue;
+                if (recipe.Output != kind)
+                    throw new System.InvalidOperationException("Рецепт выдаёт не тот предмет: " + kind);
+                if (recipe.Wood < 0 || recipe.Stone < 0 || recipe.Metal < 0)
+                    throw new System.InvalidOperationException("Рецепт с отрицательной стоимостью материалов: " + kind);
+                if (recipe.Seconds <= 0 || float.IsNaN(recipe.Seconds) || float.IsInfinity(recipe.Seconds))
+                    throw new System.InvalidOperationException("Рецепт с недопустимой длительностью: " + kind);
+                if (!System.Enum.IsDefined(typeof(CraftStation), recipe.Station))
+                    throw new System.InvalidOperationException("Рецепт с неизвестной станцией: " + kind);
+                var item = ItemCatalog.Get(recipe.Output);
+                if (item.StackLimit <= 0)
+                    throw new System.InvalidOperationException("Рецепт выдаёт предмет без вместимости: " + kind);
+            }
+            foreach (var kind in ForgeGatedRecipes)
+                if (Get(kind) == null || Get(kind).Station != CraftStation.Forge)
+                    throw new System.InvalidOperationException("Рецепт кузницы не помечен кузницей: " + kind);
+            foreach (var kind in ResearchGatedRecipes)
+                if (Get(kind) == null || !Get(kind).RequiresResearch)
+                    throw new System.InvalidOperationException("Рецепт исследования не помечен исследованием: " + kind);
+        }
+#endif
     }
 }
