@@ -129,15 +129,15 @@ namespace IslandSurvival.Player
         private static void DestroyComponent(Component component)
         {
             if (!component) return;
-            if (Application.isPlaying) Object.Destroy(component);
-            else Object.DestroyImmediate(component);
+            if (Application.isPlaying) UnityEngine.Object.Destroy(component);
+            else UnityEngine.Object.DestroyImmediate(component);
         }
 
         private static void DestroyGameObject(GameObject target)
         {
             if (!target) return;
-            if (Application.isPlaying) Object.Destroy(target);
-            else Object.DestroyImmediate(target);
+            if (Application.isPlaying) UnityEngine.Object.Destroy(target);
+            else UnityEngine.Object.DestroyImmediate(target);
         }
 
         private Material MaterialFor(Color color)
@@ -174,7 +174,7 @@ namespace IslandSurvival.Player
                 if (material)
                 {
                     if (Application.isPlaying) Destroy(material);
-                    else Object.DestroyImmediate(material);
+                    else UnityEngine.Object.DestroyImmediate(material);
                 }
             materials.Clear();
         }
@@ -251,7 +251,7 @@ namespace IslandSurvival.Player
                 if (body.gear.Count != 0 || root.GetComponentsInChildren<Renderer>(true).Length != 15)
                     throw new InvalidOperationException("Снятие экипировки оставило модели");
             }
-            finally { Object.DestroyImmediate(root); }
+            finally { UnityEngine.Object.DestroyImmediate(root); }
         }
 
         private static void RequirePositive(Vector3 size, string label)
