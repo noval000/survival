@@ -52,7 +52,7 @@ namespace IslandSurvival.Player
             Mathf.Sin(phase) * blend * LegSwingAmplitude;
 
         private Transform armL, armR, legL, legR;
-        private readonly HeldItemVisual.CarryMotion motion = new HeldItemVisual.CarryMotion();
+        private readonly CarryMotion motion = new CarryMotion();
         private readonly List<Material> materials = new List<Material>();
         private readonly List<GameObject> gear = new List<GameObject>();
 
