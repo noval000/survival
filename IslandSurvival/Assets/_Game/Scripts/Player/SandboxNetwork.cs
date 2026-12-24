@@ -3930,11 +3930,12 @@ namespace IslandSurvival.Player
             var rotation = pose.rotation;
             if(!peers.TryGetValue(id,out var avatar))
             {
-                avatar=GameObject.CreatePrimitive(PrimitiveType.Capsule);
-                Destroy(avatar.GetComponent<Collider>());
-                avatar.name="Игрок "+id;
+                avatar=new GameObject("Игрок "+id);
                 peers[id]=avatar;
                 avatar.transform.SetPositionAndRotation(position+Vector3.up,rotation);
+                // R31: procedural humanoid body replaces the old capsule fallback.
+                var body=avatar.AddComponent<CharacterBody>();
+                body.Build();
                 avatar.AddComponent<PeerItemView>();
             }
             peerPositions[id]=position+Vector3.up;peerRotations[id]=rotation;

@@ -1,5 +1,4 @@
 using UnityEngine;
-using UnityEngine.Rendering;
 
 namespace IslandSurvival.Player
 {
@@ -35,19 +34,11 @@ namespace IslandSurvival.Player
             pivot.SetParent(cameraTransform, false);
             itemView = new HeldItemVisual(pivot, true);
 
-            // Retain the original empty-hand representation until a real hand
-            // mesh with suitable grip poses is available.
-            fist = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-            fist.name = "Fist";
-            var collider = fist.GetComponent<Collider>();
-            collider.enabled = false;
-            Destroy(collider);
-            fist.transform.SetParent(pivot, false);
-            fist.transform.localScale = new Vector3(.15f, .13f, .19f);
+            // R31: a procedural hand replaces the old sphere placeholder; a rigged
+            // hand mesh with grip poses will supersede it once imported.
             skin = new Material(Shader.Find("Universal Render Pipeline/Lit")) { color = new Color(.65f, .43f, .30f) };
-            var renderer = fist.GetComponent<Renderer>();
-            renderer.sharedMaterial = skin;
-            renderer.shadowCastingMode = ShadowCastingMode.Off;
+            fist = HandModel.Create(pivot, skin, true);
+            fist.transform.localScale = new Vector3(.15f, .13f, .19f);
             pivot.gameObject.SetActive(false);
         }
 
