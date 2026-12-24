@@ -54,8 +54,8 @@ namespace IslandSurvival.Player
             var collider = part.GetComponent<Collider>();
             if (collider)
             {
-                if (Application.isPlaying) Object.Destroy(collider);
-                else Object.DestroyImmediate(collider);
+                if (Application.isPlaying) UnityEngine.Object.Destroy(collider);
+                else UnityEngine.Object.DestroyImmediate(collider);
             }
             var renderer = part.GetComponent<Renderer>();
             if (renderer)
@@ -95,8 +95,8 @@ namespace IslandSurvival.Player
             }
             finally
             {
-                Object.DestroyImmediate(root);
-                if (skin) Object.DestroyImmediate(skin);
+                UnityEngine.Object.DestroyImmediate(root);
+                if (skin) UnityEngine.Object.DestroyImmediate(skin);
             }
         }
 #endif
