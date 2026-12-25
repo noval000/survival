@@ -644,14 +644,20 @@ namespace IslandSurvival.UI
         internal ConstructionHudLayout(GameplayHudLayout hud) => safe = hud.Safe;
         private Rect R(float x, float y, float width, float height) => new Rect(
             safe.x + safe.width * x, safe.y + safe.height * y, safe.width * width, safe.height * height);
-        // Maintenance shares a lane with station placement: the hammer and a station cannot be equipped together.
-        internal Rect LeftPanel => R(.61f, .23f, .174f, .193f);
-        internal Rect RightPanel => R(.795f, .23f, .19f, .365f);
-        internal Rect Left(int index) => R(.613f, .233f + index * .038f, .168f, .035f);
-        // Five compact selection cards fill the right build panel. The height
-        // keeps each card at or above the 44 px touch floor on the smallest
-        // supported landscape (1136x640), so the compact choice stays tappable.
-        internal Rect Right(int index) => R(.799f, .235f + index * .072f, .182f, .069f);
+        // R30: each build panel now carries a shared heading row at its top,
+        // so the maintenance cards and the construction choice shift down into
+        // the extended panel. Maintenance shares a lane with station placement:
+        // the hammer and a station cannot be equipped together.
+        internal Rect LeftPanel => R(.61f, .23f, .174f, .28f);
+        internal Rect RightPanel => R(.795f, .23f, .19f, .43f);
+        internal Rect LeftHeader => R(.613f, .235f, .168f, .05f);
+        internal Rect RightHeader => R(.799f, .235f, .182f, .05f);
+        internal Rect Left(int index) => R(.613f, .30f + index * .038f, .168f, .035f);
+        // Five compact selection cards fill the right build panel below its
+        // heading. The height keeps each card at or above the 44 px touch
+        // floor on the smallest supported landscape (1136x640), so the compact
+        // choice stays tappable.
+        internal Rect Right(int index) => R(.799f, .30f + index * .072f, .182f, .069f);
         internal Rect Target => R(.018f, .521f, .205f, .058f);
         internal Rect Pickup => R(.701f, .519f, .083f, .076f);
 
@@ -697,10 +703,14 @@ namespace IslandSurvival.UI
                     Disjoint(panels[i], hud.Network);
                     Disjoint(panels[i], hud.Vitals);
                 }
+                Contained(layout.LeftPanel, layout.LeftHeader);
+                Contained(layout.RightPanel, layout.RightHeader);
                 for (int i = 0; i < 5; i++)
                 {
                     Contained(layout.LeftPanel, layout.Left(i));
                     Contained(layout.RightPanel, layout.Right(i));
+                    Disjoint(layout.LeftHeader, layout.Left(i));
+                    Disjoint(layout.RightHeader, layout.Right(i));
                     if (i > 0) { Disjoint(layout.Left(i - 1), layout.Left(i)); Disjoint(layout.Right(i - 1), layout.Right(i)); }
                 }
                 foreach (bool mirrored in new[] { false, true })
@@ -968,6 +978,31 @@ namespace IslandSurvival.UI
             if (hasReadout)
                 GameplayHud.Label(new Rect(rect.xMax - readoutWidth - pad, rect.y, readoutWidth, rect.height),
                     readout, rect.height * .40f, IslandTheme.MutedText, TextAnchor.MiddleRight, true);
+        }
+
+        // R30: a thin accent divider under a panel header. It closes the title
+        // row the same way on every runtime screen.
+        internal static void Divider(Rect rect, Color color)
+        {
+            if (Event.current.type != EventType.Repaint || rect.width <= 0f || rect.height <= 0f) return;
+            Fill(rect, color);
+        }
+
+        // R30: the unified panel card — a panel surface, the shared Heading and
+        // a divider that separates the title row from the card body. The craft
+        // and construction panels draw this over their own surface, so every
+        // full-screen gameplay panel shares one visual hierarchy with the
+        // station and system panels.
+        internal static void Card(Rect panel, Rect header, string title, string icon, string readout = null,
+            ArtSurface surface = ArtSurface.Panel)
+        {
+            if (Event.current.type != EventType.Repaint || panel.width <= 0f || panel.height <= 0f) return;
+            IslandArt.DrawStill(panel, surface);
+            Heading(header, title, icon, IslandTheme.Accent, readout);
+            float inset = panel.width * .03f;
+            Divider(new Rect(panel.x + inset, header.yMax + header.height * .08f,
+                panel.width - inset * 2f, Mathf.Max(1f, header.height * .12f)),
+                IslandTheme.WithAlpha(IslandTheme.Accent, .34f));
         }
 
         internal static void DrawMapBase(GameplayMapLayout layout, Texture2D texture, bool[] visible)

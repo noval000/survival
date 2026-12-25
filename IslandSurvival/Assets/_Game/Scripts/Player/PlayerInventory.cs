@@ -1385,7 +1385,7 @@ namespace IslandSurvival.Player
             if (pickingTarget && GetLock(pickingTarget) is LockData pickingData)
             {
                 using var fade = new IslandMotion.AlphaScope(accessWindow.Sample(2, layout.RightPanel, Time.unscaledTime));
-                ConstructionArtwork.Panel(layout.RightPanel);
+                GameplayHud.Card(layout.RightPanel, layout.RightHeader, "Взлом", "lockpick", null, ArtSurface.BuildPanel);
                 DrawPicking(layout, pickingData);
                 return;
             }
@@ -1398,7 +1398,7 @@ namespace IslandSurvival.Player
             }
             var data = GetLock(root);
             using var accessFade = new IslandMotion.AlphaScope(accessWindow.Sample(1, layout.RightPanel, Time.unscaledTime));
-            ConstructionArtwork.Panel(layout.RightPanel);
+            GameplayHud.Card(layout.RightPanel, layout.RightHeader, "Замок", "lock", null, ArtSurface.BuildPanel);
             var targetDoor = root.GetComponent<WoodDoor>();
             string targetName = targetDoor ? "Дверь" : claimContainers.ContainsKey(root) ? "Сердце дома" : "Ящик";
             string state = data == null ? "Без замка" : $"Замок {data.tier}/3 • " + (data.locked ? "Заперт" : "Отперт");

@@ -45,7 +45,8 @@ SELECTION_LOOP = re.compile(r"for\s*\(int\s+i\s*=\s*0;\s*i\s*<\s*Names\.Length;\
 CARD_ROW = re.compile(r"layout\.Right\(i\)")
 
 # The card height meets the 44 px touch floor on 1136x640 (0.069 * 640 = 44.2).
-CARD_HEIGHT = re.compile(r"Right\(int\s+index\)\s*=>\s*R\(\.799f,\s*\.235f\s*\+\s*index\s*\*\s*\.072f,\s*\.182f,\s*\.069f\)")
+# R30 shifted the cards down below the new panel heading; the height is unchanged.
+CARD_HEIGHT = re.compile(r"Right\(int\s+index\)\s*=>\s*R\(\.799f,\s*\.30f\s*\+\s*index\s*\*\s*\.072f,\s*\.182f,\s*\.069f\)")
 
 # The audit must treat the tab as a primary action and the cards as touch targets.
 PRIMARY = re.compile(r"IslandTheme\.Compact\.MinPrimaryAction")

@@ -958,7 +958,7 @@ namespace IslandSurvival.Player
 
         private void DrawMaintenance(ConstructionHudLayout layout, Placed piece)
         {
-            ConstructionArtwork.Panel(layout.LeftPanel);
+            GameplayHud.Card(layout.LeftPanel, layout.LeftHeader, "Обслуживание", "repair", null, ArtSurface.BuildPanel);
             if (piece == null)
             {
                 ConstructionArtwork.Card(layout.Left(0), "Обслуживание", HammerSelected ? "Наведитесь на постройку" : "Возьмите молоток в руки",
@@ -1033,7 +1033,7 @@ namespace IslandSurvival.Player
             using var rightFade = new IslandMotion.AlphaScope(rightAlpha);
             if (choosingPiece)
             {
-                ConstructionArtwork.Panel(layout.RightPanel);
+                GameplayHud.Card(layout.RightPanel, layout.RightHeader, "Постройка", "build", null, ArtSurface.BuildPanel);
                 for (int i = 0; i < Names.Length; i++)
                 {
                     Rect rect = layout.Right(i);
@@ -1044,6 +1044,7 @@ namespace IslandSurvival.Player
                 return;
             }
             bool canPlace = valid && preview && preview.activeSelf;
+            GameplayHud.Card(layout.RightPanel, layout.RightHeader, "Постройка", "build", null, ArtSurface.BuildPanel);
             ConstructionArtwork.Card(layout.Right(0), Names[selected], "Сменить деталь",
                 ConstructionArtwork.Piece(selected), ArtState.Active);
             ConstructionArtwork.Command(RotateRect, "Повернуть", rotation * 90 + "°",

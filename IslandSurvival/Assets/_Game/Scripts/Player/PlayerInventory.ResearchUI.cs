@@ -14,13 +14,18 @@ namespace IslandSurvival.Player
             internal Rect R(float x, float y, float w, float h) =>
                 new Rect(Safe.x + Safe.width * (.535f + .46f * x), Safe.y + Safe.height * y,
                     Safe.width * .46f * w, Safe.height * h);
-            internal Rect Category(int i) => R(.02f + i * .14f, .12f, .135f, .085f);
-            internal Rect Search => R(.025f, .218f, .395f, .083f);
-            internal Rect Clear => R(.43f, .218f, .115f, .083f);
-            internal Rect Recipe(int i) => R(.025f + i % 2 * .263f, .315f + i / 2 * .118f, .257f, .11f);
-            internal Rect Page(int i) => R(.025f + i * .175f, .675f, .17f, .075f);
-            internal Rect Detail => R(.56f, .218f, .415f, .532f);
-            private Rect Header => R(.573f, .225f, .389f, .137f);
+            // R30: the craft grid sits in a full panel card whose heading row
+            // (title, icon, divider) occupies the top band; the categories,
+            // search, recipes and queue shift down by one header band.
+            internal Rect Card => R(.025f, .105f, .95f, .885f);
+            internal Rect Title => R(.025f, .11f, .95f, .045f);
+            internal Rect Category(int i) => R(.02f + i * .14f, .17f, .135f, .075f);
+            internal Rect Search => R(.025f, .255f, .395f, .075f);
+            internal Rect Clear => R(.43f, .255f, .115f, .075f);
+            internal Rect Recipe(int i) => R(.025f + i % 2 * .263f, .345f + i / 2 * .115f, .257f, .108f);
+            internal Rect Page(int i) => R(.025f + i * .175f, .70f, .17f, .07f);
+            internal Rect Detail => R(.56f, .255f, .415f, .535f);
+            private Rect Header => R(.573f, .26f, .389f, .137f);
             internal Rect DetailPicture
             {
                 get
@@ -35,16 +40,16 @@ namespace IslandSurvival.Player
                 rect.xMin = DetailPicture.xMax + Header.width * .025f;
                 return rect;
             }
-            internal Rect Name => HeaderText(R(.573f, .225f, .389f, .06f));
-            internal Rect Description => HeaderText(R(.573f, .29f, .389f, .072f));
-            internal Rect Station => R(.573f, .37f, .389f, .045f);
-            internal Rect Cost(int i) => R(.573f + i * .13f, .423f, .127f, .105f);
-            internal Rect Duration => R(.573f, .535f, .389f, .041f);
-            internal Rect Quantity(int i) => R(.573f + i * .098f, .584f, .095f, .076f);
-            internal Rect Action => R(.573f, .669f, .389f, .073f);
-            internal Rect Status => R(.025f, .758f, .95f, .065f);
-            internal Rect Job(int i) => R(.025f + i * .146f, .835f, .14f, .14f);
-            internal Rect Cancel => R(.765f, .835f, .21f, .14f);
+            internal Rect Name => HeaderText(R(.573f, .26f, .389f, .06f));
+            internal Rect Description => HeaderText(R(.573f, .325f, .389f, .072f));
+            internal Rect Station => R(.573f, .405f, .389f, .045f);
+            internal Rect Cost(int i) => R(.573f + i * .13f, .458f, .127f, .105f);
+            internal Rect Duration => R(.573f, .57f, .389f, .041f);
+            internal Rect Quantity(int i) => R(.573f + i * .098f, .619f, .095f, .076f);
+            internal Rect Action => R(.573f, .704f, .389f, .073f);
+            internal Rect Status => R(.025f, .793f, .95f, .06f);
+            internal Rect Job(int i) => R(.025f + i * .146f, .865f, .14f, .115f);
+            internal Rect Cancel => R(.765f, .865f, .21f, .115f);
             internal Rect ResearchTitle => R(.025f, .12f, .72f, .075f);
             internal Rect ResearchClose => R(.765f, .12f, .21f, .075f);
             internal Rect ResearchResources => R(.025f, .21f, .95f, .075f);
@@ -445,6 +450,14 @@ namespace IslandSurvival.Player
         private void DrawCraftGrid()
         {
             var layout = CraftPanel;
+            if (Event.current.type == EventType.Repaint)
+            {
+                string cardTitle = GearCategoryActive ? "Снаряжение" : "Крафт";
+                string cardIcon = GearCategoryActive ? "equipment" : "hammer";
+                string cardReadout = SandboxNetwork.RequestedMode != 0 ? "Свободный крафт"
+                    : GearCategoryActive ? "Надевается сразу" : $"Очередь: {jobs.Count} / {QueueLimit}";
+                GameplayHud.Card(layout.Card, layout.Title, cardTitle, cardIcon, cardReadout, ArtSurface.CraftPanel);
+            }
             DrawCraftSearch(layout);
             if (Event.current.type != EventType.Repaint) return;
             bool forgeNearby = NearStation(forgeStations);
@@ -459,7 +472,7 @@ namespace IslandSurvival.Player
             if (GearCategoryActive) { DrawGearCraftGrid(layout); return; }
             var recipes = CraftItems;
             if (recipes.Length == 0)
-                CraftArtwork.Empty(layout.R(.025f, .315f, .52f, .346f), "Нет рецептов • Измените запрос или категорию");
+                CraftArtwork.Empty(layout.R(.025f, .345f, .52f, .346f), "Нет рецептов • Измените запрос или категорию");
             int start = craftPage * RecipesPerPage;
             for (int i = 0; i < RecipesPerPage && start + i < recipes.Length; i++)
             {
@@ -492,7 +505,7 @@ namespace IslandSurvival.Player
                 block = CraftBlockReason(recipe, craftQuantity);
                 DrawCraftDetails(layout, recipe, block);
             }
-            else CraftArtwork.Empty(layout.R(.573f, .29f, .389f, .36f), "Нет выбранного рецепта");
+            else CraftArtwork.Empty(layout.R(.573f, .325f, .389f, .36f), "Нет выбранного рецепта");
             string hint = !string.IsNullOrEmpty(inventoryMessage) ? inventoryMessage : block.Length > 0 ? block :
                 SandboxNetwork.RequestedMode != 0 ? "Предметы выдаются сразу" : $"Очередь: {jobs.Count} / {QueueLimit}";
             SystemArtwork.Notice(layout.Status, hint, block.Length > 0 || outputBlocked ? NoticeTone.Error : NoticeTone.Info,
@@ -515,7 +528,7 @@ namespace IslandSurvival.Player
             else CraftArtwork.Signal(layout.Station, "work", sandbox ? station : station + "  •  Запас / расход", IslandTheme.MutedText);
             if (sandbox)
             {
-                Rect free = layout.R(.573f, .423f, .389f, .105f);
+                Rect free = layout.R(.573f, .458f, .389f, .105f);
                 IslandArt.DrawStill(free, ArtSurface.CraftEnough);
                 GameplayHud.WrappedLabel(free,
                     $"Без затрат материалов\nМожно разместить предметов: {FreeFor(recipe.Output)}", font);
@@ -543,7 +556,7 @@ namespace IslandSurvival.Player
             gearPage = Mathf.Clamp(gearPage, 0, GearPages - 1);
             gearSelection = items.Length > 0 ? Mathf.Clamp(gearSelection, 0, items.Length - 1) : 0;
             if (items.Length == 0)
-                CraftArtwork.Empty(layout.R(.025f, .315f, .52f, .346f), "Нет снаряжения • Измените запрос");
+                CraftArtwork.Empty(layout.R(.025f, .345f, .52f, .346f), "Нет снаряжения • Измените запрос");
             int start = gearPage * RecipesPerPage;
             for (int i = 0; i < RecipesPerPage && start + i < items.Length; i++)
             {
@@ -571,7 +584,7 @@ namespace IslandSurvival.Player
 
             IslandArt.DrawStill(layout.Detail, ArtSurface.CraftPanel);
             if (items.Length > 0) DrawGearCraftDetails(layout, GearRecipeCatalog.Get(items[gearSelection]));
-            else CraftArtwork.Empty(layout.R(.573f, .29f, .389f, .36f), "Нет выбранного снаряжения");
+            else CraftArtwork.Empty(layout.R(.573f, .325f, .389f, .36f), "Нет выбранного снаряжения");
             string selectedReason = items.Length > 0
                 ? GearCraftBlockReason(GearRecipeCatalog.Get(items[gearSelection])) : "";
             string hint = !string.IsNullOrEmpty(inventoryMessage) ? inventoryMessage :
@@ -600,7 +613,7 @@ namespace IslandSurvival.Player
             else CraftArtwork.Signal(layout.Station, "work", station, IslandTheme.MutedText);
             if (sandbox)
             {
-                Rect free = layout.R(.573f, .423f, .389f, .105f);
+                Rect free = layout.R(.573f, .458f, .389f, .105f);
                 IslandArt.DrawStill(free, ArtSurface.CraftEnough);
                 GameplayHud.WrappedLabel(free, "Без затрат материалов\nСнаряжение выдаётся сразу", font);
             }
@@ -670,6 +683,22 @@ namespace IslandSurvival.Player
                 }
                 CheckGroup(safe, craft);
                 CheckGroup(safe, research);
+
+                // R30: the craft card and its heading row stay inside the Safe
+                // Area, and the heading sits above the first content row.
+                void RequireInside(Rect rect)
+                {
+                    if (rect.width <= 0f || rect.height <= 0f || rect.xMin < safe.xMin - .01f ||
+                        rect.yMin < safe.yMin - .01f || rect.xMax > safe.xMax + .01f || rect.yMax > safe.yMax + .01f)
+                        throw new System.InvalidOperationException("Карточка или заголовок крафта вне безопасной области");
+                }
+                RequireInside(layout.Card);
+                RequireInside(layout.Title);
+                if (!layout.Card.Contains(layout.Title.center) ||
+                    layout.Title.Overlaps(layout.Category(0)) || layout.Title.Overlaps(layout.Search) ||
+                    layout.Title.Overlaps(layout.Detail))
+                    throw new System.InvalidOperationException("Заголовок крафта пересекает содержимое панели");
+
                 var details = new System.Collections.Generic.List<Rect>
                     { layout.DetailPicture, layout.Name, layout.Description, layout.Station, layout.Duration, layout.Action };
                 for (int i = 0; i < 3; i++) details.Add(layout.Cost(i));
