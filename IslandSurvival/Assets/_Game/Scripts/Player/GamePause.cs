@@ -233,14 +233,13 @@ namespace IslandSurvival.Player
             GameplayHud.Fill(new Rect(0, 0, Screen.width, Screen.height), IslandTheme.Overlay);
             float h = layout.RowHeight;
             Rect header = layout.Header;
-            IslandArt.DrawStill(layout.Panel, ArtSurface.SystemPanel);
             if (confirm)
             {
                 DrawExitConfirmation(layout);
                 return;
             }
             confirmationWindow.Reset();
-            SystemArtwork.Heading(new Rect(header.x, header.y, header.width * .50f, h), "Пауза", "pause");
+            SystemArtwork.Window(layout.Panel, new Rect(header.x, header.y, header.width * .50f, h), "Пауза", "pause");
             if (SystemArtwork.Button(layout.Resume, "Продолжить", "play", true, IslandUiAudio.Sound.Confirm))
             {
                 Toggle();
@@ -343,7 +342,7 @@ namespace IslandSurvival.Player
         {
             float alpha = confirmationWindow.Sample(1, layout.Panel, Time.unscaledTime);
             using var fade = new IslandMotion.AlphaScope(alpha);
-            SystemArtwork.Heading(layout.Header, "Выход в главное меню", "exit");
+            SystemArtwork.Window(layout.Panel, layout.Header, "Выход в главное меню", "exit");
             SystemArtwork.Notice(layout.Notice, "Локальный прогресс будет сохранён.", NoticeTone.Info, layout.RowHeight * .46f);
             if (SystemArtwork.Button(layout.Cancel, "Назад", "back", false, IslandUiAudio.Sound.Back))
             {

@@ -128,7 +128,7 @@ namespace IslandSurvival.UI
             changePasswordEntryButton = AccessButton(auth.transform, "Сменить пароль", "unlock", false, OpenPassword,
                 R(.06f, .46f, .44f, .66f), R(.06f, .71f, .94f, .86f), 27);
             authNotice = BuildNotice(auth.transform, "Account status",
-                R(.05f, .07f, .45f, .43f), R(.05f, .51f, .95f, .70f));
+                R(.05f, .07f, .45f, .43f), R(.05f, .51f, .95f, .70f), system: true);
             SetAuthNotice("Войдите или зарегистрируйтесь для сетевой игры", NoticeTone.Info);
             username = AccountField(auth.transform, "Логин", "3–40 символов", "person", false,
                 R(.51f, .74f, .95f, .95f), R(.06f, .36f, .94f, .48f));
@@ -172,7 +172,7 @@ namespace IslandSurvival.UI
             newPassword = AccountField(passwordScreen.transform, "Новый пароль", "10–128 символов", "lock", true,
                 R(.51f, .51f, .95f, .72f), R(.06f, .45f, .94f, .57f));
             passwordNotice = BuildNotice(passwordScreen.transform, "Password status",
-                R(.51f, .05f, .95f, .26f), R(.06f, .12f, .94f, .29f));
+                R(.51f, .05f, .95f, .26f), R(.06f, .12f, .94f, .29f), system: true);
             SetNotice(passwordNotice, "Пароль должен содержать от 10 до 128 символов.", NoticeTone.Info);
             changePasswordButton = AccessButton(passwordScreen.transform, "Сменить пароль", "unlock", true,
                 () => StartCoroutine(ChangePassword()),
@@ -201,7 +201,7 @@ namespace IslandSurvival.UI
                 R(.065f, .38f, .435f, .48f), R(.075f, .61f, .925f, .68f));
             serverDetails.color = IslandTheme.MutedText;
             serverNotice = BuildNotice(servers.transform, "Server status",
-                R(.055f, .08f, .445f, .37f), R(.06f, .475f, .94f, .61f));
+                R(.055f, .08f, .445f, .37f), R(.06f, .475f, .94f, .61f), system: true);
             SetServerNotice(ServerListLoadingStatus, NoticeTone.Waiting);
             connectToIslandButton = AccessButton(servers.transform, "Подключиться", "network", true, ConnectToIsland,
                 R(.51f, .66f, .95f, .92f), R(.06f, .32f, .94f, .43f));
@@ -234,7 +234,8 @@ namespace IslandSurvival.UI
                 foreach (NoticeTone tone in System.Enum.GetValues(typeof(NoticeTone)))
                 {
                     SetNotice(notice, "Проверка оформления", tone);
-                    if (!notice.Plate.sprite || !notice.Icon.sprite || notice.Tone != tone ||
+                    if (notice.Plate.sprite != IslandArt.Sprite(SystemArtwork.NoticeSurface(tone)) ||
+                        notice.Icon.sprite != SystemArtwork.NoticeIcon(tone) || notice.Tone != tone ||
                         notice.Plate.raycastTarget || notice.Icon.raycastTarget || notice.Label.raycastTarget)
                         throw new System.InvalidOperationException("Состояние подключения не оформлено: " + tone);
                 }

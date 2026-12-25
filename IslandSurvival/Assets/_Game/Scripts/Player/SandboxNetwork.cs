@@ -5013,9 +5013,7 @@ namespace IslandSurvival.Player
         }
         private void DrawConnectionFailure(Rect panel, string title, string reason)
         {
-            IslandArt.DrawStill(panel, ArtSurface.SystemPanel);
-            Rect header = StartupFailureHeader(panel);
-            SystemArtwork.Heading(header, title, "error");
+            SystemArtwork.Window(panel, StartupFailureHeader(panel), title, "error");
             Rect notice = StartupFailureNotice(panel);
             SystemArtwork.Notice(notice, reason, NoticeTone.Error, notice.height * .23f,
                 startupFeedback.Sample(reason));

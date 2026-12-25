@@ -53,10 +53,15 @@ namespace IslandSurvival.UI
 
         internal static void Heading(Rect rect, string title, string glyph, string readout = null)
         {
-            if (Event.current.type != EventType.Repaint) return;
+            if (Event.current.type != EventType.Repaint || rect.width <= 0f || rect.height <= 0f) return;
+            // R30: the system heading carries the same amber accent tick as the
+            // gameplay GameplayHud.Heading, so every window/panel title shares
+            // one hierarchy instead of the former accent-icon-only look.
+            float tick = Mathf.Max(2f, rect.height * .16f);
+            GameplayHud.Fill(new Rect(rect.x, rect.y + rect.height * .12f, tick, rect.height * .76f), IslandTheme.Accent);
             float size = Mathf.Min(rect.height * .74f, rect.width * .15f);
             float pad = rect.height * .12f;
-            var icon = new Rect(rect.x + pad, rect.center.y - size / 2f, size, size);
+            var icon = new Rect(rect.x + tick + pad, rect.center.y - size / 2f, size, size);
             IslandArt.DrawSystemIcon(icon, glyph, IslandTheme.Accent);
             Rect text = Rect.MinMaxRect(icon.xMax + pad, rect.y, rect.xMax - pad, rect.yMax);
             if (readout != null)
@@ -67,6 +72,28 @@ namespace IslandSurvival.UI
                 text.width -= width;
             }
             GameplayHud.Label(text, title, rect.height * .47f, IslandTheme.TextColor, TextAnchor.MiddleLeft, true);
+        }
+
+        // R30: the divider under a system window header, shared by the runtime
+        // window and its Editor audit so the two can never drift apart.
+        internal static Rect WindowDivider(Rect panel, Rect header)
+        {
+            float inset = panel.width * .03f;
+            return new Rect(panel.x + inset, header.yMax + header.height * .08f,
+                panel.width - inset * 2f, Mathf.Max(1f, header.height * .12f));
+        }
+
+        // R30: the unified system window — a SystemPanel surface, the shared
+        // system heading (amber tick + authored system glyph + bold title +
+        // muted readout) and a thin accent divider. The pause panel, its exit
+        // confirmation and the connection-failure dialog compose through this,
+        // so every system window shares one hierarchy with the gameplay cards.
+        internal static void Window(Rect panel, Rect header, string title, string glyph, string readout = null)
+        {
+            if (Event.current.type != EventType.Repaint || panel.width <= 0f || panel.height <= 0f) return;
+            IslandArt.DrawStill(panel, ArtSurface.SystemPanel);
+            Heading(header, title, glyph, readout);
+            GameplayHud.Divider(WindowDivider(panel, header), IslandTheme.WithAlpha(IslandTheme.Accent, .34f));
         }
 
         // The slider itself owns input. Its art uses the same thumb width and travel.
@@ -133,5 +160,40 @@ namespace IslandSurvival.UI
                 return compass;
             }
         }
+
+#if UNITY_EDITOR
+        // R30: the unified system windows and notices share one deterministic
+        // contract — every notice tone resolves to the single SystemUI notice
+        // surface/icon family, the system glyphs the windows compose with are
+        // authored, and the window divider stays inside the panel below the
+        // header on representative system-panel sizes. The actual visual feel
+        // still needs Play Mode on the Mac and on devices.
+        internal static void CheckSystemWindowContract()
+        {
+            foreach (NoticeTone tone in System.Enum.GetValues(typeof(NoticeTone)))
+                if (!IslandArt.Sprite(NoticeSurface(tone)) || !NoticeIcon(tone))
+                    throw new System.InvalidOperationException("Не импортировано системное уведомление: " + tone);
+
+            foreach (string glyph in new[] { "pause", "play", "exit", "back", "save", "success", "error", "retry" })
+                if (!IslandArt.SystemGlyph(glyph))
+                    throw new System.InvalidOperationException("Не импортирован системный знак: " + glyph);
+
+            foreach (var pair in new (Rect panel, Rect header)[]
+            {
+                (new Rect(0f, 0f, 320f, 480f), new Rect(8f, 8f, 304f, 48f)),
+                (new Rect(0f, 0f, 480f, 240f), new Rect(12f, 12f, 456f, 44f)),
+                (new Rect(0f, 0f, 844f, 366f), new Rect(20f, 20f, 804f, 70f)),
+                (new Rect(0f, 0f, 2300f, 1060f), new Rect(40f, 40f, 2220f, 90f))
+            })
+            {
+                Rect divider = WindowDivider(pair.panel, pair.header);
+                if (divider.width <= 0f || divider.height <= 0f ||
+                    divider.xMin < pair.panel.xMin - .01f || divider.yMin < pair.panel.yMin - .01f ||
+                    divider.xMax > pair.panel.xMax + .01f || divider.yMax > pair.panel.yMax + .01f ||
+                    divider.yMin < pair.header.yMax)
+                    throw new System.InvalidOperationException("Делитель системного окна выходит за панель или пересекает заголовок");
+            }
+        }
+#endif
     }
 }
