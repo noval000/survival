@@ -9,6 +9,7 @@ import sys
 
 BRANCH = "integration/unity-mac"
 ROADMAP = "RELEASE_ROADMAP.md"
+R30_MAX_PASSES = 6
 OPENCODE = str(Path.home() / ".opencode/bin/opencode")
 ROOT = Path(__file__).resolve().parents[1]
 os.chdir(ROOT)
@@ -23,6 +24,7 @@ def log(message):
     print(message, flush=True)
 
 def main():
+    r30_passes = 0
     lock = open(Path.home() / "release-agent.lock", "w")
     fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     while True:
@@ -78,8 +80,23 @@ def main():
         run("git", "commit", "-m", f"Release {task}: progress")
         run("git", "push", "origin", f"HEAD:refs/heads/{BRANCH}")
         log("Published " + task)
-        # Stop on partial work so the next run cannot loop indefinitely.
-        if re.search(rf"^- \[ \] {task} ", updated, re.M):
+        if task == "R30":
+            r30_state = re.search(r"^- \\[( |~|x)\\] R30 .+$", updated, re.M)
+            if r30_state and r30_state.group(1) == "~":
+                log("Published R30. Pausing for owner visual acceptance before R41.")
+                return
+            if r30_state and r30_state.group(1) == "x":
+                log("R30 was marked complete. Pausing for owner review before R41.")
+                return
+            if r30_state and r30_state.group(1) == " ":
+                r30_passes += 1
+                if r30_passes >= R30_MAX_PASSES:
+                    log(f"R30 remains pending after {r30_passes} passes; stopping for review.")
+                    return
+                log(f"R30 remains pending; continuing automatically ({r30_passes}/{R30_MAX_PASSES} passes).")
+                continue
+            raise RuntimeError("R30 status is missing or malformed after the progress commit")
+        if re.search(rf"^- \\[ \\] {task} ", updated, re.M):
             log("Task still pending; review progress before restarting.")
             return
 
