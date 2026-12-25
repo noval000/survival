@@ -20,6 +20,11 @@ namespace IslandSurvival.UI
         internal static Rect Region(Rect rect, float x, float y, float width, float height) =>
             CraftArtwork.Region(rect, x, y, width, height);
 
+        internal static void Choice(Rect rect, string title, int wood, string icon, ArtState state, Color costColor)
+        {
+            Row(rect, title, "", icon, state, ArtSurface.BuildCard, costColor, null, false, wood);
+        }
+
         internal static void Card(Rect rect, string title, string detail, string icon, ArtState state = ArtState.Normal,
             Color? detailColor = null, float? meter = null, bool meterWarning = false)
         {
@@ -33,15 +38,17 @@ namespace IslandSurvival.UI
         }
 
         private static void Row(Rect rect, string title, string detail, string icon, ArtState state,
-            ArtSurface surface, Color? detailColor, float? meter, bool meterWarning)
+            ArtSurface surface, Color? detailColor, float? meter, bool meterWarning, int woodCost = 0)
         {
             if (Event.current.type != EventType.Repaint) return;
             rect = IslandMotion.Animate(rect, surface, state, out float flash);
+            bool place = icon == "tool_place" && state == ArtState.Active;
+            if (place) surface = ArtSurface.Primary;
             IslandArt.DrawStill(rect, surface, state);
-            float size = Mathf.Min(rect.height * .84f, rect.width * .22f);
-            float pad = Mathf.Min(rect.height * .08f, rect.width * .04f);
+            float size = Mathf.Min(rect.height * .78f, rect.width * .225f);
+            float pad = Mathf.Min(rect.height * .14f, rect.width * .043f);
             var picture = new Rect(rect.x + pad, rect.center.y - size / 2f, size, size);
-            bool command = surface == ArtSurface.BuildCommand;
+            bool command = surface == ArtSurface.BuildCommand || place;
             Color foreground = IslandArt.Foreground(surface, state);
             if (command) picture = IslandMotion.Scale(picture, .73f);
             bool tool = icon.StartsWith("tool_", System.StringComparison.Ordinal);
@@ -50,16 +57,31 @@ namespace IslandSurvival.UI
                 iconColor = new Color(.76f, .76f, .76f, 1f);
             IslandArt.DrawBuildIcon(picture, icon, iconColor);
             Rect content = Rect.MinMaxRect(rect.x + size + pad * 2f, rect.y, rect.xMax - pad, rect.yMax);
-            if (string.IsNullOrEmpty(detail) && !meter.HasValue)
+            if (woodCost == 0 && string.IsNullOrEmpty(detail) && !meter.HasValue)
             {
                 GameplayHud.Label(content, title, rect.height * .32f, foreground, TextAnchor.MiddleLeft);
                 IslandArt.FeedbackSheen(rect, flash);
                 return;
             }
-            GameplayHud.Label(Region(content, 0, .05f, 1, .43f), title, rect.height * .305f, foreground,
+            if (woodCost > 0)
+            {
+                // In the chooser one aligned resource column replaces five repeated captions.
+                float costWidth = content.width * .33f;
+                var cost = new Rect(content.xMax - costWidth, content.y, costWidth, content.height);
+                content.xMax = cost.x;
+                GameplayHud.Label(content, title, rect.height * .325f, foreground, TextAnchor.MiddleLeft, true);
+                float wood = Mathf.Min(cost.height * .41f, cost.width * .39f);
+                InventoryArtwork.Supply(new Rect(cost.xMax - wood, cost.center.y - wood * .5f, wood, wood), "wood");
+                cost.xMax -= wood;
+                GameplayHud.Label(cost, woodCost.ToString(), rect.height * .29f,
+                    detailColor ?? IslandTheme.MutedText, TextAnchor.MiddleRight, true);
+                IslandArt.FeedbackSheen(rect, flash);
+                return;
+            }
+            GameplayHud.Label(Region(content, 0, .055f, 1, .425f), title, rect.height * .31f, foreground,
                 TextAnchor.MiddleLeft, true);
-            GameplayHud.Label(Region(content, 0, .49f, 1, meter.HasValue ? .27f : .42f), detail, rect.height * (meter.HasValue ? .23f : .265f),
-                detailColor ?? IslandTheme.MutedText, TextAnchor.MiddleLeft);
+            GameplayHud.Label(Region(content, 0, .49f, 1, meter.HasValue ? .27f : .425f), detail, rect.height * (meter.HasValue ? .23f : .263f),
+                place ? foreground : detailColor ?? IslandTheme.MutedText, TextAnchor.MiddleLeft);
             if (meter.HasValue) Progress(Region(content, 0, .80f, .98f, .10f), meter.Value, meterWarning);
             IslandArt.FeedbackSheen(rect, flash);
         }

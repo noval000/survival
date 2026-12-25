@@ -27,19 +27,19 @@ class CardHeaderTests(unittest.TestCase):
             "ArtSurface surface = ArtSurface.Panel)",
             "IslandArt.DrawStill(panel, surface)",
             "Heading(header, title, icon, IslandTheme.Accent, readout)",
-            "Divider(new Rect(panel.x + inset, header.yMax + header.height * .08f,",
-            "IslandTheme.WithAlpha(IslandTheme.Accent, .34f)",
+            "Divider(new Rect(header.x, header.yMax, header.width,",
+            "Mathf.Max(1f, header.height * .025f)), IslandTheme.Border)",
         ):
             self.assertIn(token, text)
 
     def test_craft_panel_uses_card(self) -> None:
         text = RESEARCH.read_text(encoding="utf-8")
         self.assertIn(
-            'GameplayHud.Card(layout.Card, layout.Title, cardTitle, cardIcon, cardReadout, ArtSurface.CraftPanel)',
+            'GameplayHud.Card(card, layout.Title, cardTitle, "hammer", cardReadout, ArtSurface.CraftPanel)',
             text,
         )
-        self.assertIn("internal Rect Card => R(.025f, .105f, .95f, .885f)", text)
-        self.assertIn("internal Rect Title => R(.025f, .11f, .95f, .045f)", text)
+        self.assertIn("internal Rect Card => R(0, .11f, 1, .874f)", text)
+        self.assertIn("internal Rect Title => R(.019f, .117f, .962f, .057f)", text)
 
     def test_construction_panels_use_card(self) -> None:
         builder = BUILDER.read_text(encoding="utf-8")
@@ -48,7 +48,7 @@ class CardHeaderTests(unittest.TestCase):
             builder,
         )
         self.assertIn(
-            'GameplayHud.Card(layout.RightPanel, layout.RightHeader, "Постройка", "build", null, ArtSurface.BuildPanel)',
+            'GameplayHud.Card(picker, layout.RightHeader, "Постройка", "build", free ? null : $"{wood} дер.", ArtSurface.BuildPanel)',
             builder,
         )
         player = PLAYER.read_text(encoding="utf-8")

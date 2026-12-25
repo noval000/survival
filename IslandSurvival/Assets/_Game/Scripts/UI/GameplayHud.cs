@@ -14,29 +14,31 @@ namespace IslandSurvival.UI
 
         internal float Unit => Mathf.Min(Safe.height, Safe.width * .75f);
         internal float Gap => Unit * .012f;
-        internal Rect CoastMap => new Rect(Safe.xMin + Gap, Vitals.y + Unit * .235f + Gap, Unit * .155f, Unit * .155f);
-        private float TabHeight => Unit * .085f;
+        internal Rect CoastMap => new Rect(Vitals.x, Vitals.yMax + Gap, Unit * .155f, Unit * .155f);
+        private float TabHeight => Unit * .082f;
         internal Rect Tab(HudTab tab)
         {
             float unit = Mathf.Min(TabHeight, (Safe.width * .49f - 7f * Gap) / 7.6f);
-            float extra = unit * 1.6f;
-            float x = Safe.xMax - (6 - (int)tab) * (unit + Gap);
-            if ((int)tab <= (int)HudTab.Build) x -= extra;
-            return new Rect(x, Safe.yMin + Gap, tab == HudTab.Build ? unit + extra : unit, Mathf.Min(TabHeight, unit * 1.15f));
+            // Keep the five persistent actions together. Maintenance appears to their left.
+            int order = tab == HudTab.Maintenance ? 0 : (int)tab < (int)HudTab.Maintenance ? (int)tab + 1 : (int)tab;
+            float x = Safe.xMax - (6 - order) * (unit + Gap);
+            if (order <= 3) x -= unit * 1.6f;
+            return new Rect(x, Safe.yMin + Gap, tab == HudTab.Build ? unit * 2.6f : unit, unit);
         }
 
         // R16: the side display panels (vitals, network, claim status) are
         // reduced so they take less of the world view, while the touch targets
         // (tabs, quick slots) and readable captions stay untouched.
         internal Rect Vitals => new Rect(Safe.xMin + Gap, Tab(HudTab.Inventory).yMax + Gap,
-            Mathf.Min(Safe.width * .32f, Unit * .62f), Unit * .24f);
+            Mathf.Min(Safe.width * .32f, Unit * .356f), Unit * .219f);
         internal Rect MiniMap => CoastMap;
         // R15: the map has a single tappable entry — the «Карта» tab. The
         // minimap stays a read-only display, so no duplicate button opens it.
         internal bool MapHit(Vector2 point) => Tab(HudTab.Map).Contains(point);
         internal Rect Network => new Rect(Safe.xMax - Gap - Mathf.Min(Safe.width * .32f, Unit * .62f),
             Tab(HudTab.Inventory).yMax + Gap, Mathf.Min(Safe.width * .32f, Unit * .62f), Unit * .09f);
-        internal Rect ClaimStatus => new Rect(Vitals.x, Vitals.yMax + Gap, Vitals.width, Unit * .115f);
+        internal Rect ClaimStatus => new Rect(MiniMap.xMax + Gap, MiniMap.y,
+            Mathf.Min(Safe.width * .29f, Unit * .49f), Unit * .115f);
 
         // R19: a compact compass strip in the free top-left corner of the
         // navigation row shows the player's facing direction (eight Russian
@@ -47,9 +49,9 @@ namespace IslandSurvival.UI
         {
             get
             {
-                float height = Unit * .034f;
-                float leftTab = Tab(HudTab.Inventory).xMin;
-                float width = Mathf.Max(0f, Mathf.Min(Unit * .36f, leftTab - Safe.xMin - 2f * Gap));
+                float height = Unit * .049f;
+                float leftTab = Tab(HudTab.Maintenance).xMin;
+                float width = Mathf.Max(0f, Mathf.Min(Vitals.width, leftTab - Safe.xMin - 2f * Gap));
                 return new Rect(Safe.xMin + Gap, Safe.yMin + Gap, width, height);
             }
         }
@@ -72,26 +74,39 @@ namespace IslandSurvival.UI
                 Safe.yMin + Safe.height * (.23f + index * .067f), Safe.width * .174f, Safe.height * .061f);
         }
 
-        internal Rect Quickbar(bool mirrored, bool mobile)
+        // Use the same packing for drawing, hit testing, queue and survival readouts.
+        private Rect QuickbarBounds(bool mirrored, bool mobile, out int columns, out float cell)
         {
             CenterBounds(mirrored, mobile, out float left, out float right);
-            left = Mathf.Max(left, Safe.xMin + Safe.width * .54f);
-            float cell = Mathf.Min(Unit * .09f, (right - left - 2f * Gap) / 3f);
-            float width = 3f * cell + 2f * Gap;
-            return new Rect(right - width, Safe.yMax - Gap * 2f - 2f * cell, width, 2f * cell + Gap);
+            left = Mathf.Max(left, Safe.xMin + Safe.width * .505f);
+            float space = right - left;
+            columns = space >= 6f * Unit * .079f + 5f * Gap ? 6 : 3;
+            int rows = 6 / columns;
+            cell = Mathf.Max(1f, Mathf.Min(Unit * .092f, (space - (columns - 1) * Gap) / columns));
+            float width = columns * cell + (columns - 1) * Gap;
+            float height = rows * cell + (rows - 1) * Gap;
+            return new Rect(right - width, Safe.yMax - Gap - height, width, height);
         }
+
+        internal Rect Quickbar(bool mirrored, bool mobile) => QuickbarBounds(mirrored, mobile, out _, out _);
 
         internal Rect QuickSlot(int index, bool mirrored, bool mobile)
         {
-            Rect row = Quickbar(mirrored, mobile);
-            float cell = (row.height - Gap) * .5f;
-            return new Rect(row.x + index % 3 * (cell + Gap), row.y + index / 3 * (cell + Gap), cell, cell);
+            Rect row = QuickbarBounds(mirrored, mobile, out int columns, out float cell);
+            return new Rect(row.x + index % columns * (cell + Gap), row.y + index / columns * (cell + Gap), cell, cell);
         }
 
         internal Rect EquippedLabel(bool mirrored, bool mobile)
         {
             Rect row = Quickbar(mirrored, mobile);
             return new Rect(row.x, row.y - Gap - Unit * .047f, row.width, Unit * .047f);
+        }
+
+        internal Rect QueueReadout(bool mirrored, bool mobile)
+        {
+            Rect block = CompactVitals(mirrored, mobile);
+            if (mobile) block.y -= Gap + block.height;
+            return block;
         }
 
         internal Rect CompactVitals(bool mirrored, bool mobile)
@@ -561,13 +576,13 @@ namespace IslandSurvival.UI
                             if (zones[i].Overlaps(hudRect))
                                 throw new System.InvalidOperationException(
                                     "Зона управления пересекает постоянный элемент на " + safe.width + "x" + safe.height);
-                        foreach (bool quickMirrored in new[] { false, true })
-                        foreach (bool mobile in new[] { false, true })
-                            if (zones[i].Overlaps(hud.Quickbar(quickMirrored, mobile)) ||
-                                zones[i].Overlaps(hud.EquippedLabel(quickMirrored, mobile)) ||
-                                zones[i].Overlaps(hud.CompactVitals(quickMirrored, mobile)))
-                                throw new System.InvalidOperationException(
-                                    "Зона управления пересекает быстрый ряд на " + safe.width + "x" + safe.height);
+                        // Touch controls and belt always use the same handedness in the same frame.
+                        if (zones[i].Overlaps(hud.Quickbar(mirrored, true)) ||
+                            zones[i].Overlaps(hud.EquippedLabel(mirrored, true)) ||
+                            zones[i].Overlaps(hud.CompactVitals(mirrored, true)) ||
+                            zones[i].Overlaps(hud.QueueReadout(mirrored, true)))
+                            throw new System.InvalidOperationException(
+                                "Зона управления пересекает быстрый ряд на " + safe.width + "x" + safe.height);
                         for (int j = 0; j < i; j++)
                             if (zones[i].Overlaps(zones[j]))
                                 throw new System.InvalidOperationException(
@@ -644,20 +659,19 @@ namespace IslandSurvival.UI
         internal ConstructionHudLayout(GameplayHudLayout hud) => safe = hud.Safe;
         private Rect R(float x, float y, float width, float height) => new Rect(
             safe.x + safe.width * x, safe.y + safe.height * y, safe.width * width, safe.height * height);
-        // R30: each build panel now carries a shared heading row at its top,
-        // so the maintenance cards and the construction choice shift down into
-        // the extended panel. Maintenance shares a lane with station placement:
-        // the hammer and a station cannot be equipped together.
-        internal Rect LeftPanel => R(.61f, .23f, .174f, .28f);
-        internal Rect RightPanel => R(.795f, .23f, .19f, .43f);
-        internal Rect LeftHeader => R(.613f, .235f, .168f, .05f);
-        internal Rect RightHeader => R(.799f, .235f, .182f, .05f);
-        internal Rect Left(int index) => R(.613f, .30f + index * .038f, .168f, .035f);
-        // Five compact selection cards fill the right build panel below its
-        // heading. The height keeps each card at or above the 44 px touch
-        // floor on the smallest supported landscape (1136x640), so the compact
-        // choice stays tappable.
-        internal Rect Right(int index) => R(.799f, .30f + index * .072f, .182f, .069f);
+        internal Rect LeftPanel => R(.515f, .203f, .182f, .414f);
+        internal Rect RightPanel => R(.789f, .203f, .201f, .414f);
+        internal Rect Picker(bool choosing)
+        {
+            Rect bounds = RightPanel;
+            if (!choosing) bounds.yMax = Right(2).yMax + RightHeader.height * .22f;
+            return bounds;
+        }
+
+        internal Rect LeftHeader => R(.522f, .206f, .168f, .041f);
+        internal Rect RightHeader => R(.796f, .206f, .187f, .041f);
+        internal Rect Left(int index) => R(.522f, .251f + index * .072f, .168f, .069f);
+        internal Rect Right(int index) => R(.796f, .251f + index * .072f, .187f, .069f);
         internal Rect Target => R(.018f, .521f, .205f, .058f);
         internal Rect Pickup => R(.701f, .519f, .083f, .076f);
 
@@ -833,9 +847,11 @@ namespace IslandSurvival.UI
             for (int x = 0; x < 10; x++)
                 if (visible == null || visible.Length != 100 || !visible[y * 10 + x])
                     Fill(new Rect(inner.x + x * inner.width / 10f, inner.y + y * inner.height / 10f,
-                        inner.width / 10f + .5f, inner.height / 10f + .5f), new Color(0,0,0,.85f));
+                        inner.width / 10f + .5f, inner.height / 10f + .5f), new Color(.034f, .05f, .063f, .83f));
             var p = inner.position + Vector2.Scale(position, inner.size);
-            Fill(new Rect(p.x - 3f, p.y - 3f, 6f, 6f), Color.yellow);
+            float marker = Mathf.Max(4f, inner.width * .073f);
+            Fill(new Rect(p.x - marker * .5f - 1f, p.y - marker * .5f - 1f, marker + 2f, marker + 2f), IslandTheme.Panel);
+            Fill(new Rect(p.x - marker * .5f, p.y - marker * .5f, marker, marker), IslandTheme.Accent);
             Label(new Rect(inner.x, inner.y, inner.width, inner.height * .15f), "С", inner.height * .11f, Color.white);
         }
 
@@ -874,21 +890,20 @@ namespace IslandSurvival.UI
         internal static void DrawCompass(Rect rect, Vector3 forward)
         {
             if (Event.current.type != EventType.Repaint || rect.width <= 0f || rect.height <= 0f) return;
-            Panel(rect);
+            IslandArt.DrawStill(rect, ArtSurface.HudPanel);
             int current = CompassIndex(forward);
-            float cell = rect.width / CompassPoints.Length;
-            float size = Mathf.Max(IslandTheme.Compact.MinReadableFont, rect.height * .5f);
-            for (int i = 0; i < CompassPoints.Length; i++)
+            if (current < 0) return;
+            float cell = rect.width * .2f;
+            for (int offset = -2; offset <= 2; offset++)
             {
-                Rect cellRect = new Rect(rect.x + i * cell, rect.y, cell, rect.height);
-                bool active = i == current;
-                Color color = active ? IslandTheme.Accent
-                    : i == 0 ? IslandTheme.TextColor : IslandTheme.MutedText;
-                Label(cellRect, CompassPoints[i], size, color, TextAnchor.MiddleCenter, emphasis: active);
-                if (active)
-                    Fill(new Rect(cellRect.center.x - rect.height * .09f, rect.yMax - 3f,
-                        rect.height * .18f, 2f), IslandTheme.Accent);
+                int i = (current + offset + CompassPoints.Length) % CompassPoints.Length;
+                Rect point = new Rect(rect.x + (offset + 2) * cell, rect.y, cell, rect.height);
+                Label(point, CompassPoints[i], rect.height * (offset == 0 ? .54f : .405f),
+                    offset == 0 ? IslandTheme.Accent : IslandTheme.MutedText, emphasis: offset == 0);
+                if (offset > -2)
+                    Fill(new Rect(point.x, rect.center.y - rect.height * .08f, 1f, rect.height * .16f), IslandTheme.Border);
             }
+            Fill(new Rect(rect.center.x - cell * .25f, rect.yMax - 2f, cell * .5f, 2f), IslandTheme.Accent);
         }
 
         internal static void Fill(Rect rect, Color color)
@@ -908,12 +923,19 @@ namespace IslandSurvival.UI
 
         private static GUIStyle Fit(GUIStyle style, Rect rect, string value, float fontSize)
         {
-            style.fontSize = Mathf.Max(1, Mathf.FloorToInt(fontSize));
+            int limit = Mathf.Max(1, Mathf.FloorToInt(rect.height * .77f));
+            int minimum = Mathf.Min((int)IslandTheme.Compact.MinReadableFont, limit);
+            style.fontSize = Mathf.Clamp(Mathf.RoundToInt(fontSize), minimum, limit);
+            style.clipping = TextClipping.Clip;
+            style.wordWrap = false;
             content.text = value;
             float available = Mathf.Max(1f, rect.width - style.padding.horizontal);
             float measured = style.CalcSize(content).x - style.padding.horizontal;
             if (measured > available)
-                style.fontSize = Mathf.Max(1, Mathf.FloorToInt(style.fontSize * available / measured));
+                style.fontSize = Mathf.Max(minimum, Mathf.FloorToInt(style.fontSize * available / measured));
+            if (style.fontSize == minimum && rect.height >= minimum * 2.45f &&
+                style.CalcSize(content).x > rect.width)
+                style.wordWrap = true;
             return style;
         }
 
@@ -954,34 +976,23 @@ namespace IslandSurvival.UI
             GUI.Label(rect, value, wrapped);
         }
 
-        // R30: a shared panel heading ties the runtime screens to one visual
-        // hierarchy — a thin amber accent tick, an authored icon, a bold title
-        // and an optional muted readout. It composes over the panel surface the
-        // caller already drew, so it never adds a second background. The three
-        // call sites (inventory equipment, inventory pack, map title) used to
-        // render as plain labels, which broke the cohesion with the station and
-        // system headings.
         internal static void Heading(Rect rect, string title, string icon, Color accent, string readout = null)
         {
             if (Event.current.type != EventType.Repaint || rect.width <= 0f || rect.height <= 0f) return;
-            float tick = Mathf.Max(2f, rect.height * .16f);
-            Fill(new Rect(rect.x, rect.y + rect.height * .12f, tick, rect.height * .76f), accent);
-            float size = Mathf.Min(rect.height * .72f, rect.width * .16f);
-            float pad = rect.height * .14f;
-            IslandArt.DrawIcon(new Rect(rect.x + tick + pad, rect.center.y - size * .5f, size, size), icon, accent);
-            float titleLeft = rect.x + tick + pad + size + rect.height * .12f;
+            float size = Mathf.Min(rect.height * .55f, rect.width * .13f);
+            float pad = rect.height * .19f;
+            IslandArt.DrawIcon(new Rect(rect.x + pad, rect.center.y - size * .5f, size, size), icon, accent);
+            float titleLeft = rect.x + pad * 2f + size;
             bool hasReadout = !string.IsNullOrEmpty(readout);
-            float readoutWidth = hasReadout ? Mathf.Min(rect.width * .30f, rect.height * 3.2f) : 0f;
+            float readoutWidth = hasReadout ? Mathf.Min(rect.width * .37f, rect.height * 6f) : 0f;
             Rect titleRect = new Rect(titleLeft, rect.y,
                 Mathf.Max(0f, rect.xMax - readoutWidth - pad - titleLeft), rect.height);
-            GameplayHud.Label(titleRect, title, rect.height * .5f, IslandTheme.TextColor, TextAnchor.MiddleLeft, true);
+            GameplayHud.Label(titleRect, title, rect.height * .48f, IslandTheme.TextColor, TextAnchor.MiddleLeft, true);
             if (hasReadout)
                 GameplayHud.Label(new Rect(rect.xMax - readoutWidth - pad, rect.y, readoutWidth, rect.height),
                     readout, rect.height * .40f, IslandTheme.MutedText, TextAnchor.MiddleRight, true);
         }
 
-        // R30: a thin accent divider under a panel header. It closes the title
-        // row the same way on every runtime screen.
         internal static void Divider(Rect rect, Color color)
         {
             if (Event.current.type != EventType.Repaint || rect.width <= 0f || rect.height <= 0f) return;
@@ -999,10 +1010,7 @@ namespace IslandSurvival.UI
             if (Event.current.type != EventType.Repaint || panel.width <= 0f || panel.height <= 0f) return;
             IslandArt.DrawStill(panel, surface);
             Heading(header, title, icon, IslandTheme.Accent, readout);
-            float inset = panel.width * .03f;
-            Divider(new Rect(panel.x + inset, header.yMax + header.height * .08f,
-                panel.width - inset * 2f, Mathf.Max(1f, header.height * .12f)),
-                IslandTheme.WithAlpha(IslandTheme.Accent, .34f));
+            Divider(new Rect(header.x, header.yMax, header.width, Mathf.Max(1f, header.height * .025f)), IslandTheme.Border);
         }
 
         internal static void DrawMapBase(GameplayMapLayout layout, Texture2D texture, bool[] visible)
@@ -1025,11 +1033,11 @@ namespace IslandSurvival.UI
                     while (x < GameplayMapLayout.Cells && !visible[y * GameplayMapLayout.Cells + x]) x++;
                     Fill(new Rect(map.x + start * cell, map.y + y * cell,
                         Mathf.Min(map.width - start * cell, (x - start) * cell),
-                        Mathf.Min(map.height - y * cell, cell)), Color.black);
+                        Mathf.Min(map.height - y * cell, cell)), IslandTheme.Panel);
                 }
             }
             float line = Mathf.Min(map.width, Mathf.Max(1f, map.width * .0015f));
-            var grid = new Color(1f, 1f, 1f, .35f);
+            var grid = new Color(.93f, .97f, 1f, .20f);
             for (int i = 0; i <= GameplayMapLayout.Cells; i++)
             {
                 float offset = Mathf.Min(i * cell, map.width - line);

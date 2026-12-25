@@ -464,8 +464,6 @@ namespace IslandSurvival.Player
             else
             {
                 Rect panel = hud.Vitals;
-                panel.width = Mathf.Min(panel.width, hud.Unit * .375f);
-                panel.height = hud.Unit * .235f;
                 IslandArt.DrawStill(panel, ArtSurface.HudPanel);
                 Rect line = HudArtwork.VitalRow(panel, hud.Gap, 0, false);
                 float row = line.height;
@@ -477,14 +475,13 @@ namespace IslandSurvival.Player
                 line.y += row;
                 Metric(line, "Выносливость", Stamina, ArtSurface.HudEnergy, "energy");
                 line.y += row;
-                GameplayHud.Label(line, $"{airTemperature:0} °С • Влажность {relativeHumidity:0}%", row * .60f, IslandTheme.MutedText, TextAnchor.MiddleLeft);
-                line.y += row;
                 string weather = atmosphere ? atmosphere.WeatherLabel : "Ясно";
-                GameplayHud.Label(line, $"{weather} • Комфорт {Mathf.RoundToInt(ThermalComfort * 100)}%", row * .60f, IslandTheme.MutedText, TextAnchor.MiddleLeft);
+                GameplayHud.Label(line, $"{airTemperature:0} °C  ·  {weather}  ·  {relativeHumidity:0}%",
+                    row * .58f, IslandTheme.MutedText, TextAnchor.MiddleLeft);
                 line.y += row;
-                string exposure = shelterExposure < 1f ? "Укрытие от осадков" : "Открытая местность";
-                GameplayHud.Label(line, Bleeding > 0 ? "Кровотечение • " + exposure : exposure,
-                    row * .60f, Bleeding > 0 ? IslandTheme.Accent : IslandTheme.MutedText, TextAnchor.MiddleLeft, Bleeding > 0);
+                string exposure = shelterExposure < 1f ? "В укрытии" : "На воздухе";
+                GameplayHud.Label(line, Bleeding > 0 ? "Кровотечение" : $"{exposure}  ·  Комфорт {ThermalComfort:P0}",
+                    row * .58f, Bleeding > 0 ? IslandTheme.Health : IslandTheme.MutedText, TextAnchor.MiddleLeft, Bleeding > 0);
             }
             if (Time.unscaledTime < deathNoticeUntil)
             {

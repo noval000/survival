@@ -44,7 +44,7 @@ class UiCoverageTests(unittest.TestCase):
 
     def test_screen_groups_use_unified_components(self) -> None:
         self.assertIn(
-            "IslandArt.StyleImage(navigationPlate, ArtSurface.SystemPanel)",
+            "primary ? ArtSurface.MenuPrimary : ArtSurface.MenuSecondary",
             PRESENTATION.read_text(encoding="utf-8"),
         )
         self.assertIn(
@@ -52,11 +52,11 @@ class UiCoverageTests(unittest.TestCase):
             PANEL.read_text(encoding="utf-8"),
         )
         self.assertIn(
-            "GameplayHud.Card(layout.Card, layout.Title, cardTitle, cardIcon, cardReadout, ArtSurface.CraftPanel)",
+            'GameplayHud.Card(card, layout.Title, cardTitle, "hammer", cardReadout, ArtSurface.CraftPanel)',
             RESEARCH.read_text(encoding="utf-8"),
         )
         self.assertIn(
-            'GameplayHud.Card(layout.RightPanel, layout.RightHeader, "Постройка", "build", null, ArtSurface.BuildPanel)',
+            'GameplayHud.Card(picker, layout.RightHeader, "Постройка", "build", free ? null : $"{wood} дер.", ArtSurface.BuildPanel)',
             BUILDER.read_text(encoding="utf-8"),
         )
         self.assertIn(

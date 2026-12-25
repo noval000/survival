@@ -8,8 +8,8 @@ namespace IslandSurvival.UI
     internal enum ArtSurface { Primary, Secondary, Tab, Field, Slot, Card, Action, JoystickTrack, JoystickKnob,
         MenuPrimary, MenuSecondary, AccountField, HudAction, HudStickTrack, HudStickKnob, HudNav, HudSlot, InventorySlot, InventoryEquipment, InventoryAction, CraftCard, CraftCommand, CraftDial, BuildCard, BuildCommand, BuildDial, StationCard, StationCommand, StationDial, SystemCommand, SystemDial, Panel, Notice, Success, Error, Track, Amber, Health, Hunger, Thirst, Energy, ProgressError, AccessPanel, AccessInfo, AccessWaiting, AccessSuccess, AccessOffline, AccessError, HudPanel, HudHint, HudTrack, HudHealth, HudHunger, HudThirst, HudEnergy, InventoryPanel, InventoryDetail, InventoryBadge, InventoryLift, InventoryTarget, InventoryBlocked, CraftPanel, CraftPicture, CraftEnough, CraftMissing, CraftUnused, CraftEmpty, CraftTrack, CraftFill, CraftBlockedFill, BuildPanel, BuildTrack, BuildSafeFill, BuildRiskFill, StationPanel, StationTrack, StationFill, StationBlockedFill, SystemPanel, SystemTrack, SystemFill, SystemInfo, SystemWaiting, SystemSuccess, SystemOffline, SystemError }
 
-    // Both UI renderers share the imported, full-rect sprites. The caches contain
-    // only resources requested by a screen and live for the duration of the session.
+    // The menu and gameplay render the same materials. Generate only the small
+    // nine-slices that are needed, keeping the original illustrated item atlases.
     internal static class IslandArt
     {
         private const string Root = "IslandUI/Art/";
@@ -29,7 +29,6 @@ namespace IslandSurvival.UI
         };
         private static readonly string[] Suffixes = { "_normal", "_pressed", "_active", "_disabled" };
         private static readonly Sprite[,] Sprites = new Sprite[Families.Length, Suffixes.Length];
-        private static readonly bool[,] Loaded = new bool[Families.Length, Suffixes.Length];
         private static readonly GUIStyle[,] Frames = new GUIStyle[Families.Length, Suffixes.Length];
         private static readonly Dictionary<(string, string, string, string), Sprite> Glyphs =
             new Dictionary<(string, string, string, string), Sprite>();
@@ -39,9 +38,9 @@ namespace IslandSurvival.UI
 
         internal static Color Foreground(ArtSurface surface, ArtState state)
         {
-            if (state == ArtState.Disabled) return new Color32(154, 167, 160, 255);
-            if ((surface == ArtSurface.Primary || surface == ArtSurface.MenuPrimary) && (state == ArtState.Normal || state == ArtState.Active))
-                return new Color32(27, 33, 29, 255);
+            if (state == ArtState.Disabled) return new Color32(143, 152, 159, 255);
+            if (surface == ArtSurface.Primary || surface == ArtSurface.MenuPrimary)
+                return new Color32(31, 22, 16, 255);
             return state == ArtState.Active ? IslandTheme.Accent : IslandTheme.TextColor;
         }
 
@@ -49,21 +48,10 @@ namespace IslandSurvival.UI
         {
             int family = (int)surface;
             int index = (int)surface < (int)ArtSurface.Panel ? (int)state : 0;
-            if (!Loaded[family, index])
+            if (!Sprites[family, index])
             {
-                Loaded[family, index] = true;
-                string familyPath = Families[family];
-                string prefix = familyPath.StartsWith("Menu/", System.StringComparison.Ordinal) ||
-                    familyPath.StartsWith("Access/", System.StringComparison.Ordinal) ||
-                    familyPath.StartsWith("Hud/", System.StringComparison.Ordinal) ||
-                    familyPath.StartsWith("Inventory/", System.StringComparison.Ordinal) ||
-                    familyPath.StartsWith("Craft/", System.StringComparison.Ordinal) ||
-                    familyPath.StartsWith("Construction/", System.StringComparison.Ordinal) ||
-                    familyPath.StartsWith("Stations/", System.StringComparison.Ordinal) ||
-                    familyPath.StartsWith("SystemUI/", System.StringComparison.Ordinal) ? "IslandUI/" : Root;
-                string path = prefix + familyPath + ((int)surface < (int)ArtSurface.Panel ? Suffixes[index] : "");
-                Sprites[family, index] = Resources.Load<Sprite>(path);
-                if (!Sprites[family, index]) Debug.LogError("Не найден спрайт интерфейса: " + path);
+                Sprites[family, index] = MakeSurface(surface, (ArtState)index);
+                Frames[family, index] = null;
             }
             return Sprites[family, index];
         }
@@ -100,9 +88,8 @@ namespace IslandSurvival.UI
             image.type = IsRound(surface)
                 ? Image.Type.Simple : Image.Type.Sliced;
             image.preserveAspect = image.type == Image.Type.Simple;
-            image.pixelsPerUnitMultiplier = 2f;
-            image.color = IsRound(surface) ? new Color(1f, 1f, 1f, .62f) :
-                surface == ArtSurface.Panel || surface == ArtSurface.AccessPanel ? new Color(1f, 1f, 1f, .78f) : Color.white;
+            image.pixelsPerUnitMultiplier = 1f;
+            image.color = Color.white;
         }
 
         internal static void StyleSelectable(Selectable control, Image image, ArtSurface surface, bool selected = false)
@@ -123,7 +110,7 @@ namespace IslandSurvival.UI
 
         internal static void StyleIcon(Image image, string icon, Color color)
         {
-            image.sprite = Glyph(icon);
+            image.sprite = NavigationGlyph(icon);
             image.type = Image.Type.Simple;
             image.preserveAspect = true;
             image.color = color;
@@ -145,20 +132,11 @@ namespace IslandSurvival.UI
         internal static void DrawStill(Rect rect, ArtSurface surface, ArtState state = ArtState.Normal)
         {
             if (Event.current.type != EventType.Repaint || rect.width <= 0f || rect.height <= 0f) return;
-            // R30: the runtime game screens now draw their authored textured
-            // surfaces (normal/pressed/active/disabled) instead of flat rounded
-            // placeholders. The flat path below remains only as a fallback so a
-            // missing sprite can never leave a control invisible.
             Sprite sprite = Sprite(surface, state);
-            if (!sprite)
-            {
-                DrawFlatSurface(rect, surface, state);
-                return;
-            }
             float horizontalBorder = sprite.border.x + sprite.border.z;
-            if (horizontalBorder == 0)
+            if (horizontalBorder == 0 || sprite.rect.width == 4f)
             {
-                GUI.DrawTexture(rect, sprite.texture, ScaleMode.ScaleToFit, true);
+                GUI.DrawTexture(rect, sprite.texture, IsRound(surface) ? ScaleMode.ScaleToFit : ScaleMode.StretchToFill, true);
                 return;
             }
             int family = (int)surface;
@@ -190,29 +168,183 @@ namespace IslandSurvival.UI
             finally { GUI.matrix = previous; }
         }
 
-        // Minimal flat rounded rectangle used only when an authored surface
-        // sprite is unavailable, so a control stays visible as a last resort.
-        private static void DrawFlatSurface(Rect rect, ArtSurface surface, ArtState state)
+        private static Color32 MaterialColor(ArtSurface surface, ArtState state)
         {
-            bool selected = state == ArtState.Active || state == ArtState.Pressed;
-            float radius = Mathf.Clamp(Mathf.Min(rect.width, rect.height) * .075f, 2f, 12f);
-            Color fill = selected ? new Color32(47, 28, 8, 201) :
-                new Color32(5, 6, 8, (byte)(surface == ArtSurface.HudNav ? 146 : 195));
-            Color edge = selected ? IslandTheme.Accent : new Color(1f, 1f, 1f, .14f);
-            if (surface == ArtSurface.HudNav || surface == ArtSurface.HudAction || surface == ArtSurface.HudStickTrack || surface == ArtSurface.HudStickKnob)
+            if (state == ArtState.Disabled) return IslandTheme.Disabled;
+            if (surface == ArtSurface.Primary || surface == ArtSurface.MenuPrimary)
+                return state == ArtState.Active ? IslandTheme.PrimaryHighlight :
+                    state == ArtState.Pressed ? IslandTheme.PrimaryPressed : IslandTheme.Primary;
+            if (state == ArtState.Active) return IslandTheme.SecondaryHighlight;
+            if (state == ArtState.Pressed) return IslandTheme.SecondaryPressed;
+            switch (surface)
             {
-                bool circle = rect.width < rect.height * 1.6f;
-                rect = IslandMotion.Scale(rect, circle ? .83f : .96f);
-                if (circle) radius = Mathf.Min(rect.height, rect.width) * .5f;
-                if (surface == ArtSurface.HudStickTrack) fill = new Color(0, 0, 0, .13f);
-                if (surface == ArtSurface.HudStickKnob) fill = new Color(1, 1, 1, .28f);
-                if (surface == ArtSurface.HudAction && !selected) fill = new Color(0, 0, 0, .34f);
+                case ArtSurface.Health: case ArtSurface.HudHealth: case ArtSurface.ProgressError:
+                case ArtSurface.CraftBlockedFill: case ArtSurface.BuildRiskFill: case ArtSurface.StationBlockedFill:
+                    return IslandTheme.Health;
+                case ArtSurface.Hunger: case ArtSurface.HudHunger: return IslandTheme.Hunger;
+                case ArtSurface.Thirst: case ArtSurface.HudThirst: return IslandTheme.Thirst;
+                case ArtSurface.Energy: case ArtSurface.HudEnergy: case ArtSurface.BuildSafeFill: return IslandTheme.Success;
+                case ArtSurface.Amber: case ArtSurface.CraftFill: case ArtSurface.StationFill:
+                case ArtSurface.SystemFill: return IslandTheme.Accent;
+                case ArtSurface.Track: case ArtSurface.HudTrack: case ArtSurface.CraftTrack:
+                case ArtSurface.StationTrack: case ArtSurface.BuildTrack: case ArtSurface.SystemTrack:
+                    return new Color32(50, 57, 62, 255);
+                case ArtSurface.Panel: case ArtSurface.AccessPanel: case ArtSurface.InventoryPanel:
+                case ArtSurface.CraftPanel: case ArtSurface.BuildPanel: case ArtSurface.SystemPanel:
+                case ArtSurface.StationPanel: case ArtSurface.InventoryDetail: return IslandTheme.Panel;
+                case ArtSurface.HudPanel: case ArtSurface.HudHint: case ArtSurface.HudNav:
+                case ArtSurface.MenuSecondary: return new Color32(19, 24, 29, 229);
+                case ArtSurface.Field: case ArtSurface.AccountField: case ArtSurface.InventoryBadge:
+                    return new Color32(10, 14, 18, 252);
+                case ArtSurface.CraftPicture: case ArtSurface.CraftUnused: case ArtSurface.CraftEmpty:
+                    return new Color32(29, 34, 39, 245);
+                case ArtSurface.InventoryEquipment: case ArtSurface.InventorySlot: case ArtSurface.Slot:
+                    return new Color32(42, 49, 55, 255);
+                case ArtSurface.HudSlot: return new Color32(22, 27, 33, 211);
+                case ArtSurface.CraftEnough: case ArtSurface.InventoryTarget: case ArtSurface.Success:
+                case ArtSurface.SystemSuccess: case ArtSurface.AccessSuccess: return new Color32(28, 57, 49, 250);
+                case ArtSurface.InventoryBlocked: case ArtSurface.CraftMissing: case ArtSurface.Error:
+                case ArtSurface.AccessError: case ArtSurface.SystemError: return new Color32(80, 38, 35, 249);
+                case ArtSurface.SystemWaiting: case ArtSurface.AccessWaiting:
+                case ArtSurface.InventoryLift: return new Color32(74, 52, 29, 247);
+                case ArtSurface.HudAction: case ArtSurface.Action: return new Color32(10, 15, 20, 159);
+                case ArtSurface.HudStickTrack: case ArtSurface.JoystickTrack: return new Color32(10, 15, 20, 87);
+                case ArtSurface.HudStickKnob: case ArtSurface.JoystickKnob: return new Color32(214, 221, 225, 160);
+                default: return IslandTheme.Secondary;
             }
-            GUI.DrawTexture(rect, Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0f, fill, 0f, radius);
-            GUI.DrawTexture(rect, Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0f, edge, selected ? 2f : 1f, radius);
         }
 
-        internal static void DrawIcon(Rect rect, string icon, Color color) => DrawGlyph(rect, Glyph(icon), color);
+        private static Sprite MakeSurface(ArtSurface surface, ArtState state)
+        {
+            bool round = IsRound(surface);
+            bool line = Families[(int)surface].StartsWith("Progress/", System.StringComparison.Ordinal)
+                || Families[(int)surface].EndsWith("track", System.StringComparison.Ordinal)
+                || Families[(int)surface].EndsWith("fill", System.StringComparison.Ordinal)
+                || ((int)surface >= (int)ArtSurface.HudHealth && (int)surface <= (int)ArtSurface.HudEnergy);
+            int size = round ? 80 : line ? 4 : 16;
+            Color32 fill = MaterialColor(surface, state);
+            bool selected = state == ArtState.Active && surface != ArtSurface.MenuPrimary && surface != ArtSurface.Primary;
+            var pixels = new Color32[size * size];
+            for (int y = 0; y < size; ++y)
+            for (int x = 0; x < size; ++x)
+            {
+                Color32 pixel = fill;
+                if (round)
+                {
+                    float d = size * .5f - Vector2.Distance(new Vector2(x + .5f, y + .5f), Vector2.one * (size * .5f));
+                    if (d < 2f) pixel = selected ? (Color32)IslandTheme.Accent : new Color32(198, 208, 211, 132);
+                    pixel.a = (byte)(pixel.a * Mathf.Clamp01(d));
+                }
+                else if (!line)
+                {
+                    // A single copper registration line marks the selection. Empty slots have no trim.
+                    if (selected && y < 2) pixel = IslandTheme.Accent;
+                    else if (surface == ArtSurface.Field || surface == ArtSurface.AccountField)
+                    {
+                        if (y == 0) pixel = IslandTheme.Border;
+                    }
+                    else if (x + (size - 1 - y) < 2 || y + (size - 1 - x) < 2) pixel.a = 0;
+                }
+                pixels[y * size + x] = pixel;
+            }
+            var texture = new Texture2D(size, size, TextureFormat.RGBA32, false)
+            {
+                name = Families[(int)surface] + Suffixes[(int)state],
+                hideFlags = HideFlags.HideAndDontSave, wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear
+            };
+            texture.SetPixels32(pixels);
+            texture.Apply(false, true);
+            var sprite = UnityEngine.Sprite.Create(texture, new Rect(0, 0, size, size), Vector2.one * .5f,
+                100f, 0, SpriteMeshType.FullRect, round ? Vector4.zero : Vector4.one * (line ? 1f : 3f));
+            sprite.name = texture.name;
+            sprite.hideFlags = HideFlags.HideAndDontSave;
+            return sprite;
+        }
+
+        // Original 24-unit wayfinding signs. Rasterise once, with mipmaps for small HUD targets.
+        private static readonly Dictionary<string, Sprite> Navigation = new Dictionary<string, Sprite>();
+
+        internal static Sprite NavigationGlyph(string name)
+        {
+            if (string.IsNullOrEmpty(name)) return null;
+            if (Navigation.TryGetValue(name, out var cached) && cached) return cached;
+            const int side = 72;
+            var pixels = new Color32[side * side];
+            void Stroke(float width, params float[] xy)
+            {
+                for (int i = 2; i < xy.Length; i += 2)
+                {
+                    Vector2 a = new Vector2(xy[i - 2], xy[i - 1]);
+                    Vector2 b = new Vector2(xy[i], xy[i + 1]);
+                    Vector2 segment = b - a;
+                    float inverse = 1f / Mathf.Max(.001f, segment.sqrMagnitude);
+                    int left = Mathf.Max(0, Mathf.FloorToInt((Mathf.Min(a.x, b.x) - width) * 3f));
+                    int right = Mathf.Min(side, Mathf.CeilToInt((Mathf.Max(a.x, b.x) + width) * 3f));
+                    int top = Mathf.Max(0, Mathf.FloorToInt((Mathf.Min(a.y, b.y) - width) * 3f));
+                    int bottom = Mathf.Min(side, Mathf.CeilToInt((Mathf.Max(a.y, b.y) + width) * 3f));
+                    for (int y = top; y < bottom; y++)
+                    for (int x = left; x < right; x++)
+                    {
+                        Vector2 p = new Vector2(x + .5f, y + .5f) / 3f - a;
+                        float t = Mathf.Clamp01(Vector2.Dot(p, segment) * inverse);
+                        float coverage = Mathf.Clamp01(.5f + 3f * (width * .5f - (p - segment * t).magnitude));
+                        int at = (side - y - 1) * side + x;
+                        pixels[at] = new Color32(255, 255, 255, (byte)Mathf.Max(pixels[at].a, coverage * 255f));
+                    }
+                }
+            }
+            switch (name)
+            {
+                case "play":
+                    Stroke(2.4f, 6, 3, 21, 12, 6, 21, 6, 3);
+                    Stroke(2.8f, 9, 6, 9, 18, 12, 16, 12, 8, 15, 10, 15, 14, 18, 12, 10, 12);
+                    break;
+                case "network":
+                    Stroke(2, 3, 4, 21, 4, 21, 10, 3, 10, 3, 4);
+                    Stroke(2, 3, 14, 21, 14, 21, 20, 3, 20, 3, 14);
+                    Stroke(2, 6, 7, 8, 7); Stroke(2, 6, 17, 8, 17); break;
+                case "lan":
+                    Stroke(2, 2, 7, 12, 2, 22, 7, 22, 17, 12, 22, 2, 17, 2, 7, 12, 12, 22, 7);
+                    Stroke(2, 12, 12, 12, 22); Stroke(1.7f, 7, 4.5f, 17, 9.5f); break;
+                case "settings":
+                    Stroke(2, 3, 6, 21, 6); Stroke(2, 3, 12, 21, 12); Stroke(2, 3, 18, 21, 18);
+                    Stroke(3.2f, 8, 4, 8, 8); Stroke(3.2f, 16, 10, 16, 14); Stroke(3.2f, 10, 16, 10, 20); break;
+                case "person":
+                    Stroke(2, 8, 5, 10, 3, 14, 3, 16, 5, 16, 9, 14, 11, 10, 11, 8, 9, 8, 5);
+                    Stroke(2, 3, 21, 4, 17, 9, 14, 15, 14, 20, 17, 21, 21); break;
+                case "bag":
+                    Stroke(2, 4, 20, 4, 9, 7, 5, 17, 5, 20, 9, 20, 20, 18, 22, 6, 22, 4, 20);
+                    Stroke(2, 9, 5, 9, 2, 15, 2, 15, 5); Stroke(2, 8, 18, 8, 13, 16, 13, 16, 18); break;
+                case "hammer":
+                    Stroke(3.4f, 4, 20, 13, 11);
+                    Stroke(2, 6, 5, 10, 3, 14, 4, 22, 12, 18, 16, 11, 9, 12, 7, 6, 5); break;
+                case "build":
+                    Stroke(2, 2, 11, 12, 2, 22, 11); Stroke(2, 5, 10, 5, 21, 19, 21, 19, 10);
+                    Stroke(2, 10, 21, 10, 14, 14, 14, 14, 21); break;
+                case "map":
+                    Stroke(1.9f, 2, 6, 9, 3, 15, 6, 22, 3, 22, 18, 15, 21, 9, 18, 2, 21, 2, 6);
+                    Stroke(1.9f, 9, 3, 9, 18); Stroke(1.9f, 15, 6, 15, 21); break;
+                case "pause":
+                    Stroke(4, 8, 5, 8, 19); Stroke(4, 16, 5, 16, 19); break;
+                case "close":
+                    Stroke(2.5f, 5, 5, 19, 19); Stroke(2.5f, 19, 5, 5, 19); break;
+                default: return Glyph(name);
+            }
+            var texture = new Texture2D(side, side, TextureFormat.RGBA32, true)
+            {
+                hideFlags = HideFlags.HideAndDontSave, name = "Island_" + name,
+                filterMode = FilterMode.Trilinear, wrapMode = TextureWrapMode.Clamp
+            };
+            texture.SetPixels32(pixels);
+            texture.Apply(true, true);
+            var sprite = UnityEngine.Sprite.Create(texture, new Rect(0, 0, side, side), Vector2.one * .5f,
+                100f, 0, SpriteMeshType.FullRect);
+            sprite.hideFlags = HideFlags.HideAndDontSave;
+            Navigation[name] = sprite;
+            return sprite;
+        }
+
+        internal static void DrawIcon(Rect rect, string icon, Color color) => DrawGlyph(rect, NavigationGlyph(icon), color);
         internal static void DrawReticle(Rect rect, Color color) => DrawGlyph(rect, Glyph("crosshair", "Controls/"), color);
         internal static Sprite HudGlyph(string name) => Glyph(name, "Hud/", "IslandUI/", "hud_");
         internal static void DrawHudIcon(Rect rect, string name, Color color) => DrawGlyph(rect, HudGlyph(name), color);
@@ -281,7 +413,7 @@ namespace IslandSurvival.UI
             if (Event.current.type != EventType.Repaint || strength <= 0f || rect.width <= 0f || rect.height <= 0f) return;
             var sprite = FeedbackSprite();
             if (!sprite) return;
-            using var fade = new IslandMotion.AlphaScope(strength);
+            using var fade = new IslandMotion.AlphaScope(strength * .22f);
             float inset = rect.height * .12f;
             GUI.DrawTexture(new Rect(rect.x + inset, rect.y + inset, Mathf.Max(0f, rect.width - 2f * inset),
                 rect.height * .17f), sprite.texture, ScaleMode.StretchToFill, true);
@@ -333,9 +465,6 @@ namespace IslandSurvival.UI
             }
         }
 
-        // R30: the runtime now renders every gameplay surface through its
-        // authored sprite. This guards the single mapping that DrawStill relies
-        // on, so no surface can silently fall back to the flat placeholder.
         internal static void CheckRuntimeSurfaceContract()
         {
             var surfaces = System.Enum.GetValues(typeof(ArtSurface));

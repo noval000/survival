@@ -27,10 +27,10 @@ class SystemWindowsTests(unittest.TestCase):
             "internal static void Window(Rect panel, Rect header, string title, string glyph, string readout = null)",
             "IslandArt.DrawStill(panel, ArtSurface.SystemPanel)",
             "Heading(header, title, glyph, readout)",
-            "GameplayHud.Divider(WindowDivider(panel, header), IslandTheme.WithAlpha(IslandTheme.Accent, .34f))",
+            "GameplayHud.Divider(WindowDivider(panel, header), IslandTheme.Border)",
         ):
             self.assertIn(token, text)
-        self.assertIn("GameplayHud.Fill(new Rect(rect.x, rect.y + rect.height * .12f, tick, rect.height * .76f), IslandTheme.Accent)", text)
+        self.assertIn("IslandArt.DrawSystemIcon(icon, glyph, IslandTheme.Accent)", text)
 
     def test_pause_windows_use_window(self) -> None:
         text = PAUSE.read_text(encoding="utf-8")

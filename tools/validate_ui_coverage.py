@@ -55,8 +55,8 @@ CHECKS = EDITOR / "UiCoverageChecks.cs"
 # (group name, [(file, marker), ...]) — every marker must appear in its file.
 SCREENS = (
     ("Главное меню, вход, серверы, подключение, настройки", (
-        (PRESENTATION, 'IslandArt.StyleImage(navigationPlate, ArtSurface.SystemPanel)'),
-        (PRESENTATION, 'MenuButton(home.transform, "Одиночная игра", true,'),
+        (PRESENTATION, 'primary ? ArtSurface.MenuPrimary : ArtSurface.MenuSecondary'),
+        (PRESENTATION, 'HomeButton(3, "Одиночная игра", "play", () => LaunchIsland(0), primary: true)'),
         (PRESENTATION, 'IslandArt.StyleImage(loading, ArtSurface.SystemPanel)'),
         (ACCESS, 'IslandTheme.StyleField(field, image, ArtSurface.AccountField)'),
         (ACCESS, 'authNotice = BuildNotice(auth.transform, "Account status",'),
@@ -64,7 +64,7 @@ SCREENS = (
         (BUTTON, 'public sealed class IslandButton : Button'),
     )),
     ("Игровой HUD и контекстные действия", (
-        (PLAYERINV, 'GameplayHud.Tab(ToggleRect, InventoryPanelOpen ? "Закрыть" : "Инвентарь",'),
+        (PLAYERINV, 'GameplayHud.Tab(ToggleRect, packActive ? "Закрыть" : "Инвентарь",'),
         (PLAYERINV, 'HudArtwork.ContextAction(PickupRect, "pickup",'),
         (PLAYERINV, 'StationArtwork.Command(StorageOpenRect, caption, glyph,'),
         (NETWORK, 'IslandArt.DrawStill(panel, ArtSurface.HudPanel)'),
@@ -74,7 +74,7 @@ SCREENS = (
         (GATHER, 'HudArtwork.TargetHint(hint, ItemCatalog.Get(target.Kind).Name,'),
     )),
     ("Инвентарь, экипировка и быстрые слоты", (
-        (PANEL, 'IslandArt.DrawStill(layout.Equipment, ArtSurface.InventoryPanel)'),
+        (PANEL, 'IslandArt.DrawStill(layout.Backing(layout.Equipment), ArtSurface.InventoryPanel)'),
         (PANEL, 'GameplayHud.Heading(layout.Row(layout.Equipment, .04f, .54f), "Экипировка", "equipment", IslandTheme.Accent)'),
         (PANEL, 'GameplayHud.Heading(layout.Row(layout.Pack, .04f, .54f), "Инвентарь", "bag", IslandTheme.Accent,'),
         (PANEL, 'InventoryArtwork.Equipment(rect, i, worn ?'),
@@ -82,16 +82,16 @@ SCREENS = (
         (VISUAL, 'HudArtwork.Slot(rect, IslandArt.State(true, active, mobile && active && HudArtwork.PointerPressed(rect)))'),
     )),
     ("Крафт, рецепты и очереди", (
-        (RESEARCH, 'GameplayHud.Card(layout.Card, layout.Title, cardTitle, cardIcon, cardReadout, ArtSurface.CraftPanel)'),
+        (RESEARCH, 'GameplayHud.Card(card, layout.Title, cardTitle, "hammer", cardReadout, ArtSurface.CraftPanel)'),
         (RESEARCH, 'CraftArtwork.Recipe(rect, Art(kind), ItemCatalog.Get(kind).Name,'),
-        (RESEARCH, 'CraftArtwork.Empty(layout.R(.025f, .345f, .52f, .346f),'),
+        (RESEARCH, 'CraftArtwork.Empty(layout.Results,'),
         (RESEARCH, 'SystemArtwork.Notice(layout.Status, hint, block.Length > 0'),
         (CRAFT, 'internal static void Recipe(Rect rect, Texture2D texture, string title, string status, string glyph,'),
     )),
     ("Строительство и выбор конструкции", (
         (BUILDER, 'GameplayHud.Card(layout.LeftPanel, layout.LeftHeader, "Обслуживание", "repair", null, ArtSurface.BuildPanel)'),
-        (BUILDER, 'GameplayHud.Card(layout.RightPanel, layout.RightHeader, "Постройка", "build", null, ArtSurface.BuildPanel)'),
-        (BUILDER, 'ConstructionArtwork.Card(rect, Names[i], free ? "" : Costs[i] + " дерева",'),
+        (BUILDER, 'GameplayHud.Card(picker, layout.RightHeader, "Постройка", "build", free ? null : $"{wood} дер.", ArtSurface.BuildPanel)'),
+        (BUILDER, 'ConstructionArtwork.Choice(rect, Names[i], free ? 0 : Costs[i],'),
         (PLAYERINV, 'GameplayHud.Card(layout.RightPanel, layout.RightHeader, "Замок", "lock", null, ArtSurface.BuildPanel)'),
         (PLAYERINV, 'GameplayHud.Card(layout.RightPanel, layout.RightHeader, "Взлом", "lockpick", null, ArtSurface.BuildPanel)'),
     )),

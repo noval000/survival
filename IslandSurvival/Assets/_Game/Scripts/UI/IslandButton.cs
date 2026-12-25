@@ -75,14 +75,8 @@ namespace IslandSurvival.UI
                 selectedAt = Time.unscaledTime;
             lastVisual = visual;
             label.color = IslandArt.Foreground(surface, visual);
-            if (surface == ArtSurface.MenuPrimary || surface == ArtSurface.MenuSecondary)
-            {
-                bool focus = visual == ArtState.Active || visual == ArtState.Pressed;
-                artwork.color = focus ? new Color32(130, 105, 78, 235) : surface == ArtSurface.MenuPrimary ? new Color32(43, 46, 50, 222) : new Color32(145, 153, 165, 208);
-                label.color = visual == ArtState.Disabled ? IslandTheme.MutedText : IslandTheme.TextColor;
-                if (icon) icon.color = focus || surface == ArtSurface.MenuPrimary ? IslandTheme.Accent : label.color;
-            }
-            else if (icon) icon.color = label.color;
+            artwork.color = Color.white;
+            if (icon) icon.color = label.color;
             float target = visual == ArtState.Pressed ? IslandMotion.PressScale : 1f;
             if (instant || !Application.isPlaying || visual == ArtState.Disabled) scale.Reset(target);
             else scale.To(target, Time.unscaledTime,
@@ -102,7 +96,7 @@ namespace IslandSurvival.UI
             if (sheen)
             {
                 float alpha = lastVisual == ArtState.Active ? IslandMotion.Pulse(Time.unscaledTime - selectedAt) : 0f;
-                Color color = IslandTheme.WithAlpha(Color.white, alpha);
+                Color color = IslandTheme.WithAlpha(Color.white, alpha * .22f);
                 if (sheen.color != color) sheen.color = color;
             }
         }

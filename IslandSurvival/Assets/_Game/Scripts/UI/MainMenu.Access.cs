@@ -22,7 +22,7 @@ namespace IslandSurvival.UI
         private static Image AccessImage(Transform parent, string name, string sprite, bool sliced)
         {
             var image = Panel(parent, name, Color.white);
-            image.sprite = AccessSprite(sprite);
+            image.sprite = sprite == "panel" ? IslandArt.Sprite(ArtSurface.AccessPanel) : AccessSprite(sprite);
             image.type = sliced ? Image.Type.Sliced : Image.Type.Simple;
             image.preserveAspect = !sliced;
             image.pixelsPerUnitMultiplier = 2f;
@@ -79,9 +79,9 @@ namespace IslandSurvival.UI
             var plate = AccessImage(parent, name, "notice_info", true);
             Place(plate.rectTransform, wide, narrow, layoutContent: system);
             var icon = AccessImage(plate.transform, "Status symbol", "status_info", false);
-            SetRect(icon.rectTransform, R(.035f, .20f, .20f, .80f));
-            var text = Label(plate.transform, "", 29, false, TextAnchor.MiddleLeft);
-            SetRect(text.rectTransform, R(.24f, .08f, .95f, .92f));
+            SetRect(icon.rectTransform, R(.04f, .25f, .125f, .75f));
+            var text = Label(plate.transform, "", 19, false, TextAnchor.MiddleLeft);
+            SetRect(text.rectTransform, R(.16f, .08f, .951f, .92f));
             return new ConnectionNotice { Plate = plate, Icon = icon, Label = text, UsesSystemArtwork = system };
         }
 

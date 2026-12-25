@@ -3,14 +3,14 @@
 
 The fourth R30 block gives the pause panel, its exit confirmation and the
 connection-failure dialog one shared visual hierarchy — a SystemPanel surface,
-the shared amber-tick system heading and a thin accent divider, composed by
+the shared copper-icon system heading and a thin graphite divider, composed by
 `SystemArtwork.Window` — and unifies every notice (menu and in-game) on the
 single SystemUI notice surface/icon family. This validator verifies, without
 Unity:
 
   * the `SystemArtwork.Window`/`SystemArtwork.WindowDivider` components exist
     and compose the surface/heading/divider pieces in the expected order;
-  * the system heading carries the same amber accent tick as the gameplay
+  * the system heading carries the same accent icon as the gameplay
     `GameplayHud.Heading`;
   * the pause, exit-confirmation and connection-failure windows call
     `SystemArtwork.Window` instead of drawing the surface and heading by hand;
@@ -88,14 +88,9 @@ def fit_rect_to_area(rect, area):
 def pause_panel(safe):
     sx, sy, sw, sh = safe
     wide = sw >= sh
-    if wide:
-        width = min(sw * 0.45, sh * 0.85)
-        height = sh * clamp(430.0 / sh, 0.70, 0.92)
-        rect = (sx + sw - width - sw * 0.025, sy + (sh - height) / 2, width, height)
-    else:
-        width = min(max(320.0, sh * 0.76), sw)
-        height = sh * 0.8
-        rect = (sx + (sw - width) / 2, sy + (sh - height) / 2, width, height)
+    width = min(sw * .78, sh * 1.22) if wide else sw * .96
+    height = sh * (.82 if wide else .89)
+    rect = (sx + (sw - width) / 2, sy + (sh - height) / 2, width, height)
     return fit_rect_to_area(rect, safe)
 
 
@@ -124,7 +119,7 @@ def divider(panel, header):
     px, py, pw, ph = panel
     hx, hy, hw, hh = header
     inset = pw * 0.03
-    return (px + inset, hy + hh + hh * 0.08, pw - inset * 2, max(1.0, hh * 0.12))
+    return (px + inset, hy + hh + hh * 0.08, pw - inset * 2, max(1.0, hh * 0.025))
 
 
 def contains(outer, inner, eps=0.011):
@@ -142,7 +137,7 @@ def check_component(source):
     body = window.group(1)
     for token in ("IslandArt.DrawStill(panel, ArtSurface.SystemPanel)",
                   "Heading(header, title, glyph, readout)",
-                  "GameplayHud.Divider(WindowDivider(panel, header)", "IslandTheme.WithAlpha"):
+                  "GameplayHud.Divider(WindowDivider(panel, header)", "IslandTheme.Border"):
         if token not in body:
             raise SystemExit(f"SystemArtwork.Window lost its {token!r} piece")
     if "internal static Rect WindowDivider(Rect panel, Rect header)" not in source:
@@ -150,8 +145,8 @@ def check_component(source):
     heading = re.search(
         r"internal static void Heading\(Rect rect, string title, string glyph, string readout = null\)\s*\{(.*?)\n        \}",
         source, re.S)
-    if not heading or "GameplayHud.Fill(" not in heading.group(1):
-        raise SystemExit("SystemArtwork.Heading lost its amber accent tick")
+    if not heading or "IslandArt.DrawSystemIcon(icon, glyph, IslandTheme.Accent)" not in heading.group(1):
+        raise SystemExit("SystemArtwork.Heading lost its accent icon")
 
 
 def check_call_sites():

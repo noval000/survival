@@ -182,7 +182,7 @@ def layout():
 def integration():
     art=(SCRIPTS/'UI/IslandArt.cs').read_text()
     families=re.findall(r'"Hud/([^"\n]+)"',art.split('private static readonly string[] Suffixes')[0])
-    assert len(families)==12 and 'familyPath.StartsWith("Hud/"' in art
+    assert len(families)==12 and 'MakeSurface(surface, (ArtState)index)' in art and 'case ArtSurface.HudNav:' in art
     assert 'Glyph(name, "Hud/", "IslandUI/", "hud_")' in art
     controls=(SCRIPTS/'Player/MobileControls.cs').read_text()
     assert 'HudArtwork.Joystick(' in controls and 'HudArtwork.Action(' in controls and 'IslandArt.Cooldown(attack, cooldown)' in controls

@@ -18,16 +18,24 @@ namespace IslandSurvival.Player
                 Safe = hud.Safe;
                 float top = hud.Tab(HudTab.Inventory).yMax + hud.Gap;
                 float available = Safe.yMax - hud.Gap - top;
-                float columns = storage ? 12.8f : 10.15f;
-                float interactiveColumns = storage ? 10.15f : 6f;
-                Cell = Mathf.Min((Safe.width * .469f - hud.Gap) / interactiveColumns, available / 7.9f);
-                Gap = Cell * .08f;
-                float x = Safe.xMax - hud.Gap - columns * Cell;
+                float outfit = storage ? 2.6f : 4.1f;
+                const float gutter = .48f;
+                float columns = outfit + gutter + 6f + (storage ? 4f + gutter : 0f);
+                Cell = Mathf.Min(Safe.width * (storage ? .94f : .84f) / (columns + .4f), available / 8.22f);
+                Gap = Cell * .077f;
+                float x = Safe.center.x - columns * Cell * .5f;
                 float y = top + (available - 7.9f * Cell) * .5f;
-                Equipment = new Rect(x, y, (storage ? 2.5f : 4f) * Cell, 7f * Cell);
-                Pack = new Rect(Equipment.xMax + .15f * Cell, y, 6f * Cell, 7f * Cell);
-                Side = storage ? new Rect(Pack.xMax + .15f * Cell, y, 4f * Cell, 7f * Cell) : Equipment;
-                Footer = new Rect(x, y + 7.15f * Cell, columns * Cell, .75f * Cell);
+                Equipment = new Rect(x, y, outfit * Cell, 7f * Cell);
+                Pack = new Rect(Equipment.xMax + gutter * Cell, y, 6f * Cell, 7f * Cell);
+                Side = storage ? new Rect(Pack.xMax + gutter * Cell, y, 4f * Cell, 7f * Cell) : Equipment;
+                Footer = new Rect(x, y + 7.22f * Cell, columns * Cell, .68f * Cell);
+            }
+
+            internal Rect Backing(Rect content)
+            {
+                float margin = Cell * .15f;
+                return Rect.MinMaxRect(content.xMin - margin, content.yMin - margin,
+                    content.xMax + margin, content.yMax + margin);
             }
 
             internal Rect Row(Rect panel, float y, float height, int column = 0, int columns = 1)
@@ -41,7 +49,7 @@ namespace IslandSurvival.Player
                 ? Row(Pack, 5.12f, .92f, index, 6)
                 : Row(Pack, .65f + (index - HotbarSize) / 6, .92f, (index - HotbarSize) % 6, 6);
             internal Rect EquipmentSlot(int index) => new Rect(Equipment.x + Gap, Equipment.y + (.65f + index * .93f) * Cell, .87f * Cell, .87f * Cell);
-            internal Rect Action(int index) => Row(Pack, 6.25f, .63f, index, 4);
+            internal Rect Action(int index) => Row(Pack, 6.18f, .78f, index, 4);
             internal Rect StorageSlot(int local, bool furnace) => furnace
                 ? Row(Side, 1.48f + local / 2 * 1.42f, 1.31f, local % 2, 2)
                 : Row(Side, 1.48f + local / 4, .92f, local % 4, 4);
@@ -395,10 +403,11 @@ namespace IslandSurvival.Player
                 dragVisual = pointerDragged;
             }
             var layout = InventoryPanel;
-            IslandArt.DrawStill(layout.Equipment, ArtSurface.InventoryPanel);
-            IslandArt.DrawStill(layout.Pack, ArtSurface.InventoryPanel);
+            IslandArt.DrawStill(layout.Backing(layout.Equipment), ArtSurface.InventoryPanel);
+            IslandArt.DrawStill(layout.Backing(layout.Pack), ArtSurface.InventoryPanel);
             bool inspect = !activeStorage && !GrantVisible && HasSelection;
-            if (activeStorage || GrantVisible) IslandArt.DrawStill(layout.Side, activeStorage && !GrantVisible ? ArtSurface.StationPanel : ArtSurface.InventoryPanel);
+            if (activeStorage || GrantVisible) IslandArt.DrawStill(layout.Backing(layout.Side),
+                activeStorage && !GrantVisible ? ArtSurface.StationPanel : ArtSurface.InventoryPanel);
             if (!inspect)
             {
                 GameplayHud.Heading(layout.Row(layout.Equipment, .04f, .54f), "Экипировка", "equipment", IslandTheme.Accent);
@@ -411,10 +420,15 @@ namespace IslandSurvival.Player
                     if (pointerDragged && pointerCount > 0 && rect.Contains(pointerPosition))
                         InventoryArtwork.Destination(rect, false);
                 }
-                float portraitHeight = CanShowGrant ? 5.28f : 6.1f;
-                float portraitWidth = Mathf.Min(layout.Equipment.width - layout.Cell, portraitHeight * .4f * layout.Cell);
-                InventoryArtwork.Survivor(new Rect(layout.Equipment.x + layout.Cell + (layout.Equipment.width - layout.Cell - portraitWidth) * .5f,
-                    layout.Equipment.y + .68f * layout.Cell, portraitWidth, portraitWidth * 2.5f));
+                float portraitWidth = Mathf.Min(layout.Equipment.width - layout.Cell * 1.14f, 2.42f * layout.Cell);
+                Rect portrait = new Rect(layout.Equipment.x + layout.Cell + (layout.Equipment.width - layout.Cell - portraitWidth) * .5f,
+                    layout.Equipment.y + 3.78f * layout.Cell - portraitWidth * 1.25f, portraitWidth, portraitWidth * 2.5f);
+                int equippedCount = 0;
+                for (int i = 0; i < EquipmentNames.Length; ++i) if (equippedGear[i].HasValue) equippedCount++;
+                InventoryArtwork.Survivor(portrait);
+                GameplayHud.Label(new Rect(layout.Equipment.x, layout.Equipment.y + layout.Cell * 5.41f,
+                    layout.Cell, layout.Cell * .43f), $"{equippedCount} / {EquipmentNames.Length}",
+                    layout.Cell * .205f, IslandTheme.MutedText);
             }
             if (CanShowGrant) InventoryButton(layout.GrantToggle, GrantVisible ? "Закрыть" : "Каталог",
                 true, GrantVisible, icon: GrantVisible ? "close" : "plus");
@@ -422,7 +436,11 @@ namespace IslandSurvival.Player
             for (int i = HotbarSize; i < Capacity; i++) if (counts[i] > 0) occupied++;
             GameplayHud.Heading(layout.Row(layout.Pack, .04f, .54f), "Инвентарь", "bag", IslandTheme.Accent,
                 $"{occupied} / {Capacity - HotbarSize}");
-            GameplayHud.Label(layout.Row(layout.Pack, 4.65f, .4f), "Быстрые слоты • " + (Equipped.HasValue ? ItemCatalog.Get(Equipped.Value).Name : "Пустые руки"), layout.Cell * .22f, IslandTheme.MutedText);
+            var belt = layout.Row(layout.Pack, 4.65f, .4f);
+            GameplayHud.Label(belt, "ПОЯС", layout.Cell * .19f, IslandTheme.MutedText, TextAnchor.MiddleLeft, true);
+            belt.xMin += layout.Cell * 1.35f;
+            GameplayHud.Label(belt, Equipped.HasValue ? ItemCatalog.Get(Equipped.Value).Name : "Пустые руки",
+                layout.Cell * .21f, IslandTheme.TextColor, TextAnchor.MiddleRight);
             for (int i = 0; i < Capacity; i++) DrawSlot(i, i >= HotbarSize);
             if (HasSelection && counts[moveFrom] > 1 && LocalInventoryEditable) InventoryButton(SplitRect, "Разделить", true, icon: "split");
             if (HasSelection && CanSpawnInventoryDrop()) InventoryButton(DropRect, "Выбросить", true, icon: "drop");
@@ -466,7 +484,7 @@ namespace IslandSurvival.Player
         private void DrawInventoryDetails(InventoryLayout layout)
         {
             if (Event.current.type != EventType.Repaint) return;
-            GameplayHud.Label(layout.Row(layout.Side, .04f, .54f), "Предмет", layout.Cell * .265f, IslandTheme.TextColor, emphasis: false);
+            GameplayHud.Heading(layout.Row(layout.Side, .04f, .54f), "Предмет", "bag", IslandTheme.Accent);
             var definition = ItemCatalog.Get(kinds[moveFrom]);
             GameplayHud.WrappedLabel(layout.Row(layout.Side, .7f, .9f), definition.Name, layout.Cell * .33f);
             Rect preview = layout.Row(layout.Side, 1.75f, 1.88f);

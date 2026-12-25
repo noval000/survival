@@ -7,24 +7,24 @@ namespace IslandSurvival.UI
     // Shared presentation for the canvas menu and the in-game IMGUI screens.
     internal static class IslandTheme
     {
-        internal static readonly Color Panel = new Color32(22, 23, 24, 195);
-        internal static readonly Color Surface = new Color32(36, 36, 35, 218);
-        internal static readonly Color Overlay = new Color32(10, 15, 16, 224);
-        internal static readonly Color Border = new Color32(77, 89, 88, 255);
-        internal static readonly Color TextColor = new Color32(249, 248, 243, 255);
-        internal static readonly Color MutedText = new Color32(183, 194, 187, 255);
-        internal static readonly Color Accent = new Color32(255, 179, 54, 255);
-        internal static readonly Color Primary = new Color32(132, 79, 41, 255);
-        internal static readonly Color PrimaryHighlight = new Color32(151, 92, 48, 255);
-        internal static readonly Color PrimaryPressed = new Color32(101, 59, 32, 255);
-        internal static readonly Color Secondary = new Color32(49, 61, 61, 255);
-        internal static readonly Color SecondaryHighlight = new Color32(65, 81, 80, 255);
-        internal static readonly Color SecondaryPressed = new Color32(30, 40, 40, 255);
-        internal static readonly Color Disabled = new Color32(73, 78, 76, 255);
-        internal static readonly Color Health = new Color32(156, 63, 55, 255);
-        internal static readonly Color Hunger = new Color32(135, 83, 34, 255);
-        internal static readonly Color Thirst = new Color32(51, 112, 151, 255);
-        internal static readonly Color Success = new Color32(68, 110, 56, 255);
+        internal static readonly Color Panel = new Color32(18, 22, 26, 247);
+        internal static readonly Color Surface = new Color32(43, 50, 56, 250);
+        internal static readonly Color Overlay = new Color32(6, 9, 12, 208);
+        internal static readonly Color Border = new Color32(63, 71, 77, 255);
+        internal static readonly Color TextColor = new Color32(244, 243, 235, 255);
+        internal static readonly Color MutedText = new Color32(182, 191, 197, 255);
+        internal static readonly Color Accent = new Color32(255, 160, 83, 255);
+        internal static readonly Color Primary = new Color32(245, 139, 62, 255);
+        internal static readonly Color PrimaryHighlight = new Color32(255, 166, 94, 255);
+        internal static readonly Color PrimaryPressed = new Color32(216, 116, 48, 255);
+        internal static readonly Color Secondary = new Color32(40, 47, 53, 249);
+        internal static readonly Color SecondaryHighlight = new Color32(75, 53, 39, 255);
+        internal static readonly Color SecondaryPressed = new Color32(56, 64, 71, 255);
+        internal static readonly Color Disabled = new Color32(31, 36, 41, 234);
+        internal static readonly Color Health = new Color32(235, 99, 82, 255);
+        internal static readonly Color Hunger = new Color32(232, 175, 83, 255);
+        internal static readonly Color Thirst = new Color32(89, 180, 218, 255);
+        internal static readonly Color Success = new Color32(128, 196, 140, 255);
         // R30: teammates are marked in a dedicated cool tone, distinct from the
         // green peer markers and the amber accent, so the map and the network
         // status never fall back to a screen-local colour.

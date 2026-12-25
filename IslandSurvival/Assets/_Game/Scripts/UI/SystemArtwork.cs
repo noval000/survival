@@ -35,43 +35,40 @@ namespace IslandSurvival.UI
         {
             if (Event.current.type != EventType.Repaint) return;
             Rect visual = IslandMotion.Animate(rect, ArtSurface.SystemCommand, state, out float flash);
-            IslandArt.DrawStill(visual, ArtSurface.SystemCommand, state);
-            Color color = IslandArt.Foreground(ArtSurface.SystemCommand, state);
+            ArtSurface surface = glyph == "play" || glyph == "retry" ? ArtSurface.Primary : ArtSurface.SystemCommand;
+            IslandArt.DrawStill(visual, surface, state);
+            Color color = IslandArt.Foreground(surface, state);
             Rect text = visual;
-            if (glyph != null)
+            if (glyph != null && visual.width > visual.height * 2.45f)
             {
-                float diameter = Mathf.Min(visual.height * .84f, visual.width * .22f);
-                float pad = visual.height * .08f;
-                var circle = new Rect(visual.x + pad, visual.center.y - diameter * .5f, diameter, diameter);
-                IslandArt.DrawStill(circle, ArtSurface.SystemDial, state);
-                IslandArt.DrawSystemIcon(IslandMotion.Scale(circle, .53f), glyph, color);
-                text = Rect.MinMaxRect(circle.xMax + pad, visual.y, visual.xMax - pad, visual.yMax);
+                float diameter = Mathf.Min(visual.height * .45f, visual.width * .18f);
+                float pad = visual.height * .2f;
+                var icon = new Rect(visual.x + pad, visual.center.y - diameter * .5f, diameter, diameter);
+                if (glyph == "play" || glyph == "pause") IslandArt.DrawIcon(icon, glyph, color);
+                else IslandArt.DrawSystemIcon(icon, glyph, color);
+                text = Rect.MinMaxRect(icon.xMax + pad, visual.y, visual.xMax - pad, visual.yMax);
             }
-            GameplayHud.Label(text, title, visual.height * .39f, color, emphasis: true);
+            GameplayHud.Label(text, title, visual.height * .31f, color, emphasis: true);
             IslandArt.FeedbackSheen(visual, flash);
         }
 
         internal static void Heading(Rect rect, string title, string glyph, string readout = null)
         {
             if (Event.current.type != EventType.Repaint || rect.width <= 0f || rect.height <= 0f) return;
-            // R30: the system heading carries the same amber accent tick as the
-            // gameplay GameplayHud.Heading, so every window/panel title shares
-            // one hierarchy instead of the former accent-icon-only look.
-            float tick = Mathf.Max(2f, rect.height * .16f);
-            GameplayHud.Fill(new Rect(rect.x, rect.y + rect.height * .12f, tick, rect.height * .76f), IslandTheme.Accent);
-            float size = Mathf.Min(rect.height * .74f, rect.width * .15f);
-            float pad = rect.height * .12f;
-            var icon = new Rect(rect.x + tick + pad, rect.center.y - size / 2f, size, size);
-            IslandArt.DrawSystemIcon(icon, glyph, IslandTheme.Accent);
+            float size = Mathf.Min(rect.height * .55f, rect.width * .15f);
+            float pad = rect.height * .15f;
+            var icon = new Rect(rect.x + pad, rect.center.y - size / 2f, size, size);
+            if (glyph == "pause") IslandArt.DrawIcon(icon, glyph, IslandTheme.Accent);
+            else IslandArt.DrawSystemIcon(icon, glyph, IslandTheme.Accent);
             Rect text = Rect.MinMaxRect(icon.xMax + pad, rect.y, rect.xMax - pad, rect.yMax);
             if (readout != null)
             {
                 float width = text.width * .25f;
                 GameplayHud.Label(new Rect(text.xMax - width, text.y, width, text.height), readout,
-                    rect.height * .48f, IslandTheme.Accent, TextAnchor.MiddleRight, true);
+                    rect.height * .40f, IslandTheme.MutedText, TextAnchor.MiddleRight, true);
                 text.width -= width;
             }
-            GameplayHud.Label(text, title, rect.height * .47f, IslandTheme.TextColor, TextAnchor.MiddleLeft, true);
+            GameplayHud.Label(text, title, rect.height * .41f, IslandTheme.TextColor, TextAnchor.MiddleLeft, true);
         }
 
         // R30: the divider under a system window header, shared by the runtime
@@ -80,20 +77,15 @@ namespace IslandSurvival.UI
         {
             float inset = panel.width * .03f;
             return new Rect(panel.x + inset, header.yMax + header.height * .08f,
-                panel.width - inset * 2f, Mathf.Max(1f, header.height * .12f));
+                panel.width - inset * 2f, Mathf.Max(1f, header.height * .025f));
         }
 
-        // R30: the unified system window — a SystemPanel surface, the shared
-        // system heading (amber tick + authored system glyph + bold title +
-        // muted readout) and a thin accent divider. The pause panel, its exit
-        // confirmation and the connection-failure dialog compose through this,
-        // so every system window shares one hierarchy with the gameplay cards.
         internal static void Window(Rect panel, Rect header, string title, string glyph, string readout = null)
         {
             if (Event.current.type != EventType.Repaint || panel.width <= 0f || panel.height <= 0f) return;
             IslandArt.DrawStill(panel, ArtSurface.SystemPanel);
             Heading(header, title, glyph, readout);
-            GameplayHud.Divider(WindowDivider(panel, header), IslandTheme.WithAlpha(IslandTheme.Accent, .34f));
+            GameplayHud.Divider(WindowDivider(panel, header), IslandTheme.Border);
         }
 
         // The slider itself owns input. Its art uses the same thumb width and travel.
@@ -124,8 +116,8 @@ namespace IslandSurvival.UI
         {
             if (Event.current.type != EventType.Repaint || rect.width <= 0f || rect.height <= 0f) return;
             IslandArt.DrawStill(rect, NoticeSurface(tone));
-            float size = Mathf.Min(rect.height * .68f, rect.width * .15f);
-            float pad = Mathf.Min(rect.height * .14f, rect.width * .035f);
+            float size = Mathf.Min(rect.height * .52f, rect.width * .11f);
+            float pad = Mathf.Min(rect.height * .21f, rect.width * .035f);
             var icon = new Rect(rect.x + pad, rect.center.y - size * .5f, size, size);
             DrawNoticeIcon(icon, tone);
             GameplayHud.WrappedLabel(Rect.MinMaxRect(icon.xMax + pad, rect.y + pad * .4f,

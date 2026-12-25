@@ -95,17 +95,16 @@ namespace IslandSurvival.Player
         internal static Rect PausePanelRect(Rect safeArea)
         {
             bool wide = safeArea.width >= safeArea.height;
-            float width = wide ? Mathf.Min(safeArea.width * .45f, safeArea.height * .85f) :
-                Mathf.Min(Mathf.Max(320f, safeArea.height * .76f), safeArea.width);
-            float height = safeArea.height * (wide ? Mathf.Clamp(430f / safeArea.height, .70f, .92f) : .8f);
-            return MobileControls.FitRectToArea(new Rect(wide ? safeArea.xMax - width - safeArea.width * .025f : safeArea.center.x-width*.5f,
-                safeArea.center.y-height*.5f,width,height),safeArea);
+            float width = wide ? Mathf.Min(safeArea.width * .78f, safeArea.height * 1.22f) : safeArea.width * .96f;
+            float height = safeArea.height * (wide ? .82f : .89f);
+            return MobileControls.FitRectToArea(new Rect(safeArea.center.x - width * .5f,
+                safeArea.center.y - height * .5f, width, height), safeArea);
         }
         internal readonly struct PauseLayout
         {
             internal readonly Rect Panel, Header, Resume, Body, Notice, Cancel, Exit;
             internal readonly float RowHeight;
-            internal bool TwoColumns => Body.width >= 760f;
+            internal bool TwoColumns => Body.width >= 660f;
 
             internal PauseLayout(Rect safe)
             {

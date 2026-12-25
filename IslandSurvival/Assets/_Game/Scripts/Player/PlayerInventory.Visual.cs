@@ -145,13 +145,21 @@ namespace IslandSurvival.Player
             bool mobile = UsesTouchHud;
             var equipped = layout.EquippedLabel(mirrored, mobile);
             if (Equipped.HasValue)
+            {
+                float width = Mathf.Min(equipped.width, equipped.height * 7f);
+                equipped.xMin = equipped.xMax - width;
+                IslandArt.DrawStill(equipped, ArtSurface.HudHint);
                 GameplayHud.Label(equipped, ItemCatalog.Get(Equipped.Value).Name,
-                    equipped.height * .49f, IslandTheme.TextColor, emphasis: false);
+                    equipped.height * .48f, IslandTheme.TextColor, emphasis: true);
+            }
             for (int i = 0; i < HotbarSize; i++)
             {
                 Rect rect = layout.QuickSlot(i, mirrored, mobile);
                 bool active = i == selected;
                 rect = HudArtwork.Slot(rect, IslandArt.State(true, active, mobile && active && HudArtwork.PointerPressed(rect)));
+                if (!mobile)
+                    GameplayHud.Label(new Rect(rect.x + 1, rect.y + 1, rect.width * .29f, rect.height * .265f),
+                        (i + 1).ToString(), rect.height * .185f, active ? IslandTheme.Accent : IslandTheme.MutedText, emphasis: true);
                 if (counts[i] <= 0) continue;
                 DrawGainSheen(rect, kinds[i]);
                 InventoryArtwork.ItemContent(rect, Art(kinds[i]), ItemCatalog.Get(kinds[i]), counts[i], durability[i]);

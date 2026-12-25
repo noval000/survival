@@ -21,9 +21,9 @@ class PanelHeadingTests(unittest.TestCase):
         text = HUD.read_text(encoding="utf-8")
         for token in (
             "internal static void Heading(Rect rect, string title, string icon, Color accent, string readout = null)",
-            "Fill(new Rect(rect.x, rect.y + rect.height * .12f, tick, rect.height * .76f), accent)",
-            "IslandArt.DrawIcon(new Rect(rect.x + tick + pad, rect.center.y - size * .5f, size, size), icon, accent)",
-            "GameplayHud.Label(titleRect, title, rect.height * .5f, IslandTheme.TextColor, TextAnchor.MiddleLeft, true)",
+            "float titleLeft = rect.x + pad * 2f + size",
+            "IslandArt.DrawIcon(new Rect(rect.x + pad, rect.center.y - size * .5f, size, size), icon, accent)",
+            "GameplayHud.Label(titleRect, title, rect.height * .48f, IslandTheme.TextColor, TextAnchor.MiddleLeft, true)",
         ):
             self.assertIn(token, text)
 

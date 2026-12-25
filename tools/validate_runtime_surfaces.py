@@ -1,15 +1,8 @@
 #!/usr/bin/env python3
-"""Check that the runtime game screens render their authored textured surfaces.
+"""Check the material cache shared by IMGUI and uGUI, and the source art catalogue.
 
-R30 replaced the flat procedural placeholder in `IslandArt.DrawStill` with the
-authored `Resources/IslandUI` sprites. This validator verifies, without Unity:
-
-  * `DrawStill` resolves surfaces through `Sprite(...)` first and only falls back
-    to the flat rounded rectangle when the sprite is missing;
-  * the `ArtSurface` enum and the `Families` catalogue stay aligned one-to-one;
-  * every family resolves to real PNG files for each required state.
-
-Run from the repository root:  python3 tools/validate_runtime_surfaces.py
+The original PNGs are kept for reference and tools. Runtime surfaces use generated
+textures. Navigation glyphs and item art are independent from panel backgrounds.
 """
 
 import argparse
@@ -56,20 +49,17 @@ def family_prefix(family):
 
 
 def check_draw_still(source):
-    """Confirm the authored sprite is the primary path and flat is the fallback."""
-    body = re.search(r"void DrawStill\(.*?\n(.*?)\n\s+\}\n", source, re.S)
-    if not body:
-        raise SystemExit("DrawStill body not found")
-    body = body.group(1)
-    sprite_load = re.search(r"Sprite\(surface,\s*state\)", body)
-    flat_fallback = re.search(r"DrawFlatSurface\(rect,\s*surface,\s*state\)", body)
-    if not sprite_load:
-        raise SystemExit("DrawStill no longer loads the authored surface sprite")
-    if not flat_fallback:
-        raise SystemExit("DrawStill lost the flat fallback for a missing sprite")
-    # The sprite check must precede the flat fallback.
-    if body.index("Sprite(surface") > body.index("DrawFlatSurface("):
-        raise SystemExit("DrawStill uses the flat placeholder before the authored sprite")
+    """Both renderers must use cached materials, including selection and pressed states."""
+    section = source.split("internal static void DrawStill(", 1)[1].split("private static Color32 MaterialColor(", 1)[0]
+    for token in ("Sprite(surface, state)", "sprite.texture", "frame.Draw(", "ScaleMode.StretchToFill"):
+        if token not in section:
+            raise SystemExit(f"IMGUI material path lost {token}")
+    for token in ("image.sprite = Sprite(surface, state)", "if (!Sprites[family, index])",
+                  "Sprites[family, index] = MakeSurface(surface, (ArtState)index)",
+                  "MaterialColor(surface, state)", "selected && y < 2", "SpriteMeshType.FullRect",
+                  "texture.Apply(false, true)", "ArtState.Disabled", "ArtState.Pressed"):
+        if token not in source:
+            raise SystemExit(f"Runtime material path lost {token}")
 
 
 def main():
@@ -102,7 +92,7 @@ def main():
                 raise SystemExit(f"Missing authored surface PNG: {path.relative_to(ROOT)}")
 
     print(f"{len(surfaces)} ArtSurface entries align with {len(families)} families; "
-          "DrawStill renders the authored sprites with a flat fallback; all PNGs present.")
+          "shared UI material and nine-slice paths present, reference PNGs present.")
 
 
 if __name__ == "__main__":

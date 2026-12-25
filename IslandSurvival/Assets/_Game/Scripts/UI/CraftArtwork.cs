@@ -41,63 +41,99 @@ namespace IslandSurvival.UI
             else IslandArt.DrawCraftIcon(IslandMotion.Scale(rect, .55f), "blueprint", IslandTheme.MutedText);
         }
 
+        internal static void Category(Rect rect, string title, string icon, ArtState state)
+        {
+            Rect visual = IslandMotion.Animate(rect, ArtSurface.CraftCommand, state, out float flash);
+            if (state != ArtState.Normal) IslandArt.DrawStill(visual, ArtSurface.CraftCommand, state);
+            Color tint = state == ArtState.Normal ? IslandTheme.MutedText : IslandArt.Foreground(ArtSurface.CraftCommand, state);
+            bool symbolOnly = visual.width < 121f || visual.width < visual.height * 2.62f;
+            float size = Mathf.Min(visual.height * .45f, visual.width * .32f);
+            float pad = visual.width * .052f;
+            float x = symbolOnly ? visual.center.x - size * .5f : visual.x + pad;
+            IslandArt.DrawIcon(new Rect(x, visual.center.y - size * .5f, size, size), icon, tint);
+            if (!symbolOnly)
+                GameplayHud.Label(Rect.MinMaxRect(x + size + pad, visual.y, visual.xMax - pad, visual.yMax), title,
+                    visual.height * .296f, tint, TextAnchor.MiddleLeft, state == ArtState.Active);
+            IslandArt.FeedbackSheen(visual, flash);
+        }
+
+        internal static void Confirm(Rect rect, string title, ArtState state)
+        {
+            Rect visual = IslandMotion.Animate(rect, ArtSurface.Primary, state, out float flash);
+            IslandArt.DrawStill(visual, ArtSurface.Primary, state);
+            GameplayHud.Label(Region(visual, .04f, 0, .92f, 1f), title, visual.height * .36f,
+                IslandArt.Foreground(ArtSurface.Primary, state), emphasis: true);
+            IslandArt.FeedbackSheen(visual, flash);
+        }
+
         internal static void Command(Rect rect, string title, ArtState state, string icon = null)
         {
             Rect visual = IslandMotion.Animate(rect, ArtSurface.CraftCommand, state, out float flash);
             IslandArt.DrawStill(visual, ArtSurface.CraftCommand, state);
             Color color = IslandArt.Foreground(ArtSurface.CraftCommand, state);
             Rect label = Region(visual, .04f, 0, .92f, 1f);
-            if (icon != null)
+            if (icon != null && string.IsNullOrEmpty(title))
+            {
+                IslandArt.DrawIcon(IslandMotion.Scale(visual, .46f), icon, color);
+                return;
+            }
+            if (icon != null && visual.width >= visual.height * 2.25f)
             {
                 float size = Mathf.Min(visual.height * .58f, visual.width * .19f);
                 float pad = Mathf.Min(visual.height * .15f, visual.width * .06f);
                 IslandArt.DrawIcon(new Rect(visual.x + pad, visual.center.y - size / 2f, size, size), icon, color);
                 label.xMin = visual.x + size + pad * 2f;
             }
-            GameplayHud.Label(label, title, visual.height * .43f, color, emphasis: state != ArtState.Disabled);
+            GameplayHud.Label(label, title, visual.height * .315f, color, emphasis: state != ArtState.Disabled);
             IslandArt.FeedbackSheen(visual, flash);
         }
 
         internal static void Quantity(Rect rect, string icon, ArtState state)
         {
-            float diameter = Mathf.Min(rect.width, rect.height);
-            var circle = new Rect(rect.center - Vector2.one * diameter / 2f, Vector2.one * diameter);
-            circle = IslandMotion.Animate(circle, ArtSurface.CraftDial, state, out float flash);
-            IslandArt.DrawStill(circle, ArtSurface.CraftDial, state);
-            IslandArt.DrawIcon(IslandMotion.Scale(circle, .47f), icon, IslandArt.Foreground(ArtSurface.CraftDial, state));
-            IslandArt.FeedbackSheen(circle, flash);
+            Rect visual = IslandMotion.Animate(rect, ArtSurface.CraftCommand, state, out float flash);
+            IslandArt.DrawStill(visual, ArtSurface.CraftCommand, state);
+            IslandArt.DrawIcon(IslandMotion.Scale(visual, .45f), icon, IslandArt.Foreground(ArtSurface.CraftCommand, state));
+            IslandArt.FeedbackSheen(visual, flash);
         }
 
         internal static void Recipe(Rect rect, Texture2D texture, string title, string status, string glyph,
             Color statusColor, ArtState state)
-        {
-            rect = IslandMotion.Animate(rect, ArtSurface.CraftCard, state, out float flash);
-            IslandArt.DrawStill(rect, ArtSurface.CraftCard, state);
-            float size = Mathf.Min(rect.height * .84f, rect.width * .27f);
-            float pad = rect.height * .08f;
-            Picture(new Rect(rect.x + pad, rect.y + pad, size, size), texture, title);
-            Rect content = Rect.MinMaxRect(rect.x + pad * 2f + size, rect.y, rect.xMax - Mathf.Max(pad, rect.width * .035f), rect.yMax);
-            GameplayHud.Label(Region(content, 0, .09f, 1f, .43f), title, rect.height * .34f,
-                IslandTheme.TextColor, TextAnchor.MiddleLeft, true);
-            Signal(Region(content, 0, .53f, 1f, .38f), glyph, status, statusColor);
-            IslandArt.FeedbackSheen(rect, flash);
-        }
+            => Tile(rect, texture, null, title, status, glyph, statusColor, state);
 
-        // Worn gear has no item icon; its card shows the equipment-slot glyph.
         internal static void GearRecipe(Rect rect, string slotGlyph, string title, string status, string glyph,
             Color statusColor, ArtState state)
+            => Tile(rect, null, slotGlyph, title, status, glyph, statusColor, state);
+
+        private static void Tile(Rect rect, Texture2D texture, string gear, string title, string status,
+            string glyph, Color statusColor, ArtState state)
         {
             rect = IslandMotion.Animate(rect, ArtSurface.CraftCard, state, out float flash);
             IslandArt.DrawStill(rect, ArtSurface.CraftCard, state);
-            float size = Mathf.Min(rect.height * .84f, rect.width * .27f);
-            float pad = rect.height * .08f;
-            var picture = new Rect(rect.x + pad, rect.y + pad, size, size);
-            IslandArt.DrawStill(picture, ArtSurface.CraftPicture);
-            IslandArt.DrawInventoryIcon(IslandMotion.Scale(picture, .58f), slotGlyph, IslandTheme.TextColor);
-            Rect content = Rect.MinMaxRect(rect.x + pad * 2f + size, rect.y, rect.xMax - Mathf.Max(pad, rect.width * .035f), rect.yMax);
-            GameplayHud.Label(Region(content, 0, .09f, 1f, .43f), title, rect.height * .34f,
-                IslandTheme.TextColor, TextAnchor.MiddleLeft, true);
-            Signal(Region(content, 0, .53f, 1f, .38f), glyph, status, statusColor);
+            bool compact = rect.width < 133f || rect.width < rect.height * 1.77f;
+            float size = Mathf.Min(rect.height * (compact ? .52f : .68f), rect.width * (compact ? .65f : .29f));
+            var picture = new Rect(compact ? rect.center.x - size * .5f : rect.x + rect.width * .045f,
+                compact ? rect.y + rect.height * .04f : rect.center.y - size * .5f, size, size);
+            if (gear != null) IslandArt.DrawInventoryIcon(IslandMotion.Scale(picture, .8f), gear, IslandTheme.TextColor);
+            else if (!DrawSupply(picture, title))
+            {
+                if (texture) GUI.DrawTexture(picture, texture, ScaleMode.ScaleToFit, true);
+                else IslandArt.DrawCraftIcon(IslandMotion.Scale(picture, .67f), "blueprint", IslandTheme.MutedText);
+            }
+            Rect label = compact ? Region(rect, .025f, .55f, .95f, .41f) :
+                Rect.MinMaxRect(picture.xMax + rect.width * .035f, rect.y + rect.height * .08f,
+                    rect.xMax - rect.width * .045f, rect.yMax - rect.height * .08f);
+            // The full requirement and blocking reason are in the selected item's inspector.
+            string shortName = title == "Исследовательский стол" ? "Стол науки" :
+                title == "Деревянный ящик" ? "Ящик" : title == "Спальный мешок" ? "Спальник" : title;
+            GameplayHud.Label(label, shortName, rect.height * (compact ? .178f : .216f),
+                state == ArtState.Disabled ? IslandTheme.MutedText : IslandArt.Foreground(ArtSurface.CraftCard, state),
+                compact ? TextAnchor.MiddleCenter : TextAnchor.MiddleLeft, true);
+            if (glyph != "ready" || status == "Надето")
+            {
+                float badge = Mathf.Min(rect.width * .15f, rect.height * .19f);
+                IslandArt.DrawCraftIcon(new Rect(rect.xMax - badge * 1.3f, rect.y + badge * .22f, badge, badge),
+                    glyph, statusColor);
+            }
             IslandArt.FeedbackSheen(rect, flash);
         }
 
@@ -106,24 +142,25 @@ namespace IslandSurvival.UI
             float size = Mathf.Min(rect.height * .77f, rect.width * .18f);
             IslandArt.DrawCraftIcon(new Rect(rect.x, rect.center.y - size / 2f, size, size), glyph, color);
             rect.xMin += size + rect.height * .12f;
-            GameplayHud.Label(rect, title, rect.height * .78f, color, TextAnchor.MiddleLeft);
+            GameplayHud.Label(rect, title, rect.height * .57f, color, TextAnchor.MiddleLeft);
         }
 
         internal static void Requirement(Rect rect, Texture2D texture, string title, int available, int required)
         {
+            if (required <= 0) return;
             bool enough = available >= required;
-            IslandArt.DrawStill(rect, required == 0 ? ArtSurface.CraftUnused :
-                enough ? ArtSurface.CraftEnough : ArtSurface.CraftMissing);
-            float size = Mathf.Min(rect.width * .29f, rect.height * .66f);
-            float pad = rect.width * .055f;
-            var picture = new Rect(rect.x + pad, rect.y + rect.height * .11f, size, size);
+            IslandArt.DrawStill(rect, enough ? ArtSurface.CraftEnough : ArtSurface.CraftMissing);
+            bool narrow = rect.width < 124f || rect.width < rect.height * 1.88f;
+            float size = Mathf.Min(rect.width * .32f, rect.height * (narrow ? .43f : .57f));
+            float pad = rect.width * .05f;
+            var picture = new Rect(rect.x + pad, rect.y + (narrow ? rect.height * .055f : (rect.height - size) * .5f), size, size);
             if (!DrawSupply(picture, title) && texture) GUI.DrawTexture(picture, texture, ScaleMode.ScaleToFit, true);
-            Rect content = Rect.MinMaxRect(picture.xMax + pad * .4f, rect.y, rect.xMax - pad, rect.yMax);
-            GameplayHud.Label(Region(content, 0, .06f, 1f, .38f), title, rect.height * .28f,
-                IslandTheme.MutedText, TextAnchor.MiddleLeft);
-            GameplayHud.Label(Region(content, 0, .46f, 1f, .42f), required == 0 ? "—" : $"{available} / {required}",
-                rect.height * .32f, required == 0 ? IslandTheme.MutedText : enough ? Ready : Missing,
-                TextAnchor.MiddleLeft, true);
+            Rect content = Rect.MinMaxRect(picture.xMax + pad, rect.y, rect.xMax - pad, rect.yMax);
+            GameplayHud.Label(Region(content, 0, .05f, 1f, .43f), title, rect.height * .222f,
+                IslandTheme.TextColor, TextAnchor.MiddleLeft);
+            Rect numbers = Region(narrow ? rect : content, .02f, .47f, .96f, .43f);
+            GameplayHud.Label(numbers, $"{available} / {required}", rect.height * .26f,
+                enough ? Ready : Missing, narrow ? TextAnchor.MiddleCenter : TextAnchor.MiddleLeft, true);
         }
 
         internal static void Progress(Rect rect, float fraction, bool blocked, bool flowing, float now)

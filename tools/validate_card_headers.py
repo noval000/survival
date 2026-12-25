@@ -34,9 +34,9 @@ ICONS = ROOT / "IslandSurvival" / "Assets" / "_Game" / "Resources" / "IslandUI" 
 
 # (file, marker) — every runtime call site of the shared card.
 CARD_SITES = (
-    (RESEARCH, 'GameplayHud.Card(layout.Card, layout.Title, cardTitle, cardIcon, cardReadout, ArtSurface.CraftPanel)'),
+    (RESEARCH, 'GameplayHud.Card(card, layout.Title, cardTitle, "hammer", cardReadout, ArtSurface.CraftPanel)'),
     (BUILDER, 'GameplayHud.Card(layout.LeftPanel, layout.LeftHeader, "Обслуживание", "repair", null, ArtSurface.BuildPanel)'),
-    (BUILDER, 'GameplayHud.Card(layout.RightPanel, layout.RightHeader, "Постройка", "build", null, ArtSurface.BuildPanel)'),
+    (BUILDER, 'GameplayHud.Card(picker, layout.RightHeader, "Постройка", "build", free ? null : $"{wood} дер.", ArtSurface.BuildPanel)'),
     (PLAYER, 'GameplayHud.Card(layout.RightPanel, layout.RightHeader, "Взлом", "lockpick", null, ArtSurface.BuildPanel)'),
     (PLAYER, 'GameplayHud.Card(layout.RightPanel, layout.RightHeader, "Замок", "lock", null, ArtSurface.BuildPanel)'),
 )
@@ -59,7 +59,8 @@ def read(path: Path) -> str:
 
 def craft_r(safe, x, y, w, h):
     sx, sy, sw, sh = safe
-    return (sx + sw * (0.535 + 0.46 * x), sy + sh * y, sw * 0.46 * w, sh * h)
+    width = min(sw * (.966 if sw < sh * 1.5 else .872), sh * 1.61)
+    return (sx + sw / 2 + width * (x - .5), sy + sh * y, width * w, sh * h)
 
 
 def con_r(safe, x, y, w, h):
@@ -90,15 +91,14 @@ def tab(safe, index):
     sx, sy, sw, sh = safe
     gap = gameplay_gap(safe)
     unit = gameplay_unit(safe)
-    tab_height = unit * 0.085
+    tab_height = unit * 0.082
     u = min(tab_height, (sw * 0.49 - 7 * gap) / 7.6)
     extra = u * 1.6
-    x = (sx + sw) - (6 - index) * (u + gap)
-    if index <= 2:
+    order = (1, 2, 3, 0, 4, 5)[index]
+    x = sx + sw - (6 - order) * (u + gap)
+    if order <= 3:
         x -= extra
-    w = u + extra if index == 2 else u
-    h = min(tab_height, u * 1.15)
-    return (x, sy + gap, w, h)
+    return (x, sy + gap, u + extra if index == 2 else u, u)
 
 
 def network(safe):
@@ -114,9 +114,9 @@ def vitals(safe):
     sx, sy, sw, sh = safe
     unit = gameplay_unit(safe)
     gap = gameplay_gap(safe)
-    w = min(sw * 0.32, unit * 0.62)
+    w = min(sw * .32, unit * .356)
     top = tab(safe, 0)[1] + tab(safe, 0)[3]
-    return (sx + gap, top + gap, w, unit * 0.24)
+    return (sx + gap, top + gap, w, unit * .219)
 
 
 def check_component(source):
@@ -128,7 +128,7 @@ def check_component(source):
         raise SystemExit("GameplayHud.Card component not found")
     body = card.group(1)
     for token in ("IslandArt.DrawStill(panel, surface)", "Heading(header, title, icon",
-                  "IslandTheme.Accent", "Divider(", "IslandTheme.WithAlpha"):
+                  "IslandTheme.Accent", "Divider(", "IslandTheme.Border"):
         if token not in body:
             raise SystemExit(f"GameplayHud.Card lost its {token!r} piece")
     if "internal static void Divider(Rect rect, Color color)" not in source:
@@ -145,17 +145,17 @@ def check_geometry():
     cases = checks = 0
     for safe in SAFES:
         # Craft card and heading.
-        card = craft_r(safe, .025, .105, .95, .885)
-        title = craft_r(safe, .025, .11, .95, .045)
-        categories = [craft_r(safe, .02 + i * .14, .17, .135, .075) for i in range(7)]
-        search = craft_r(safe, .025, .255, .395, .075)
-        clear = craft_r(safe, .43, .255, .115, .075)
-        detail = craft_r(safe, .56, .255, .415, .535)
-        recipes = [craft_r(safe, .025 + i % 2 * .263, .345 + i // 2 * .115, .257, .108) for i in range(6)]
-        pages = [craft_r(safe, .025 + i * .175, .70, .17, .07) for i in range(3)]
-        status = craft_r(safe, .025, .793, .95, .06)
-        jobs = [craft_r(safe, .025 + i * .146, .865, .14, .115) for i in range(5)]
-        cancel = craft_r(safe, .765, .865, .21, .115)
+        card = craft_r(safe, 0, .11, 1, .874)
+        title = craft_r(safe, .019, .117, .962, .057)
+        categories = [craft_r(safe, .018, .19 + i * .086, .178, .08) for i in range(7)]
+        search = craft_r(safe, .211, .19, .331, .08)
+        clear = craft_r(safe, .548, .19, .061, .08)
+        detail = craft_r(safe, .624, .19, .358, .596)
+        recipes = [craft_r(safe, .211 + i % 2 * .203, .281 + i // 2 * .14, .195, .131) for i in range(6)]
+        pages = [craft_r(safe, .211 + i * .135, .706, .128, .08) for i in range(3)]
+        status = craft_r(safe, .018, .796, .964, .056)
+        jobs = [craft_r(safe, .018 + i * .155, .863, .149, .105) for i in range(5)]
+        cancel = craft_r(safe, .793, .863, .189, .105)
 
         for rect in (card, title):
             if not contains(safe, rect):
@@ -167,7 +167,7 @@ def check_geometry():
                 raise SystemExit("Заголовок крафта пересекает содержимое")
         craft_content = categories + [search, clear, detail] + recipes + pages + [status] + jobs + [cancel]
         for i, rect in enumerate(craft_content):
-            if not contains(safe, rect):
+            if not contains(card, rect) or any(overlap(rect, tab(safe, j)) for j in range(6)):
                 raise SystemExit("Элемент крафта вне безопасной области")
             for other in craft_content[:i]:
                 if overlap(rect, other):
@@ -175,12 +175,12 @@ def check_geometry():
             checks += 1
 
         # Construction panels, headers and cards.
-        left = con_r(safe, .61, .23, .174, .28)
-        right = con_r(safe, .795, .23, .19, .43)
-        left_header = con_r(safe, .613, .235, .168, .05)
-        right_header = con_r(safe, .799, .235, .182, .05)
-        left_cards = [con_r(safe, .613, .30 + i * .038, .168, .035) for i in range(5)]
-        right_cards = [con_r(safe, .799, .30 + i * .072, .182, .069) for i in range(5)]
+        left = con_r(safe, .515, .203, .182, .414)
+        right = con_r(safe, .789, .203, .201, .414)
+        left_header = con_r(safe, .522, .206, .168, .041)
+        right_header = con_r(safe, .796, .206, .187, .041)
+        left_cards = [con_r(safe, .522, .251 + i * .072, .168, .069) for i in range(5)]
+        right_cards = [con_r(safe, .796, .251 + i * .072, .187, .069) for i in range(5)]
         target = con_r(safe, .018, .521, .205, .058)
         pickup = con_r(safe, .701, .519, .083, .076)
 
@@ -215,7 +215,7 @@ def check_geometry():
     # The compact construction choice keeps the 44 px touch floor on the
     # smallest supported landscape (0.069 * 640 = 44.16).
     phone = (0, 0, 1136, 640)
-    right_card_h = con_r(phone, .799, .30, .182, .069)[3]
+    right_card_h = con_r(phone, .796, .251, .187, .069)[3]
     if right_card_h < 44:
         raise SystemExit("Карточка выбора конструкции меньше порога касания")
     return cases, checks

@@ -20,14 +20,15 @@ namespace IslandSurvival.UI
             if (Event.current.type != EventType.Repaint) return;
             Rect visual = IslandMotion.Animate(rect, ArtSurface.StationCommand, state, out float flash);
             IslandArt.DrawStill(visual, ArtSurface.StationCommand, state);
-            float diameter = Mathf.Min(visual.height * .84f, visual.width * .22f);
-            float pad = visual.height * .08f;
+            float diameter = Mathf.Min(visual.height * .59f, visual.width * .2f);
+            float pad = Mathf.Min(visual.height * .17f, visual.width * .06f);
             var dial = new Rect(visual.x + pad, visual.center.y - diameter / 2f, diameter, diameter);
 
             Color color = IslandArt.Foreground(ArtSurface.StationCommand, state);
-            IslandArt.DrawStationIcon(IslandMotion.Scale(dial, .88f), glyph, color);
-            Rect label = Rect.MinMaxRect(dial.xMax + pad, visual.y, visual.xMax - pad, visual.yMax);
-            GameplayHud.Label(label, title, visual.height * .4f, color, emphasis: state != ArtState.Disabled);
+            bool showIcon = visual.width > visual.height * 2.6f || title.Length < 7;
+            if (showIcon) IslandArt.DrawStationIcon(dial, glyph, color);
+            Rect label = Rect.MinMaxRect((showIcon ? dial.xMax : visual.x) + pad, visual.y, visual.xMax - pad, visual.yMax);
+            GameplayHud.Label(label, title, visual.height * .32f, color, emphasis: state != ArtState.Disabled);
             IslandArt.FeedbackSheen(visual, flash);
         }
 
@@ -44,12 +45,12 @@ namespace IslandSurvival.UI
 
         internal static void Heading(Rect rect, string title, string glyph, Color color)
         {
-            IslandArt.DrawStill(rect, ArtSurface.StationPanel);
-            float size = Mathf.Min(rect.height * .77f, rect.width * .17f);
-            var icon = new Rect(rect.x + rect.height * .15f, rect.center.y - size / 2f, size, size);
+            float size = Mathf.Min(rect.height * .56f, rect.width * .14f);
+            float pad = rect.height * .18f;
+            var icon = new Rect(rect.x + pad, rect.center.y - size / 2f, size, size);
             IslandArt.DrawStationIcon(icon, glyph, color);
-            GameplayHud.Label(Rect.MinMaxRect(icon.xMax + rect.height * .12f, rect.y,
-                rect.xMax - rect.height * .12f, rect.yMax), title, rect.height * .53f, color, emphasis: true);
+            GameplayHud.Label(Rect.MinMaxRect(icon.xMax + pad, rect.y, rect.xMax - pad, rect.yMax),
+                title, rect.height * .465f, color == IslandTheme.Accent ? IslandTheme.TextColor : color, TextAnchor.MiddleLeft, true);
         }
 
         internal static void Capacity(Rect rect, int occupied, int capacity)

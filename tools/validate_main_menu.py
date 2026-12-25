@@ -67,29 +67,36 @@ def verify_contrast(art):
 def verify_layout():
     source = (concept.ROOT/'IslandSurvival/Assets/_Game/Scripts/UI/MainMenu.Presentation.cs').read_text()
     body = source.split('private void BuildHome()', 1)[1].split('private void AnimateBackdrop()', 1)[0]
-    # The generator's normalized rectangles and actual Unity call sites must agree.
-    actual = {tuple(float(value.strip().removesuffix('f')) for value in match.split(','))
-              for match in re.findall(r'R\(([^()]+)\)', body)}
-    for _, _, _, wide, narrow in menu.HOME:
-        assert wide in actual and narrow in actual, (wide, narrow)
-    assert all(rect in actual for rect in (*menu.LOGO, *menu.STATUS))
+    for index, key in enumerate(("play", "network", "lan", "settings", "person")):
+        row = max(0, 3 - index)
+        assert f'HomeButton({row},' in body and f'"{key}"' in body
+    assert 'right: .5f' in body and 'left: .5f' in body
+    assert 'float y = stackBase + frame.yMin * 4f * (row + gap);' in source
+    assert 'SetRect(element.Transform, frame);' in source
+    fixed = [tuple(float(value.strip().removesuffix('f')) for value in match.split(','))
+             for match in re.findall(r'R\(([.0-9f, ]+)\)', body)]
+    assert len(fixed) == 8
     sizes = ((480,240), (520,280), (764,390), (2140,1060), (960,432), (876,416),
-             (1280,720), (1024,768), (480,360), (320,568), (390,844), (366,645))
+             (1280,720), (1024,768), (480,360), (320,568), (390,844), (366,645), (944,555))
     for width,height in sizes:
-        index = 0 if width>=height else 1
-        buttons = [row[3+index] for row in menu.HOME]
-        rectangles = buttons+[menu.LOGO[index],menu.STATUS[index]]
+        wide = width >= height
+        scale = max(.64, min(width/(1280 if wide else 720), height/(720 if wide else 1280)))
+        gap = min(10 * scale, height * .025)
+        row = min(max(48, 58 * scale), (height * .88 - gap * 3) / 4)
+        w = min(width * (.45 if wide else .87), max(234, (346 if wide else 558) * scale))
+        left = width * .945 - w if wide else (width - w) * .5
+        if not wide:
+            row = min(row * 1.5, (height * .50 - gap * 3) * .25)
+        base = height * (.50 if wide else .41) - 2 * row - 1.5 * gap
+        rectangles = fixed[0 if wide else 1::2]
+        for j, a, b in ((3,0,1), (2,0,1), (1,0,1), (0,0,.5), (0,.5,1)):
+            y = base + j * (row + gap)
+            x0 = left + a * w + (gap/2 if a else 0)
+            x1 = left + b * w - (gap/2 if b < 1 else 0)
+            assert min(x1 - x0, row) >= 48, (width,height,j)
+            rectangles.append((x0/width, y/height, x1/width, (y + row)/height))
         for l,b,r,t in rectangles:
             assert 0<=l<r<=1 and 0<=b<t<=1
-        if index == 0:
-            # R30: the wide navigation plate shows compact visual buttons, while
-            # MainMenu.ApplyLayout expands each TouchTarget to a >=48.5 px hit area
-            # (never below the 44 px compact touch floor).
-            hit = (max(.066, 48.5 / height) if height >= 450 else max(.14, 48.5 / height)) * height
-            assert hit >= 44, (width, height, hit)
-        else:
-            for l,b,r,t in buttons:
-                assert min((r-l)*width,(t-b)*height)>=48, (width,height,(l,b,r,t))
         for a,b in itertools.combinations(rectangles,2):
             assert min(a[2],b[2])<=max(a[0],b[0]) or min(a[3],b[3])<=max(a[1],b[1]), (width,height,a,b)
     for call in ('() => LaunchIsland(0)', 'OpenNetworkServers', 'SetScreen(lan, true)', '() => ShowSettings(true)', 'OpenAuth'):

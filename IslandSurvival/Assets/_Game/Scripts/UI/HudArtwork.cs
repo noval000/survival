@@ -19,12 +19,15 @@ namespace IslandSurvival.UI
         {
             if (Event.current.type != EventType.Repaint) return;
             rect = IslandMotion.Animate(rect, ArtSurface.HudNav, state, out float flash);
+            // Leave the touch area generous and inset only the visible tile.
+            float inset = rect.height * .055f;
+            rect = Rect.MinMaxRect(rect.xMin + inset, rect.yMin + inset, rect.xMax - inset, rect.yMax - inset);
             IslandArt.DrawStill(rect, ArtSurface.HudNav, state);
             if (rect.width < rect.height * 1.6f)
             {
-                float side = Mathf.Min(rect.width, rect.height) * .49f;
+                float side = Mathf.Min(rect.width, rect.height) * .55f;
                 IslandArt.DrawIcon(new Rect(rect.center - Vector2.one * side * .5f, Vector2.one * side), icon,
-                    state == ArtState.Active ? IslandTheme.Accent : IslandTheme.TextColor);
+                    IslandArt.Foreground(ArtSurface.HudNav, state));
                 IslandArt.FeedbackSheen(rect, flash);
                 return;
             }
@@ -72,10 +75,10 @@ namespace IslandSurvival.UI
         {
             switch (fill)
             {
-                case ArtSurface.HudHealth: return new Color32(234, 170, 148, 255);
-                case ArtSurface.HudHunger: return new Color32(235, 193, 131, 255);
-                case ArtSurface.HudThirst: return new Color32(166, 211, 221, 255);
-                default: return new Color32(196, 217, 157, 255);
+                case ArtSurface.HudHealth: return IslandTheme.Health;
+                case ArtSurface.HudHunger: return IslandTheme.Hunger;
+                case ArtSurface.HudThirst: return IslandTheme.Thirst;
+                default: return IslandTheme.Success;
             }
         }
 
@@ -85,7 +88,7 @@ namespace IslandSurvival.UI
             float width = panel.width - pad * 2f;
             if (compact)
                 return new Rect(panel.x + pad + width * index / 4f, panel.y + pad * .25f, width / 4f, panel.height - pad * .5f);
-            float height = (panel.height - pad * 2f) / 7f;
+            float height = (panel.height - pad * 2f) / 6f;
             return new Rect(panel.x + pad, panel.y + pad + height * index, width, height);
         }
 
@@ -96,13 +99,11 @@ namespace IslandSurvival.UI
             Rect track, number;
             if (compact)
             {
-                float size = Mathf.Min(rect.height * .67f, rect.width * .22f);
-                var line = new Rect(rect.x, rect.y, rect.width, rect.height * .73f);
+                float size = Mathf.Min(rect.height * .57f, rect.width * .3f);
+                var line = new Rect(rect.x + 2, rect.y, rect.width - 4, rect.height * .77f);
                 IslandArt.DrawHudIcon(new Rect(line.x, line.center.y - size * .5f, size, size), icon, color);
-                GameplayHud.Label(new Rect(line.x + size, line.y, line.width * .70f - size, line.height),
-                    title, rect.height * .50f, IslandTheme.TextColor, TextAnchor.MiddleLeft);
-                number = new Rect(line.x + line.width * .70f, line.y, line.width * .30f, line.height);
-                track = new Rect(rect.x + 2f, rect.y + rect.height * .76f, Mathf.Max(0f, rect.width - 4f), rect.height * .17f);
+                number = new Rect(line.x + size, line.y, line.width - size, line.height);
+                track = new Rect(line.x, rect.y + rect.height * .81f, line.width, rect.height * .10f);
             }
             else
             {
@@ -110,11 +111,11 @@ namespace IslandSurvival.UI
                 IslandArt.DrawHudIcon(new Rect(rect.x, rect.center.y - size * .5f, size, size), icon, color);
                 float start = rect.x + size + rect.height * .22f;
                 number = new Rect(rect.xMax - rect.width * .20f, rect.y, rect.width * .20f, rect.height);
-                track = new Rect(start, rect.y + rect.height * .36f,
-                    Mathf.Max(1f, number.x - start - rect.height * .12f), rect.height * .28f);
+                track = new Rect(start, rect.y + rect.height * .385f,
+                    Mathf.Max(1f, number.x - start - rect.height * .12f), rect.height * .23f);
             }
-            GameplayHud.Label(number, Mathf.CeilToInt(value).ToString(), rect.height * .63f,
-                fraction <= .25f ? IslandTheme.Accent : color, TextAnchor.MiddleRight, true);
+            GameplayHud.Label(number, Mathf.CeilToInt(value).ToString(), rect.height * (compact ? .44f : .62f),
+                fraction <= .25f ? IslandTheme.Accent : IslandTheme.TextColor, TextAnchor.MiddleRight, true);
             Rect filled = Progress(track, displayed, fill);
             // Low values get a restrained pulse on the remaining portion of the bar.
             if (fraction <= .25f && displayed > 0f)

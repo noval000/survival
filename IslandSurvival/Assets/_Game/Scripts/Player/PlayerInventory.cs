@@ -3206,7 +3206,16 @@ namespace IslandSurvival.Player
         }
         private Rect PickupRect => AccessHud.Pickup;
         private Rect DropRect => InventoryPanel.Action(1);
-        private Rect SortRect => InventoryPanel.Action(2);
+        private Rect SortRect
+        {
+            get
+            {
+                var layout = InventoryPanel;
+                Rect sort = layout.Action(CanShowGrant ? 2 : 3);
+                if (!CanShowGrant) sort.xMin = layout.Action(2).xMin;
+                return sort;
+            }
+        }
         private Rect EquipmentRect(int i) => InventoryPanel.EquipmentSlot(i);
         private Rect SplitRect => InventoryPanel.Action(0);
         public int FreeFor(ResourceKind kind)
@@ -3510,7 +3519,8 @@ namespace IslandSurvival.Player
                 if ((!building && hud.Vitals.Contains(point)) ||
                     hud.Quickbar(mirrored, mobile).Contains(point) ||
                     hud.EquippedLabel(mirrored, mobile).Contains(point) ||
-                    ((building || jobs.Count > 0) && hud.CompactVitals(mirrored, mobile).Contains(point))) return true;
+                    ((building || mobile) && hud.CompactVitals(mirrored, mobile).Contains(point)) ||
+                    (jobs.Count > 0 && hud.QueueReadout(mirrored, mobile).Contains(point))) return true;
             }
             if (worldContext && HandleAccessTouch(point, builder)) return true;
             if (worldContext && hud.ClaimStatus.Contains(point))
@@ -3654,7 +3664,7 @@ namespace IslandSurvival.Player
         private void DrawCreativeCatalog()
         {
             var safe = GameplayHudLayout.Current.Safe;
-            var panel = new Rect(safe.x + safe.width * .545f, safe.y + safe.height * .12f, safe.width * .44f, safe.height * .85f);
+            var panel = CraftPanel.Card;
             GameplayHud.Panel(panel);
             GUILayout.BeginArea(new Rect(panel.x + 6f, panel.y + 6f, panel.width - 12f, panel.height - 12f));
             // Keep the list stable between IMGUI layout and repaint events.
@@ -3850,11 +3860,12 @@ namespace IslandSurvival.Player
             if (worldContext) DrawLock(builder);
             else accessWindow.Reset();
             var panel = InventoryPanel;
-            Rect windowFrame = Rect.MinMaxRect(panel.Equipment.xMin, panel.Equipment.yMin,
-                panel.Footer.xMax, panel.Footer.yMax);
+            Rect windowFrame = Rect.MinMaxRect(panel.Backing(panel.Equipment).xMin, panel.Backing(panel.Equipment).yMin,
+                panel.Backing(panel.Pack).xMax, panel.Footer.yMax);
+            windowFrame.xMax = Mathf.Max(windowFrame.xMax, panel.Backing(panel.Side).xMax);
             int view = !expanded ? 0 : researchOpen ? 3 : craftOpen && !activeStorage ? 2 : 1;
             if (view == 2 || view == 3)
-                windowFrame = CraftPanel.R(.025f, .12f, .95f, .855f);
+                windowFrame = CraftPanel.Card;
             float windowAlpha = inventoryWindow.Sample(view, windowFrame, Time.unscaledTime);
             if (expanded)
             {
@@ -3862,8 +3873,9 @@ namespace IslandSurvival.Player
                 Tint(new Rect(0,0,Screen.width,Screen.height),IslandTheme.Overlay);
             }
             else inventoryWindow.DrawExit(windowAlpha);
-            GameplayHud.Tab(ToggleRect, InventoryPanelOpen ? "Закрыть" : "Инвентарь", expanded && !craftOpen && !researchOpen, "bag");
-            GameplayHud.Tab(CraftToggleRect, craftOpen ? "Закрыть крафт" : "Крафт", craftOpen, "hammer");
+            bool packActive = expanded && !craftOpen && !researchOpen;
+            GameplayHud.Tab(ToggleRect, packActive ? "Закрыть" : "Инвентарь", packActive, packActive ? "close" : "bag");
+            GameplayHud.Tab(CraftToggleRect, craftOpen ? "Закрыть крафт" : "Крафт", craftOpen, craftOpen ? "close" : "hammer");
             if (!expanded && (!builder || !builder.UsesCompactVitals)) DrawQueueStrip(false);
             if(expanded && researchOpen)
             {

@@ -525,13 +525,13 @@ namespace IslandSurvival.Player
             { "На грунте", "На краю фундамента", "На краю фундамента", "В дверном проёме", "Над фундаментом" };
         public bool IsPickerOpen => Active && !Application.isMobilePlatform && (menu || (Keyboard.current != null && (Keyboard.current.leftAltKey.isPressed || Keyboard.current.rightAltKey.isPressed)));
         private Rect ToggleRect => GameplayHudLayout.Current.Tab(HudTab.Build);
-        private Rect PlaceRect => BuildHud.Right(3);
-        private Rect RotateRect => BuildHud.Right(2);
+        private Rect PlaceRect => BuildHud.Right(2);
+        private Rect RotateRect => BuildHud.Right(1);
 
         internal static Rect MobileBuildActionRect(Rect screenSafeArea, float screenHeight, bool place)
         {
             var hud = new GameplayHudLayout(MobileControls.ToGuiSafeArea(screenSafeArea, screenHeight));
-            return new ConstructionHudLayout(hud).Right(place ? 3 : 2);
+            return new ConstructionHudLayout(hud).Right(place ? 2 : 1);
         }
 
 #if UNITY_EDITOR
@@ -665,7 +665,7 @@ namespace IslandSurvival.Player
             bool hammerPanel = Active ? maintenance : HammerSelected;
             var target = hammerPanel && HammerSelected ? HammerTarget() : null;
             if (!Active && !HammerSelected && layout.Target.Contains(p) && HammerTarget() != null) return true;
-            bool inPanel = Active && (maintenance ? layout.LeftPanel.Contains(p) : layout.RightPanel.Contains(p)) ||
+            bool inPanel = Active && (maintenance ? layout.LeftPanel.Contains(p) : layout.Picker(choosingPiece).Contains(p)) ||
                 !Active && target != null && layout.LeftPanel.Contains(p);
             bool buildTab = ToggleRect.Contains(p);
             bool maintenanceTab = Active && (maintenance || HammerSelected) && MaintenanceRect.Contains(p);
@@ -1003,12 +1003,12 @@ namespace IslandSurvival.Player
             }
             using var theme = IslandTheme.UseGuiSkin();
             var layout = BuildHud;
-            GameplayHud.Tab(ToggleRect, Active ? "Закрыть" : "Построить", Active, "build");
+            GameplayHud.Tab(ToggleRect, Active ? "Закрыть" : "Построить", Active, Active ? "close" : "build");
             if (Active && (maintenance || HammerSelected)) GameplayHud.Tab(MaintenanceRect, maintenance ? "К строительству" : "Улучшение / ремонт", maintenance, "repair");
             float now = Time.unscaledTime;
             if (!Active || maintenance)
             {
-                if (Active) constructionRight.DrawExit(constructionRight.Sample(0, layout.RightPanel, now), false, ArtSurface.BuildPanel);
+                if (Active) constructionRight.DrawExit(constructionRight.Sample(0, layout.Picker(choosingPiece), now), false, ArtSurface.BuildPanel);
                 else constructionRight.Reset();
                 var piece = HammerTarget();
                 if (piece == null) conditionMotion = default;
@@ -1027,24 +1027,25 @@ namespace IslandSurvival.Player
             }
             conditionMotion = default;
             constructionLeft.Reset();
-            float rightAlpha = constructionRight.Sample(1, layout.RightPanel, now);
+            Rect picker = layout.Picker(choosingPiece);
+            float rightAlpha = constructionRight.Sample(1, picker, now);
             bool free = SandboxNetwork.CreativeMode;
             int wood = inventory.Count(ResourceKind.Wood);
             using var rightFade = new IslandMotion.AlphaScope(rightAlpha);
             if (choosingPiece)
             {
-                GameplayHud.Card(layout.RightPanel, layout.RightHeader, "Постройка", "build", null, ArtSurface.BuildPanel);
+                GameplayHud.Card(picker, layout.RightHeader, "Постройка", "build", free ? null : $"{wood} дер.", ArtSurface.BuildPanel);
                 for (int i = 0; i < Names.Length; i++)
                 {
                     Rect rect = layout.Right(i);
-                    ConstructionArtwork.Card(rect, Names[i], free ? "" : Costs[i] + " дерева",
+                    ConstructionArtwork.Choice(rect, Names[i], free ? 0 : Costs[i],
                         ConstructionArtwork.Piece(i), ConstructionArtwork.State(rect, true, i == selected),
                         free || wood >= Costs[i] ? ConstructionArtwork.Ready : ConstructionArtwork.Missing);
                 }
                 return;
             }
             bool canPlace = valid && preview && preview.activeSelf;
-            GameplayHud.Card(layout.RightPanel, layout.RightHeader, "Постройка", "build", null, ArtSurface.BuildPanel);
+            GameplayHud.Card(picker, layout.RightHeader, "Размещение", "build", null, ArtSurface.BuildPanel);
             ConstructionArtwork.Card(layout.Right(0), Names[selected], "Сменить деталь",
                 ConstructionArtwork.Piece(selected), ArtState.Active);
             ConstructionArtwork.Command(RotateRect, "Повернуть", rotation * 90 + "°",

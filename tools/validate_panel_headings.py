@@ -2,11 +2,11 @@
 """Check that the runtime gameplay panels share one heading hierarchy.
 
 R30 unifies the ad-hoc plain-label section titles of the gameplay screens with
-a single `GameplayHud.Heading` component (amber accent tick, authored icon,
+a single `GameplayHud.Heading` component (copper icon, inset label,
 bold title, optional muted readout), matching the station/system headings. This
 validator verifies, without Unity:
 
-  * the shared heading component exists and composes the icon/tick/readout
+  * the shared heading component exists and composes the icon/title/readout
     pieces in the expected order;
   * the inventory equipment and pack sections and the map title (solo and
     network) use the heading instead of the former plain labels;
@@ -44,7 +44,7 @@ def check_component(source):
     if not match:
         raise SystemExit("GameplayHud.Heading component not found")
     body = match.group(1)
-    for token in ("Fill(", "IslandArt.DrawIcon(", "readoutWidth", "MiddleLeft"):
+    for token in ("rect.x + pad", "IslandArt.DrawIcon(", "readoutWidth", "MiddleLeft"):
         if token not in body:
             raise SystemExit(f"GameplayHud.Heading lost its {token!r} piece")
 
