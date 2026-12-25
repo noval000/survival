@@ -213,7 +213,9 @@ def integration():
                 .replace('Неверно задан игровой порт. Используйте значение от 1 до 65535.',
                          'неверно задан игровой UDP-порт; используйте значение от 1 до 65535')
                 .replace('Debug.LogWarning(securityError);\n                    clientStartupFailure = "Не удалось настроить защищённое подключение. Проверьте сертификат игры и повторите попытку.";',
-                         'clientStartupFailure = securityError;'))
+                         'clientStartupFailure = securityError;')
+                .replace('TeamMarkerColor == Color.green || TeamMarkerColor == Color.yellow',
+                         'IslandTheme.Team == Color.green || IslandTheme.Team == Color.yellow'))
     assert network_logic(before(path))==network_logic(network)
     for name in ('AGENTS.md','ROADMAP.md'):
         path=ROOT/name

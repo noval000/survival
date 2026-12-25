@@ -25,7 +25,8 @@ GROUP_LABELS = ('Основа', 'Главное меню', 'Профиль и с
 EXTRA_GROUPS = {'Art': 'Базовые иконки и фирменная графика', 'Menu': 'Главное меню',
                 'Access': 'Профиль и сеть', 'Components': 'Атлас и подсветка', 'Hud': 'Игровой HUD',
                 'Inventory': 'Инвентарь', 'Craft': 'Крафт', 'Construction': 'Строительство',
-                'Stations': 'Станции', 'SystemUI': 'Системный интерфейс', 'Items': 'Предметы'}
+                'Stations': 'Станции', 'SystemUI': 'Системный интерфейс', 'Items': 'Предметы',
+                'CoastItems.png': 'Атлас предметов', 'CoastGear.png': 'Атлас экипировки'}
 
 
 def catalog():

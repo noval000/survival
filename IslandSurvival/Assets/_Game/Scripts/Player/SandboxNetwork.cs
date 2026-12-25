@@ -1690,7 +1690,6 @@ namespace IslandSurvival.Player
         // Team members (group markers, R37) are labelled distinctly from other
         // players and drawn with a dedicated colour, so a teammate is instantly
         // distinguishable on the map and in the status panel.
-        internal static Color TeamMarkerColor => new Color(.35f, .65f, 1f);
         internal static string TeamMapLabel(ulong id, string square) => "Соратник " + id + " • " + square;
         internal static string TeamStatusLabel(ulong id, string square, float distance, string healthText) =>
             "Соратник " + id + ": " + square + " • " + Mathf.RoundToInt(distance) + " м • " + healthText + " ОЗ";
@@ -1875,7 +1874,7 @@ namespace IslandSurvival.Player
                     Marker(rect, p.Value.transform.position,
                         teammate ? TeamMapLabel(p.Key, Square(p.Value.transform.position))
                                  : PeerMapLabel(p.Key, Square(p.Value.transform.position)),
-                        teammate ? TeamMarkerColor : Color.green);
+                        teammate ? IslandTheme.Team : Color.green);
                 }
             IslandLocations.DrawDiscoveredMarkers(rect, terrain);
         }
@@ -4557,7 +4556,7 @@ namespace IslandSurvival.Player
             if (TeamStatusLabel(3, "А4", 12.4f, "62") != "Соратник 3: А4 • 12 м • 62 ОЗ" ||
                 TeamStatusLabel(4, "Ж7", 3f, "30") != "Соратник 4: Ж7 • 3 м • 30 ОЗ")
                 throw new System.InvalidOperationException("Неверная строка статуса соратника");
-            if (TeamMarkerColor == Color.green || TeamMarkerColor == Color.yellow)
+            if (IslandTheme.Team == Color.green || IslandTheme.Team == Color.yellow)
                 throw new System.InvalidOperationException("Цвет соратника должен отличаться от чужих игроков и вас");
 
             // The roster snapshot survives a write/read round-trip exactly.

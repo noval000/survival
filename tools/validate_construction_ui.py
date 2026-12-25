@@ -148,7 +148,7 @@ def integration():
     builder=(SCRIPTS/'Player/HouseBuilder.cs').read_text();player=(SCRIPTS/'Player/PlayerInventory.cs').read_text()
     for fragment in ('ConstructionArtwork.Piece(i)','ConstructionArtwork.Material(piece.Tier)','ConstructionArtwork.Command(rect, title, detail, icon',
                      'ConstructionArtwork.Command(RotateRect','ConstructionArtwork.Command(PlaceRect','conditionMotion.Sample(piece, piece.Tier, fraction, Time.unscaledTime)',
-                     'constructionLeft.Sample(1, layout.LeftPanel, now)','MaintenanceBlockReason(piece, action, allowed)',
+                     'constructionLeft.Sample(2, layout.LeftPanel, now)','MaintenanceBlockReason(piece, action, allowed)',
                      'MaintenancePrice(piece, action)','if (PlaceRect.Contains(p) && valid && preview && preview.activeSelf) Place();'):
         assert fragment in builder,fragment
     for fragment in ('ConstructionArtwork.Picking(layout.Right(1), pickingZone, width, PickPhase)', 'ConstructionArtwork.Command(PickRect',

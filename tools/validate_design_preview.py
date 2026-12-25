@@ -20,7 +20,7 @@ def coverage():
     assert groups == set(range(len(preview.GROUP_LABELS)))
     interactive = sum(len(files) == 4 for _, _, _, files in entries)
     assert interactive == 31 and len(entries) == 86
-    assert len(used) == 179 and len(all_assets) == 379
+    assert len(used) == 179 and len(all_assets) == 381
     for surface, _, _, files in entries:
         assert len(files) in (1, 4), surface
         for path in files:
@@ -78,7 +78,7 @@ def acceptance():
     assert len(ids) >= 30
     for link in re.findall(r'\]\(([^)]+)\)', text):
         assert (path.parent / link).is_file(), link
-    assert '379 игровых PNG' in text and '179 — поверхности и 200' in text
+    assert '381 игровых PNG' in text and '179 — поверхности и 202' in text
     assert '31 интерактивного семейства' in text and '55 остальных' in text
     return len(ids)
 

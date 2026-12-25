@@ -10,7 +10,7 @@ explicit and gives the runtime and the Editor check one source of truth:
   * `SandboxNetwork` holds the host-authoritative roster, syncs it as
     `sandbox.teamState1`, accepts guest `teamAccept1`/`teamDecline1`/`teamLeave1`
     decisions, and renders teammates as dedicated group markers
-    (`TeamMapLabel`/`TeamStatusLabel`/`TeamMarkerColor`/`IsTeammate`);
+    (`TeamMapLabel`/`TeamStatusLabel`/`IslandTheme.Team`/`IsTeammate`);
   * the deterministic checks `PlayerTeam.CheckTeamContract` and
     `SandboxNetwork.CheckTeamInvites` assert the model, the wire snapshot and the
     marker formatting;
@@ -89,8 +89,8 @@ def main() -> int:
          "SandboxNetwork: отсутствует подпись соратника на карте"),
         (r"internal static string TeamStatusLabel\(ulong id, string square, float distance, string healthText\)",
          "SandboxNetwork: отсутствует строка статуса соратника"),
-        (r"internal static Color TeamMarkerColor",
-         "SandboxNetwork: отсутствует цвет соратника"),
+        (r"teammate \? IslandTheme\.Team : Color\.green",
+         "SandboxNetwork: цвет соратника не берётся из IslandTheme.Team"),
         (r"internal bool IsTeammate\(ulong clientId\)",
          "SandboxNetwork: отсутствует определение соратника"),
         (r"internal bool RequestTeamInvite\(ulong targetClientId\)",

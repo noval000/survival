@@ -190,12 +190,17 @@ def integration():
     for filename,fragments in {
         'SurvivalVitals.cs': ['HudArtwork.VitalRow(', 'displayVitals[(int)fill - (int)ArtSurface.HudHealth].Sample(fraction, Time.unscaledTime)', 'HudArtwork.Metric('],
         'ResourceGatherer.cs': ['Vector2 center = view.pixelRect.center;', 'HudArtwork.Reticle(', 'HudArtwork.TargetHint('],
-        'PlayerInventory.Visual.cs': ['HudArtwork.Slot(', 'HudArtwork.Progress('],
+        'PlayerInventory.Visual.cs': ['HudArtwork.Slot(', 'InventoryArtwork.ItemContent('],
         'PlayerInventory.cs': ['HudArtwork.ContextAction(PickupRect', 'StationArtwork.Command(StorageOpenRect'],
         'SandboxNetwork.cs': ['IslandArt.DrawStill(panel, ArtSurface.HudPanel)', 'GameplayHud.Tab(mapButton, mapTitle, mapOpen, "map")'],
     }.items():
         source=(SCRIPTS/'Player'/filename).read_text()
         for fragment in fragments: assert fragment in source,(filename,fragment)
+    # The slot durability/amount rendering consolidated into InventoryArtwork.ItemContent
+    # (R30); the progress bar is now drawn from the shared component, not inline.
+    inventory_art=(SCRIPTS/'UI/InventoryArtwork.cs').read_text()
+    assert 'HudArtwork.Progress(' in inventory_art, 'InventoryArtwork.cs'
+    assert 'Amount(' in inventory_art, 'InventoryArtwork.cs'
     return len(families)
 
 

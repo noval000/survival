@@ -25,6 +25,10 @@ namespace IslandSurvival.UI
         internal static readonly Color Hunger = new Color32(135, 83, 34, 255);
         internal static readonly Color Thirst = new Color32(51, 112, 151, 255);
         internal static readonly Color Success = new Color32(68, 110, 56, 255);
+        // R30: teammates are marked in a dedicated cool tone, distinct from the
+        // green peer markers and the amber accent, so the map and the network
+        // status never fall back to a screen-local colour.
+        internal static readonly Color Team = new Color32(89, 166, 255, 255);
 
         internal const string RegularFontPath = "IslandUI/Fonts/DejaVuSans";
         internal const string BoldFontPath = "IslandUI/Fonts/DejaVuSans-Bold";

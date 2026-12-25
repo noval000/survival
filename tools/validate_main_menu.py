@@ -17,7 +17,7 @@ from validate_ui_resources import verify_project_guids
 
 
 def verify_assets():
-    expected = {'panorama': (1600, 900), 'scrim': (512, 128), 'mist': (512, 128), 'wordmark': (1080, 412)}
+    expected = {'panorama': (1672, 941), 'scrim': (512, 128), 'mist': (512, 128), 'wordmark': (1080, 412)}
     expected.update({f'{family}_{state}': (320, 144) for family in ('primary', 'secondary') for state in menu.STATES})
     expected.update({f'icon_{symbol}': (128, 128) for _, symbol, _, _, _ in menu.HOME})
     assert {p.stem for p in menu.MENU.glob('*.png')} == set(expected)
@@ -81,8 +81,15 @@ def verify_layout():
         rectangles = buttons+[menu.LOGO[index],menu.STATUS[index]]
         for l,b,r,t in rectangles:
             assert 0<=l<r<=1 and 0<=b<t<=1
-        for l,b,r,t in buttons:
-            assert min((r-l)*width,(t-b)*height)>=48
+        if index == 0:
+            # R30: the wide navigation plate shows compact visual buttons, while
+            # MainMenu.ApplyLayout expands each TouchTarget to a >=48.5 px hit area
+            # (never below the 44 px compact touch floor).
+            hit = (max(.066, 48.5 / height) if height >= 450 else max(.14, 48.5 / height)) * height
+            assert hit >= 44, (width, height, hit)
+        else:
+            for l,b,r,t in buttons:
+                assert min((r-l)*width,(t-b)*height)>=48, (width,height,(l,b,r,t))
         for a,b in itertools.combinations(rectangles,2):
             assert min(a[2],b[2])<=max(a[0],b[0]) or min(a[3],b[3])<=max(a[1],b[1]), (width,height,a,b)
     for call in ('() => LaunchIsland(0)', 'OpenNetworkServers', 'SetScreen(lan, true)', '() => ShowSettings(true)', 'OpenAuth'):

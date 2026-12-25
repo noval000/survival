@@ -319,15 +319,18 @@ def fit(im, sprite, rect, envelope=False):
 
 
 # Normalized Unity rectangles, bottom-origin. Preview uses the same home element rectangles.
+# R30: the wide (landscape) layout is a compact navigation plate on the right; the narrow
+# (portrait) layout stacks the same actions full-width. Touch targets are expanded at runtime
+# by MainMenu.ApplyLayout, so these are the visual rectangles only.
 HOME = [
-    ('Одиночная игра', 'play', 'primary', (.045,.745,.405,.955), (.06,.48,.94,.62)),
-    ('Сетевая игра', 'network', 'secondary', (.045,.515,.405,.725), (.06,.32,.94,.46)),
-    ('Локальная песочница', 'lan', 'secondary', (.045,.285,.405,.495), (.06,.16,.94,.30)),
-    ('Настройки', 'settings', 'secondary', (.045,.055,.22,.265), (.06,.02,.49,.14)),
-    ('Профиль', 'person', 'secondary', (.23,.055,.405,.265), (.51,.02,.94,.14)),
+    ('Одиночная игра', 'play', 'primary', (.715,.69,.955,.785), (.10,.535,.90,.625)),
+    ('Сетевая игра', 'network', 'secondary', (.715,.575,.955,.67), (.10,.425,.90,.515)),
+    ('Локальная песочница', 'lan', 'secondary', (.715,.46,.955,.555), (.10,.315,.90,.405)),
+    ('Настройки', 'settings', 'secondary', (.715,.345,.835,.44), (.10,.205,.48,.295)),
+    ('Профиль', 'person', 'secondary', (.835,.23,.955,.325), (.52,.205,.90,.295)),
 ]
-LOGO = ((.51,.64,.965,.955), (.09,.75,.91,.98))
-STATUS = ((.51,.055,.965,.23), (.06,.635,.94,.745))
+LOGO = ((.045,.70,.40,.91), (.10,.72,.90,.91))
+STATUS = ((.055,.044,.40,.12), (.06,.025,.94,.10))
 
 
 def preview(art, size, safe=None, mobile_scale=None):

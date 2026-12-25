@@ -167,10 +167,13 @@ def integration():
         'PlayerInventory.Panel.cs': ('InventoryArtwork.Equipment(', 'InventoryArtwork.DetailPicture(', 'lifted: true', 'InventoryDestinationCompatible(', 'StorageDestinationCompatible('),
         'PlayerInventory.cs': ('InventoryArtwork.Destination(rect, target)', 'quick: i < HotbarSize'),
         'PlayerInventory.Storage.cs': ('StorageDestinationCompatible(storage, i, furnace)', 'InventoryArtwork.Destination(tile, fits)'),
-        'PlayerInventory.Visual.cs': ('InventoryArtwork.ItemContent(', 'InventoryArtwork.Empty(', 'InventoryArtwork.Amount(', 'ArtSurface.HudSlot'),
+        'PlayerInventory.Visual.cs': ('InventoryArtwork.ItemContent(', 'InventoryArtwork.Empty(', 'ArtSurface.HudSlot'),
     }.items():
         text=(SCRIPTS/'Player'/file).read_text()
         for fragment in fragments: assert fragment in text,(file,fragment)
+    # R30: the slot amount/durability rendering consolidated into InventoryArtwork.ItemContent.
+    inventory_art=(SCRIPTS/'UI/InventoryArtwork.cs').read_text()
+    assert 'InventoryArtwork.Amount(' in inventory_art or 'Amount(amount' in inventory_art, 'InventoryArtwork.cs'
     return len(inventory_families)
 
 
