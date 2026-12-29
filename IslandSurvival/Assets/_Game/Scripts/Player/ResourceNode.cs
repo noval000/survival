@@ -3,7 +3,7 @@ using UnityEngine;
 namespace IslandSurvival.Player
 {
     // Append new values: ResourceKind is serialized as an integer in existing profiles/world snapshots.
-    public enum ResourceKind { Wood, Stone, StoneAxe, StonePickaxe, ResearchTable, WeaponForge, BuildingHammer, WoodenSpear, WoodenStorage, ClaimCore, Lockpick, IronOre, Metal, Charcoal, Furnace, Berries, DrinkingWater, Bandage, SleepingBag, RaidGrenade, RaidCharge, CookedBerries }
+    public enum ResourceKind { Wood, Stone, StoneAxe, StonePickaxe, ResearchTable, WeaponForge, BuildingHammer, WoodenSpear, WoodenStorage, ClaimCore, Lockpick, IronOre, Metal, Charcoal, Furnace, Berries, DrinkingWater, Bandage, SleepingBag, RaidGrenade, RaidCharge, CookedBerries, Scrap, Webbing, Ferrule, Cleaver, Cudgel, Harpoon }
 
     public sealed class ResourceNode : MonoBehaviour
     {

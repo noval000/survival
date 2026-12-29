@@ -38,7 +38,7 @@ namespace IslandSurvival.Player
             // hand mesh with grip poses will supersede it once imported.
             skin = new Material(Shader.Find("Universal Render Pipeline/Lit")) { color = new Color(.65f, .43f, .30f) };
             fist = HandModel.Create(pivot, skin, true);
-            fist.transform.localScale = new Vector3(.15f, .13f, .19f);
+            fist.transform.localScale = Vector3.one;
             pivot.gameObject.SetActive(false);
         }
 
@@ -91,13 +91,13 @@ namespace IslandSurvival.Player
                 itemView.Select(item, fallback);
                 fist.SetActive(!item.HasValue || HeldItemVisual.TryGrip(item.Value, out _, out _));
                 bool handle = item == ResourceKind.StoneAxe || item == ResourceKind.StonePickaxe ||
-                    item == ResourceKind.BuildingHammer || item == ResourceKind.WoodenSpear;
+                    item == ResourceKind.BuildingHammer || item == ResourceKind.WoodenSpear ||
+                    item == ResourceKind.Harpoon || item == ResourceKind.Cleaver || item == ResourceKind.Cudgel;
                 // Keep the existing grip visual behind small objects so it
                 // does not cover the identifiable item mesh.
                 fist.transform.localPosition = itemView.Model && !handle
                     ? new Vector3(.025f, -.07f, .055f) : Vector3.zero;
-                fist.transform.localScale = itemView.Model
-                    ? new Vector3(.10f, .11f, .13f) : new Vector3(.15f, .13f, .19f);
+                fist.transform.localScale = itemView.Model ? Vector3.one : Vector3.one*1.05f;
             }
             if (!visible)
             {
@@ -122,7 +122,7 @@ namespace IslandSurvival.Player
             float bobX = Mathf.Sin(motion.Phase) * .017f * motion.Blend;
             float bobY = Mathf.Cos(motion.Phase * 2f) * .018f * motion.Blend;
             float idle = Mathf.Sin(Time.time * 1.8f) * .004f;
-            bool spear = item == ResourceKind.WoodenSpear && itemView.Model;
+            bool spear = (item == ResourceKind.WoodenSpear || item == ResourceKind.Harpoon) && itemView.Model;
             bool chopping = item == ResourceKind.StoneAxe || item == ResourceKind.StonePickaxe ||
                 item == ResourceKind.BuildingHammer;
 

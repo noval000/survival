@@ -5,8 +5,13 @@ namespace IslandSurvival.Player
     // Shared, authored models used by world stacks and placeable items.
     internal static class ItemVisuals
     {
-        internal static GameObject Model(ResourceKind kind) =>
-            Resources.Load<GameObject>("IslandItems/Models/" + ItemCatalog.Get(kind).Id);
+        internal static GameObject Model(ResourceKind kind)
+        {
+            string id = ItemCatalog.Get(kind).Id;
+            var model = Resources.Load<GameObject>("Island39/Overrides/" + id);
+            if (!model) model = Resources.Load<GameObject>("IslandItems/Models/" + id);
+            return model ? model : FieldModels.Template(id);
+        }
 
         internal static GameObject Attach(Transform parent, ResourceKind kind, Bounds target, bool keepProportions)
         {

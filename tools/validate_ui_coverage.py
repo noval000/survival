@@ -56,7 +56,10 @@ CHECKS = EDITOR / "UiCoverageChecks.cs"
 SCREENS = (
     ("Главное меню, вход, серверы, подключение, настройки", (
         (PRESENTATION, 'primary ? ArtSurface.MenuPrimary : ArtSurface.MenuSecondary'),
-        (PRESENTATION, 'HomeButton(3, "Одиночная игра", "play", () => LaunchIsland(0), primary: true)'),
+        (PRESENTATION, 'HomeButton(3, "Новый матч", "play", OpenMatchBrowser, primary: true)'),
+        (PRESENTATION, 'HomeButton(2, "Одиночная игра", "map", () => LaunchIsland(0))'),
+        (PRESENTATION, 'HomeButton(1, "Песочница", "lan", () => LaunchIsland(0, offlineSandbox: true))'),
+        (ACCESS, 'AccessButton(servers.transform, "Локальная сеть", "lan"'),
         (PRESENTATION, 'IslandArt.StyleImage(loading, ArtSurface.SystemPanel)'),
         (ACCESS, 'IslandTheme.StyleField(field, image, ArtSurface.AccountField)'),
         (ACCESS, 'authNotice = BuildNotice(auth.transform, "Account status",'),

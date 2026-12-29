@@ -8,6 +8,8 @@ Shader "IslandSurvival/Ocean"
         _HorizonColor("Horizon", Color) = (.72,.80,.85,1)
         _SunColor("Sun", Color) = (1,.96,.86,1)
         _SunDirection("Sun direction", Vector) = (.4,.8,.3,0)
+        _CoastCube("Shore reflection", Cube) = "" {}
+        _Reflected("Capture ready", Float) = 0
         _CoastalDepth("Coastal depth", 2D) = "white" {}
         _TerrainRect("Terrain rectangle", Vector) = (0,0,1,1)
         _HasCoast("Coastal depth available", Float) = 0
@@ -18,14 +20,18 @@ Shader "IslandSurvival/Ocean"
         Pass
         {
             HLSLPROGRAM
+            #pragma target 3.0
             #pragma vertex vert
             #pragma fragment frag
             #pragma multi_compile_fog
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
 
+            TEXTURECUBE(_CoastCube);
+            SAMPLER(sampler_CoastCube);
             TEXTURE2D(_CoastalDepth);
             SAMPLER(sampler_CoastalDepth);
             CBUFFER_START(UnityPerMaterial)
+                half _Reflected;
                 float4 _TerrainRect, _SunDirection;
                 half4 _HorizonColor, _SunColor;
                 half _LightLevel, _Overcast, _WindStrength, _HasCoast;
@@ -73,11 +79,20 @@ Shader "IslandSurvival/Ocean"
                 half3 shallowColor = half3(.065,.30,.27);
                 half3 water = lerp(deepColor,shallowColor,shallow)*lerp(.14,1,_LightLevel);
                 water *= lerp(1,.70,_Overcast);
-                half3 reflection = lerp(_HorizonColor.rgb*.55,_HorizonColor.rgb,fresnel);
-                half3 color = lerp(water,reflection,fresnel);
+                float3 reflected = reflect(-view,n);
+                half3 sky = lerp(_HorizonColor.rgb,half3(.068,.22,.41)*_LightLevel,
+                    smoothstep(.015,.72,reflected.y)*(1-.69*_Overcast));
+                half3 reflection = sky;
+                UNITY_BRANCH if (_Reflected>.5)
+                {
+                    half3 captured = SAMPLE_TEXTURECUBE_LOD(_CoastCube,sampler_CoastCube,reflected,1.1+_WindStrength).rgb;
+                    reflection = lerp(sky,captured,.78*smoothstep(-.04,.075,reflected.y));
+                }
+                half3 color = lerp(water,reflection,saturate(.12+.84*fresnel));
                 float3 sun = normalize(_SunDirection.xyz);
                 float glint = pow(saturate(dot(n,normalize(sun+view+float3(0,.0001,0)))),lerp(100,35,_WindStrength));
-                color += glint*_SunColor.rgb*saturate(sun.y)*.65;
+                float sparkle = pow(saturate(dot(reflected,sun)),240)*detail;
+                color += (glint*.56+sparkle*.44)*_SunColor.rgb*saturate(sun.y);
                 // Low-frequency wave fronts break up the shallow band near shore.
                 half wave = smoothstep(.60,.95,sin(phase.x+phase.y*.4)*.5+.5);
                 half foam = wave*(1-smoothstep(.05,.24,depth))*detail*onTerrain*_HasCoast;

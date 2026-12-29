@@ -56,14 +56,40 @@ namespace IslandSurvival.Player
             else renderer.material.color = new Color(.27f, .34f, .19f);
         }
         public void RemoveSpawnBag(){HasBag=false;BagPosition=Vector3.zero;BagReadyAt=0;if(bagVisual)Destroy(bagVisual);bagVisual=null;}
-        internal bool TryRespawn(System.Func<bool> commitDeath)
+        internal bool TryRespawn(System.Func<bool> commitDeath) => TryRespawn(commitDeath,null);
+
+        private bool TryRandomLanding(out Vector3 position)
+        {
+            position = default;
+            var terrain = Terrain.activeTerrain;
+            if (!terrain) return false;
+            var data = terrain.terrainData;
+            for (int i=0; i<96; i++)
+            {
+                float u=UnityEngine.Random.Range(.04f,.96f), v=UnityEngine.Random.Range(.04f,.96f);
+                float y=data.GetInterpolatedHeight(u,v);
+                if (y<IslandLocations.SeaLevel+2.5f || data.GetSteepness(u,v)>20f) continue;
+                var point=terrain.transform.position+new Vector3(u*data.size.x,y+.38f,v*data.size.z);
+                if ((point-transform.position).sqrMagnitude<18f*18f || IslandLocations.Nearest(point,20f)) continue;
+                if (!TryFindRespawnPosition(point,out var candidate)) continue;
+                float floor=terrain.SampleHeight(candidate)+terrain.transform.position.y;
+                if (Mathf.Abs(candidate.y-floor)>.8f || floor<terrain.transform.position.y+IslandLocations.SeaLevel+1f) continue;
+                position=candidate;
+                return true;
+            }
+            return false;
+        }
+
+        internal bool TryRespawn(System.Func<bool> commitDeath, bool? chooseBag)
         {
             if(respawnPrepared||commitDeath==null)return false;
             long now=System.DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-            bool bagAvailable=HasBag&&now>=BagReadyAt;
+            bool bagAvailable=chooseBag!=false&&HasBag&&now>=BagReadyAt;
             previousBagReadyAt=BagReadyAt;
             bool found=bagAvailable&&TryFindRespawnPosition(BagPosition+Vector3.up*.3f,out preparedRespawnPosition);
             respawnUsesBag=found;
+            if (chooseBag==true && !found) return false;
+            if (chooseBag==false) found=TryRandomLanding(out preparedRespawnPosition);
             if(!found&&!TryFindRespawnPosition(initialSpawn,out preparedRespawnPosition))return false;
             if(respawnUsesBag)BagReadyAt=now+SleepingBagCooldownSeconds;
             respawnPrepared=true;
@@ -269,6 +295,7 @@ namespace IslandSurvival.Player
         {
             if(SandboxNetwork.RequestedMode==2 && (!GetComponent<SandboxNetwork>() || !GetComponent<SandboxNetwork>().InitialSyncReady))return;
             if(GamePause.Paused)return;
+            if (SurvivalVitals.Waiting) return;
             SyncGyroscopePreference();
             sensitivity=GamePause.NormalizeSensitivity(PlayerPrefs.GetFloat("game.sensitivity",.12f));
             if (!motor || !motor.enabled || !motor.gameObject.activeInHierarchy)

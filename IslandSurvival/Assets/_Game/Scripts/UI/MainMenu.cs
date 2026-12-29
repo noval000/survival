@@ -44,7 +44,7 @@ namespace IslandSurvival.UI
             port=(ushort)response.port;
             return true;
         }
-        private void LaunchIsland(int mode,string configuredAddress=null,bool requireSession=false)
+        private void LaunchIsland(int mode,string configuredAddress=null,bool requireSession=false,bool offlineSandbox=false)
         {
             if (launchBusy) return;
             string scene = string.IsNullOrWhiteSpace(islandScene) ? string.Empty : islandScene.Trim();
@@ -89,7 +89,7 @@ namespace IslandSurvival.UI
                     return;
                 }
             }
-            StartCoroutine(LoadIsland(scene, mode, host, requireSession));
+            StartCoroutine(LoadIsland(scene, mode, host, requireSession, offlineSandbox));
         }
 
         private void RecoverFromIslandLaunchFailure(int mode, bool requireSession, string message)
@@ -128,7 +128,7 @@ namespace IslandSurvival.UI
             SetNotice(homeNotice, message, NoticeTone.Error);
         }
 
-        private IEnumerator LoadIsland(string scene, int mode, string host, bool requireSession)
+        private IEnumerator LoadIsland(string scene, int mode, string host, bool requireSession, bool offlineSandbox)
         {
             launchBusy = true;
             SetNotice(homeNotice, "", NoticeTone.Info);
@@ -155,6 +155,7 @@ namespace IslandSurvival.UI
 
             // Commit the requested profile only after Unity accepted the scene load.
             IslandSurvival.Player.SandboxNetwork.RequestedMode = mode;
+            IslandSurvival.Player.SandboxNetwork.OfflineSandbox = mode == 0 && offlineSandbox;
             IslandSurvival.Player.SandboxNetwork.RequireSecureGameTransport = mode == 2 && requireSession;
             if (mode != 0)
             {
@@ -314,6 +315,17 @@ namespace IslandSurvival.UI
             }
         }
 #endif
+        private void OpenMatchBrowser()
+        {
+            if (LocalSession.Active) { OpenNetworkServers(); return; }
+            ClearServerEndpointState(ref island39Online, ref island39Host, ref island39Port);
+            SetScreen(home, false);
+            SetScreen(servers, true);
+            serverDetails.text = "Общий сервер";
+            SetServerNotice("Войдите для подключения к острову или выберите локальную сеть.", NoticeTone.Info);
+            connectToIslandButton.interactable = true;
+        }
+
         private void OpenNetworkServers()
         {
             SetScreen(home, false);

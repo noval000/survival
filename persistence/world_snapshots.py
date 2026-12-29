@@ -7,6 +7,7 @@ import uuid
 from admission import GAME_WORLD_ID, SERVER_WORLD_OWNER, is_shared_world_scope
 
 MAX_WORLD_SNAPSHOT_BYTES = 120_000
+LAST_RESOURCE_KIND = 27  # ResourceKind.Harpoon, append-only Unity IDs
 MAX_SHARED_STATIONS = 500
 MAX_SHARED_BUILDINGS = 2_000
 MAX_SNAPSHOT_REVISION = (1 << 63) - 1
@@ -93,6 +94,8 @@ def validate_server_world_payload(world_id, kind, payload):
     # not, so their scope is enforced by the endpoint's fixed world ID instead.
     if kind in ("resources", "drops") and payload.get("scene") != GAME_WORLD_ID:
         raise InvalidWorldSnapshotPayload()
+    if kind == "drops":
+        _validate_expeditions(payload.get("expeditions"))
     if kind == "buildings":
         _validate_buildings(payload, records)
     if kind == "stations":
@@ -119,12 +122,45 @@ def validate_stored_server_world_snapshot(world_id, kind, revision, payload):
     _validate_stored_snapshot(world_id, kind, revision, payload)
 
 
+def _validate_expeditions(records):
+    """Previous saves omit these clocks. Reject states Unity could not reload."""
+    if records is None:
+        return
+    if not isinstance(records, list) or len(records) > 128:
+        raise InvalidWorldSnapshotPayload()
+    ids = set()
+    for entry in records:
+        if not isinstance(entry, dict):
+            raise InvalidWorldSnapshotPayload()
+        key = entry.get("id")
+        if not isinstance(key, str) or not key or key in ids:
+            raise InvalidWorldSnapshotPayload()
+        ids.add(key)
+        for name in ("returnAt", "crate", "scrap"):
+            stamp = entry.get(name, 0)
+            if type(stamp) is not int or not 0 <= stamp <= MAX_SNAPSHOT_REVISION:
+                raise InvalidWorldSnapshotPayload()
+        injury = entry.get("injury", 0)
+        if type(injury) not in (int, float) or not 0 <= injury <= 90:
+            raise InvalidWorldSnapshotPayload()
+        for name in ("discovered", "backpack"):
+            if type(entry.get(name, False)) is not bool:
+                raise InvalidWorldSnapshotPayload()
+        position = entry.get("fallen", {})
+        if not isinstance(position, dict):
+            raise InvalidWorldSnapshotPayload()
+        for axis in ("x", "y", "z"):
+            coord = position.get(axis, 0)
+            if type(coord) not in (int, float) or not -1e18 <= coord <= 1e18:
+                raise InvalidWorldSnapshotPayload()
+
+
 def _validate_drop(record):
     """Match DropPersistence.ValidStack before a snapshot can reach Unity."""
     kind, count, expires_at = record.get("kind"), record.get("count"), record.get("expiresAt")
     position = record.get("position")
     durability = record.get("durability")
-    if type(kind) is not int or not 0 <= kind <= 21 or type(count) is not int or \
+    if type(kind) is not int or not 0 <= kind <= LAST_RESOURCE_KIND or type(count) is not int or \
             not 1 <= count <= 1000 or type(durability) is not int or not -(1 << 31) <= durability < (1 << 31) or \
             type(expires_at) is not int or not 0 < expires_at < (1 << 63) or \
             not isinstance(position, dict):

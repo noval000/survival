@@ -11,8 +11,7 @@ namespace IslandSurvival.Player
     // camp, a mountain lookout, dry ruins and a marsh shack. Each kind is tied
     // to the biome where it belongs (via IslandBiomeDistribution), carries a
     // Russian name/description and a declared loot list that the follow-up
-    // "resource spawning" task (R25) consumes. The 3D landmark models are a
-    // separate content task, exactly like the gear icons deferred in R17/R18.
+    // "resource spawning" task (R25) consumes. FieldSite builds the visible landmark and loot.
 
     // Append-only: LocationKind is serialized as an integer in world snapshots.
     public enum LocationKind { CoastalWreck, ForestCamp, MountainLookout, DryRuins, MarshShack }
@@ -175,6 +174,11 @@ namespace IslandSurvival.Player
 
         public void Discover() => Discovered = true;
 
+        private void Start()
+        {
+            if (!GetComponent<FieldSite>()) gameObject.AddComponent<FieldSite>();
+        }
+
         private void OnEnable() => IslandLocations.Register(this);
         private void OnDisable() => IslandLocations.Unregister(this);
 
@@ -254,6 +258,23 @@ namespace IslandSurvival.Player
                 marker.AddComponent<WorldLocation>().Configure(site.Kind);
                 SpawnLoot(marker.transform, site.Kind, position);
             }
+            // Two accessible trail stops. No extra ResourceNode IDs in existing resource snapshots.
+            for (int side = 0; side < 2; side++)
+            for (int step = 0; step < 32; step++)
+            {
+                float angle = (side == 0 ? 0f : Mathf.PI) + step*.54f;
+                float distance = (side == 0 ? 52f : 118f) + step*2f;
+                float u = .5f+Mathf.Cos(angle)*distance/size.x;
+                float v = .5f+Mathf.Sin(angle)*distance/size.z;
+                if (u<=0 || v<=0 || u>=1 || v>=1 || data.GetSteepness(u,v)>12f ||
+                    data.GetInterpolatedHeight(u,v)<SeaLevel+1.5f) continue;
+                var location = side==0 ? LocationKind.ForestCamp : LocationKind.DryRuins;
+                var waypoint = new GameObject(LocationCatalog.Get(location).Name);
+                waypoint.transform.SetParent(root.transform,false);
+                waypoint.transform.position = origin+new Vector3(u*size.x,data.GetInterpolatedHeight(u,v),v*size.z);
+                waypoint.AddComponent<WorldLocation>().Configure(location);
+                break;
+            }
         }
 
         // R25 (resource spawning half): each location also grants its declared
@@ -280,6 +301,9 @@ namespace IslandSurvival.Player
                 nodeObject.transform.SetParent(parent, false);
                 nodeObject.transform.position = position + LootOffset(i, loot.Length);
                 nodeObject.AddComponent<ResourceNode>().Configure(entry.Kind, entry.Count);
+                if (!Application.isBatchMode)
+                    ItemVisuals.Attach(nodeObject.transform, entry.Kind,
+                        new Bounds(Vector3.up*.39f,new Vector3(.74f,.76f,.74f)), true);
                 var collider = nodeObject.AddComponent<SphereCollider>();
                 collider.center = Vector3.up * LootColliderCenter;
                 collider.radius = LootColliderRadius;

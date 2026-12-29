@@ -12,7 +12,7 @@ namespace IslandSurvival.Player
         [Serializable] private class Entry {public string id;public ResourceKind kind;public int count,durability;public long expiresAt;public Vector3 position;public Quaternion rotation;}
         [Serializable] private class State {public string scene;public List<Entry> drops=new List<Entry>();}
         [Serializable] private class RetiredDrop { public string id; public long expiresAt; }
-        [Serializable] private class HostState : State { public List<RetiredDrop> retired; public List<PickupTransaction> pickups; }
+        [Serializable] private class HostState : State { public List<FieldRecord> expeditions; public List<RetiredDrop> retired; public List<PickupTransaction> pickups; }
         private Dictionary<string,RetiredDrop> retired = new(StringComparer.OrdinalIgnoreCase);
         private bool ready;
 #if UNITY_EDITOR
@@ -21,7 +21,7 @@ namespace IslandSurvival.Player
         private float next;
         private string lastLocal;
         private string PathName => PersistencePaths.WorldSnapshotPath("drops", gameObject.scene.name,
-            SandboxNetwork.RequestedMode != 0, LocalSession.Active ? LocalSession.PlayerId : null);
+            SandboxNetwork.RequestedMode != 0, !SandboxNetwork.OfflineSandbox && LocalSession.Active ? LocalSession.PlayerId : null);
         public bool Ready=>ready;
         internal bool WaitingForProfile { get; private set; }
         internal bool ProfileRejected { get; private set; }
@@ -45,6 +45,7 @@ namespace IslandSurvival.Player
                     yield break;
                 }
             }
+            if (SandboxNetwork.RequestedMode==0 && inventory && !inventory.FlushHostPickup()) yield break;
             State state=null;
             // Network clients wait for SandboxNetwork's authoritative drops
             // snapshot instead of restoring an account-scoped copy of the world.
@@ -255,6 +256,8 @@ namespace IslandSurvival.Player
                     if (record == null || !record.IsValidHostRecord() ||
                         !results.TryAdd(record.Owner, record)) return null;
 
+            if (!FieldRecord.Valid(state.expeditions)) return null;
+            fieldRecords = state.expeditions ?? new List<FieldRecord>();
             retired = removed;
             pickupResults = results;
             unsavedGrants.Clear();
@@ -361,6 +364,41 @@ namespace IslandSurvival.Player
             }
         }
 
+        private List<FieldRecord> fieldRecords = new List<FieldRecord>();
+        internal FieldRecord RecordFor(string id)
+        {
+            foreach (var record in fieldRecords)
+                if (record!=null && record.id==id) return record;
+            var fresh=new FieldRecord { id=id };
+            fieldRecords.Add(fresh);
+            return fresh;
+        }
+
+        // World spawn and the corresponding cooldown must appear in the same host snapshot.
+        internal bool DepositFieldLoot(int style,Vector3 position,ResourceKind kind,int amount,long expires)
+        {
+            if (!ready || SandboxNetwork.RequestedMode!=1) return false;
+            string id="fc3900"+style.ToString("x2")+Guid.NewGuid().ToString("N").Substring(8);
+            var item=DroppedItem.Spawn(position,kind,amount,0,expires,id);
+            if (SaveLocal()!=null) return true;
+            item.ApplyWorldCount(0);
+            return false;
+        }
+
+        internal bool TakeSolo(DroppedItem item, PlayerInventory inventory)
+        {
+            if (!ready || SandboxNetwork.RequestedMode!=0 || !inventory.LocalWorldReady ||
+                !item.isActiveAndEnabled || item.gameObject.scene!=gameObject.scene || item.Expired) return false;
+            int amount=Mathf.Min(item.Count,inventory.FreeFor(item.Kind));
+            if (amount<=0) return false;
+            int remaining=item.Count-amount;
+            string world=Capture(false,false,item,remaining);
+            if (!inventory.SaveHostPickup(item,amount,Path.GetFileName(PathName),world)) return false;
+            item.ApplyWorldCount(remaining);
+            MarkSaved(world,false);
+            return true;
+        }
+
         internal bool TakeLocal(DroppedItem item, PlayerInventory inventory)
         {
             if (!ready || SandboxNetwork.RequestedMode != 1 || !inventory.HostProfileReady ||
@@ -391,7 +429,7 @@ namespace IslandSurvival.Player
             // Only the host may remove or reduce existing stacks.
             foreach(var entry in delta.upserts)
             {
-                if(!Valid(entry) || retired.ContainsKey(entry.id) || live.ContainsKey(entry.id))continue;
+                if(!Valid(entry) || DroppedItem.FieldStyle(entry.id)>=0 || retired.ContainsKey(entry.id) || live.ContainsKey(entry.id))continue;
                 if(live.Count>=2000)break;
                 live.Add(entry.id,entry);
                 additions?.Add(entry);
@@ -585,7 +623,7 @@ namespace IslandSurvival.Player
                 history.RemoveAll(entry=>entry.expiresAt<=now && retired.Remove(entry.id));
                 if (taking && remaining == 0)
                     history.Add(new RetiredDrop { id = taking.WorldId, expiresAt = taking.ExpiresAt });
-                state=new HostState{retired=history, pickups=new List<PickupTransaction>(pickupResults.Values)};
+                state=new HostState{expeditions=fieldRecords, retired=history, pickups=new List<PickupTransaction>(pickupResults.Values)};
             }
             else state=new State();
             state.scene=gameObject.scene.name;
@@ -607,6 +645,8 @@ namespace IslandSurvival.Player
             if (deathPersistenceSaveOverride != null) return deathPersistenceSaveOverride();
 #endif
             if(!ready||SandboxNetwork.RequestedMode==2)return null;
+            if (SandboxNetwork.RequestedMode==0 && GetComponent<PlayerInventory>() is PlayerInventory owner &&
+                !owner.FlushHostPickup()) return null;
             if (SandboxNetwork.RequestedMode == 1)
             {
                 var inventory = GetComponent<PlayerInventory>();

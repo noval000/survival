@@ -27,6 +27,12 @@ namespace IslandSurvival.Player
         {
             get
             {
+                if (SandboxNetwork.OfflineSandbox)
+                {
+                    var path = Path.Combine(Application.persistentDataPath, "island39-workshop");
+                    Directory.CreateDirectory(path);
+                    return path;
+                }
                 string configured = Environment.GetEnvironmentVariable(DataDirectoryEnvironmentVariable);
                 if (string.IsNullOrWhiteSpace(configured)) return Application.persistentDataPath;
                 if (!TryResolveRoot(configured, Application.persistentDataPath, out string root, out string error))

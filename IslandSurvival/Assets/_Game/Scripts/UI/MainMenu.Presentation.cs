@@ -173,9 +173,9 @@ namespace IslandSurvival.UI
             SetNotice(homeNotice, "", NoticeTone.Info);
 
             // Rows in the launch stack are independent of device dimensions.
-            HomeButton(3, "Одиночная игра", "play", () => LaunchIsland(0), primary: true);
-            HomeButton(2, "Сетевая игра", "network", OpenNetworkServers);
-            HomeButton(1, "Песочница", "lan", () => { SetScreen(home, false); SetScreen(lan, true); });
+            HomeButton(3, "Новый матч", "play", OpenMatchBrowser, primary: true);
+            HomeButton(2, "Одиночная игра", "map", () => LaunchIsland(0));
+            HomeButton(1, "Песочница", "lan", () => LaunchIsland(0, offlineSandbox: true));
             HomeButton(0, "Настройки", "settings", () => ShowSettings(true), right: .5f);
             HomeButton(0, "Профиль", "person", OpenAuth, left: .5f);
         }
@@ -251,7 +251,7 @@ namespace IslandSurvival.UI
             if (currentPassword) currentPassword.interactable = !AuthBusy;
             if (newPassword) newPassword.interactable = !AuthBusy;
             if (connectToIslandButton)
-                connectToIslandButton.interactable = LocalSession.Active && CanConnectToIsland(island39Online, AuthBusy, island39Port);
+                connectToIslandButton.interactable = !AuthBusy && (!LocalSession.Active || CanConnectToIsland(island39Online, AuthBusy, island39Port));
         }
 
         private void BuildSettings()
@@ -441,12 +441,12 @@ namespace IslandSurvival.UI
         {
             float scale = Mathf.Max(.64f, IslandSafeArea.MenuScale(area, wide));
             float gap = Mathf.Min(10f * scale, area.height * .025f);
-            float row = Mathf.Min(Mathf.Max(48f, 58f * scale), (area.height * .88f - 3f * gap) / 4f);
+            float row = Mathf.Min(Mathf.Max(48f, 54f * scale), (area.height * .88f - 3f * gap) / 4f);
             float stackWidth = Mathf.Min(area.width * (wide ? .45f : .87f),
-                Mathf.Max(234f, (wide ? 346f : 558f) * scale));
+                Mathf.Max(234f, (wide ? 322f : 558f) * scale));
             float stackLeft = wide ? area.width * .945f - stackWidth : (area.width - stackWidth) * .5f;
             if (!wide) row = Mathf.Min(row * 1.5f, (area.height * .50f - gap * 3f) * .25f);
-            float stackBase = (area.height * (wide ? .5f : .41f)) - 2f * row - 1.5f * gap;
+            float stackBase = Mathf.Max(.06f * area.height, area.height * (wide ? .40f : .41f) - 2f * row - 1.5f * gap);
             float formWidth = wide ? Mathf.Min(area.width, Mathf.Max(540f, 940f * scale)) : area.width;
             float formHeight = wide ? Mathf.Min(area.height, Mathf.Max(256f, 414f * scale)) : area.height;
             foreach (var element in elements)

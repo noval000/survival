@@ -18,6 +18,14 @@ namespace IslandSurvival.Player
 
         internal static GameObject Create(Transform parent, Material skin, bool firstPerson)
         {
+            var glove=FieldModels.Wear("gloved_hand",parent,Vector3.zero);
+            if (glove)
+            {
+                if (firstPerson)
+                    foreach (var renderer in glove.GetComponentsInChildren<Renderer>(true))
+                        renderer.shadowCastingMode=ShadowCastingMode.Off;
+                return glove;
+            }
             var hand = new GameObject("Рука");
             hand.transform.SetParent(parent, false);
 
@@ -85,7 +93,7 @@ namespace IslandSurvival.Player
             try
             {
                 var hand = Create(root.transform, skin, true);
-                if (!hand || hand.transform.childCount != FingerCount + 2)
+                if (!hand || !hand.GetComponentInChildren<MeshFilter>() || hand.GetComponentInChildren<MeshFilter>().sharedMesh.vertexCount < 100)
                     throw new InvalidOperationException("Кисть не создала ладонь, пальцы и большой палец");
                 if (hand.GetComponentsInChildren<Collider>(true).Length != 0)
                     throw new InvalidOperationException("Кисть участвует в физике");

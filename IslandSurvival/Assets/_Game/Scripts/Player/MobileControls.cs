@@ -418,7 +418,7 @@ namespace IslandSurvival.Player
                 ResetInput();
                 return;
             }
-            if (suspended || unfocused || GamePause.Paused)
+            if (suspended || unfocused || GamePause.Paused || SurvivalVitals.Waiting)
             {
                 ResetInput();
                 return;
@@ -644,6 +644,7 @@ namespace IslandSurvival.Player
 
         private void OnGUI()
         {
+            if (SurvivalVitals.Waiting) return;
             if (!active || GamePause.Paused || NetworkLoading || MapOpen ||
                 (inventory && inventory.IsOpen) || Event.current.type != EventType.Repaint) return;
             using var theme = IslandTheme.UseGuiSkin();

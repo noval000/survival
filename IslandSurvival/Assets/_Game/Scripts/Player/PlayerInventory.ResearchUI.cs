@@ -62,7 +62,7 @@ namespace IslandSurvival.Player
             internal Rect ResearchTitle => R(.025f, .12f, .72f, .075f);
             internal Rect ResearchClose => R(.765f, .12f, .21f, .075f);
             internal Rect ResearchResources => R(.025f, .21f, .95f, .075f);
-            internal Rect ResearchNode(int i) => R(.025f + i * .32f, .305f, .31f, .40f);
+            internal Rect ResearchNode(int i) => R(.025f + (i % 3) * .32f, .305f + (i / 3) * .205f, .31f, .195f);
             internal Rect ResearchStatus => R(.025f, .72f, .95f, .095f);
             internal Rect ResearchConfirm => R(.755f, .841f, .22f, .098f);
             internal Rect StationEntry(bool research, bool both) =>
@@ -71,13 +71,14 @@ namespace IslandSurvival.Player
         }
 
         private CraftLayout CraftPanel => new CraftLayout(GameplayHudLayout.Current.Safe);
-        private Rect ResearchEntry => CraftPanel.StationEntry(true, NearStation(forgeStations));
-        private Rect ForgeEntry => CraftPanel.StationEntry(false, NearStation(researchStations));
+        private Rect ResearchEntry => FieldAction(1);
+        private Rect ForgeEntry => FieldAction(NearStation(researchStations) ? 2 : 1);
         private bool researchOpen;
         private int researchSelection = -1;
         private static readonly ResourceKind[] ResearchNodes =
-            { ResourceKind.BuildingHammer, ResourceKind.WoodenStorage, ResourceKind.WoodenSpear };
-        private static readonly string[] ResearchBranches = { "Строительство", "Хозяйство", "Оружие" };
+            { ResourceKind.BuildingHammer, ResourceKind.WoodenStorage, ResourceKind.WoodenSpear,
+              ResourceKind.Cleaver, ResourceKind.Cudgel, ResourceKind.Harpoon };
+        private static readonly string[] ResearchBranches = { "Строительство", "Хозяйство", "Оружие", "Кузница", "Вручную", "Кузница" };
 
         private void OpenForgeCraft()
         {
@@ -295,6 +296,7 @@ namespace IslandSurvival.Player
             int count = QueueLimit - jobs.Count;
             if (recipe.Wood > 0) count = Mathf.Min(count, Count(ResourceKind.Wood) / recipe.Wood);
             if (recipe.Stone > 0) count = Mathf.Min(count, Count(ResourceKind.Stone) / recipe.Stone);
+            if (recipe.Units > 0) count = Mathf.Min(count, Count(recipe.Component) / recipe.Units);
             if (recipe.Metal > 0) count = Mathf.Min(count, Count(ResourceKind.Metal) / recipe.Metal);
             return Mathf.Max(0, count);
         }
@@ -307,6 +309,8 @@ namespace IslandSurvival.Player
             if (!IsLearned(recipe)) return "Изучите рецепт за исследовательским столом";
             if (recipe.Station == CraftStation.Forge && !CanUseForge) return "Подойдите к кузнице";
             if (QueueLimit - jobs.Count < quantity) return "Не хватает места в очереди";
+            if (recipe.Units > 0 && Count(recipe.Component) < recipe.Units * quantity)
+                return "Не хватает: " + ItemCatalog.Get(recipe.Component).Name;
             if (Count(ResourceKind.Wood) < recipe.Wood * quantity ||
                 Count(ResourceKind.Stone) < recipe.Stone * quantity ||
                 Count(ResourceKind.Metal) < recipe.Metal * quantity) return "Не хватает материалов";
@@ -552,7 +556,8 @@ namespace IslandSurvival.Player
             }
             else
             {
-                DrawCraftCosts(layout, recipe.Wood * craftQuantity, recipe.Stone * craftQuantity, recipe.Metal * craftQuantity);
+                DrawCraftCosts(layout, recipe.Wood * craftQuantity, recipe.Stone * craftQuantity, recipe.Metal * craftQuantity,
+                    recipe.Component, recipe.Units * craftQuantity);
             }
             CraftArtwork.Signal(layout.Duration, "waiting",
                 sandbox ? "Выдача сразу" : $"{recipe.Seconds * craftQuantity:F0} с   ·   Количество {craftQuantity}", IslandTheme.MutedText);
@@ -644,13 +649,15 @@ namespace IslandSurvival.Player
                 CraftState(layout.Action, canEquip));
         }
 
-        private void DrawCraftCosts(CraftLayout layout, int wood, int stone, int metal)
+        private void DrawCraftCosts(CraftLayout layout, int wood, int stone, int metal,
+            ResourceKind component = ResourceKind.Wood, int units = 0)
         {
-            int total = (wood > 0 ? 1 : 0) + (stone > 0 ? 1 : 0) + (metal > 0 ? 1 : 0);
+            int total = (wood > 0 ? 1 : 0) + (stone > 0 ? 1 : 0) + (metal > 0 ? 1 : 0) + (units > 0 ? 1 : 0);
             int i = 0;
             if (wood > 0) DrawCraftCost(layout.Cost(i++, total), ResourceKind.Wood, wood);
             if (stone > 0) DrawCraftCost(layout.Cost(i++, total), ResourceKind.Stone, stone);
-            if (metal > 0) DrawCraftCost(layout.Cost(i, total), ResourceKind.Metal, metal);
+            if (metal > 0) DrawCraftCost(layout.Cost(i++, total), ResourceKind.Metal, metal);
+            if (units > 0) DrawCraftCost(layout.Cost(i, total), component, units);
         }
 
         private void DrawCraftCost(Rect rect, ResourceKind kind, int required)

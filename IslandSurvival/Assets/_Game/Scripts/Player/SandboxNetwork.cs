@@ -7,7 +7,6 @@ using System.Collections.Generic;
 using System.Text;
 using UnityEngine.SceneManagement;
 using UnityEngine.Networking;
-using IslandSurvival.UI;
 
 namespace IslandSurvival.Player
 {
@@ -39,8 +38,14 @@ namespace IslandSurvival.Player
     {
         private NetworkManager net;
         internal bool IsAdmittedHost => net && net.IsServer && InitialSyncReady && CanProcessHostMessages;
-        public static int RequestedMode { get; set; }
-        public static bool CreativeMode => RequestedMode == 1 || (RequestedMode == 2 && !RequireSecureGameTransport);
+        private static int requestedMode;
+        public static int RequestedMode
+        {
+            get => requestedMode;
+            set { requestedMode = value; OfflineSandbox = false; }
+        }
+        public static bool OfflineSandbox { get; internal set; }
+        public static bool CreativeMode => (RequestedMode == 0 && OfflineSandbox) || RequestedMode == 1 || (RequestedMode == 2 && !RequireSecureGameTransport);
         public static string RequestedAddress { get; set; } = "192.168.0.121";
         public static ushort RequestedGamePort { get; set; } = DefaultGamePort;
         public static bool RequireSecureGameTransport { get; set; }
@@ -451,11 +456,14 @@ namespace IslandSurvival.Player
         // player's cooldown is independent and never blocked by it.
         private const float MeleeCooldownSeconds = .5f;
         private static bool MeleeOnCooldown(float nextDeadline, float now) => now < nextDeadline;
-        private static float MeleeDamage(int kind)
+        internal static float MeleeDamage(int kind)
         {
             if(kind==-1)return 5;
             if(kind==(int)ResourceKind.StoneAxe)return 15;
             if(kind==(int)ResourceKind.StonePickaxe)return 10;
+            if(kind==(int)ResourceKind.Cleaver)return 34;
+            if(kind==(int)ResourceKind.Cudgel)return 22;
+            if(kind==(int)ResourceKind.Harpoon)return 42;
             if(kind==(int)ResourceKind.WoodenSpear)return 25;
             return 0;
         }
@@ -479,7 +487,7 @@ namespace IslandSurvival.Player
             if(net.IsServer)ResolveMelee(net.LocalClientId,target,kind,ray.origin,ray.direction);
             else
             {
-                using var writer=new FastBufferWriter(32,Allocator.Temp);
+                using var writer=new FastBufferWriter(36,Allocator.Temp);
                 writer.WriteValueSafe(target);writer.WriteValueSafe(kind);writer.WriteValueSafe(ray.origin);writer.WriteValueSafe(ray.direction);
                 net.CustomMessagingManager.SendNamedMessage("sandbox.melee",NetworkManager.ServerClientId,writer,NetworkDelivery.ReliableSequenced);
             }
@@ -493,6 +501,7 @@ namespace IslandSurvival.Player
             reader.ReadValueSafe(out ulong target);reader.ReadValueSafe(out int kind);
             reader.ReadValueSafe(out Vector3 origin);reader.ReadValueSafe(out Vector3 direction);
             if(!Finite(origin)||!Finite(direction)||direction.sqrMagnitude<.9f||direction.sqrMagnitude>1.1f)return;
+            if (target==ulong.MaxValue) { ResolveFieldStrike(sender,kind,origin,direction.normalized); return; }
             ResolveMelee(sender,target,kind,origin,direction.normalized);
         }
 #if UNITY_EDITOR
@@ -1616,6 +1625,7 @@ namespace IslandSurvival.Player
         internal bool GameplayMapOpen => net && RequestedMode != 0 && mapOpen && (!stationInventory || !stationInventory.IsOpen);
         internal bool HandleGameplayMapTouch(Vector2 point)
         {
+            if (GameplayMapOpen && InitialSyncReady && stationInventory && stationInventory.TapMap(point)) return true;
             if (!net || RequestedMode == 0 || !InitialSyncReady || (stationInventory && stationInventory.IsOpen) ||
                 !GameplayHudLayout.Current.MapHit(new Vector2(point.x, Screen.height - point.y)))
                 return false;
@@ -1830,13 +1840,7 @@ namespace IslandSurvival.Player
         private void BuildMap()
         {
             terrain=Terrain.activeTerrain;if(!terrain)return;
-            mapTexture=new Texture2D(256,256,TextureFormat.RGB24,false);
-            var d=terrain.terrainData;var pixels=new Color[256*256];
-            for(int y=0;y<256;y++)for(int x=0;x<256;x++){
-                float h=d.GetInterpolatedHeight(x/255f,y/255f)+terrain.transform.position.y;
-                pixels[y*256+x]=h<22?new Color(.16f,.32f,.42f):h<28?new Color(.72f,.65f,.45f):Color.Lerp(new Color(.22f,.39f,.20f),new Color(.68f,.69f,.64f),Mathf.InverseLerp(30,150,h));
-            }
-            mapTexture.SetPixels(pixels);mapTexture.Apply(false, true);
+            mapTexture=ReliefMap.Bake(terrain);
         }
         private void Marker(Rect rect,Vector3 p,string label,Color color)
         {
@@ -1848,6 +1852,7 @@ namespace IslandSurvival.Player
         {
             RevealMap();
             if(!mapTexture)BuildMap();if(!mapTexture)return;
+            if (stationInventory) stationInventory.HandleMapMouse();
             if (Event.current.type != EventType.Repaint) return;
             var layout = new GameplayMapLayout(IslandSafeArea.GuiArea);
             Rect rect = layout.Map;
@@ -3925,6 +3930,7 @@ namespace IslandSurvival.Player
                 Register("sandbox.leave",ReceiveLeave);
                 net.OnClientDisconnectCallback+=PeerDisconnected;
                 Register("sandbox.melee",ReceiveMelee);
+                Register("island.field1",ReceiveField);
                 Register("sandbox.clock",ReceiveClock);
                 Register("sandbox.initialSync",ReceiveInitialSync);
                 Register("sandbox.teamState1",ReceiveTeamState);
@@ -4233,7 +4239,7 @@ namespace IslandSurvival.Player
         }
 
         private static bool ValidEquipment(int value) => value == -1 ||
-            (value >= (int)ResourceKind.Wood && value <= (int)ResourceKind.CookedBerries);
+            (value >= (int)ResourceKind.Wood && value <= (int)ResourceKind.Harpoon);
 
         // The equipped gear set (five slots matching GearCatalog.SlotCount). A
         // slot carries -1 (empty) or a GearKind that belongs to that slot; the
@@ -4305,7 +4311,7 @@ namespace IslandSurvival.Player
                 throw new System.InvalidOperationException("Позы клиента не должны восстанавливать здоровье, принятое хостом");
             if (!ValidEquipment(-1) || !ValidEquipment((int)ResourceKind.StoneAxe) ||
                 !ValidEquipment((int)ResourceKind.CookedBerries) || ValidEquipment(-2) ||
-                ValidEquipment((int)ResourceKind.CookedBerries + 1))
+                !ValidEquipment((int)ResourceKind.Harpoon) || ValidEquipment((int)ResourceKind.Harpoon + 1))
                 throw new System.InvalidOperationException("Сетевой снимок экипировки содержит недопустимый предмет");
         }
 

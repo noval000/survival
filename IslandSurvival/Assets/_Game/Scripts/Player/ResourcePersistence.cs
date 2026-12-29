@@ -36,7 +36,7 @@ namespace IslandSurvival.Player
         internal readonly HostWorldStartup Startup = new();
         private string hostResourcePath;
         private string PathName => hostResourcePath ?? PersistencePaths.WorldSnapshotPath("resources",
-            gameObject.scene.name, SandboxNetwork.RequestedMode != 0, LocalSession.Active ? LocalSession.PlayerId : null);
+            gameObject.scene.name, SandboxNetwork.RequestedMode != 0, !SandboxNetwork.OfflineSandbox && LocalSession.Active ? LocalSession.PlayerId : null);
         public bool Ready=>ready;
         internal bool NodesInitialized => nodesInitialized;
         private IEnumerator Start()

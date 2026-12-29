@@ -187,6 +187,33 @@ class ServerWorldSnapshotTests(unittest.TestCase):
             self.save("buildings", 0, changed)
         self.assertEqual(self.load("buildings"), {"revision": 1, "payload": payloads["buildings"]})
 
+    def test_field_loot_timers_and_actor_state(self):
+        from world_snapshots import validate_server_world_payload
+        site = {"id": "2/210.2/130.5", "returnAt": 7800, "scrap": 357,
+                "crate": 441, "injury": 0.5, "backpack": False, "discovered": True,
+                "fallen": {"x": 214, "y": 45, "z": 131}}
+        def check(records):
+            validate_server_world_payload("Island 39", "drops",
+                {"scene": "Island 39", "drops": [], "expeditions": records})
+        check(None)
+        check([site])
+        for bad in ([site, site], [{}], [None], [dict(site, injury=100)],
+                    [dict(site, returnAt=-1)], [dict(site, crate=True)],
+                    [dict(site, scrap=2**63)], [dict(site, fallen={"z": 1e30})],
+                    [dict(site, backpack=1)], [dict(site, id=str(i)) for i in range(129)]):
+            with self.assertRaises(InvalidWorldSnapshotPayload):
+                check(bad)
+
+    def test_legacy_and_field_items_round_trip(self):
+        from world_snapshots import validate_server_world_payload
+        for kind in range(28):
+            validate_server_world_payload("Island 39", "drops",
+                {"scene": "Island 39", "drops": [self.drop_record(kind=kind)]})
+        for kind in (-1, True, 28, 99):
+            with self.assertRaises(InvalidWorldSnapshotPayload):
+                validate_server_world_payload("Island 39", "drops",
+                    {"scene": "Island 39", "drops": [self.drop_record(kind=kind)]})
+
     def test_resource_ids_must_match_unity_non_whitespace_validation(self):
         for identity in ("", " ", "\t", "\u2003"):
             payload = {"scene": "Island 39", "nodes": [self.resource_record(identity)]}
@@ -358,7 +385,7 @@ class ServerWorldSnapshotTests(unittest.TestCase):
                 self.drop_record(), self.drop_record("00000000000000000000000000000001")] }},
             {**payloads, "drops": {"scene": "Island 39", "drops": [self.drop_record("invalid")] }},
             {**payloads, "drops": {"scene": "Island 39", "drops": [self.drop_record(count=1001)] }},
-            {**payloads, "drops": {"scene": "Island 39", "drops": [self.drop_record(kind=22)] }},
+            {**payloads, "drops": {"scene": "Island 39", "drops": [self.drop_record(kind=28)] }},
             {**payloads, "drops": {"scene": "Island 39", "drops": [self.drop_record(position={"x": float("nan"), "y": 0, "z": 0})] }},
         ):
             with self.subTest(invalid=invalid), self.assertRaises(InvalidWorldSnapshotPayload):

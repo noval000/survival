@@ -827,11 +827,7 @@ namespace IslandSurvival.UI
             Panel(rect);
             var inner = new Rect(rect.x + 3f, rect.y + 3f, rect.width - 6f, rect.height - 6f);
             GUI.DrawTexture(inner, texture);
-            for (int y = 0; y < 10; y++)
-            for (int x = 0; x < 10; x++)
-                if (visible == null || visible.Length != 100 || !visible[y * 10 + x])
-                    Fill(new Rect(inner.x + x * inner.width / 10f, inner.y + y * inner.height / 10f,
-                        inner.width / 10f + .5f, inner.height / 10f + .5f), new Color(.034f, .05f, .063f, .83f));
+            ReliefMap.Fog(inner, visible);
             var p = inner.position + Vector2.Scale(position, inner.size);
             float marker = Mathf.Max(4f, inner.width * .073f);
             Fill(new Rect(p.x - marker * .5f - 1f, p.y - marker * .5f - 1f, marker + 2f, marker + 2f), IslandTheme.Panel);
@@ -1030,20 +1026,7 @@ namespace IslandSurvival.UI
             Heading(layout.Title, "Карта острова", "map", IslandTheme.Accent);
             GUI.DrawTexture(map, texture);
             float cell = map.width / GameplayMapLayout.Cells;
-            // Merge adjacent hidden cells into horizontal strips confined to the map.
-            for (int y = 0; y < GameplayMapLayout.Cells; y++)
-            {
-                int x = 0;
-                while (x < GameplayMapLayout.Cells)
-                {
-                    if (visible[y * GameplayMapLayout.Cells + x]) { x++; continue; }
-                    int start = x++;
-                    while (x < GameplayMapLayout.Cells && !visible[y * GameplayMapLayout.Cells + x]) x++;
-                    Fill(new Rect(map.x + start * cell, map.y + y * cell,
-                        Mathf.Min(map.width - start * cell, (x - start) * cell),
-                        Mathf.Min(map.height - y * cell, cell)), IslandTheme.Panel);
-                }
-            }
+            ReliefMap.Fog(map, visible);
             float line = Mathf.Min(map.width, Mathf.Max(1f, map.width * .0015f));
             var grid = new Color(.93f, .97f, 1f, .20f);
             for (int i = 0; i <= GameplayMapLayout.Cells; i++)

@@ -14,6 +14,12 @@ namespace IslandSurvival.Player
 
     public static class ItemCatalog
     {
+        private static readonly ItemDefinition Scrap = new ItemDefinition("scrap", "Лом", 50, 0);
+        private static readonly ItemDefinition Webbing = new ItemDefinition("webbing", "Стропа", 30, 0);
+        private static readonly ItemDefinition Ferrule = new ItemDefinition("ferrule", "Втулка", 30, 0);
+        private static readonly ItemDefinition Cleaver = new ItemDefinition("cleaver", "Тесак", 1, 95);
+        private static readonly ItemDefinition Cudgel = new ItemDefinition("cudgel", "Дубинка", 1, 125);
+        private static readonly ItemDefinition Harpoon = new ItemDefinition("harpoon", "Гарпун", 1, 85);
         private static readonly ItemDefinition RaidGrenade = new ItemDefinition("raid_grenade", "Рейдовая граната", 5);
         private static readonly ItemDefinition RaidCharge = new ItemDefinition("raid_charge", "Заряд С-4", 3);
         private static readonly ItemDefinition SleepingBag = new ItemDefinition("sleeping_bag", "Спальный мешок", 1);
@@ -29,6 +35,12 @@ namespace IslandSurvival.Player
         {
             switch (kind)
             {
+                case ResourceKind.Scrap: return Scrap;
+                case ResourceKind.Webbing: return Webbing;
+                case ResourceKind.Ferrule: return Ferrule;
+                case ResourceKind.Cleaver: return Cleaver;
+                case ResourceKind.Cudgel: return Cudgel;
+                case ResourceKind.Harpoon: return Harpoon;
                 case ResourceKind.RaidGrenade: return RaidGrenade;
                 case ResourceKind.RaidCharge: return RaidCharge;
                 case ResourceKind.SleepingBag: return SleepingBag;
@@ -88,12 +100,21 @@ namespace IslandSurvival.Player
         public readonly float Seconds;
         public readonly CraftStation Station;
         public readonly bool RequiresResearch;
-        public CraftRecipe(ResourceKind output, int wood, int stone, CraftStation station = CraftStation.Hand, bool requiresResearch = false, float seconds = 10f, int metal = 0)
-        { Output = output; Wood = wood; Stone = stone; Metal = metal; Station = station; RequiresResearch = requiresResearch; Seconds = seconds; }
+        public readonly ResourceKind Component;
+        public readonly int Units;
+        public CraftRecipe(ResourceKind output, int wood, int stone, CraftStation station = CraftStation.Hand, bool requiresResearch = false, float seconds = 10f, int metal = 0,
+            ResourceKind component = ResourceKind.Wood, int units = 0)
+        { Component = component; Units = units; Output = output; Wood = wood; Stone = stone; Metal = metal; Station = station; RequiresResearch = requiresResearch; Seconds = seconds; }
     }
 
     public static class RecipeCatalog
     {
+        private static readonly CraftRecipe Cleaver = new CraftRecipe(ResourceKind.Cleaver, 15, 0,
+            CraftStation.Forge, true, 24f, 12, ResourceKind.Scrap, 4);
+        private static readonly CraftRecipe Cudgel = new CraftRecipe(ResourceKind.Cudgel, 55, 10,
+            CraftStation.Hand, true, 12f, 0, ResourceKind.Webbing, 2);
+        private static readonly CraftRecipe Harpoon = new CraftRecipe(ResourceKind.Harpoon, 65, 0,
+            CraftStation.Forge, true, 35f, 20, ResourceKind.Ferrule, 3);
         private static readonly CraftRecipe Furnace = new CraftRecipe(ResourceKind.Furnace, 100, 200, seconds: 45f);
         private static readonly CraftRecipe Lockpick = new CraftRecipe(ResourceKind.Lockpick, 0, 0, seconds: 1800f, metal: 20);
         private static readonly CraftRecipe ClaimCore = new CraftRecipe(ResourceKind.ClaimCore, 150, 30, seconds: 30f);
@@ -108,6 +129,9 @@ namespace IslandSurvival.Player
         {
             switch (kind)
             {
+                case ResourceKind.Cleaver: return Cleaver;
+                case ResourceKind.Cudgel: return Cudgel;
+                case ResourceKind.Harpoon: return Harpoon;
                 case ResourceKind.RaidGrenade: return new CraftRecipe(kind,0,0,CraftStation.Forge,false,60f,100);
                 case ResourceKind.RaidCharge: return new CraftRecipe(kind,0,0,CraftStation.Forge,false,120f,300);
                 case ResourceKind.SleepingBag: return new CraftRecipe(kind,100,0,seconds:20f);
@@ -130,10 +154,10 @@ namespace IslandSurvival.Player
         // Recipes gated behind the weapon forge or the research table must stay
         // declared that way, or the runtime gates silently stop applying.
         private static readonly ResourceKind[] ForgeGatedRecipes = {
-            ResourceKind.WoodenSpear, ResourceKind.RaidGrenade, ResourceKind.RaidCharge
+            ResourceKind.Cleaver, ResourceKind.Harpoon, ResourceKind.WoodenSpear, ResourceKind.RaidGrenade, ResourceKind.RaidCharge
         };
         private static readonly ResourceKind[] ResearchGatedRecipes = {
-            ResourceKind.BuildingHammer, ResourceKind.WoodenSpear, ResourceKind.WoodenStorage
+            ResourceKind.BuildingHammer, ResourceKind.WoodenSpear, ResourceKind.WoodenStorage, ResourceKind.Cleaver, ResourceKind.Cudgel, ResourceKind.Harpoon
         };
 
         // Deterministic contract for the regular (non-gear) recipe catalog. The

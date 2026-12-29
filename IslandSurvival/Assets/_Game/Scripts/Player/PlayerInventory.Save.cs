@@ -243,6 +243,7 @@ namespace IslandSurvival.Player
             // Optional in v1 saves; non-empty records are an uncommitted death transaction.
             public List<DeathDropRecord> deathDrops;
             public bool[] exploredMap;
+            public List<FieldRecord> expeditions;
             public float bleeding;
             public bool hasBag;
             public Vector3 bagPosition;
@@ -894,6 +895,7 @@ namespace IslandSurvival.Player
                         drop.durability < -1 || drop.durability > 1000000 || drop.expiresAt <= 0)
                         throw new InvalidDataException("Повреждён журнал смерти");
             }
+            if (!FieldRecord.Valid(data.expeditions)) throw new InvalidDataException("Повреждены данные локаций");
             if (data.exploredMap != null && data.exploredMap.Length != 100)
                 throw new InvalidDataException("Повреждена карта исследования");
             if (data.hasVitals && (!Finite(data.health) || data.health < 0 || data.health > 100 ||
@@ -1299,6 +1301,7 @@ namespace IslandSurvival.Player
             deathJournal.Clear();
             if (data.deathDrops != null) deathJournal.AddRange(data.deathDrops);
             SetExploredMap(data.exploredMap);
+            if (SandboxNetwork.RequestedMode == 0) fieldRecords = data.expeditions ?? new List<FieldRecord>();
             pickups = data.pickups ?? new List<PickupTransaction>();
             harvestReceipt = data.harvestReceipt;
             smelting = data.smelting;
@@ -1637,7 +1640,7 @@ namespace IslandSurvival.Player
         {
             bool sandbox = Path.GetFileName(profile).StartsWith("sandbox-", StringComparison.Ordinal);
             string file = record?.file;
-            drops = sandbox && file != null && file.StartsWith("sandbox-drops-", StringComparison.Ordinal);
+            drops = file != null && file.StartsWith(sandbox ? "sandbox-drops-" : "drops-", StringComparison.Ordinal);
             string buildings = sandbox ? "sandbox-buildings-" : "buildings-";
             if (string.IsNullOrEmpty(file) || (!drops && !file.StartsWith(buildings, StringComparison.Ordinal)) ||
                 !file.EndsWith(".json", StringComparison.Ordinal) ||
@@ -1797,9 +1800,9 @@ namespace IslandSurvival.Player
                 }
                 catch (InvalidDataException) { }
             }
-            foreach (string file in new[] { "sandbox-drops-test.json", "sandbox-buildings-test.json", "buildings-test.json" })
+            foreach (string file in new[] { "sandbox-drops-test.json", "sandbox-buildings-test.json", "buildings-test.json", "drops-test.json" })
             {
-                bool drops = file.StartsWith("sandbox-drops-", StringComparison.Ordinal);
+                bool drops = file.StartsWith("sandbox-drops-", StringComparison.Ordinal) || file.StartsWith("drops-", StringComparison.Ordinal);
                 int total = drops ? 5 : 4;
                 for (int failedWrite = 1; failedWrite <= total + 1; failedWrite++)
                     CheckSnapshotRecovery(file, drops, total, failedWrite);
@@ -1880,6 +1883,7 @@ namespace IslandSurvival.Player
                     data.deathPosition = deathPosition;
                 }
                 if (deathJournal.Count > 0) data.deathDrops = new List<DeathDropRecord>(deathJournal);
+                if (SandboxNetwork.RequestedMode == 0) data.expeditions = fieldRecords;
                 if (exploredMap != null) data.exploredMap = (bool[])exploredMap.Clone();
                 var controller=GetComponent<PlayerController>();
                 if(controller){data.hasBag=controller.HasBag;data.bagPosition=controller.BagPosition;data.bagReadyAt=controller.BagReadyAt;}

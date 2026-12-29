@@ -41,8 +41,10 @@ namespace IslandSurvival.Player
                 harvestAt = float.NegativeInfinity;
                 return;
             }
-            if (GamePause.Paused)
+            if (GamePause.Paused || SurvivalVitals.Waiting)
             {
+                swinging=false;
+                pending=target=null;
                 harvestAt = float.NegativeInfinity;
                 return;
             }
@@ -266,7 +268,7 @@ namespace IslandSurvival.Player
         public void Gather()
         {
             if (!CanGather) return;
-            if(GamePause.Paused)return;
+            if(GamePause.Paused || SurvivalVitals.Waiting)return;
             if (GetComponent<HouseBuilder>().Active || inventory.StationPlacementActive || inventory.IsOpen || swinging || Time.time < nextGather) return;
             var vitals=GetComponent<SurvivalVitals>();
             if(!vitals||!vitals.TrySpendMeleeStamina())return;
@@ -283,6 +285,11 @@ namespace IslandSurvival.Player
             pending = null;
             if (!CanGather || inventory.IsOpen || inventory.StationPlacementActive || inventory.Equipped != attackItem || GetComponent<HouseBuilder>().Active) return;
             var network=GetComponent<SandboxNetwork>();
+            if (view && FieldSite.Strike(new Ray(view.transform.position,view.transform.forward),attackItem))
+            {
+                if (attackItem.HasValue && PlayerInventory.IsTool(attackItem.Value)) inventory.WearTool();
+                return;
+            }
             if(view&&network&&network.TryMelee(new Ray(view.transform.position,view.transform.forward),attackItem))
             {
                 if(attackItem.HasValue&&PlayerInventory.IsTool(attackItem.Value))inventory.WearTool();
@@ -334,6 +341,7 @@ namespace IslandSurvival.Player
 #endif
         private void OnGUI()
         {
+            if (SurvivalVitals.Waiting) return;
             if (Event.current.type != EventType.Repaint || GamePause.Paused || !view || !CanGather ||
                 inventory.IsOpen || inventory.GameplayMapOpen) return;
             var network = GetComponent<SandboxNetwork>();

@@ -23,7 +23,7 @@ namespace IslandSurvival.Player
         private bool profileConflict;
         private long hostSequence, syncedHostSequence;
         private string hostReceipt;
-        private bool Authenticated => IslandSurvival.UI.LocalSession.Active;
+        private bool Authenticated => !SandboxNetwork.OfflineSandbox && IslandSurvival.UI.LocalSession.Active;
         private string DatabaseEndpoint => Authenticated ? databaseUrl.TrimEnd('/') + "/v2/saves/" + UnityWebRequest.EscapeURL(databaseWorld) + "/player" : databaseUrl.TrimEnd('/') + "/v1/saves/" +
             UnityWebRequest.EscapeURL(databaseWorld) + "/" +
             UnityWebRequest.EscapeURL(databasePlayer) + "/player";

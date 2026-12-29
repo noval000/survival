@@ -72,7 +72,7 @@ namespace IslandSurvival.Player
         {
             get
             {
-                if (SandboxNetwork.RequestedMode == 0 || !saveReady) return false;
+                if (!SandboxNetwork.CreativeMode || !saveReady) return false;
                 if (SandboxNetwork.RequestedMode != 2) return true;
                 var network = GetComponent<SandboxNetwork>();
                 return network && network.InitialSyncReady;
@@ -513,6 +513,12 @@ namespace IslandSurvival.Player
                 case ResourceKind.ResearchTable: return "Станция для изучения рецептов.";
                 case ResourceKind.WeaponForge: return "Станция для изготовления оружия.";
                 case ResourceKind.BuildingHammer: return "Инструмент для улучшения построек.";
+                case ResourceKind.Scrap: return "Запчасти из ящиков и обломков. Нужны для тесака.";
+                case ResourceKind.Webbing: return "Прочная лента для рукояти дубинки.";
+                case ResourceKind.Ferrule: return "Деталь для сборки гарпуна.";
+                case ResourceKind.Cleaver: return "Оружие ближнего боя. Урон 34.";
+                case ResourceKind.Cudgel: return "Оружие ближнего боя. Урон 22.";
+                case ResourceKind.Harpoon: return "Тяжёлое колющее оружие. Урон 42.";
                 case ResourceKind.WoodenSpear: return "Оружие ближнего боя.";
                 case ResourceKind.WoodenStorage: return "Контейнер для хранения предметов.";
                 case ResourceKind.ClaimCore: return "Обозначает территорию дома и хранит ресурсы на его содержание.";

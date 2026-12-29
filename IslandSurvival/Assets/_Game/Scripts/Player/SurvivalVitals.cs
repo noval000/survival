@@ -421,8 +421,69 @@ namespace IslandSurvival.Player
             }
         }
 #endif
+        private static SurvivalVitals dead;
+        internal static bool Waiting => dead && dead.Health<=0;
+        private bool? choice;
+        private bool failedRespawn;
+        private CursorLockMode oldLock;
+        private bool oldVisible;
+        private void OnDisable() => EndChoice();
+        private void EndChoice()
+        {
+            if (dead!=this) return;
+            dead=null;
+            choice=null;
+            failedRespawn=false;
+            Cursor.lockState=oldLock;
+            Cursor.visible=oldVisible;
+        }
+        private void DrawChoice()
+        {
+            var controller=GetComponent<PlayerController>();
+            if (!controller) return;
+            using var theme=IslandTheme.UseGuiSkin();
+            var safe=GameplayHudLayout.Current.Safe;
+            float w=Mathf.Min(safe.width*.84f,safe.height*.91f);
+            float h=Mathf.Min(safe.height*.8f,w*.72f);
+            var card=new Rect(safe.center.x-w*.5f,safe.center.y-h*.5f,w,h);
+            Rect Row(float y,float height) => new Rect(card.x+.058f*w,card.y+h*y,.884f*w,h*height);
+            int depth=GUI.depth;
+            bool enabledBefore=GUI.enabled;
+            var tint=GUI.color;
+            try
+            {
+                GUI.depth=-1100;
+                if (Event.current.type==EventType.Repaint)
+                {
+                    GUI.color=new Color(.025f,.039f,.05f,.82f);
+                    GUI.DrawTexture(new Rect(0,0,Screen.width,Screen.height),Texture2D.whiteTexture);
+                    GUI.color=tint;
+                    IslandArt.DrawStill(card,ArtSurface.Panel);
+                    GameplayHud.Label(Row(.064f,.14f),"Вы погибли",h*.099f,IslandTheme.TextColor,emphasis:true);
+                    GameplayHud.Label(Row(.241f,.12f),failedRespawn ? "Не удалось возродиться. Выберите другую точку." :
+                        choice.HasValue ? "Подготовка возрождения…" : "Выберите место возрождения",h*.062f,IslandTheme.MutedText);
+                }
+                long remaining=controller.BagReadyAt-System.DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+                GUI.enabled=!choice.HasValue && controller.HasBag && remaining<=0;
+                string bag=!controller.HasBag ? "Спальник не установлен" :
+                    remaining>0 ? $"Спальник через {remaining/60}:{remaining%60:00}" : "На спальнике";
+                if (GameplayHud.Button(Row(.418f,.216f),bag,"energy")) choice=true;
+                GUI.enabled=!choice.HasValue;
+                if (GameplayHud.Button(Row(.702f,.216f),"В случайном месте","map")) choice=false;
+            }
+            finally { GUI.depth=depth; GUI.enabled=enabledBefore; GUI.color=tint; }
+        }
         private void Respawn()
         {
+            if (dead!=this)
+            {
+                dead=this;
+                oldLock=Cursor.lockState; oldVisible=Cursor.visible;
+                choice=null; failedRespawn=false;
+            }
+            Cursor.lockState=CursorLockMode.None;
+            Cursor.visible=true;
+            if (!choice.HasValue) return;
             if(Time.unscaledTime<deathRetryAt)return;
             var inventory=GetComponent<PlayerInventory>();
             var drops=GetComponent<DropPersistence>();
@@ -431,18 +492,22 @@ namespace IslandSurvival.Player
             var network=GetComponent<SandboxNetwork>();
             if(!inventory||!controller)return;
             if(SandboxNetwork.RequestedMode==2&&(!network||!network.TryBeginNetworkRespawn()))return;
-            if(!controller.TryRespawn(inventory.DropOnDeath))
+            if(!controller.TryRespawn(inventory.DropOnDeath, choice))
             {
+                choice=null;
+                failedRespawn=true;
                 deathRetryAt=Time.unscaledTime+RespawnRetrySeconds;
                 return;
             }
             RestoreAfterRespawn(this);
+            EndChoice();
             deathNoticeUntil=Time.unscaledTime+DeathNoticeDuration;
             inventory.SaveForExit();
             network?.CompleteNetworkRespawn();
         }
         private void OnGUI()
         {
+            if (dead==this && !GamePause.Paused) { DrawChoice(); return; }
             if (GamePause.Paused || Event.current.type != EventType.Repaint) return;
             var inventory = GetComponent<PlayerInventory>();
             var network = GetComponent<SandboxNetwork>();

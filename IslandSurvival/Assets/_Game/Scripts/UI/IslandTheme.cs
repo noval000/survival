@@ -30,6 +30,9 @@ namespace IslandSurvival.UI
         // status never fall back to a screen-local colour.
         internal static readonly Color Team = new Color32(89, 166, 255, 255);
 
+        internal static readonly Color[] MapPinColors = { Accent, Team, new Color32(205, 164, 255, 255),
+            new Color32(194, 242, 98, 255), new Color32(255, 138, 178, 255) };
+
         internal const string RegularFontPath = "IslandUI/Fonts/DejaVuSans";
         internal const string BoldFontPath = "IslandUI/Fonts/DejaVuSans-Bold";
         // R16: the shared IMGUI skin font is reduced to the compact readable

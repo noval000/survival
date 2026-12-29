@@ -116,12 +116,21 @@ namespace IslandSurvival.Player
                 // Keep the doorway clear across every material tier.
                 void Section(float left,float right,float bottom,float top)
                 {
-                    for(int row=0;row<rows;row++)
-                    for(int col=0;col<columns;col++)
+                    int count = p.Tier==2 ? Mathf.Max(1,Mathf.RoundToInt((right-left)/.5f)) : columns;
+                    int courses = p.Tier==2 ? Mathf.Max(1,Mathf.RoundToInt((top-bottom)/.30f)) : rows;
+                    float w=(right-left)/count,h=(top-bottom)/courses;
+                    for(int row=0;row<courses;row++)
                     {
-                        float w=(right-left)/columns,h=(top-bottom)/rows;
-                        float depth=p.Tier==0?.09f:p.Tier==2?.20f:p.Tier==4?.24f:.14f;
-                        Part(new Vector3(left+(col+.5f)*w,bottom+(row+.5f)*h,0),new Vector3(Mathf.Max(.015f,w-.009f),Mathf.Max(.015f,h-.009f),depth),surface);
+                        bool stagger=p.Tier==2 && (row&1)==1;
+                        for(int col=0;col<count+(stagger?1:0);col++)
+                        {
+                            float start=left+(col-(stagger?.5f:0f))*w;
+                            float x0=Mathf.Max(start,left),x1=Mathf.Min(start+w,right);
+                            float depth=p.Tier==0?.09f:p.Tier==2?.20f:p.Tier==4?.222f:.14f;
+                            float relief=p.Tier<3 ? .012f*Mathf.Sin(5.2f*col+2.6f*row) : 0f;
+                            Part(new Vector3((x0+x1)*.5f,bottom+(row+.5f)*h,0),
+                                new Vector3(Mathf.Max(.015f,x1-x0-.009f),Mathf.Max(.015f,h-.009f),depth+relief),surface);
+                        }
                     }
                 }
                 if(opening){Section(-1.5f,-.6f,0,height);Section(.6f,1.5f,0,height);Section(-.6f,.6f,2.1f,height);}
@@ -134,13 +143,30 @@ namespace IslandSurvival.Player
                     if(p.Tier==0||p.Tier==1){Part(new Vector3(0,height*.25f,.10f),new Vector3(width,.09f,.08f),frame);Part(new Vector3(0,height*.75f,.10f),new Vector3(width,.09f,.08f),frame);}
                     if(p.Tier==3)for(int i=0;i<5;i++)Part(new Vector3(0,height*(i+1)/6,.10f),new Vector3(width,.045f,.06f),frame);
                 }
-                if(door)Part(new Vector3(.45f,1.05f,.17f),new Vector3(.08f,.08f,.12f),trim);
+                if(door)
+                {
+                    // Hinge plates and latch move with the door, never with the doorway.
+                    for(int side=-1;side<=1;side+=2)
+                    {
+                        for(int i=0;i<2;i++)
+                        {
+                            float y=i==0?.39f:1.60f;
+                            Part(new Vector3(-.44f,y,side*.15f),new Vector3(.32f,.074f,.026f),metal);
+                            Part(new Vector3(-.56f,y,side*.155f),new Vector3(.065f,.196f,.055f),metal);
+                        }
+                        Part(new Vector3(.44f,1.05f,side*.132f),new Vector3(.13f,.24f,.043f),metal);
+                        Part(new Vector3(.44f,1.05f,side*.173f),new Vector3(.046f,.046f,.081f),metal);
+                        Part(new Vector3(.37f,1.05f,side*.202f),new Vector3(.18f,.035f,.04f),metal);
+                    }
+                }
             }
             var meshes=new Dictionary<Material,Mesh>();
             foreach(var group in groups)
             {
                 var mesh=new Mesh { name="Building "+key };
                 mesh.CombineMeshes(group.Value.ToArray(),true,true);
+                BuildingMaterials.Project(mesh, group.Value, cubeMesh,
+                    group.Key==timber || group.Key==twig || group.Key==trim);
                 mesh.RecalculateBounds();
                 meshes.Add(group.Key,mesh);
             }
@@ -728,6 +754,7 @@ namespace IslandSurvival.Player
         }
         private void Update()
         {
+            if (SurvivalVitals.Waiting) return;
             if (!CanEdit)
             {
                 if (Active) Toggle();
@@ -742,7 +769,7 @@ namespace IslandSurvival.Player
             if (k != null && !inventory.IsOpen && k.bKey.wasPressedThisFrame) Toggle();
             if (!Active || inventory.IsOpen)
             {
-                if (!inventory.IsOpen && k != null && k.fKey.wasPressedThisFrame) Interact();
+                if (!inventory.IsOpen && k != null && k.fKey.wasPressedThisFrame && !inventory.FieldKeyUsed) Interact();
                 if (!inventory.IsOpen && !Active && HammerSelected && k != null) { if (k.uKey.wasPressedThisFrame) HammerAction(0); if (k.jKey.wasPressedThisFrame) HammerAction(1); if (k.kKey.wasPressedThisFrame) HammerAction(2); }
                 if (preview) preview.SetActive(false);
                 return;
@@ -1013,6 +1040,7 @@ namespace IslandSurvival.Player
 
         private void OnGUI()
         {
+            if (SurvivalVitals.Waiting) return;
             if (Event.current.type != EventType.Repaint) return;
             var network = GetComponent<SandboxNetwork>();
             if (GamePause.Paused || !CanEdit || inventory.IsOpen || inventory.GameplayMapOpen || network && network.GameplayMapOpen)
@@ -1095,7 +1123,7 @@ namespace IslandSurvival.Player
         private string hostBuildingPath;
         private string BuildingPath => hostBuildingPath ?? PersistencePaths.WorldSnapshotPath("buildings",
             gameObject.scene.name, SandboxNetwork.RequestedMode != 0,
-            IslandSurvival.UI.LocalSession.Active ? IslandSurvival.UI.LocalSession.PlayerId : null);
+            !SandboxNetwork.OfflineSandbox && IslandSurvival.UI.LocalSession.Active ? IslandSurvival.UI.LocalSession.PlayerId : null);
         private long remoteRevision;
         private bool remoteReady,remoteBusy;
         private float nextRemoteSave;
@@ -1533,6 +1561,8 @@ namespace IslandSurvival.Player
         {
             if(preview) Destroy(preview);
             Destroy(ghost);
+            foreach (var material in new[] {twig,timber,trim,stone,metal,concrete})
+                if (material) Destroy(material);
             foreach(var group in visualCache.Values)foreach(var mesh in group.Values)Destroy(mesh);
         }
     }

@@ -56,8 +56,27 @@ namespace IslandSurvival.Player
         private readonly List<Material> materials = new List<Material>();
         private readonly List<GameObject> gear = new List<GameObject>();
 
+        private Transform torso;
         internal void Build()
         {
+            var asset=Resources.Load<GameObject>("Island39/Overrides/survivor");
+            if (asset && (!asset.transform.Find("survivor_armL") || !asset.transform.Find("survivor_armR") ||
+                !asset.transform.Find("survivor_legL/survivor_shinL") ||
+                !asset.transform.Find("survivor_legR/survivor_shinR")))
+            {
+                Debug.LogWarning("Для модели игрока нужны суставы рук, ног и голеней. Загружена встроенная модель.");
+                asset=null;
+            }
+            if (!asset) asset=FieldModels.Template("survivor");
+            if (asset)
+            {
+                torso=Instantiate(asset,transform,false).transform;
+                torso.localPosition=Vector3.down*.90f;
+                foreach (var hitbox in torso.GetComponentsInChildren<Collider>(true)) hitbox.enabled=false;
+                armL=torso.Find("survivor_armL"); armR=torso.Find("survivor_armR");
+                legL=torso.Find("survivor_legL"); legR=torso.Find("survivor_legR");
+                return;
+            }
             var skin = MaterialFor(new Color(0.71f, 0.55f, 0.42f));
             var shirt = MaterialFor(new Color(0.30f, 0.44f, 0.55f));
             var pants = MaterialFor(new Color(0.32f, 0.34f, 0.30f));
@@ -100,13 +119,29 @@ namespace IslandSurvival.Player
             ClearGear();
             if (equipped == null) return;
             foreach (var kind in equipped)
-                if (kind.HasValue) gear.Add(GearVisual.Attach(transform, kind.Value));
+            {
+                if (!kind.HasValue) continue;
+                if (!torso) { gear.Add(GearVisual.Attach(transform,kind.Value)); continue; }
+                var item=GearCatalog.Get(kind.Value);
+                if (item.Slot==EquipSlot.Legs || item.Slot==EquipSlot.Feet)
+                {
+                    bool feet=item.Slot==EquipSlot.Feet;
+                    gear.Add(FieldModels.Wear(item.Id,feet ? legL.Find("survivor_shinL") : legL,Vector3.zero));
+                    gear.Add(FieldModels.Wear(item.Id,feet ? legR.Find("survivor_shinR") : legR,Vector3.zero));
+                    continue;
+                }
+                var offset=item.Slot==EquipSlot.Head ? Vector3.up*1.711f :
+                    item.Slot==EquipSlot.Body ? Vector3.up*1.151f : new Vector3(0,1.21f,-.243f);
+                var model=FieldModels.Wear(item.Id,torso,offset);
+                if (model && item.Slot==EquipSlot.Backpack) model.transform.localRotation=Quaternion.Euler(0,180,0);
+                gear.Add(model);
+            }
         }
 
         private void ClearGear()
         {
             foreach (var item in gear)
-                if (item) DestroyGameObject(item);
+                if (item) { item.transform.SetParent(null,false); DestroyGameObject(item); }
             gear.Clear();
         }
 
@@ -232,10 +267,10 @@ namespace IslandSurvival.Player
             {
                 var body = root.AddComponent<CharacterBody>();
                 body.Build();
-                if (root.transform.childCount != 7)
+                if (!body.torso || root.transform.childCount != 1 || !body.legL || !body.legR || !body.armL || !body.armR)
                     throw new InvalidOperationException("Неверное число групп тела: " + root.transform.childCount);
                 int renderers = root.GetComponentsInChildren<Renderer>(true).Length;
-                if (renderers != 15)
+                if (renderers != 7)
                     throw new InvalidOperationException("Неверное число видимых частей тела: " + renderers);
                 if (root.GetComponentsInChildren<Collider>(true).Length != 0)
                     throw new InvalidOperationException("Тело участвует в физике");
@@ -245,10 +280,10 @@ namespace IslandSurvival.Player
                     GearKind.ClothCap, GearKind.ClothJacket, GearKind.ClothPants,
                     GearKind.ClothBoots, GearKind.HikingPack
                 });
-                if (body.gear.Count != 5 || root.GetComponentsInChildren<Renderer>(true).Length != 20)
+                if (body.gear.Count != 7 || body.gear.Exists(go => !go) || root.GetComponentsInChildren<Renderer>(true).Length < 14)
                     throw new InvalidOperationException("Экипировка не отображается на модели персонажа");
                 body.SetGear(null);
-                if (body.gear.Count != 0 || root.GetComponentsInChildren<Renderer>(true).Length != 15)
+                if (body.gear.Count != 0 || root.GetComponentsInChildren<Renderer>(true).Length != 7)
                     throw new InvalidOperationException("Снятие экипировки оставило модели");
             }
             finally { UnityEngine.Object.DestroyImmediate(root); }

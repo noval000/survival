@@ -84,6 +84,7 @@ namespace IslandSurvival.Player
             if (!itemArt.TryGetValue(kind,out var texture))
             {
                 texture=Resources.Load<Texture2D>("IslandUI/Items/"+ItemCatalog.Get(kind).Id);
+                if (!texture) texture = FieldModels.Icon(ItemCatalog.Get(kind).Id);
                 itemArt[kind]=texture;
             }
             return texture;

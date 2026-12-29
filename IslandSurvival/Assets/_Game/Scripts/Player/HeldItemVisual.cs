@@ -30,6 +30,15 @@ namespace IslandSurvival.Player
                     length = .68f; grip = .18f; break;
                 case ResourceKind.BuildingHammer:
                     length = .40f; grip = .18f; break;
+                case ResourceKind.Cleaver:
+                    length = .52f; grip = .16f; break;
+                case ResourceKind.Cudgel:
+                    length = .72f; grip = .14f; break;
+                case ResourceKind.Scrap:
+                case ResourceKind.Webbing:
+                case ResourceKind.Ferrule:
+                    length = .16f; break;
+                case ResourceKind.Harpoon:
                 case ResourceKind.WoodenSpear:
                     length = 1.55f; grip = .47f; break;
                 case ResourceKind.Lockpick:

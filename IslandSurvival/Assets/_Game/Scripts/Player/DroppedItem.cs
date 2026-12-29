@@ -102,6 +102,7 @@ namespace IslandSurvival.Player
             obj.transform.SetPositionAndRotation(position, Quaternion.identity);
             obj.transform.localScale = Vector3.one * .25f;
             var body = obj.GetComponent<Rigidbody>();
+            body.isKinematic = false;
             body.linearVelocity = Vector3.zero;
             body.angularVelocity = Vector3.zero;
             body.Sleep();
@@ -111,17 +112,45 @@ namespace IslandSurvival.Player
             item.Kind = kind;
             item.Count = count;
             item.Durability = durability;
+            int style = FieldStyle(item.WorldId);
+            if (style>=0)
+            {
+                body.isKinematic=true;
+                obj.transform.localScale=style==0 ? new Vector3(1,.68f,.74f) :
+                    style==1 ? new Vector3(1,.84f,.92f) : new Vector3(.51f,.64f,.38f);
+            }
             item.RefreshVisual(kind);
             obj.SetActive(true);
             return item;
         }
 
+        private int fieldStyle=-1;
+        internal static int FieldStyle(string id)
+        {
+            if (id==null || id.Length!=32 || !id.StartsWith("fc39000",System.StringComparison.OrdinalIgnoreCase)) return -1;
+            return id[7]>='0' && id[7]<='2' ? id[7]-'0' : -1;
+        }
+        internal string FieldLabel => fieldStyle==0 ? "Ящик" : fieldStyle==1 ? "Лом" : fieldStyle==2 ? "Рюкзак" : "Поднять";
+
         private void RefreshVisual(ResourceKind kind)
         {
-            if (itemVisual && visualKind == kind) return;
+            int style = FieldStyle(WorldId);
+            if (itemVisual && visualKind == kind && style==fieldStyle) return;
+            fieldStyle=style;
             ItemVisuals.Remove(itemVisual);
             visualKind = kind;
-            itemVisual = ItemVisuals.Attach(transform, kind, new Bounds(Vector3.zero, Vector3.one), true);
+            if (fieldStyle<0)
+                itemVisual = ItemVisuals.Attach(transform, kind, new Bounds(Vector3.zero, Vector3.one), true);
+            else
+            {
+                string key=fieldStyle==0 ? "supply_crate" : fieldStyle==1 ? "scrap_heap" : "field_pack";
+                itemVisual=FieldModels.Wear(key,transform,Vector3.down*.5f);
+                if (itemVisual)
+                {
+                    var size=transform.localScale;
+                    itemVisual.transform.localScale=new Vector3(1f/size.x,1f/size.y,1f/size.z);
+                }
+            }
             // The original cube still defines the physical body and pickup raycast.
             GetComponent<Renderer>().enabled = !itemVisual;
         }
@@ -160,10 +189,8 @@ namespace IslandSurvival.Player
                 var host = inventory.GetComponent<DropPersistence>();
                 return host && host.TakeLocal(this, inventory);
             }
-            int taken = inventory.Add(Kind, Count, Durability);
-            Count -= taken;
-            if (Count == 0) ReturnToPool();
-            return taken > 0;
+            var solo=inventory.GetComponent<DropPersistence>();
+            return solo && solo.TakeSolo(this,inventory);
         }
 
         private void ReturnToPool()

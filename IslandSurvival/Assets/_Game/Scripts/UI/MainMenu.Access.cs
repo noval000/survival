@@ -204,13 +204,16 @@ namespace IslandSurvival.UI
                 R(.055f, .08f, .445f, .37f), R(.06f, .475f, .94f, .61f), system: true);
             SetServerNotice(ServerListLoadingStatus, NoticeTone.Waiting);
             connectToIslandButton = AccessButton(servers.transform, "Подключиться", "network", true, ConnectToIsland,
-                R(.51f, .66f, .95f, .92f), R(.06f, .32f, .94f, .43f));
+                R(.51f, .71f, .95f, .90f), R(.06f, .34f, .94f, .44f));
             connectToIslandButton.interactable = false;
             serverActions.Add(connectToIslandButton);
+            serverActions.Add(AccessButton(servers.transform, "Локальная сеть", "lan", false,
+                () => { if (!AuthBusy) { SetScreen(servers, false); SetScreen(lan, true); } },
+                R(.51f, .50f, .95f, .69f), R(.06f, .23f, .94f, .33f)));
             serverActions.Add(AccessButton(servers.transform, "Обновить список", "refresh", false, RefreshServerList,
-                R(.51f, .37f, .95f, .63f), R(.06f, .19f, .94f, .30f)));
+                R(.51f, .29f, .95f, .48f), R(.06f, .12f, .94f, .22f)));
             serverActions.Add(AccessButton(servers.transform, "Назад", "back", false, () => { if (!AuthBusy) { SetScreen(servers, false); SetScreen(home, true); } },
-                R(.51f, .08f, .95f, .34f), R(.06f, .06f, .94f, .17f)));
+                R(.51f, .08f, .95f, .27f), R(.06f, .01f, .94f, .11f)));
             servers.SetActive(false);
         }
 

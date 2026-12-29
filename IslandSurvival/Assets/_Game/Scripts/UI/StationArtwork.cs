@@ -81,13 +81,15 @@ namespace IslandSurvival.UI
         {
             rect = IslandMotion.Animate(rect, ArtSurface.StationCard, state, out float flash);
             IslandArt.DrawStill(rect, ArtSurface.StationCard, state);
-            GameplayHud.Label(Region(rect, .05f, .045f, .9f, .13f), branch, rect.height * .105f,
-                IslandTheme.Accent, emphasis: true);
-            Rect picture = Region(rect, .16f, .20f, .68f, .44f);
+            bool wide=rect.width>rect.height*1.52f;
+            Rect header=wide ? Region(rect,.32f,.06f,.65f,.20f) : Region(rect,.05f,.045f,.90f,.13f);
+            GameplayHud.Label(header, branch, header.height*.80f, IslandTheme.Accent, emphasis:true);
+            Rect picture = wide ? Region(rect,.025f,.115f,.28f,.77f) : Region(rect,.16f,.20f,.68f,.44f);
             if (texture) GUI.DrawTexture(picture, texture, ScaleMode.ScaleToFit, true);
             else GameplayHud.WrappedLabel(picture, description, rect.height * .09f);
-            GameplayHud.WrappedLabel(Region(rect, .04f, .65f, .92f, .15f), title, rect.height * .095f);
-            Rect badge = Region(rect, .06f, .83f, .88f, .125f);
+            Rect text=wide ? Region(rect,.31f,.276f,.67f,.315f) : Region(rect,.04f,.65f,.92f,.15f);
+            GameplayHud.WrappedLabel(text,title,text.height*.67f);
+            Rect badge=wide ? Region(rect,.32f,.65f,.647f,.27f) : Region(rect,.06f,.83f,.88f,.125f);
             IslandArt.DrawStill(badge, learned || available ? ArtSurface.CraftEnough : ArtSurface.CraftMissing);
             float size = Mathf.Min(badge.height * .72f, badge.width * .16f);
             Color color = learned || available ? CraftArtwork.Ready : CraftArtwork.Missing;

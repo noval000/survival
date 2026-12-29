@@ -60,6 +60,16 @@ Shader "IslandSurvival/IslandSky"
                 coverage*=smoothstep(.025,.24,d.y);
                 half3 cloud=lerp(half3(.055,.075,.11),lerp(half3(.56,.63,.69),half3(.94,.94,.88),n),_Daylight);
                 cloud*=lerp(1,.72,_Overcast);
+                // Angular sun shafts, occluded by both the cloud field and the depth-tested skyline.
+                float3 sunDir=normalize(_SunDirection.xyz);
+                float3 tangent=normalize(cross(sunDir,abs(sunDir.y)<.98 ? float3(0,1,0) : float3(0,0,1)));
+                float2 ray=float2(dot(d,tangent),dot(d,cross(tangent,sunDir)));
+                float2 band=ray/max(length(ray),.0001);
+                float shafts=noise(band*9+_Time.y*.011)*.72+noise(band*28-_Time.y*.019)*.28;
+                float beamMask=smoothstep(.72,.99,sunDot)*(1-smoothstep(.997,1,sunDot))
+                    *smoothstep(.005,.15,d.y)*smoothstep(.035,.18,sunDir.y);
+                color+=_SunColor.rgb*pow(saturate(shafts),3)*beamMask*(1-_Overcast)*.62;
+                cloud+=_SunColor.rgb*pow(sunDot,10)*coverage*(1-coverage)*.9*_Daylight;
                 color=lerp(color,cloud,coverage);
                 return half4(color,1);
             }

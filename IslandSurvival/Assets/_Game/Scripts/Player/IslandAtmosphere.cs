@@ -15,6 +15,10 @@ namespace IslandSurvival.Player
         private Material sky, previousSky, oceanMaterial, oldOcean;
         private Renderer oceanRenderer;
         private Texture2D coastalDepth;
+        private ReflectionProbe coastProbe;
+        private int pendingCapture=-1;
+        private float refreshAfter;
+        private Vector3 lastCapture;
         private Camera view;
         private Light sun;
         private Quaternion oldRotation;
@@ -64,6 +68,7 @@ namespace IslandSurvival.Player
         public string WeatherLabel { get; private set; } = "Ясно";
         private void Start()
         {
+            if (!GetComponent<CoastGround>()) gameObject.AddComponent<CoastGround>();
             view=GetComponentInChildren<Camera>();
             var shader=Shader.Find("IslandSurvival/IslandSky");
             if(!shader||!view)return;
@@ -109,9 +114,58 @@ namespace IslandSurvival.Player
                 UpdateLighting(elevation,day,state.fog);
                 nextLightingUpdate=Time.unscaledTime+.1f;
             }
+            UpdateReflection();
             UpdateRainEmitter();
             UpdateSnowEmitter(state.rain);
         }
+        private void UpdateReflection()
+        {
+            if (!oceanMaterial || !oceanRenderer || !view || Application.isBatchMode) return;
+            if (pendingCapture>=0)
+            {
+                if (!coastProbe || !coastProbe.IsFinishedRendering(pendingCapture)) return;
+                pendingCapture=-1;
+                if (coastProbe.texture)
+                {
+                    oceanMaterial.SetTexture("_CoastCube",coastProbe.texture);
+                    oceanMaterial.SetFloat("_Reflected",1f);
+                }
+            }
+            if (Time.unscaledTime<refreshAfter) return;
+            int quality=PlayerPrefs.GetInt("game.graphics",1);
+            if (quality<1 || !QualitySettings.realtimeReflectionProbes || SystemInfo.maxCubemapSize<128)
+            {
+                oceanMaterial.SetFloat("_Reflected",0);
+                refreshAfter=Time.unscaledTime+3f;
+                return;
+            }
+            if (!coastProbe)
+            {
+                var obj=new GameObject("Остров 39 • отражения берега");
+                coastProbe=obj.AddComponent<ReflectionProbe>();
+                coastProbe.mode=ReflectionProbeMode.Realtime;
+                coastProbe.refreshMode=ReflectionProbeRefreshMode.ViaScripting;
+                coastProbe.timeSlicingMode=ReflectionProbeTimeSlicingMode.IndividualFaces;
+                coastProbe.resolution=quality>=2 ? 128 : 64;
+                coastProbe.size=Vector3.one;
+                coastProbe.hdr=false;
+                coastProbe.nearClipPlane=.45f;
+                coastProbe.farClipPlane=380f;
+                coastProbe.shadowDistance=0;
+                coastProbe.clearFlags=ReflectionProbeClearFlags.Skybox;
+                coastProbe.cullingMask=view.cullingMask & ~(1<<5);
+            }
+            var p=view.transform.position;
+            p.y=oceanRenderer.transform.position.y+2f;
+            float seconds=quality>=2 ? 9f : 20f;
+            if ((lastCapture-p).sqrMagnitude<24f*24f) seconds*=2;
+            lastCapture=p;
+            coastProbe.transform.position=p;
+            refreshAfter=Time.unscaledTime+seconds;
+            oceanMaterial.SetFloat("_Reflected",0f);
+            pendingCapture=coastProbe.RenderProbe();
+        }
+
         private void InitializeOcean()
         {
             var ocean=GameObject.Find("Ocean");
@@ -124,7 +178,7 @@ namespace IslandSurvival.Player
             oceanRenderer.sharedMaterial=oceanMaterial;
 
             // Sample the original terrain once. The texture describes shallow water
-            // in world coordinates and needs no camera depth or reflection pass.
+            // in world coordinates independently of the optional reflection probe.
             var terrain=Terrain.activeTerrain;
             if(!terrain||!terrain.terrainData)return;
             var data=terrain.terrainData;
@@ -316,6 +370,7 @@ namespace IslandSurvival.Player
         private void OnDestroy()
         {
             if(oceanMaterial){if(oceanRenderer)oceanRenderer.sharedMaterial=oldOcean;Destroy(oceanMaterial);}
+            if (coastProbe) Destroy(coastProbe.gameObject);
             if(coastalDepth)Destroy(coastalDepth);
             if(rainParticles)Destroy(rainParticles.gameObject);
             if(snowParticles)Destroy(snowParticles.gameObject);
