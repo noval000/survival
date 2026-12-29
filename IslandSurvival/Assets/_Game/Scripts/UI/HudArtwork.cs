@@ -9,6 +9,16 @@ namespace IslandSurvival.UI
         internal static bool PointerPressed(Rect rect)
         {
             if (Event.current.type != EventType.Repaint) return false;
+            if (UnityEngine.InputSystem.EnhancedTouch.EnhancedTouchSupport.enabled)
+            {
+                foreach (var touch in UnityEngine.InputSystem.EnhancedTouch.Touch.activeTouches)
+                {
+                    if (touch.phase == UnityEngine.InputSystem.TouchPhase.Ended ||
+                        touch.phase == UnityEngine.InputSystem.TouchPhase.Canceled) continue;
+                    Vector2 held = touch.screenPosition;
+                    if (rect.Contains(new Vector2(held.x, Screen.height - held.y))) return true;
+                }
+            }
             var pointer = UnityEngine.InputSystem.Pointer.current;
             if (pointer == null || !pointer.press.isPressed) return false;
             Vector2 point = pointer.position.ReadValue();
@@ -22,10 +32,11 @@ namespace IslandSurvival.UI
             // Leave the touch area generous and inset only the visible tile.
             float inset = rect.height * .055f;
             rect = Rect.MinMaxRect(rect.xMin + inset, rect.yMin + inset, rect.xMax - inset, rect.yMax - inset);
-            IslandArt.DrawStill(rect, ArtSurface.HudNav, state);
-            if (rect.width < rect.height * 1.6f)
+            bool round = rect.width < rect.height * 1.6f;
+            IslandArt.DrawStill(rect, round ? ArtSurface.HudAction : ArtSurface.HudNav, state);
+            if (round)
             {
-                float side = Mathf.Min(rect.width, rect.height) * .55f;
+                float side = Mathf.Min(rect.width, rect.height) * .52f;
                 IslandArt.DrawIcon(new Rect(rect.center - Vector2.one * side * .5f, Vector2.one * side), icon,
                     IslandArt.Foreground(ArtSurface.HudNav, state));
                 IslandArt.FeedbackSheen(rect, flash);
@@ -51,10 +62,25 @@ namespace IslandSurvival.UI
 
         internal static void DrawActionStill(Rect rect, string icon, string title, ArtState state)
         {
-            IslandArt.DrawStill(rect, ArtSurface.HudAction, state);
-            Color color = IslandArt.Foreground(ArtSurface.HudAction, state);
-            float size = Mathf.Min(rect.height, rect.width) * .5f;
-            IslandArt.DrawHudIcon(new Rect(rect.center - Vector2.one * size * .5f, Vector2.one * size), icon, color);
+            bool confirm = icon == "check";
+            Color color = state == ArtState.Disabled ? (Color)new Color32(172, 181, 184, 176) : IslandTheme.TextColor;
+            if (confirm && state != ArtState.Disabled)
+            {
+                // Dark jade backing and a high-contrast check stay legible on a green ghost.
+                IslandArt.DrawConfirmation(rect, state == ArtState.Pressed);
+                color = Color.white;
+            }
+            else IslandArt.DrawStill(rect, ArtSurface.HudAction, state);
+            string glyph = icon == "attack" ? "thumb_hit" : icon == "jump" ? "thumb_jump" :
+                icon == "run" ? "thumb_run" : confirm ? "thumb_place" : "thumb_turn";
+            float size = Mathf.Min(rect.height, rect.width) * (confirm ? .57f : .52f);
+            IslandArt.DrawIcon(new Rect(rect.center - Vector2.one * size * .5f, Vector2.one * size), glyph, color);
+        }
+
+        internal static void Placement(Rect action, Rect rotate, bool valid)
+        {
+            Action(action, "check", "Поставить", IslandArt.State(valid, false, valid && PointerPressed(action)));
+            Action(rotate, "rotate", "Повернуть", IslandArt.State(true, false, PointerPressed(rotate)));
         }
 
         internal static void Joystick(Rect track, Rect knob, ArtState trackState, ArtState knobState)

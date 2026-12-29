@@ -49,7 +49,7 @@ namespace IslandSurvival.Player
             if (inventory.IsOpen || inventory.GameplayMapOpen) harvestAt = float.NegativeInfinity;
             target = FindTarget();
             if (swinging && Time.time >= impactAt) Impact();
-            if (!Application.isMobilePlatform && ((Keyboard.current != null && Keyboard.current.eKey.isPressed) || (Mouse.current != null && Mouse.current.leftButton.isPressed && Cursor.lockState == CursorLockMode.Locked))) Gather();
+            if (!Application.isMobilePlatform && ((Keyboard.current != null && Keyboard.current.eKey.isPressed) || (!MobileControls.MousePreview && Mouse.current != null && Mouse.current.leftButton.isPressed && Cursor.lockState == CursorLockMode.Locked))) Gather();
         }
         private ResourceNode FindTarget()
         {
@@ -267,7 +267,7 @@ namespace IslandSurvival.Player
         {
             if (!CanGather) return;
             if(GamePause.Paused)return;
-            if (GetComponent<HouseBuilder>().Active || inventory.IsOpen || swinging || Time.time < nextGather) return;
+            if (GetComponent<HouseBuilder>().Active || inventory.StationPlacementActive || inventory.IsOpen || swinging || Time.time < nextGather) return;
             var vitals=GetComponent<SurvivalVitals>();
             if(!vitals||!vitals.TrySpendMeleeStamina())return;
             pending = FindTarget(); attackItem = inventory.Equipped;
@@ -281,7 +281,7 @@ namespace IslandSurvival.Player
             swinging = false;
             var node = pending;
             pending = null;
-            if (!CanGather || inventory.IsOpen || inventory.Equipped != attackItem || GetComponent<HouseBuilder>().Active) return;
+            if (!CanGather || inventory.IsOpen || inventory.StationPlacementActive || inventory.Equipped != attackItem || GetComponent<HouseBuilder>().Active) return;
             var network=GetComponent<SandboxNetwork>();
             if(view&&network&&network.TryMelee(new Ray(view.transform.position,view.transform.forward),attackItem))
             {
@@ -346,13 +346,15 @@ namespace IslandSurvival.Player
             // its actual projection centre, even when the safe area is asymmetric.
             Vector2 center = view.pixelRect.center;
             center.y = Screen.height - center.y;
-            bool resource = target && target.Remaining > 0 && (!builder || !builder.Active);
+            bool placing = (builder && builder.Active) || inventory.StationPlacementActive;
+            bool resource = !placing && target && target.Remaining > 0;
             float gap = Mathf.Max(2f, hud.Unit * .006f);
             float length = Mathf.Max(3f, hud.Unit * .012f);
             float reticle = (gap + length) * 2.56f;
             float pulse = 1f - IslandMotion.Ease((Time.unscaledTime - harvestAt) / .24f);
             reticle *= 1f + .25f * pulse;
             HudArtwork.Reticle(new Rect(center.x - reticle * .5f, center.y - reticle * .5f, reticle, reticle), resource || pulse > 0f);
+            if (placing) return;
             if (!resource)
             {
                 var near = IslandLocations.Nearest(transform.position, IslandLocations.DiscoveryRadius);

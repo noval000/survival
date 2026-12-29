@@ -523,21 +523,36 @@ namespace IslandSurvival.Player
         public bool Active { get; private set; }
         private static readonly string[] PieceHints =
             { "На грунте", "На краю фундамента", "На краю фундамента", "В дверном проёме", "Над фундаментом" };
-        public bool IsPickerOpen => Active && !Application.isMobilePlatform && (menu || (Keyboard.current != null && (Keyboard.current.leftAltKey.isPressed || Keyboard.current.rightAltKey.isPressed)));
+        public bool IsPickerOpen => Active && !MobileControls.TouchInput && (menu || (Keyboard.current != null && (Keyboard.current.leftAltKey.isPressed || Keyboard.current.rightAltKey.isPressed)));
         private Rect ToggleRect => GameplayHudLayout.Current.Tab(HudTab.Build);
-        private Rect PlaceRect => BuildHud.Right(2);
-        private Rect RotateRect => BuildHud.Right(1);
+        private Rect PlaceRect => MobileControls.ToGuiSafeArea(MobileControls.Layout.Attack, Screen.height);
+        private Rect RotateRect => MobileControls.ToGuiSafeArea(MobileControls.Layout.Rotate, Screen.height);
+        private bool Placing => Active && !maintenance && !choosingPiece;
+        private bool CanConfirm => Placing && valid && preview && preview.activeSelf;
 
-        internal static Rect MobileBuildActionRect(Rect screenSafeArea, float screenHeight, bool place)
+        internal static Rect MobileBuildActionRect(Rect screenSafeArea, float screenHeight, bool place,
+            bool mirrored = false, float scale = 1f)
         {
-            var hud = new GameplayHudLayout(MobileControls.ToGuiSafeArea(screenSafeArea, screenHeight));
-            return new ConstructionHudLayout(hud).Right(place ? 2 : 1);
+            var controls = new MobileControls.ControlLayout(screenSafeArea, mirrored, scale);
+            return MobileControls.ToGuiSafeArea(place ? controls.Attack : controls.Rotate, screenHeight);
         }
 
 #if UNITY_EDITOR
         internal static void CheckMobileBuildActionLayout()
         {
             ConstructionHudLayout.CheckLayout();
+            foreach (Rect inset in new[] { new Rect(0, 0, 1136, 640), new Rect(96, 16, 2220, 1016), new Rect(0, 0, 1024, 768) })
+            foreach (bool mirrored in new[] { false, true })
+            foreach (float factor in new[] { .75f, 1f, 1.4f })
+            {
+                float height = inset.yMax + 27f;
+                var layout = new MobileControls.ControlLayout(inset, mirrored, factor);
+                Rect confirm = MobileBuildActionRect(inset, height, true, mirrored, factor);
+                Rect turn = MobileBuildActionRect(inset, height, false, mirrored, factor);
+                if (confirm != MobileControls.ToGuiSafeArea(layout.Attack, height) ||
+                    turn != MobileControls.ToGuiSafeArea(layout.Rotate, height) || confirm.Overlaps(turn))
+                    throw new System.InvalidOperationException("Галочка и поворот не совпадают с сенсорными зонами");
+            }
             var expectedUpgradeMaterial = new[] { ResourceKind.Wood, ResourceKind.Stone, ResourceKind.Metal, ResourceKind.Metal };
             var expectedRepairMaterial = new[] { ResourceKind.Wood, ResourceKind.Wood, ResourceKind.Stone, ResourceKind.Metal, ResourceKind.Metal };
             for (int kind = 0; kind < Names.Length; kind++)
@@ -633,15 +648,17 @@ namespace IslandSurvival.Player
             Active = !Active;
             maintenance=false;
             choosingPiece = Active;
-            if (Active && !Application.isMobilePlatform) OpenPicker();
+            valid = false;
+            if (Active && !MobileControls.TouchInput) OpenPicker();
             else CloseMenu();
             if (!Active && preview) { Destroy(preview); preview = null; }
         }
-        private void OpenPicker() { menu=true; if (!Application.isMobilePlatform) { Cursor.lockState=CursorLockMode.None; Cursor.visible=true; } }
+        private void OpenPicker() { menu=true; if (!MobileControls.TouchInput) { Cursor.lockState=CursorLockMode.None; Cursor.visible=true; } }
         private void CloseMenu() { if (!menu) return; menu=false; Cursor.lockState=CursorLockMode.Locked; Cursor.visible=false; }
         private void Select(int index)
         {
             choosingPiece = false;
+            valid = false;
             CloseMenu();
             if (selected == index) return;
             selected = index;
@@ -669,7 +686,9 @@ namespace IslandSurvival.Player
                 !Active && target != null && layout.LeftPanel.Contains(p);
             bool buildTab = ToggleRect.Contains(p);
             bool maintenanceTab = Active && (maintenance || HammerSelected) && MaintenanceRect.Contains(p);
-            if (!buildTab && !maintenanceTab && !inPanel) return false;
+            bool confirm = Placing && PlaceRect.Contains(p);
+            bool rotate = Placing && RotateRect.Contains(p);
+            if (!buildTab && !maintenanceTab && !inPanel && !confirm && !rotate) return false;
             // Two fingers on the same frame must not confirm demolition or place twice.
             if (lastBuildTouchFrame == Time.frameCount) return true;
             lastBuildTouchFrame = Time.frameCount;
@@ -678,7 +697,7 @@ namespace IslandSurvival.Player
             {
                 maintenance = !maintenance;
                 choosingPiece = !maintenance;
-                if (!Application.isMobilePlatform) OpenPicker();
+                if (!MobileControls.TouchInput) OpenPicker();
                 return true;
             }
             if (hammerPanel)
@@ -695,14 +714,16 @@ namespace IslandSurvival.Player
                     if (layout.Right(i).Contains(p)) { Select(i); break; }
                 return true;
             }
-            if (layout.Right(0).Contains(p))
+            if (layout.PieceSwitch.Contains(p))
             {
                 choosingPiece = true;
-                if (!Application.isMobilePlatform) OpenPicker();
+                valid = false;
+                if (!MobileControls.TouchInput) OpenPicker();
                 return true;
             }
-            if (PlaceRect.Contains(p) && valid && preview && preview.activeSelf) Place();
-            if (RotateRect.Contains(p)) rotation = (rotation + 1) % 4;
+            // Consume invalid taps as well. Place rechecks terrain and inventory before spending.
+            if (confirm && CanConfirm) Place();
+            else if (rotate) rotation = (rotation + 1) % 4;
             return true;
         }
         private void Update()
@@ -715,7 +736,7 @@ namespace IslandSurvival.Player
             if(GamePause.Paused)return;
             if (!inventory || !view) return;
             var k = Keyboard.current;
-            if (!Active && !inventory.IsOpen && !Application.isMobilePlatform && Mouse.current != null &&
+            if (!Active && !inventory.IsOpen && !MobileControls.TouchInput && Mouse.current != null &&
                 Mouse.current.leftButton.wasPressedThisFrame && Cursor.lockState != CursorLockMode.Locked &&
                 HandleTouch(Mouse.current.position.ReadValue())) return;
             if (k != null && !inventory.IsOpen && k.bKey.wasPressedThisFrame) Toggle();
@@ -728,14 +749,14 @@ namespace IslandSurvival.Player
             }
             if (k != null)
             {
-                if (!Application.isMobilePlatform && k.gKey.wasPressedThisFrame) { if(menu && !choosingPiece) CloseMenu(); else { menu=true; Cursor.lockState=CursorLockMode.None; Cursor.visible=true; } }
+                if (!MobileControls.TouchInput && k.gKey.wasPressedThisFrame) { if(menu && !choosingPiece) CloseMenu(); else { menu=true; Cursor.lockState=CursorLockMode.None; Cursor.visible=true; } }
                 for(int i=0;i<keys.Length;i++) if(k[keys[i]].wasPressedThisFrame) Select(i);
                 if (k.qKey.wasPressedThisFrame) Select((selected+4)%5);
                 if (k.tKey.wasPressedThisFrame) Select((selected+1)%5);
                 if (k.rKey.wasPressedThisFrame) rotation = (rotation+1)%4;
             }
             bool selecting=IsPickerOpen;
-            if(!Application.isMobilePlatform)
+            if(!MobileControls.TouchInput)
             {
                 Cursor.lockState=selecting?CursorLockMode.None:CursorLockMode.Locked;
                 Cursor.visible=selecting;
@@ -750,13 +771,14 @@ namespace IslandSurvival.Player
             if (choosingPiece)
             {
                 if (preview) preview.SetActive(false);
-                if (Mouse.current != null && !Application.isMobilePlatform && Mouse.current.leftButton.wasPressedThisFrame)
+                if (Mouse.current != null && !MobileControls.TouchInput && Mouse.current.leftButton.wasPressedThisFrame)
                     HandleTouch(Mouse.current.position.ReadValue());
                 return;
             }
             Refresh();
-            bool clicked= !Application.isMobilePlatform && Mouse.current!=null && Mouse.current.leftButton.wasPressedThisFrame;
+            bool clicked= !MobileControls.TouchInput && Mouse.current!=null && Mouse.current.leftButton.wasPressedThisFrame;
             if(clicked && selecting && HandleTouch(Mouse.current.position.ReadValue())) return;
+            if (lastBuildTouchFrame == Time.frameCount) return;
             if(k!=null && k.eKey.wasPressedThisFrame) Place();
             else if(clicked && !selecting) Place();
         }
@@ -772,12 +794,11 @@ namespace IslandSurvival.Player
             var hits = Physics.RaycastAll(ray, 25f, ~0, QueryTriggerInteraction.Ignore);
             System.Array.Sort(hits, (a,b) => a.distance.CompareTo(b.distance));
             Vector3 aim = ray.GetPoint(6f);
-            bool found = false;
             foreach(var hit in hits)
             {
                 if(hit.collider.transform.IsChildOf(transform)) continue;
                 if(kind==Piece.Foundation && !(hit.collider is TerrainCollider)) continue;
-                aim=hit.point; found=true; break;
+                aim=hit.point; break;
             }
             if(kind==Piece.Foundation)
             {
@@ -1044,16 +1065,13 @@ namespace IslandSurvival.Player
                 }
                 return;
             }
-            bool canPlace = valid && preview && preview.activeSelf;
-            GameplayHud.Card(picker, layout.RightHeader, "Размещение", "build", null, ArtSurface.BuildPanel);
-            ConstructionArtwork.Card(layout.Right(0), Names[selected], "Сменить деталь",
-                ConstructionArtwork.Piece(selected), ArtState.Active);
-            ConstructionArtwork.Command(RotateRect, "Повернуть", rotation * 90 + "°",
-                "tool_rotate", ConstructionArtwork.State(RotateRect));
-            string hint = canPlace ? (free ? "" : Costs[selected] + " дерева") :
-                (string.IsNullOrEmpty(reason) ? PieceHints[selected] : reason);
-            ConstructionArtwork.Command(PlaceRect, "Разместить", hint,
-                "tool_place", ConstructionArtwork.State(PlaceRect, canPlace, canPlace));
+            // Keep the aim path open. Tap this one chip to change the piece.
+            string hint = CanConfirm ? (free ? "Сменить деталь" : Costs[selected] + " дерева")
+                : string.IsNullOrEmpty(reason) ? PieceHints[selected] : reason;
+            ConstructionArtwork.Card(layout.PieceSwitch, Names[selected], hint,
+                ConstructionArtwork.Piece(selected), ArtState.Normal,
+                CanConfirm ? ConstructionArtwork.Ready : ConstructionArtwork.Missing);
+            HudArtwork.Placement(PlaceRect, RotateRect, CanConfirm);
         }
         [System.Serializable]
         private sealed class BuildingRecord

@@ -18,12 +18,11 @@ namespace IslandSurvival.UI
         private float TabHeight => Unit * .082f;
         internal Rect Tab(HudTab tab)
         {
-            float unit = Mathf.Min(TabHeight, (Safe.width * .49f - 7f * Gap) / 7.6f);
-            // Keep the five persistent actions together. Maintenance appears to their left.
-            int order = tab == HudTab.Maintenance ? 0 : (int)tab < (int)HudTab.Maintenance ? (int)tab + 1 : (int)tab;
-            float x = Safe.xMax - (6 - order) * (unit + Gap);
-            if (order <= 3) x -= unit * 1.6f;
-            return new Rect(x, Safe.yMin + Gap, tab == HudTab.Build ? unit * 2.6f : unit, unit);
+            // Keep the backpack and crafting within the outer thumb's reach.
+            // Every tab has one square target, regardless of caption length.
+            int index = tab == HudTab.Pause ? 1 : tab == HudTab.Inventory ? 2 :
+                tab == HudTab.Craft ? 3 : tab == HudTab.Build ? 4 : tab == HudTab.Map ? 5 : 6;
+            return new Rect(Safe.xMax - index * (TabHeight + Gap), Safe.yMin + Gap, TabHeight, TabHeight);
         }
 
         // R16: the side display panels (vitals, network, claim status) are
@@ -31,41 +30,29 @@ namespace IslandSurvival.UI
         // (tabs, quick slots) and readable captions stay untouched.
         internal Rect Vitals => new Rect(Safe.xMin + Gap, Tab(HudTab.Inventory).yMax + Gap,
             Mathf.Min(Safe.width * .32f, Unit * .356f), Unit * .219f);
-        internal Rect MiniMap => CoastMap;
+        internal Rect MiniMap => MapInset(MobileControls.TouchInput);
         // R15: the map has a single tappable entry — the «Карта» tab. The
         // minimap stays a read-only display, so no duplicate button opens it.
         internal bool MapHit(Vector2 point) => Tab(HudTab.Map).Contains(point);
         internal Rect Network => new Rect(Safe.xMax - Gap - Mathf.Min(Safe.width * .32f, Unit * .62f),
             Tab(HudTab.Inventory).yMax + Gap, Mathf.Min(Safe.width * .32f, Unit * .62f), Unit * .09f);
-        internal Rect ClaimStatus => new Rect(MiniMap.xMax + Gap, MiniMap.y,
+        internal Rect ClaimStatus => new Rect(CoastMap.xMax + Gap, CoastMap.y,
             Mathf.Min(Safe.width * .29f, Unit * .49f), Unit * .115f);
 
-        // R19: a compact compass strip in the free top-left corner of the
-        // navigation row shows the player's facing direction (eight Russian
-        // cardinal points) with «С» as the fixed north reference. It stays
-        // clear of the tabs, the side panels, the minimap and the central aim
-        // band; the actual heading is computed from the player's forward.
+        // Centre the compass between the left gauges and the full navigation cluster.
         internal Rect Compass
         {
             get
             {
-                float height = Unit * .049f;
-                float leftTab = Tab(HudTab.Maintenance).xMin;
-                float width = Mathf.Max(0f, Mathf.Min(Vitals.width, leftTab - Safe.xMin - 2f * Gap));
-                return new Rect(Safe.xMin + Gap, Safe.yMin + Gap, width, height);
+                float half = Mathf.Min(Unit * .295f, Tab(HudTab.Maintenance).xMin - Gap - Safe.center.x);
+                return new Rect(Safe.center.x - half, Safe.yMin + Gap, half * 2f, Unit * .067f);
             }
         }
 
-        private void CenterBounds(bool mirrored, bool mobile, out float left, out float right)
+        internal Rect MapInset(bool mobile)
         {
-            left = Safe.xMin + Gap;
-            right = Safe.xMax - Gap;
-            if (mobile && Safe.width >= Safe.height)
-            {
-                var controls = new MobileControls.ControlLayout(Safe, mirrored, 1.4f);
-                left = (mirrored ? controls.Sprint.xMax : controls.MoveZone.xMax) + Gap;
-                right = (mirrored ? controls.MoveZone.xMin : controls.Sprint.xMin) - Gap;
-            }
+            if (!mobile) return CoastMap;
+            return new Rect(Safe.xMin + Gap, CompactVitals(false, true).yMax + Gap, Unit * .151f, Unit * .151f);
         }
 
         internal Rect StationAction(int index, bool mobile = false, bool mirrored = false)
@@ -77,15 +64,12 @@ namespace IslandSurvival.UI
         // Use the same packing for drawing, hit testing, queue and survival readouts.
         private Rect QuickbarBounds(bool mirrored, bool mobile, out int columns, out float cell)
         {
-            CenterBounds(mirrored, mobile, out float left, out float right);
-            left = Mathf.Max(left, Safe.xMin + Safe.width * .505f);
-            float space = right - left;
-            columns = space >= 6f * Unit * .079f + 5f * Gap ? 6 : 3;
-            int rows = 6 / columns;
-            cell = Mathf.Max(1f, Mathf.Min(Unit * .092f, (space - (columns - 1) * Gap) / columns));
+            // Even a mirrored joystick at 140% stays outside this centred belt.
+            columns = 6;
+            float margin = mobile ? Unit * .416f : Gap;
+            cell = Mathf.Min(Unit * .097f, (Safe.width - 2f * margin - (columns - 1) * Gap) / columns);
             float width = columns * cell + (columns - 1) * Gap;
-            float height = rows * cell + (rows - 1) * Gap;
-            return new Rect(right - width, Safe.yMax - Gap - height, width, height);
+            return new Rect(Safe.center.x - width * .5f, Safe.yMax - Gap - cell, width, cell);
         }
 
         internal Rect Quickbar(bool mirrored, bool mobile) => QuickbarBounds(mirrored, mobile, out _, out _);
@@ -104,16 +88,12 @@ namespace IslandSurvival.UI
 
         internal Rect QueueReadout(bool mirrored, bool mobile)
         {
-            Rect block = CompactVitals(mirrored, mobile);
-            if (mobile) block.y -= Gap + block.height;
-            return block;
+            Rect label = EquippedLabel(mirrored, mobile);
+            return new Rect(label.x, label.y - Gap - Unit * .052f, label.width, Unit * .052f);
         }
 
-        internal Rect CompactVitals(bool mirrored, bool mobile)
-        {
-            Rect label = EquippedLabel(mirrored, mobile);
-            return new Rect(label.x, label.y - Gap - Unit * .05f, label.width, Unit * .05f);
-        }
+        internal Rect CompactVitals(bool mirrored, bool mobile) =>
+            new Rect(Safe.xMin + Gap, Safe.yMin + Gap, Mathf.Min(Safe.width * .303f, Unit * .47f), Unit * .073f);
 
 #if UNITY_EDITOR
         internal static void CheckLayout()
@@ -150,6 +130,9 @@ namespace IslandSurvival.UI
                 CheckContained(layout.Vitals);
                 CheckContained(layout.Network);
                 CheckContained(layout.ClaimStatus);
+                CheckDisjoint(layout.CompactVitals(false, true), layout.Compass);
+                CheckDisjoint(layout.CompactVitals(false, true), layout.MapInset(true));
+                CheckDisjoint(layout.MapInset(true), layout.ClaimStatus);
                 CheckDisjoint(layout.Vitals, layout.ClaimStatus);
                 CheckDisjoint(layout.Network, layout.ClaimStatus);
                 CheckDisjoint(layout.Vitals, layout.Network);
@@ -167,6 +150,10 @@ namespace IslandSurvival.UI
                     }
                     CheckDisjoint(row, label);
                     CheckDisjoint(label, compact);
+                    Rect queue = layout.QueueReadout(mirrored, mobile);
+                    CheckContained(queue);
+                    CheckDisjoint(label, queue);
+                    CheckDisjoint(row, queue);
                     for (int i = 0; i < 6; i++)
                     {
                         Rect slot = layout.QuickSlot(i, mirrored, mobile);
@@ -193,10 +180,10 @@ namespace IslandSurvival.UI
                     foreach (float scale in new[] { .75f, 1f, 1.4f })
                     {
                         var controls = new MobileControls.ControlLayout(screen, mirrored, scale);
-                        foreach (Rect control in new[] { controls.MoveZone, controls.Jump, controls.Attack, controls.Sprint })
+                        foreach (Rect control in new[] { controls.MoveZone, controls.Jump, controls.Attack, controls.Sprint, controls.Rotate })
                         {
                             Rect gui = MobileControls.ToGuiSafeArea(control, screenHeight);
-                            foreach (Rect rect in new[] { row, label, compact, layout.Vitals, layout.Network, layout.ClaimStatus })
+                            foreach (Rect rect in new[] { row, label, compact, queue, layout.Vitals, layout.MapInset(true), layout.Network, layout.ClaimStatus })
                                 CheckDisjoint(rect, gui);
                             for (int i = 0; i < 3; i++)
                                 CheckDisjoint(layout.StationAction(i, true, mirrored), gui);
@@ -283,7 +270,7 @@ namespace IslandSurvival.UI
                     foreach (float scale in new[] { .75f, 1f, 1.4f })
                     {
                         var controls = new MobileControls.ControlLayout(screen, mirrored, scale);
-                        foreach (Rect control in new[] { controls.MoveZone, controls.Jump, controls.Attack, controls.Sprint })
+                        foreach (Rect control in new[] { controls.MoveZone, controls.Jump, controls.Attack, controls.Sprint, controls.Rotate })
                             RequireClear(MobileControls.ToGuiSafeArea(control, screenHeight), clear, safe);
                     }
                 }
@@ -380,7 +367,7 @@ namespace IslandSurvival.UI
                     foreach (float scale in new[] { .75f, 1f, 1.4f })
                     {
                         var controls = new MobileControls.ControlLayout(screen, mirrored, scale);
-                        foreach (Rect control in new[] { controls.MoveZone, controls.Jump, controls.Attack, controls.Sprint })
+                        foreach (Rect control in new[] { controls.MoveZone, controls.Jump, controls.Attack, controls.Sprint, controls.Rotate })
                         {
                             Rect gui = MobileControls.ToGuiSafeArea(control, screenHeight);
                             foreach (Rect action in situational)
@@ -567,7 +554,8 @@ namespace IslandSurvival.UI
                         MobileControls.ToGuiSafeArea(controls.MoveZone, screenHeight),
                         MobileControls.ToGuiSafeArea(controls.Jump, screenHeight),
                         MobileControls.ToGuiSafeArea(controls.Attack, screenHeight),
-                        MobileControls.ToGuiSafeArea(controls.Sprint, screenHeight)
+                        MobileControls.ToGuiSafeArea(controls.Sprint, screenHeight),
+                        MobileControls.ToGuiSafeArea(controls.Rotate, screenHeight)
                     };
                     for (int i = 0; i < zones.Length; i++)
                     {
@@ -590,11 +578,11 @@ namespace IslandSurvival.UI
                     }
 
                     // Action buttons keep their compact touch floors on every
-                    // screen: jump/attack are primary thumb actions, sprint is
-                    // a toggle.
+                    // screen. Jump and attack are the two largest targets.
                     if (Mathf.Min(zones[1].width, zones[1].height) < IslandTheme.Compact.MinPrimaryAction ||
                         Mathf.Min(zones[2].width, zones[2].height) < IslandTheme.Compact.MinPrimaryAction ||
-                        Mathf.Min(zones[3].width, zones[3].height) < IslandTheme.Compact.MinTouchTarget)
+                        Mathf.Min(zones[3].width, zones[3].height) < IslandTheme.Compact.MinTouchTarget ||
+                        Mathf.Min(zones[4].width, zones[4].height) < IslandTheme.Compact.MinTouchTarget)
                         throw new System.InvalidOperationException(
                             "Кнопка действия меньше порога касания на " + safe.width + "x" + safe.height);
 
@@ -661,12 +649,8 @@ namespace IslandSurvival.UI
             safe.x + safe.width * x, safe.y + safe.height * y, safe.width * width, safe.height * height);
         internal Rect LeftPanel => R(.515f, .203f, .182f, .414f);
         internal Rect RightPanel => R(.789f, .203f, .201f, .414f);
-        internal Rect Picker(bool choosing)
-        {
-            Rect bounds = RightPanel;
-            if (!choosing) bounds.yMax = Right(2).yMax + RightHeader.height * .22f;
-            return bounds;
-        }
+        internal Rect Picker(bool choosing) => choosing ? RightPanel : PieceSwitch;
+        internal Rect PieceSwitch => R(.765f, .211f, .223f, .09f);
 
         internal Rect LeftHeader => R(.522f, .206f, .168f, .041f);
         internal Rect RightHeader => R(.796f, .206f, .187f, .041f);
@@ -734,7 +718,7 @@ namespace IslandSurvival.UI
                     var controls = new MobileControls.ControlLayout(MobileControls.ToGuiSafeArea(safe, screenHeight), mirrored, scale);
                     foreach (Rect panel in panels)
                     {
-                        foreach (Rect control in new[] { controls.MoveZone, controls.Jump, controls.Attack, controls.Sprint })
+                        foreach (Rect control in new[] { controls.MoveZone, controls.Jump, controls.Attack, controls.Sprint, controls.Rotate })
                             Disjoint(panel, MobileControls.ToGuiSafeArea(control, screenHeight));
                         foreach (Rect other in new[] { hud.Quickbar(mirrored, true), hud.EquippedLabel(mirrored, true), hud.CompactVitals(mirrored, true) })
                             Disjoint(panel, other);
@@ -887,23 +871,47 @@ namespace IslandSurvival.UI
             return index < 0 ? "—" : CompassPoints[index];
         }
 
+        private static readonly string[] BearingLabels = MakeBearingLabels();
+
+        private static string[] MakeBearingLabels()
+        {
+            var labels = new string[360];
+            for (int i = 0; i < labels.Length; ++i)
+                labels[i] = i % 45 == 0 ? CompassPoints[i / 45] : i.ToString();
+            return labels;
+        }
+
         internal static void DrawCompass(Rect rect, Vector3 forward)
         {
-            if (Event.current.type != EventType.Repaint || rect.width <= 0f || rect.height <= 0f) return;
-            IslandArt.DrawStill(rect, ArtSurface.HudPanel);
-            int current = CompassIndex(forward);
-            if (current < 0) return;
-            float cell = rect.width * .2f;
-            for (int offset = -2; offset <= 2; offset++)
+            if (Event.current.type != EventType.Repaint || rect.width <= 0f || rect.height <= 0f ||
+                CompassIndex(forward) < 0) return;
+            float bearing = Mathf.Repeat(Mathf.Atan2(forward.x, forward.z) * Mathf.Rad2Deg, 360f);
+            int current = Mathf.RoundToInt(bearing) % 360;
+            float h = rect.height;
+            float step = Mathf.Max(h * 1.28f, rect.width / 6f);
+            float mid = rect.center.x;
+            float half = h * .64f;
+            // Keep ticks moving continuously across north. Reuse the 360 cached labels.
+            int near = Mathf.RoundToInt(bearing / 5f);
+            for (int i = near - 10; i <= near + 10; ++i)
             {
-                int i = (current + offset + CompassPoints.Length) % CompassPoints.Length;
-                Rect point = new Rect(rect.x + (offset + 2) * cell, rect.y, cell, rect.height);
-                Label(point, CompassPoints[i], rect.height * (offset == 0 ? .54f : .405f),
-                    offset == 0 ? IslandTheme.Accent : IslandTheme.MutedText, emphasis: offset == 0);
-                if (offset > -2)
-                    Fill(new Rect(point.x, rect.center.y - rect.height * .08f, 1f, rect.height * .16f), IslandTheme.Border);
+                float x = mid + (i * 5f - bearing) * step / 15f;
+                if (Mathf.Abs(x - mid) <= half || x <= rect.x || x >= rect.xMax) continue;
+                bool major = i % 3 == 0;
+                float length = h * (major ? .21f : .103f);
+                Fill(new Rect(x, rect.yMax - length, Mathf.Max(1f, h * .028f), length),
+                    major ? IslandTheme.TextColor : IslandTheme.MutedText);
+                if (!major || x - .5f * step < rect.x || x + .5f * step > rect.xMax ||
+                    Mathf.Abs(x - mid) < half + step * .49f) continue;
+                Rect title = new Rect(x - step * .49f, rect.y, step * .98f, h * .73f);
+                string value = BearingLabels[(i * 5 + 360) % 360];
+                Label(new Rect(title.x + 1f, title.y + 1f, title.width, title.height), value, h * .34f, Color.black, emphasis: true);
+                Label(title, value, h * .34f, IslandTheme.TextColor, emphasis: true);
             }
-            Fill(new Rect(rect.center.x - cell * .25f, rect.yMax - 2f, cell * .5f, 2f), IslandTheme.Accent);
+            var marker = new Rect(mid - half, rect.y, half * 2f, h * .92f);
+            IslandArt.DrawStill(marker, ArtSurface.HudPanel);
+            Label(marker, BearingLabels[current], h * .415f, IslandTheme.TextColor, emphasis: true);
+            Fill(new Rect(mid - .21f * h, marker.yMax - 2f, .42f * h, 2f), IslandTheme.Accent);
         }
 
         internal static void Fill(Rect rect, Color color)

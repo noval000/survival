@@ -163,7 +163,7 @@ namespace IslandSurvival.Player
                 settingsSavedUntil = 0f;
                 Time.timeScale = oldScale;
                 PlayerPrefs.Save();
-                if (!Application.isMobilePlatform)
+                if (!MobileControls.TouchInput)
                 {
                     var inventory = GetComponent<PlayerInventory>();
                     bool inventoryOpen = inventory && inventory.IsOpen;

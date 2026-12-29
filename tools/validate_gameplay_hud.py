@@ -111,26 +111,42 @@ def overlap(first,second):
 
 def layout():
     checks=cases=0
-    for sx,sy,sw,sh in [(0,0,480,240),(0,0,568,320),(40,12,844,366),(80,40,2300,1060),
-                        (80,20,1120,700),(160,40,1780,850),(0,0,1024,768),(44,16,1112,508)]:
-        unit=min(sh,sw*.75); gap=unit*.012; radius=min(min(sw,sh)*.115,min(sw*.14,sh*.18)); envelope=radius*1.4+unit*.014
-        safe=(sx,sy,sw,sh); tw=(sw-7*gap)/6; th=unit*.085
-        panel=(sx+gap,sy+2*gap+th,min(sw*.32,unit*.62),unit*.285)
-        nav=[(sx+gap+i*(tw+gap),sy+gap,tw,th) for i in range(6)]
+    source=(SCRIPTS/'UI/GameplayHud.cs').read_text()
+    devices=source.split('private static Rect[] ControlSafeAreas() => new[]',1)[1].split('};',1)[0]
+    areas=[tuple(map(float,args.replace('f','').split(',')))
+           for args in re.findall(r'new Rect\(([^)]+)\)',devices)]
+    assert len(areas)>=23
+    mobile=(SCRIPTS/'Player/MobileControls.cs').read_text()
+    offsets=re.findall(r'(Attack|Rotate|Jump|Sprint) = Around\(new Vector2\(edge \+ inward \* (\.[0-9]+)f, safe.yMin \+ unit \* (\.[0-9]+)f\)',mobile)
+    assert {row[0] for row in offsets}=={'Attack','Rotate','Jump','Sprint'}
+    areas.extend([(0,0,480,240),(0,0,568,320),(40,12,844,366),(80,40,2300,1060),
+                  (80,20,1120,700),(160,40,1780,850),(0,0,944,555),(44,16,1112,508)])
+    for sx,sy,sw,sh in areas:
+        unit=min(sh,sw*.75);gap=unit*.012;radius=min(unit*.115,sw*.14,sh*.18);envelope=radius*1.4+unit*.014
+        safe=(sx,sy,sw,sh);th=unit*.082
+        panel=(sx+gap,sy+2*gap+th,min(sw*.32,unit*.356),unit*.219)
+        nav=[(sx+sw-(i+1)*(th+gap),sy+gap,th,th) for i in range(6)]
+        half=min(unit*.295,nav[-1][0]-gap-sx-sw*.5)
+        compass=(sx+sw*.5-half,sy+gap,half*2,unit*.067)
+        compact=(sx+gap,sy+gap,min(sw*.303,unit*.47),unit*.073)
+        mini=(sx+gap,sy+2*gap+unit*.073,unit*.151,unit*.151)
+        switch=(sx+.765*sw,sy+.211*sh,.223*sw,.09*sh)
+        cell=min(unit*.097,(sw-2*unit*.416-5*gap)/6)
+        width=6*cell+5*gap;x=sx+(sw-width)/2;y=sy+sh-gap-cell
+        label=(x,y-gap-unit*.047,width,unit*.047)
+        queue=(x,label[1]-gap-unit*.052,width,unit*.052)
         for mirrored in (False,True):
-            reserved=unit*.12*1.4*2+unit*.025+unit*.014
-            left=sx+(reserved if mirrored else unit*.23+envelope)+gap
-            right=sx+sw-(unit*.23+envelope if mirrored else reserved)-gap
-            width=min(right-left,unit*.79); cell=(width-5*gap)/6
-            x=min(max(sx+(sw-width)/2,left),right-width); y=sy+sh-gap-cell
-            compact=(x,y-gap-unit*.047-gap-unit*.05,min(width,sx+sw*.64-x),unit*.05)
             for scale in (.75,1,1.4):
                 cases+=1
-                size=unit*.12*scale; inset=unit*.025; bgap=unit*.014
-                outer=sx+inset if mirrored else sx+sw-inset-size
-                inner=outer+size+bgap if mirrored else outer-size-bgap
-                bottom=sy+sh-inset-size
-                actions=[(outer,bottom,size,size),(outer,bottom-size-bgap,size,size),(inner,bottom,size,size)]
+                primary=min(unit*.166,52);small=min(unit*.138,44)
+                sizes={'Attack':max(primary,unit*.135*scale),'Jump':max(primary,unit*.106*scale),
+                       'Rotate':max(small,unit*.097*scale),'Sprint':max(small,unit*.097*scale)}
+                actions=[]
+                for name,inset,elevation in offsets:
+                    size=sizes[name]
+                    cx=sx+unit*float(inset) if mirrored else sx+sw-unit*float(inset)
+                    cy=sy+sh-unit*float(elevation)
+                    actions.append((cx-size*.5,cy-size*.5,size,size))
                 home=(sx+sw-unit*.23 if mirrored else sx+unit*.23,sy+sh-envelope-unit*.018)
                 zone=(home[0]-envelope,home[1]-envelope,2*envelope,2*envelope)
                 joystick_radius=radius*scale
@@ -143,12 +159,15 @@ def layout():
                             track=(cx-joystick_radius,cy-joystick_radius,2*joystick_radius,2*joystick_radius)
                             assert contains(zone,track); checks+=1
                             for angle in range(0,360,45):
-                                kr=joystick_radius*.36
-                                kx=cx+math.cos(math.radians(angle))*joystick_radius*.64*t
-                                ky=cy+math.sin(math.radians(angle))*joystick_radius*.64*t
+                                kr=joystick_radius*.385
+                                kx=cx+math.cos(math.radians(angle))*joystick_radius*.615*t
+                                ky=cy+math.sin(math.radians(angle))*joystick_radius*.615*t
                                 assert contains(track,(kx-kr,ky-kr,kr*2,kr*2)); checks+=1
                 slots=[(x+i*(cell+gap),y,cell,cell) for i in range(6)]
-                for rect in actions+slots+nav:
+                active=actions+slots+nav+[zone,compact,compass,mini,queue,label,switch]
+                for i,rect in enumerate(active):
+                    for other in active[:i]:
+                        assert not overlap(rect,other),(safe,scale,mirrored,rect,other); checks+=1
                     a,b,w,h=rect
                     for factor in (.92,.96,1):
                         assert contains(rect,(a+w*(1-factor)/2,b+h*(1-factor)/2,w*factor,h*factor)); checks+=1
@@ -158,20 +177,21 @@ def layout():
                         assert not overlap(control,other),(safe,control,other); checks+=1
                 for p,small in [(panel,False),(compact,True)]:
                     a,b,w,h=p; pad=h*.10 if small else max(gap*.95,h*.065)
-                    for i in range(4 if small else 7):
+                    for i in range(4 if small else 6):
                         if small:
                             row=(a+pad+(w-2*pad)*i/4,b+pad*.25,(w-2*pad)/4,h-pad*.5)
                         else:
-                            rh=(h-2*pad)/7; row=(a+pad,b+pad+rh*i,w-2*pad,rh)
+                            rh=(h-2*pad)/6; row=(a+pad,b+pad+rh*i,w-2*pad,rh)
                         assert contains(p,row); checks+=1
                         if i>=4: continue
                         rx,ry,rw,rh=row
                         if small:
-                            z=min(rh*.67,rw*.22); labels=[(rx,ry,z,rh*.73),(rx+z,ry,rw*.70-z,rh*.73),(rx+rw*.70,ry,rw*.30,rh*.73)]
-                            bar=(rx+2,ry+rh*.76,rw-4,rh*.17)
+                            z=min(rh*.57,rw*.30)
+                            labels=[(rx+2,ry+(rh*.77-z)/2,z,z),(rx+2+z,ry,rw-4-z,rh*.77)]
+                            bar=(rx+2,ry+rh*.81,rw-4,rh*.10)
                         else:
-                            z=rh*.81; labels=[(rx,ry+(rh-z)/2,z,z),(rx+z+rh*.12,ry,rw*.48-z-rh*.12,rh),(rx+rw*.86,ry,rw*.13,rh)]
-                            bar=(rx+rw*.49,ry+rh*.35,rw*.35,rh*.30)
+                            z=rh*.81;labels=[(rx,ry+(rh-z)/2,z,z),(rx+rw*.80,ry,rw*.20,rh)]
+                            bar=(rx+z+rh*.22,ry+rh*.385,max(1,rw*.80-z-rh*.34),rh*.23)
                         for j,rect in enumerate(labels+[bar]):
                             assert contains(row,rect),(safe,row,rect); checks+=1
                             for other in (labels+[bar])[:j]:

@@ -347,7 +347,7 @@ namespace IslandSurvival.Player
 
         private void UpdateInventoryMouse()
         {
-            if (Application.isMobilePlatform || !InventoryPanelOpen || !Application.isFocused)
+            if (MobileControls.TouchInput || !InventoryPanelOpen || !Application.isFocused)
             {
                 if (inventoryPointer == MousePointer) CancelInventoryPointer();
                 return;

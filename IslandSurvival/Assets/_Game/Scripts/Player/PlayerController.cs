@@ -205,7 +205,14 @@ namespace IslandSurvival.Player
         {
             mobileControls = GetComponent<MobileControls>();
             SyncGyroscopePreference();
-            if (!Application.isMobilePlatform) LockCursor();
+            if (MobileControls.TouchInput && !mobileControls)
+                mobileControls = gameObject.AddComponent<MobileControls>();
+            if (MobileControls.MousePreview)
+            {
+                Cursor.lockState = CursorLockMode.None;
+                Cursor.visible = true;
+            }
+            else if (!Application.isMobilePlatform) LockCursor();
         }
 
         private void SyncGyroscopePreference()
@@ -297,7 +304,7 @@ namespace IslandSurvival.Player
                         Cursor.visible = true;
                     }
                 }
-                if (mouse != null)
+                if (!MobileControls.MousePreview && mouse != null)
                 {
                     var builder = GetComponent<HouseBuilder>();
                     bool selecting = builder && builder.IsPickerOpen;

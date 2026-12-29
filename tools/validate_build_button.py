@@ -5,7 +5,7 @@ The actual one-tap build flow runs in Play Mode on the Mac and on devices. This
 script checks the deterministic, committed part instead:
 
   * `HouseBuilder` keeps a single «Построить» control — the build tab — and the
-    placement confirmation is «Разместить» (no duplicate «Построить» button);
+    placement checkmark replaces attack in the same touch rectangle;
   * the five construction pieces are presented as a compact, comfortably
     tappable selection inside the right build panel (card height at or above
     the 44 px touch floor on the smallest supported landscape);
@@ -34,10 +34,10 @@ MENU_ITEM = 'MenuItem("Island Survival/Проверить одну кнопку 
 CHECK_DECL = re.compile(r"\bCheckSingleBuildButton\s*\(")
 CALL = re.compile(r"ConstructionHudLayout\.CheckSingleBuildButton\s*\(\)")
 
-# The single «Построить» entry stays on the build tab; the placement action is
-# renamed so «Построить» appears exactly once in the building screen.
+# The tab becomes a close action when the picker or placement is active.
 BUILD_TAB = re.compile(r'GameplayHud\.Tab\(ToggleRect,\s*Active\s*\?\s*"Закрыть"\s*:\s*"Построить"')
-PLACE_ACTION = re.compile(r'ConstructionArtwork\.Command\(PlaceRect,\s*"Разместить"')
+PLACE_ACTION = re.compile(r'HudArtwork\.Placement\(PlaceRect,\s*RotateRect,\s*CanConfirm\)')
+ATTACK_TARGET = re.compile(r'PlaceRect\s*=>\s*MobileControls\.ToGuiSafeArea\(MobileControls\.Layout\.Attack,\s*Screen\.height\)')
 
 # Five compact construction cards fill the right build panel.
 PIECE_NAMES = re.compile(r'"Фундамент",\s*"Стена",\s*"Проём",\s*"Дверь",\s*"Крыша"')
@@ -86,8 +86,10 @@ def main() -> int:
 
     if not BUILD_TAB.search(builder):
         errors.append("HouseBuilder: нет единственной вкладки «Построить»")
-    if not PLACE_ACTION.search(builder):
-        errors.append("HouseBuilder: подтверждение размещения не называется «Разместить»")
+    if not PLACE_ACTION.search(builder) or not ATTACK_TARGET.search(builder):
+        errors.append("HouseBuilder: галочка должна заменять удар в той же зоне касания")
+    if 'ConstructionArtwork.Command(PlaceRect' in builder or 'if (confirm && CanConfirm) Place();' not in builder:
+        errors.append("HouseBuilder: дублирование кнопки или отсутствует проверка разрешения установки")
     build_labels = builder.count('"Построить"')
     if build_labels != 1:
         errors.append(f"HouseBuilder: ожидалась ровно одна кнопка «Построить», найдено {build_labels}")
@@ -106,7 +108,7 @@ def main() -> int:
 
     print(
         "OK: одна кнопка «Построить» открывает компактный выбор из пяти конструкций — "
-        "подтверждение размещения называется «Разместить», карточки компактны и не меньше "
+        "галочка заменяет удар, карточки компактны и не меньше "
         "порога касания; Editor-команда BuildButtonChecks подключена."
     )
     return 0

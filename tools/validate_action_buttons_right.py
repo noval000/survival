@@ -36,7 +36,8 @@ MIN_TOUCH = re.compile(r"IslandTheme\.Compact\.MinTouchTarget")
 # The default (non-mirrored) branch must anchor the action buttons on the right
 # (xMax) and the joystick home on the left (xMin); mirrored is the reflection.
 OUTER_RIGHT = re.compile(
-    r"outer\s*=\s*mirrored\s*\?\s*safe\.xMin\s*\+\s*inset\s*:\s*safe\.xMax\s*-\s*inset\s*-\s*size"
+    r"edge\s*=\s*mirrored\s*\?\s*safe\.xMin\s*:\s*safe\.xMax\s*;\s*"
+    r"float\s+inward\s*=\s*mirrored\s*\?\s*unit\s*:\s*-unit"
 )
 HOME_LEFT = re.compile(
     r"Home\s*=\s*new\s+Vector2\(\s*mirrored\s*\?\s*safe\.xMax\s*-\s*unit\s*\*\s*\.23f"
@@ -67,7 +68,10 @@ def main() -> int:
 
     if not CHECK_DECL.search(controls):
         errors.append("MobileControls: отсутствует метод CheckActionButtonsRight")
-    if not OUTER_RIGHT.search(controls):
+    if not OUTER_RIGHT.search(controls) or any(
+        name + " = Around(new Vector2(edge + inward * " not in controls
+        for name in ("Attack", "Jump", "Sprint", "Rotate")
+    ):
         errors.append("MobileControls: кнопки действий не закреплены справа в обычной раскладке")
     if not HOME_LEFT.search(controls):
         errors.append("MobileControls: джойстик не закреплён слева в обычной раскладке")

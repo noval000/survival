@@ -22,7 +22,7 @@ namespace IslandSurvival.Player
         private int moveId = -1, lookId = -1, sprintId = -1, attackId = -1, jumpId = -1;
         private Vector2 origin, joystickCenter, movement, lastLookPosition;
         private readonly HashSet<int> consumedStarts = new HashSet<int>();
-        private bool active, suspended, unfocused, blockedThisFrame;
+        private bool active, suspended, unfocused, blockedThisFrame, sprintSwipe;
         private ControlLayout lastLayout;
         private Vector2Int lastScreenSize;
         private ScreenOrientation lastOrientation;
@@ -40,12 +40,62 @@ namespace IslandSurvival.Player
             GamePause.Paused || NetworkLoading || MapOpen || (inventory && inventory.IsOpen);
 
         internal static float LayoutRadius(Rect area, float scale) =>
-            Mathf.Min(Mathf.Min(area.width, area.height) * .115f,
+            Mathf.Min(Mathf.Min(area.width * .75f, area.height) * .115f,
                 Mathf.Min(area.width * .14f, area.height * .18f)) * GetLayoutScale(scale);
 
-        private Rect SafeArea => IslandSafeArea.ScreenArea;
+        // Mouse gestures use the same path as EnhancedTouch in the Editor only.
+        // Set by GameplayHudPreview when Unity enters Play Mode.
+        internal static bool MousePreview { get; set; }
+        internal static bool TouchInput => Application.isMobilePlatform || MousePreview;
 
-        private ControlLayout Layout => new ControlLayout(SafeArea,
+        private readonly struct Contact
+        {
+            internal readonly int touchId;
+            internal readonly Vector2 screenPosition;
+            internal readonly TouchPhase phase;
+            internal Contact(int id, Vector2 position, TouchPhase touchPhase)
+            {
+                touchId = id;
+                screenPosition = position;
+                phase = touchPhase;
+            }
+        }
+
+        private readonly List<Contact> contacts = new List<Contact>(10);
+#if UNITY_EDITOR
+        private bool releasePreviewContact;
+#endif
+        private void ReadContacts()
+        {
+            contacts.Clear();
+            foreach (var touch in Touch.activeTouches)
+                contacts.Add(new Contact(touch.touchId, touch.screenPosition, touch.phase));
+#if UNITY_EDITOR
+            var mouse = UnityEngine.InputSystem.Mouse.current;
+            if (!MousePreview || contacts.Count != 0 || mouse == null)
+            {
+                releasePreviewContact = false;
+                return;
+            }
+            var button = mouse.leftButton;
+            // Keep a complete press/release pair for taps shorter than one editor frame.
+            if (releasePreviewContact && !button.wasPressedThisFrame)
+            {
+                contacts.Add(new Contact(int.MaxValue, mouse.position.ReadValue(), TouchPhase.Ended));
+                releasePreviewContact = false;
+                return;
+            }
+            releasePreviewContact = button.wasPressedThisFrame && !button.isPressed;
+            if (!button.isPressed && !button.wasPressedThisFrame && !button.wasReleasedThisFrame) return;
+            TouchPhase phase = button.wasPressedThisFrame ? TouchPhase.Began :
+                button.wasReleasedThisFrame ? TouchPhase.Ended : TouchPhase.Moved;
+            contacts.Add(new Contact(int.MaxValue, mouse.position.ReadValue(), phase));
+#endif
+        }
+
+        private static Rect SafeArea => IslandSafeArea.ScreenArea;
+
+        internal static ControlLayout Layout => new ControlLayout(SafeArea,
             PlayerPrefs.GetInt("game.mobileRightHanded", 0) != 0,
             GetLayoutScale(PlayerPrefs.GetFloat("game.mobileControlScale", 1f)));
 
@@ -53,7 +103,7 @@ namespace IslandSurvival.Player
         // the same geometry, including the space reserved for the floating base.
         internal readonly struct ControlLayout
         {
-            internal readonly Rect Safe, MoveZone, Jump, Attack, Sprint;
+            internal readonly Rect Safe, MoveZone, Jump, Attack, Sprint, Rotate;
             internal readonly Vector2 Home;
             internal readonly float Radius, Scale;
             internal readonly bool Mirrored;
@@ -70,15 +120,19 @@ namespace IslandSurvival.Player
                     safe.yMin + envelope + unit * .018f);
                 MoveZone = Around(Home, envelope);
 
-                float size = unit * .12f * Scale;
-                float inset = unit * .025f;
-                float gap = unit * .014f;
-                float outer = mirrored ? safe.xMin + inset : safe.xMax - inset - size;
-                float inner = outer + (mirrored ? size + gap : -size - gap);
-                float bottom = safe.yMin + inset;
-                Jump = new Rect(outer, bottom, size, size);
-                Sprint = new Rect(inner, bottom, size, size);
-                Attack = new Rect(outer, bottom + size + gap, size, size);
+                // The primary thumb rests above the two lower actions. Keep its
+                // centre stationary across size changes, handedness and tool swaps.
+                float primary = Mathf.Min(unit * .166f, IslandTheme.Compact.MinPrimaryAction);
+                float small = Mathf.Min(unit * .138f, IslandTheme.Compact.MinTouchTarget);
+                float attackSize = Mathf.Max(primary, unit * .135f * Scale);
+                float jumpSize = Mathf.Max(primary, unit * .106f * Scale);
+                float utilitySize = Mathf.Max(small, unit * .097f * Scale);
+                float edge = mirrored ? safe.xMin : safe.xMax;
+                float inward = mirrored ? unit : -unit;
+                Attack = Around(new Vector2(edge + inward * .14f, safe.yMin + unit * .274f), attackSize * .5f);
+                Rotate = Around(new Vector2(edge + inward * .33f, safe.yMin + unit * .274f), utilitySize * .5f);
+                Jump = Around(new Vector2(edge + inward * .101f, safe.yMin + unit * .096f), jumpSize * .5f);
+                Sprint = Around(new Vector2(edge + inward * .274f, safe.yMin + unit * .096f), utilitySize * .5f);
             }
 
             internal Vector2 FloatingCenter(Vector2 start) => ClampJoystickCenter(start, MoveZone, Radius);
@@ -157,7 +211,7 @@ namespace IslandSurvival.Player
             pause = GetComponent<GamePause>();
             builder = GetComponent<HouseBuilder>();
             network = GetComponent<SandboxNetwork>();
-            active = Application.isMobilePlatform || showInEditor;
+            active = TouchInput || (Application.isEditor && showInEditor);
             hasLayout = false;
             unfocused = !Application.isFocused;
             suspended = false;
@@ -187,6 +241,7 @@ namespace IslandSurvival.Player
         {
             moveId = lookId = sprintId = attackId = jumpId = -1;
             movement = Vector2.zero;
+            sprintSwipe = false;
             blockedThisFrame = true;
             if (player) player.ClearMobileInput();
             if (cancelInventoryPointer && inventory) inventory.CancelInventoryPointer();
@@ -261,7 +316,7 @@ namespace IslandSurvival.Player
             foreach (float scale in new[] { .75f, 1f, 1.4f })
             {
                 var layout = new ControlLayout(safeArea, mirrored, scale);
-                var controls = new[] { layout.MoveZone, layout.Jump, layout.Sprint, layout.Attack };
+                var controls = new[] { layout.MoveZone, layout.Jump, layout.Sprint, layout.Attack, layout.Rotate };
                 for (int i = 0; i < controls.Length; i++)
                 {
                     Rect control = controls[i];
@@ -282,12 +337,12 @@ namespace IslandSurvival.Player
             }
         }
 
-        // R12: the three gameplay action buttons (attack/jump/sprint) live on
+        // R12: the thumb actions (attack/jump/sprint/rotate) live on
         // the right side of the default right-handed layout while the joystick
         // stays on the left; the mirrored layout is their exact horizontal
         // reflection. The buttons stay inside the Safe Area, never overlap the
         // joystick envelope or one another, and meet the compact touch-target
-        // metrics (jump/attack are primary thumb actions, sprint is a toggle).
+        // metrics (jump/attack are primary thumb actions, sprint and rotate are smaller).
         internal static void CheckActionButtonsRight()
         {
             foreach (Rect safe in new[]
@@ -302,7 +357,7 @@ namespace IslandSurvival.Player
             foreach (float scale in new[] { .75f, 1f, 1.4f })
             {
                 var layout = new ControlLayout(safe, mirrored, scale);
-                Rect[] actions = { layout.Attack, layout.Jump, layout.Sprint };
+                Rect[] actions = { layout.Attack, layout.Jump, layout.Sprint, layout.Rotate };
 
                 // Actions sit entirely on the thumb half; the joystick is opposite.
                 bool actionsRight = !mirrored;
@@ -327,6 +382,7 @@ namespace IslandSurvival.Player
                 RequireActionSize(layout.Jump, primary: true, safe);
                 RequireActionSize(layout.Attack, primary: true, safe);
                 RequireActionSize(layout.Sprint, primary: false, safe);
+                RequireActionSize(layout.Rotate, primary: false, safe);
             }
         }
 
@@ -338,7 +394,7 @@ namespace IslandSurvival.Player
                     "Кнопка действия меньше порога зоны касания на " + safe.width + "x" + safe.height);
         }
 
-        private static bool IsLiveTouch(Touch touch) =>
+        private static bool IsLiveTouch(Contact touch) =>
             touch.phase != TouchPhase.Ended && touch.phase != TouchPhase.Canceled;
 
         private void Update()
@@ -370,7 +426,8 @@ namespace IslandSurvival.Player
 
             bool inventoryOpen = inventory && inventory.IsOpen;
             bool mapOpen = MapOpen;
-            var touches = Touch.activeTouches;
+            ReadContacts();
+            var touches = contacts;
             consumedStarts.Clear();
 
             // Panel switches are handled before context actions or game input.
@@ -466,6 +523,8 @@ namespace IslandSurvival.Player
                 }
             }
 
+            // A second finger must not hit something if the first consumed the last station.
+            bool stationAtStart = inventory && inventory.StationPlacementActive;
             // Remaining UI contacts claim their starts before game contacts are assigned.
             foreach (var touch in touches)
             {
@@ -515,7 +574,8 @@ namespace IslandSurvival.Player
                 lookId = -1;
             }
             if (!StillHeld(sprintId)) sprintId = -1;
-            if (!StillHeld(attackId) || (builder && builder.Active)) attackId = -1;
+            bool replacingAttack = stationAtStart || (builder && builder.Active) || (inventory && inventory.StationPlacementActive);
+            if (!StillHeld(attackId) || replacingAttack) attackId = -1;
             if (!StillHeld(jumpId)) jumpId = -1;
 
             foreach (var touch in touches)
@@ -527,10 +587,14 @@ namespace IslandSurvival.Player
                 {
                     if (consumedStarts.Contains(id) || !layout.Safe.Contains(point) ||
                         Screen.height - point.y < hud.Tab(HudTab.Inventory).yMax + hud.Gap) continue;
-                    if (layout.Attack.Contains(point) && (!builder || !builder.Active))
+                    if (layout.Attack.Contains(point))
                     {
-                        if (attackId < 0) attackId = id;
+                        // A disabled placement target still owns the entire contact.
+                        if (replacingAttack || attackId >= 0) continue;
+                        attackId = id;
+                        if (lookId < 0) { lookId = id; lastLookPosition = point; }
                     }
+                    else if (replacingAttack && layout.Rotate.Contains(point)) continue;
                     else if (layout.Jump.Contains(point))
                     {
                         if (jumpId < 0) { jumpId = id; player.Jump(); }
@@ -562,13 +626,20 @@ namespace IslandSurvival.Player
                 }
             }
             player.SetMove(movement);
-            player.SetSprint(sprintId >= 0);
+            sprintSwipe = false;
+            if (moveId >= 0 && movement.y > .83f)
+                foreach (var contact in touches)
+                    if (contact.touchId == moveId && contact.screenPosition.y - origin.y > layout.Radius * 1.18f)
+                        sprintSwipe = true;
+            player.SetSprint(sprintId >= 0 || sprintSwipe);
         }
 
         private void LateUpdate()
         {
             // The camera has consumed this frame's look input before aiming the attack.
-            if (active && !GameplayInputBlocked && attackId >= 0 && gatherer) gatherer.Gather();
+            if (active && !GameplayInputBlocked && attackId >= 0 && gatherer &&
+                (!builder || !builder.Active) && (!inventory || !inventory.StationPlacementActive))
+                gatherer.Gather();
         }
 
         private void OnGUI()
@@ -595,8 +666,8 @@ namespace IslandSurvival.Player
             }
             paintedAt = now;
             paintedLayout = layout;
-            float knobRadius = layout.Radius * .36f;
-            Vector2 knob = paintedCenter + paintedMovement * layout.Radius * .64f;
+            float knobRadius = layout.Radius * .385f;
+            Vector2 knob = paintedCenter + paintedMovement * layout.Radius * .615f;
             bool moving = held && movement.sqrMagnitude > .0001f;
             bool returning = !held && paintedMovement.sqrMagnitude > .0001f;
             HudArtwork.Joystick(ToGuiSafeArea(layout.Joystick(paintedCenter), Screen.height),
@@ -605,7 +676,7 @@ namespace IslandSurvival.Player
                 IslandArt.State(!GameplayInputBlocked, moving, held && !moving),
                 IslandArt.State(!GameplayInputBlocked, returning, held));
             DrawAction(layout.Jump, "jump", "Прыжок", jumpId >= 0, !vitals || vitals.Stamina >= 8f);
-            if (!builder || !builder.Active)
+            if ((!builder || !builder.Active) && (!inventory || !inventory.StationPlacementActive))
             {
                 bool enabled = gatherer && gatherer.GatherReady && vitals && vitals.Health > 0f &&
                     vitals.Stamina >= SurvivalVitals.MeleeStaminaCost;
@@ -613,7 +684,7 @@ namespace IslandSurvival.Player
                 Rect attack = DrawAction(layout.Attack, "attack", "Удар", attackId >= 0, enabled, cooldown > 0f);
                 IslandArt.Cooldown(attack, cooldown);
             }
-            DrawAction(layout.Sprint, "run", "Бег", sprintId >= 0, !vitals || vitals.CanSprint);
+            DrawAction(layout.Sprint, "run", "Бег", sprintId >= 0, !vitals || vitals.CanSprint, sprintSwipe);
         }
 
         private Rect DrawAction(Rect rect, string icon, string label, bool pressed, bool enabled, bool activeState = false)

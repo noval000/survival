@@ -616,10 +616,16 @@ namespace IslandSurvival.Player
         internal static readonly float[] StationLodThresholds = { .12f, .035f, .008f };
         private bool StationSelected => Equipped == ResourceKind.ResearchTable || Equipped == ResourceKind.WeaponForge || Equipped == ResourceKind.WoodenStorage || Equipped == ResourceKind.ClaimCore || Equipped == ResourceKind.Furnace;
         private Rect ScreenRect(Rect rect) => MobileControls.FitRectToArea(rect, IslandSafeArea.GuiArea);
-        private Rect StationRect => GameplayHudLayout.Current.StationAction(0, UsesTouchHud, MirroredHud);
+        internal bool StationPlacementActive => !expanded && UsesTouchHud && (StationSelected || stationTouchFrame == Time.frameCount);
+        private int stationTouchFrame = -1;
+        private Rect StationRect => UsesTouchHud
+            ? MobileControls.ToGuiSafeArea(MobileControls.Layout.Attack, Screen.height)
+            : GameplayHudLayout.Current.StationAction(0, false, MirroredHud);
         private bool stationMagnet=true;
         private Rect MagnetRect => GameplayHudLayout.Current.StationAction(1, UsesTouchHud, MirroredHud);
-        private Rect StationRotateRect => GameplayHudLayout.Current.StationAction(2, UsesTouchHud, MirroredHud);
+        private Rect StationRotateRect => UsesTouchHud
+            ? MobileControls.ToGuiSafeArea(MobileControls.Layout.Rotate, Screen.height)
+            : GameplayHudLayout.Current.StationAction(2, false, MirroredHud);
         private GameObject stationGhost;
         private Material stationGhostMaterial;
         private ResourceKind ghostKind;
@@ -3296,7 +3302,7 @@ namespace IslandSurvival.Player
             oldKinds.CopyTo(kinds, 0); oldCounts.CopyTo(counts, 0); oldDurability.CopyTo(durability, 0);
             return false;
         }
-        public void Toggle() { CancelInventoryPointer(); CloseInventoryKeyboard(); grantOpen=false; expanded = !expanded; craftOpen = false; researchOpen=false; if (!expanded) activeStorage = null; moveFrom = -1; if (!Application.isMobilePlatform) { Cursor.lockState = expanded ? CursorLockMode.None : CursorLockMode.Locked; Cursor.visible = expanded; } }
+        public void Toggle() { CancelInventoryPointer(); CloseInventoryKeyboard(); grantOpen=false; expanded = !expanded; craftOpen = false; researchOpen=false; if (!expanded) activeStorage = null; moveFrom = -1; if (!MobileControls.TouchInput) { Cursor.lockState = expanded ? CursorLockMode.None : CursorLockMode.Locked; Cursor.visible = expanded; } }
         private bool ConsumableSelected=>Equipped==ResourceKind.RaidGrenade||Equipped==ResourceKind.RaidCharge||Equipped==ResourceKind.SleepingBag||Equipped==ResourceKind.Berries||Equipped==ResourceKind.CookedBerries||Equipped==ResourceKind.DrinkingWater||Equipped==ResourceKind.Bandage;
         private Rect ConsumeRect => GameplayHudLayout.Current.StationAction(1, UsesTouchHud, MirroredHud);
         private Rect RestRect => GameplayHudLayout.Current.StationAction(0, UsesTouchHud, MirroredHud);
@@ -3516,7 +3522,7 @@ namespace IslandSurvival.Player
                 bool building = builder && builder.UsesCompactVitals;
                 bool mirrored = MirroredHud;
                 bool mobile = UsesTouchHud;
-                if ((!building && hud.Vitals.Contains(point)) ||
+                if ((!building && !mobile && hud.Vitals.Contains(point)) ||
                     hud.Quickbar(mirrored, mobile).Contains(point) ||
                     hud.EquippedLabel(mirrored, mobile).Contains(point) ||
                     ((building || mobile) && hud.CompactVitals(mirrored, mobile).Contains(point)) ||
@@ -3532,9 +3538,21 @@ namespace IslandSurvival.Player
             if (worldContext && ConsumableSelected && ConsumeRect.Contains(point)) { ConsumeSelected(); return true; }
             if (worldContext && !StationSelected && RestRect.Contains(point)) { RestSelected(); return true; }
             if (worldContext && StorageOpenRect.Contains(point)) { var storage = FindStorage(); if (storage) { OpenStorage(storage); return true; } }
-            if(worldContext && StationSelected && MagnetRect.Contains(point)){stationMagnet=!stationMagnet;return true;}
-            if(worldContext && StationSelected && StationRotateRect.Contains(point)){stationYaw=(stationYaw+90)%360;return true;}
-            if (worldContext && StationSelected && StationRect.Contains(point)) { PlaceStation(); return true; }
+            if (worldContext && StationSelected)
+            {
+                bool rotate = StationRotateRect.Contains(point);
+                bool magnet = MagnetRect.Contains(point);
+                bool place = StationRect.Contains(point);
+                if (rotate || magnet || place)
+                {
+                    if (stationTouchFrame == Time.frameCount) return true;
+                    stationTouchFrame = Time.frameCount;
+                    if (rotate) stationYaw = (stationYaw + 90f) % 360f;
+                    else if (magnet) stationMagnet = !stationMagnet;
+                    else if (stationValid && stationGhost && Equipped == ghostKind) PlaceStation();
+                    return true;
+                }
+            }
             if (worldContext && PickupRect.Contains(point)) { var item = FindDropped(); if (item) { item.Take(this); return true; } }
             return expanded;
         }
@@ -3556,7 +3574,7 @@ namespace IslandSurvival.Player
             TickUpkeep();
             TickSave();
             UpdateInventoryMouse();
-            if (!Application.isMobilePlatform && Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame && expanded && !InventoryPanelOpen)
+            if (!MobileControls.TouchInput && Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame && expanded && !InventoryPanelOpen)
                 HandleTouch(Mouse.current.position.ReadValue());
             if (researchOpen && !NearStation(researchStations)) { Toggle(); return; }
             var keyboard = Keyboard.current;
@@ -3577,7 +3595,7 @@ namespace IslandSurvival.Player
             if(!expanded && StationSelected && keyboard.mKey.wasPressedThisFrame)stationMagnet=!stationMagnet;
             if (!expanded && StationSelected && keyboard.rKey.wasPressedThisFrame) stationYaw = (stationYaw + 90f) % 360f;
             if (!expanded && keyboard.oKey.wasPressedThisFrame) OpenStorage(FindStorage());
-            if (!expanded && keyboard.pKey.wasPressedThisFrame) PlaceStation();
+            if (!expanded && keyboard.pKey.wasPressedThisFrame && stationTouchFrame != Time.frameCount) PlaceStation();
             if(!expanded&&keyboard.vKey.wasPressedThisFrame)ConsumeSelected();
             if(!expanded&&keyboard.eKey.wasPressedThisFrame)RestSelected();
             if (!expanded && keyboard.fKey.wasPressedThisFrame) { var item = FindDropped(); if (item) item.Take(this); }
@@ -3927,13 +3945,24 @@ namespace IslandSurvival.Player
                 if (StationSelected)
                 {
                     bool touch = UsesTouchHud;
-                    ConstructionArtwork.Command(StationRect, touch ? "Установить" : "Установить [P]", stationStatus,
-                        "tool_place", ConstructionArtwork.State(StationRect, stationValid), stationValid ? CraftArtwork.Ready : CraftArtwork.Missing);
+                    if (touch)
+                    {
+                        HudArtwork.Placement(StationRect, StationRotateRect, stationValid && stationGhost);
+                        Rect info = GameplayHudLayout.Current.StationAction(0);
+                        IslandArt.DrawStill(info, ArtSurface.HudHint);
+                        GameplayHud.Label(info, stationStatus, info.height * .405f,
+                            stationValid ? CraftArtwork.Ready : CraftArtwork.Missing, emphasis: true);
+                    }
+                    else
+                    {
+                        ConstructionArtwork.Command(StationRect, "Установить [P]", stationStatus,
+                            "tool_place", ConstructionArtwork.State(StationRect, stationValid), stationValid ? CraftArtwork.Ready : CraftArtwork.Missing);
+                        ConstructionArtwork.Command(StationRotateRect, "Повернуть [R]",
+                            $"{stationYaw:F0}°", "tool_rotate", ConstructionArtwork.State(StationRotateRect));
+                    }
                     ConstructionArtwork.Command(MagnetRect, touch ? "Привязка" : "Привязка [M]",
                         stationMagnet ? "Включена" : "Выключена", "tool_place",
                         ConstructionArtwork.State(MagnetRect, active: stationMagnet));
-                    ConstructionArtwork.Command(StationRotateRect, touch ? "Повернуть" : "Повернуть [R]",
-                        $"{stationYaw:F0}°", "tool_rotate", ConstructionArtwork.State(StationRotateRect));
                 }
                 if (ConsumableSelected)
                 {

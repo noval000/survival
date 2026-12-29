@@ -100,11 +100,14 @@ def layouts():
                 parent_check(parent,rect)
                 for other in rects[:i]:
                     assert not overlap(rect,other),(rect,other);checks+=1
-        left=r(safe,.015,.115,.305,.495);right=r(safe,.68,.23,.305,.39);target=r(safe,.34,.235,.32,.05)
-        left_rows=[r(safe,.022,.122+i*.097,.291,.09) for i in range(5)]
-        right_rows=[r(safe,.687,.236+i*.076,.291,.07) for i in range(5)]
-        group(safe,[left,right,target]);group(left,left_rows);group(right,right_rows)
-        for row in left_rows+right_rows+[target]:
+        left=r(safe,.515,.203,.182,.414);right=r(safe,.789,.203,.201,.414)
+        target=r(safe,.018,.521,.205,.058);pickup=r(safe,.701,.519,.083,.076)
+        switch=r(safe,.765,.211,.223,.09)
+        left_rows=[r(safe,.522,.251+i*.072,.168,.069) for i in range(5)]
+        right_rows=[r(safe,.796,.251+i*.072,.187,.069) for i in range(5)]
+        group(safe,[left,right,target,pickup]);group(safe,[switch,target,pickup])
+        group(left,left_rows);group(right,right_rows)
+        for row in left_rows+right_rows+[target,switch]:
             for scale,command,meter in itertools.product((.92,.96,1),(False,True),(False,True)):
                 visual=r(row,(1-scale)/2,(1-scale)/2,scale,scale);x,y,w,h=visual
                 parent_check(row,visual)
@@ -147,9 +150,10 @@ def integration():
         for state in states:assert (build.concept.ART/(path+('_'+state if state else '')+'.png')).exists()
     builder=(SCRIPTS/'Player/HouseBuilder.cs').read_text();player=(SCRIPTS/'Player/PlayerInventory.cs').read_text()
     for fragment in ('ConstructionArtwork.Piece(i)','ConstructionArtwork.Material(piece.Tier)','ConstructionArtwork.Command(rect, title, detail, icon',
-                     'ConstructionArtwork.Command(RotateRect','ConstructionArtwork.Command(PlaceRect','conditionMotion.Sample(piece, piece.Tier, fraction, Time.unscaledTime)',
+                     'HudArtwork.Placement(PlaceRect, RotateRect, CanConfirm)', 'Placing && RotateRect.Contains(p)','conditionMotion.Sample(piece, piece.Tier, fraction, Time.unscaledTime)',
                      'constructionLeft.Sample(2, layout.LeftPanel, now)','MaintenanceBlockReason(piece, action, allowed)',
-                     'MaintenancePrice(piece, action)','if (PlaceRect.Contains(p) && valid && preview && preview.activeSelf) Place();'):
+                     'MaintenancePrice(piece, action)','Placing && PlaceRect.Contains(p)',
+                     'Placing && valid && preview && preview.activeSelf', 'if (confirm && CanConfirm) Place();'):
         assert fragment in builder,fragment
     for fragment in ('ConstructionArtwork.Picking(layout.Right(1), pickingZone, width, PickPhase)', 'ConstructionArtwork.Command(PickRect',
                      'ConstructionArtwork.Command(LockRect','ConstructionArtwork.Command(LockUpgradeRect','ConstructionArtwork.Command(layout.Right(3)',

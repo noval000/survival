@@ -214,14 +214,25 @@ namespace IslandSurvival.UI
             }
         }
 
-        private static Sprite MakeSurface(ArtSurface surface, ArtState state)
+        private static readonly Sprite[] Confirmation = new Sprite[2];
+
+        internal static void DrawConfirmation(Rect rect, bool pressed)
+        {
+            int index = pressed ? 1 : 0;
+            if (!Confirmation[index])
+                Confirmation[index] = MakeSurface(ArtSurface.HudAction, pressed ? ArtState.Pressed : ArtState.Normal, true);
+            GUI.DrawTexture(rect, Confirmation[index].texture, ScaleMode.ScaleToFit, true);
+        }
+
+        private static Sprite MakeSurface(ArtSurface surface, ArtState state, bool confirm = false)
         {
             bool round = IsRound(surface);
             bool line = Families[(int)surface].StartsWith("Progress/", System.StringComparison.Ordinal)
                 || Families[(int)surface].EndsWith("track", System.StringComparison.Ordinal)
                 || Families[(int)surface].EndsWith("fill", System.StringComparison.Ordinal)
                 || ((int)surface >= (int)ArtSurface.HudHealth && (int)surface <= (int)ArtSurface.HudEnergy);
-            int size = round ? 80 : line ? 4 : 16;
+            bool thumb = surface == ArtSurface.HudAction || surface == ArtSurface.HudStickTrack || surface == ArtSurface.HudStickKnob;
+            int size = thumb ? 128 : round ? 80 : line ? 4 : 16;
             Color32 fill = MaterialColor(surface, state);
             bool selected = state == ArtState.Active && surface != ArtSurface.MenuPrimary && surface != ArtSurface.Primary;
             var pixels = new Color32[size * size];
@@ -232,7 +243,26 @@ namespace IslandSurvival.UI
                 if (round)
                 {
                     float d = size * .5f - Vector2.Distance(new Vector2(x + .5f, y + .5f), Vector2.one * (size * .5f));
-                    if (d < 2f) pixel = selected ? (Color32)IslandTheme.Accent : new Color32(198, 208, 211, 132);
+                    if (thumb)
+                    {
+                        bool pressed = state == ArtState.Pressed;
+                        bool disabled = state == ArtState.Disabled;
+                        bool cap = surface == ArtSurface.HudStickKnob;
+                        bool baseRing = surface == ArtSurface.HudStickTrack;
+                        pixel = cap ? new Color32(230, 238, 239, (byte)(pressed ? 202 : 130)) :
+                            baseRing ? new Color32(8, 15, 20, 53) :
+                            disabled ? new Color32(14, 21, 25, 88) :
+                            pressed ? new Color32(119, 72, 39, 200) : new Color32(9, 17, 23, 137);
+                        if (confirm) pixel = pressed ? new Color32(17, 80, 65, 244) : new Color32(22, 111, 84, 236);
+                        // Compass notches cut into the inner edge of the stick ring.
+                        float radial = Mathf.Min(Mathf.Abs(x + .5f - size * .5f), Mathf.Abs(y + .5f - size * .5f));
+                        float rim = baseRing ? (radial < 1.65f ? 12f : 1.75f) : cap ? 4f : 3.25f;
+                        Color32 ink = (pressed || selected) && !cap
+                            ? (Color32)IslandTheme.Accent : new Color32(245, 248, 248, (byte)(disabled ? 85 : baseRing ? 119 : 192));
+                        if (confirm) ink = new Color32(194, 255, 222, 243);
+                        if (d < rim + .5f) pixel = Color32.Lerp(pixel, ink, Mathf.Clamp01(rim + .5f - d));
+                    }
+                    else if (d < 2f) pixel = selected ? (Color32)IslandTheme.Accent : new Color32(198, 208, 211, 132);
                     pixel.a = (byte)(pixel.a * Mathf.Clamp01(d));
                 }
                 else if (!line)
@@ -295,6 +325,21 @@ namespace IslandSurvival.UI
             }
             switch (name)
             {
+                case "thumb_hit":
+                    Stroke(2.4f, 9, 4, 6, 6, 4, 9); Stroke(2.4f, 15, 4, 18, 6, 20, 9);
+                    Stroke(2.4f, 4, 15, 6, 18, 9, 20); Stroke(2.4f, 15, 20, 18, 18, 20, 15);
+                    Stroke(5, 12, 12, 12, 12); break;
+                case "thumb_jump":
+                    Stroke(3.1f, 4, 11, 12, 3, 20, 11); Stroke(3.6f, 12, 4, 12, 15);
+                    Stroke(2.3f, 7, 20, 17, 20); break;
+                case "thumb_run":
+                    Stroke(3.2f, 5, 13, 12, 6, 19, 13);
+                    Stroke(2.7f, 5, 20, 12, 13, 19, 20); break;
+                case "thumb_turn":
+                    Stroke(2.6f, 20, 10, 18, 6, 14, 4, 10, 4, 6, 6, 4, 10, 4, 14, 6, 18, 10, 20, 14, 20, 18, 18);
+                    Stroke(2.6f, 14, 10, 20.5f, 10, 20.5f, 3.5f); break;
+                case "thumb_place":
+                    Stroke(3.9f, 3, 12, 9, 18, 21, 5.5f); break;
                 case "play":
                     Stroke(2.4f, 6, 3, 21, 12, 6, 21, 6, 3);
                     Stroke(2.8f, 9, 6, 9, 18, 12, 16, 12, 8, 15, 10, 15, 14, 18, 12, 10, 12);

@@ -147,7 +147,7 @@ namespace IslandSurvival.Player
             if (Equipped.HasValue)
             {
                 float width = Mathf.Min(equipped.width, equipped.height * 7f);
-                equipped.xMin = equipped.xMax - width;
+                equipped = new Rect(equipped.center.x - width * .5f, equipped.y, width, equipped.height);
                 IslandArt.DrawStill(equipped, ArtSurface.HudHint);
                 GameplayHud.Label(equipped, ItemCatalog.Get(Equipped.Value).Name,
                     equipped.height * .48f, IslandTheme.TextColor, emphasis: true);

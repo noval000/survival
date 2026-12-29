@@ -8,12 +8,35 @@ namespace IslandSurvival.Editor
 {
     public sealed class GameplayHudPreview : EditorWindow
     {
-        private bool mirrored, playing = true, compact;
+        private bool mirrored, playing = true, compact, obstructed;
         private float controlScale = 1f, time;
         private double previous;
         private Sprite panorama;
         private Texture2D axe;
         private IslandMotion.Meter health, stamina;
+
+        private const string TouchMenu = "Island Survival/Мышь как палец в Play Mode";
+        private const string TouchKey = "IslandSurvival.PreviewTouches";
+
+        [InitializeOnLoadMethod]
+        private static void ConfigureEditorInput()
+        {
+            MobileControls.MousePreview = EditorPrefs.GetBool(TouchKey, true);
+        }
+
+        [MenuItem(TouchMenu)]
+        private static void ToggleEditorInput()
+        {
+            EditorPrefs.SetBool(TouchKey, !EditorPrefs.GetBool(TouchKey, true));
+            ConfigureEditorInput();
+        }
+
+        [MenuItem(TouchMenu, true)]
+        private static bool CanToggleEditorInput()
+        {
+            UnityEditor.Menu.SetChecked(TouchMenu, EditorPrefs.GetBool(TouchKey, true));
+            return !EditorApplication.isPlayingOrWillChangePlaymode;
+        }
 
         [MenuItem("Island Survival/Предпросмотр игрового HUD")]
         private static void Open()
@@ -51,6 +74,7 @@ namespace IslandSurvival.Editor
             if (GUILayout.Button(playing ? "Пауза" : "Воспроизвести")) playing = !playing;
             mirrored = GUILayout.Toggle(mirrored, "Джойстик справа");
             compact = GUILayout.Toggle(compact, "Строительство");
+            if (compact) obstructed = GUILayout.Toggle(obstructed, "Место занято");
             EditorGUILayout.EndHorizontal();
             controlScale = EditorGUILayout.Slider("Масштаб управления", controlScale, .75f, 1.4f);
             EditorGUI.BeginChangeCheck();
@@ -71,8 +95,7 @@ namespace IslandSurvival.Editor
         {
             HudArtwork.Navigation(hud.Tab(HudTab.Inventory), "bag", "Инвентарь", ArtState.Normal);
             HudArtwork.Navigation(hud.Tab(HudTab.Craft), "hammer", "Крафт", ArtState.Normal);
-            HudArtwork.Navigation(hud.Tab(HudTab.Build), "build", compact ? "Выйти" : "Строить", IslandArt.State(true, compact));
-            if (compact) HudArtwork.Navigation(hud.Tab(HudTab.Maintenance), "repair", "Улучшение / ремонт", ArtState.Normal);
+            HudArtwork.Navigation(hud.Tab(HudTab.Build), compact ? "close" : "build", compact ? "Закрыть" : "Построить", IslandArt.State(true, compact));
             HudArtwork.Navigation(hud.Tab(HudTab.Map), "map", "Карта • Б4", ArtState.Normal);
             HudArtwork.Navigation(hud.Tab(HudTab.Pause), "pause", "Меню", ArtState.Normal);
 
@@ -80,31 +103,21 @@ namespace IslandSurvival.Editor
             float actualStamina = time < 1.5f ? .72f : .18f;
             float displayedHealth = health.Sample(actualHealth, time);
             float displayedStamina = stamina.Sample(actualStamina, time);
-            Rect panel = compact ? hud.CompactVitals(mirrored, true) : hud.Vitals;
+            Rect panel = hud.CompactVitals(mirrored, true);
             IslandArt.DrawStill(panel, ArtSurface.HudPanel);
-            int index = 0;
-            Rect line = HudArtwork.VitalRow(panel, hud.Gap, index, compact);
-            float row = line.height;
-            HudArtwork.Metric(line, compact ? "Здор." : "Здоровье", actualHealth * 100f, displayedHealth, ArtSurface.HudHealth, "heart", compact);
-            Advance();
-            HudArtwork.Metric(line, "Голод", 68, .68f, ArtSurface.HudHunger, "food", compact);
-            Advance();
-            HudArtwork.Metric(line, "Жажда", 43, .43f, ArtSurface.HudThirst, "water", compact);
-            Advance();
-            HudArtwork.Metric(line, compact ? "Силы" : "Выносливость", actualStamina * 100f, displayedStamina, ArtSurface.HudEnergy, "energy", compact);
-            if (!compact)
-            {
-                Advance(); GameplayHud.Label(line, "18 °C • Влажность 65%", row * .60f, IslandTheme.MutedText, TextAnchor.MiddleLeft);
-                Advance(); GameplayHud.Label(line, "Ясно • Комфорт 100%", row * .60f, IslandTheme.MutedText, TextAnchor.MiddleLeft);
-                Advance(); GameplayHud.Label(line, "Открытая местность", row * .60f, IslandTheme.MutedText, TextAnchor.MiddleLeft);
-            }
-            void Advance() => line = HudArtwork.VitalRow(panel, hud.Gap, ++index, compact);
+            HudArtwork.Metric(HudArtwork.VitalRow(panel, hud.Gap, 0, true), "Здоровье", actualHealth * 100f,
+                displayedHealth, ArtSurface.HudHealth, "heart", true);
+            HudArtwork.Metric(HudArtwork.VitalRow(panel, hud.Gap, 1, true), "Голод", 68, .68f, ArtSurface.HudHunger, "food", true);
+            HudArtwork.Metric(HudArtwork.VitalRow(panel, hud.Gap, 2, true), "Жажда", 43, .43f, ArtSurface.HudThirst, "water", true);
+            HudArtwork.Metric(HudArtwork.VitalRow(panel, hud.Gap, 3, true), "Силы", actualStamina * 100f,
+                displayedStamina, ArtSurface.HudEnergy, "energy", true);
+            if (!compact) GameplayHud.DrawCompass(hud.Compass, Quaternion.Euler(0, time * 120f, 0) * Vector3.forward);
 
             var controls = new MobileControls.ControlLayout(MobileControls.ToGuiSafeArea(hud.Safe, position.height), mirrored, controlScale);
             Rect GuiRect(Rect rect) => MobileControls.ToGuiSafeArea(rect, position.height);
             float movement = Mathf.Sin(time * Mathf.PI / 3f);
             Rect track = GuiRect(controls.Joystick(controls.Home));
-            float knobSize = track.width * .36f;
+            float knobSize = track.width * .385f;
             Vector2 knobCenter = track.center + new Vector2(track.width * .25f, -track.width * .15f) * movement;
             HudArtwork.Joystick(track, new Rect(knobCenter - Vector2.one * knobSize * .5f, Vector2.one * knobSize),
                 IslandArt.State(true, movement > .01f), IslandArt.State(true, pressed: movement > .01f));
@@ -119,8 +132,17 @@ namespace IslandSurvival.Editor
                 HudArtwork.DrawActionStill(attack, "attack", "Удар", IslandArt.State(true, cooldown > 0f, time >= .25f && time < .62f));
                 IslandArt.Cooldown(attack, cooldown);
             }
+            else
+            {
+                var layout = new ConstructionHudLayout(hud);
+                ConstructionArtwork.Card(layout.PieceSwitch, "Фундамент", obstructed ? "Место занято" : "50 дерева",
+                    ConstructionArtwork.Piece(0), ArtState.Normal, obstructed ? ConstructionArtwork.Missing : ConstructionArtwork.Ready);
+                HudArtwork.Placement(GuiRect(controls.Attack), GuiRect(controls.Rotate), !obstructed);
+            }
 
             Rect equipped = hud.EquippedLabel(mirrored, true);
+            float maxWidth = Mathf.Min(equipped.width, equipped.height * 7f);
+            equipped = new Rect(equipped.center.x - maxWidth * .5f, equipped.y, maxWidth, equipped.height);
             IslandArt.DrawStill(equipped, ArtSurface.HudHint);
             GameplayHud.Label(equipped, "Топор", equipped.height * .63f, IslandTheme.TextColor, emphasis: true);
             for (int i = 0; i < 6; i++)
@@ -135,7 +157,8 @@ namespace IslandSurvival.Editor
                     HudArtwork.Progress(new Rect(slot.x + slot.width * .075f, slot.y + slot.height * .885f,
                         slot.width * .85f, slot.height * .04f), 44f / 60f, ArtSurface.HudEnergy);
                 }
-                else GameplayHud.Label(slot, "—", slot.height * .26f, IslandTheme.MutedText);
+                else if (i <= 2 && i > 0)
+                    InventoryArtwork.Supply(IslandMotion.Scale(slot, .75f), i == 1 ? "wood" : "stone");
             }
             float reticle = hud.Unit * .046f;
             HudArtwork.Reticle(new Rect(center - Vector2.one * reticle * .5f, Vector2.one * reticle), !compact);
@@ -148,6 +171,10 @@ namespace IslandSurvival.Editor
 
         internal static void CheckArtwork()
         {
+            foreach (string glyph in new[] { "thumb_place", "thumb_hit", "thumb_turn", "thumb_jump", "thumb_run" })
+                if (!IslandArt.NavigationGlyph(glyph)) throw new InvalidOperationException("Не создан знак управления " + glyph);
+            foreach (string icon in new[] { "thumb_hit", "thumb_jump", "thumb_run", "thumb_place", "thumb_turn" })
+                if (!IslandArt.NavigationGlyph(icon)) throw new InvalidOperationException("Не создан знак управления " + icon);
             foreach (string name in new[] { "attack", "jump", "run", "heart", "food", "water", "energy", "bleeding", "reticle" })
             {
                 Sprite sprite = IslandArt.HudGlyph(name);
@@ -174,7 +201,7 @@ namespace IslandSurvival.Editor
                 var hud = new GameplayHudLayout(safe);
                 Rect panel = small ? hud.CompactVitals(mirror, true) : hud.Vitals;
                 Rect previousRow = default;
-                for (int i = 0; i < (small ? 4 : 7); i++)
+                for (int i = 0; i < (small ? 4 : 6); i++)
                 {
                     Rect row = HudArtwork.VitalRow(panel, hud.Gap, i, small);
                     if (row.width <= 0f || row.height <= 0f || row.xMin < panel.xMin - .01f || row.xMax > panel.xMax + .01f ||
