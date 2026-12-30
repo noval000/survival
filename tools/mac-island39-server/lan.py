@@ -32,11 +32,43 @@ def output(*args):
 
 
 def lan_address():
-    route = output("/sbin/route", "-n", "get", "default")
-    interface = re.search(r"interface:\s*(en\d+)", route)
-    if not interface:
-        raise SystemExit("Нет маршрута Wi-Fi или Ethernet. Проверьте подключение и VPN.")
-    ip = ipaddress.ip_address(output("/usr/sbin/ipconfig", "getifaddr", interface[1]))
+    # A VPN may own the default route while Wi-Fi remains reachable by phones.
+    candidates = []
+    try:
+        ports = output("/usr/sbin/networksetup", "-listallhardwareports")
+        blocks = re.split(r"\n\s*\n", ports)
+        for block in blocks:
+            if re.search(r"(?m)^Hardware Port: Wi-Fi$", block):
+                device = re.search(r"(?m)^Device: (en\d+)$", block)
+                if device:
+                    candidates.append(device[1])
+    except (OSError, sp.CalledProcessError):
+        pass
+    if not candidates:
+        try:
+            route = output("/sbin/route", "-n", "get", "default")
+            interface = re.search(r"interface:\s*(en\d+)", route)
+            if interface:
+                candidates.append(interface[1])
+        except (OSError, sp.CalledProcessError):
+            pass
+    if not candidates:
+        try:
+            candidates.extend(sorted(set(re.findall(r"(?m)^Device: (en\d+)$", output(
+                "/usr/sbin/networksetup", "-listallhardwareports")))))
+        except (OSError, sp.CalledProcessError):
+            pass
+    ip = None
+    for interface in dict.fromkeys(candidates):
+        try:
+            address = ipaddress.ip_address(output("/usr/sbin/ipconfig", "getifaddr", interface))
+        except (OSError, sp.CalledProcessError, ValueError):
+            continue
+        if address.version == 4 and any(address in net for net in PRIVATE):
+            ip = address
+            break
+    if ip is None:
+        raise SystemExit("Не найден частный IPv4 Wi-Fi. Подключите Mac к обычной сети Wi-Fi и проверьте VPN.")
     host = output("/usr/sbin/scutil", "--get", "LocalHostName").lower() + ".local"
     if not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.local", host):
         raise SystemExit("Проверьте имя Mac в настройках общего доступа.")
