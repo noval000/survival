@@ -343,7 +343,6 @@ namespace IslandSurvival.UI
         }
         private void ShowServerListLoading()
         {
-            if (connectCaption) connectCaption.text = "Подключиться";
             ServerListLoadingState state=CreateServerListLoadingState();
             island39Online=false;
             island39Host=null;
