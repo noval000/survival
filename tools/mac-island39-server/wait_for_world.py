@@ -115,14 +115,20 @@ def fetch_world_bundle(api_base, server_key, ca_file, opener=None, *, include_da
 def wait_for_world(api_base, server_key, ca_file, timeout_seconds=120,
                    fetch=fetch_world_bundle, monotonic=time.monotonic, sleep=time.sleep):
     deadline = monotonic() + timeout_seconds
+    last_issue = "API returned an incomplete or invalid snapshot bundle"
     while True:
         try:
             if fetch(api_base, server_key, ca_file):
                 return True
-        except (HTTPError, URLError, OSError, ssl.SSLError, ValueError):
-            pass
+        except HTTPError as error:
+            last_issue = "API returned HTTP " + str(error.code)
+        except URLError as error:
+            last_issue = "API connection failed: " + str(error.reason)
+        except (OSError, ssl.SSLError, ValueError) as error:
+            last_issue = type(error).__name__ + ": " + str(error)
         remaining = deadline - monotonic()
         if remaining <= 0:
+            print("Island 39 readiness check: " + last_issue, file=sys.stderr)
             return False
         sleep(min(RETRY_INTERVAL_SECONDS, remaining))
 
