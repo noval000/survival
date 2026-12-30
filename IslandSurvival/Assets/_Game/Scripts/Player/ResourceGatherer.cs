@@ -28,7 +28,10 @@ namespace IslandSurvival.Player
         private const int MaximumHitBufferSize = 256;
         private RaycastHit[] rayHits = new RaycastHit[InitialHitBufferSize];
         private RaycastHit[] sphereHits = new RaycastHit[InitialHitBufferSize];
-        private void Awake() { view = GetComponentInChildren<Camera>(); inventory = GetComponent<PlayerInventory>(); toolView = GetComponent<ToolView>(); if (!toolView) toolView = gameObject.AddComponent<ToolView>(); if (!GetComponent<HouseBuilder>()) gameObject.AddComponent<HouseBuilder>(); if(!GetComponent<DropPersistence>())gameObject.AddComponent<DropPersistence>(); resourcePersistence=GetComponent<ResourcePersistence>(); if(!resourcePersistence)resourcePersistence=gameObject.AddComponent<ResourcePersistence>(); if(!GetComponent<IslandAtmosphere>())gameObject.AddComponent<IslandAtmosphere>(); if(!GetComponent<IslandGrass>())gameObject.AddComponent<IslandGrass>(); IslandLocations.BindPlayer(transform); }
+        private void Awake()
+        {
+            if (SandboxNetwork.Dedicated) { enabled = false; return; }
+            view = GetComponentInChildren<Camera>(); inventory = GetComponent<PlayerInventory>(); toolView = GetComponent<ToolView>(); if (!toolView) toolView = gameObject.AddComponent<ToolView>(); if (!GetComponent<HouseBuilder>()) gameObject.AddComponent<HouseBuilder>(); if(!GetComponent<DropPersistence>())gameObject.AddComponent<DropPersistence>(); resourcePersistence=GetComponent<ResourcePersistence>(); if(!resourcePersistence)resourcePersistence=gameObject.AddComponent<ResourcePersistence>(); if(!GetComponent<IslandAtmosphere>())gameObject.AddComponent<IslandAtmosphere>(); if(!GetComponent<IslandGrass>())gameObject.AddComponent<IslandGrass>(); IslandLocations.BindPlayer(transform); }
         private bool CanGather => inventory && inventory.LocalWorldReady &&
             resourcePersistence && resourcePersistence.Ready;
 

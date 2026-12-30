@@ -36,18 +36,22 @@ namespace IslandSurvival.UI
             IslandArt.DrawStill(rect, round ? ArtSurface.HudAction : ArtSurface.HudNav, state);
             if (round)
             {
-                float side = Mathf.Min(rect.width, rect.height) * .52f;
+                float side = Mathf.Min(rect.width, rect.height) * .59f;
                 IslandArt.DrawIcon(new Rect(rect.center - Vector2.one * side * .5f, Vector2.one * side), icon,
                     IslandArt.Foreground(ArtSurface.HudNav, state));
+                if (state == ArtState.Active || state == ArtState.Pressed)
+                    GameplayHud.Fill(new Rect(rect.x + rect.width * .33f, rect.yMax - rect.height * .075f,
+                        rect.width * .34f, Mathf.Max(2f, rect.height * .052f)), IslandTheme.Accent);
                 IslandArt.FeedbackSheen(rect, flash);
                 return;
             }
-            float size = Mathf.Min(rect.height * .54f, rect.width * .19f);
-            float pad = rect.height * .13f;
+            float size = Mathf.Min(rect.height * .57f, rect.width * .19f);
+            float pad = rect.height * .15f;
             Color color = IslandArt.Foreground(ArtSurface.HudNav, state);
-            IslandArt.DrawIcon(new Rect(rect.x + pad, rect.center.y - size * .5f, size, size), icon, color);
+            IslandArt.DrawIcon(new Rect(rect.x + pad, rect.center.y - size * .5f, size, size), icon,
+                state == ArtState.Normal ? IslandTheme.Accent : color);
             GameplayHud.Label(new Rect(rect.x + size + pad * 1.5f, rect.y,
-                rect.width - size - pad * 2.2f, rect.height), title, rect.height * .31f, color, emphasis: true);
+                rect.width - size - pad * 2.2f, rect.height), title, rect.height * .35f, color, TextAnchor.MiddleLeft, true);
             IslandArt.FeedbackSheen(rect, flash);
         }
 
@@ -73,7 +77,7 @@ namespace IslandSurvival.UI
             else IslandArt.DrawStill(rect, ArtSurface.HudAction, state);
             string glyph = icon == "attack" ? "thumb_hit" : icon == "jump" ? "thumb_jump" :
                 icon == "run" ? "thumb_run" : confirm ? "thumb_place" : "thumb_turn";
-            float size = Mathf.Min(rect.height, rect.width) * (confirm ? .57f : .52f);
+            float size = Mathf.Min(rect.height, rect.width) * (confirm ? .62f : icon == "attack" ? .59f : .53f);
             IslandArt.DrawIcon(new Rect(rect.center - Vector2.one * size * .5f, Vector2.one * size), glyph, color);
         }
 

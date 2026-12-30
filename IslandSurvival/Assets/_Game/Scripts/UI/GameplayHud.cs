@@ -15,14 +15,16 @@ namespace IslandSurvival.UI
         internal float Unit => Mathf.Min(Safe.height, Safe.width * .75f);
         internal float Gap => Unit * .012f;
         internal Rect CoastMap => new Rect(Vitals.x, Vitals.yMax + Gap, Unit * .155f, Unit * .155f);
-        private float TabHeight => Unit * .082f;
+        private float TabHeight => Mathf.Min(Unit * .09f, Safe.width * .067f);
         internal Rect Tab(HudTab tab)
         {
             // Keep the backpack and crafting within the outer thumb's reach.
             // Every tab has one square target, regardless of caption length.
             int index = tab == HudTab.Pause ? 1 : tab == HudTab.Inventory ? 2 :
                 tab == HudTab.Craft ? 3 : tab == HudTab.Build ? 4 : tab == HudTab.Map ? 5 : 6;
-            return new Rect(Safe.xMax - index * (TabHeight + Gap), Safe.yMin + Gap, TabHeight, TabHeight);
+            // Isolate pause from the backpack so a thumb can switch items in motion.
+            float separation = index > 1 ? Gap * 1.15f : 0f;
+            return new Rect(Safe.xMax - index * (TabHeight + Gap) - separation, Safe.yMin + Gap, TabHeight, TabHeight);
         }
 
         // R16: the side display panels (vitals, network, claim status) are
@@ -35,7 +37,7 @@ namespace IslandSurvival.UI
         // minimap stays a read-only display, so no duplicate button opens it.
         internal bool MapHit(Vector2 point) => Tab(HudTab.Map).Contains(point);
         internal Rect Network => new Rect(Safe.xMax - Gap - Mathf.Min(Safe.width * .32f, Unit * .62f),
-            Tab(HudTab.Inventory).yMax + Gap, Mathf.Min(Safe.width * .32f, Unit * .62f), Unit * .09f);
+            Tab(HudTab.Inventory).yMax + Gap, Mathf.Min(Safe.width * .32f, Unit * .62f), Unit * .086f);
         internal Rect ClaimStatus => new Rect(CoastMap.xMax + Gap, CoastMap.y,
             Mathf.Min(Safe.width * .29f, Unit * .49f), Unit * .115f);
 
@@ -44,7 +46,8 @@ namespace IslandSurvival.UI
         {
             get
             {
-                float half = Mathf.Min(Unit * .295f, Tab(HudTab.Maintenance).xMin - Gap - Safe.center.x);
+                float free = Tab(HudTab.Maintenance).xMin - Gap - Safe.center.x;
+                float half = Mathf.Max(Unit * .024f, Mathf.Min(Unit * .295f, free));
                 return new Rect(Safe.center.x - half, Safe.yMin + Gap, half * 2f, Unit * .067f);
             }
         }
@@ -67,7 +70,7 @@ namespace IslandSurvival.UI
             // Even a mirrored joystick at 140% stays outside this centred belt.
             columns = 6;
             float margin = mobile ? Unit * .416f : Gap;
-            cell = Mathf.Min(Unit * .097f, (Safe.width - 2f * margin - (columns - 1) * Gap) / columns);
+            cell = Mathf.Min(Unit * .106f, (Safe.width - 2f * margin - (columns - 1) * Gap) / columns);
             float width = columns * cell + (columns - 1) * Gap;
             return new Rect(Safe.center.x - width * .5f, Safe.yMax - Gap - cell, width, cell);
         }

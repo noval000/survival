@@ -38,6 +38,26 @@ namespace IslandSurvival.Player
     {
         private NetworkManager net;
         internal bool IsAdmittedHost => net && net.IsServer && InitialSyncReady && CanProcessHostMessages;
+#if UNITY_SERVER && !UNITY_EDITOR
+        internal static bool Dedicated => true;
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
+        private static void PrepareServer()
+        {
+            LocalSession.Clear();
+            RequestedMode = 1;
+            RequestedAddress = "127.0.0.1";
+            RequireSecureGameTransport = true;
+            Application.runInBackground = true;
+            Application.targetFrameRate = 30;
+        }
+#else
+        internal static bool Dedicated => false;
+#endif
+        internal static bool ServerPrepared => !Dedicated ||
+            (System.Environment.GetEnvironmentVariable(AdmissionTicketServerEnvironmentVariable) == "1" &&
+             !string.IsNullOrEmpty(System.Environment.GetEnvironmentVariable(PersistencePaths.DataDirectoryEnvironmentVariable)) &&
+             System.IO.File.Exists(System.IO.Path.Combine(PersistencePaths.RootDirectory, "island39-seed.json")));
+
         private static int requestedMode;
         public static int RequestedMode
         {
@@ -45,7 +65,8 @@ namespace IslandSurvival.Player
             set { requestedMode = value; OfflineSandbox = false; }
         }
         public static bool OfflineSandbox { get; internal set; }
-        public static bool CreativeMode => (RequestedMode == 0 && OfflineSandbox) || RequestedMode == 1 || (RequestedMode == 2 && !RequireSecureGameTransport);
+        public static bool CreativeMode => !Dedicated && ((RequestedMode == 0 && OfflineSandbox) ||
+            (RequestedMode == 1 && !RequiresTicketAdmission) || (RequestedMode == 2 && !RequireSecureGameTransport));
         public static string RequestedAddress { get; set; } = "192.168.0.121";
         public static ushort RequestedGamePort { get; set; } = DefaultGamePort;
         public static bool RequireSecureGameTransport { get; set; }
@@ -61,7 +82,7 @@ namespace IslandSurvival.Player
         private string admissionApiBase;
         private string admissionServerKey;
         private Coroutine serverHeartbeatRoutine;
-        private string address;
+        private string address, resolvedGameAddress;
         private ushort gamePort = DefaultGamePort;
         private float next;
         private readonly Dictionary<ulong,GameObject> peers=new();
@@ -1258,7 +1279,7 @@ namespace IslandSurvival.Player
             net.IsServer && sender != net.LocalClientId && net.ConnectedClients.ContainsKey(sender) &&
             (!RequiresTicketAdmission || authenticatedPlayers.ContainsKey(sender));
 
-        private static bool RequiresTicketAdmission =>
+        private static bool RequiresTicketAdmission => Dedicated ||
             string.Equals(System.Environment.GetEnvironmentVariable(AdmissionTicketServerEnvironmentVariable), "1", System.StringComparison.Ordinal);
 
         internal bool TryGetAuthenticatedPlayerId(ulong clientId, out string playerId) =>
@@ -1266,7 +1287,7 @@ namespace IslandSurvival.Player
 
         private bool TryBindAuthenticatedPlayer(ulong clientId, string playerId)
         {
-            if (!System.Guid.TryParse(playerId, out var parsed)) return false;
+            if (!System.Guid.TryParse(playerId, out var parsed) || parsed == System.Guid.Empty) return false;
             string canonicalId = parsed.ToString("D");
             if (authenticatedPlayerOwners.TryGetValue(canonicalId, out ulong owner) && owner != clientId)
                 return false;
@@ -1850,7 +1871,7 @@ namespace IslandSurvival.Player
         }
         private void DrawMap()
         {
-            RevealMap();
+            if (!Dedicated) RevealMap();
             if(!mapTexture)BuildMap();if(!mapTexture)return;
             if (stationInventory) stationInventory.HandleMapMouse();
             if (Event.current.type != EventType.Repaint) return;
@@ -2154,7 +2175,41 @@ namespace IslandSurvival.Player
         private System.Collections.IEnumerator Start()
         {
             stationInventory = GetComponent<PlayerInventory>();
-            return StartSession(RequestedMode, OpenSession);
+            if (Dedicated && (!ServerPrepared || gameObject.scene.name != "Island 39"))
+            {
+                Debug.LogError("Для запуска сервера требуется подготовленный мир и проверка билетов.");
+                Application.Quit(78);
+                yield break;
+            }
+            if (RequestedMode == 2 && RequireSecureGameTransport)
+            {
+                if (!LocalSession.Active || !string.Equals(RequestedAddress,
+                    NetworkTransportSecurity.ServerCommonName, System.StringComparison.OrdinalIgnoreCase))
+                {
+                    FailSessionStartup(false, "Сначала войдите в игру и выберите сервер.");
+                    yield break;
+                }
+                // Resolve once before constructing the transport. Keep the DNS identity
+                // for DTLS verification and the pickup journal, also across retries.
+                var lookup = System.Net.Dns.GetHostAddressesAsync(RequestedAddress);
+                float until = Time.realtimeSinceStartup + 8f;
+                while (!lookup.IsCompleted && Time.realtimeSinceStartup < until) yield return null;
+                if (lookup.Status == System.Threading.Tasks.TaskStatus.RanToCompletion)
+                    foreach (var ip in lookup.Result)
+                        if (IsPrivateLanAddress(ip.ToString()))
+                        { resolvedGameAddress = ip.ToString(); break; }
+                if (string.IsNullOrEmpty(resolvedGameAddress))
+                {
+                    FailSessionStartup(false, "Не удалось найти IPv4-адрес сервера. Проверьте сеть.");
+                    yield break;
+                }
+            }
+            yield return StartSession(RequestedMode, OpenSession);
+            if (Dedicated && (!registered || !net || !net.IsListening))
+            {
+                Debug.LogError("Сервер не запущен. " + (hostLoadFailure ?? HostLoadFailure));
+                Application.Quit(78);
+            }
         }
 
         private System.Collections.IEnumerator StartSession(int mode, System.Action<bool> open)
@@ -3674,7 +3729,7 @@ namespace IslandSurvival.Player
             var transport=root.AddComponent<UnityTransport>();
             net=root.AddComponent<NetworkManager>();
             net.NetworkConfig=new NetworkConfig { NetworkTransport=transport, EnableSceneManagement=false };
-            if (host && string.Equals(System.Environment.GetEnvironmentVariable(AdmissionTicketServerEnvironmentVariable), "1", System.StringComparison.Ordinal))
+            if (host && RequiresTicketAdmission)
             {
                 bool configurationReady = TryLoadAdmissionServerConfiguration(out string configurationError);
                 string securityError = null;
@@ -3872,12 +3927,28 @@ namespace IslandSurvival.Player
         }
 #endif
 
+        private static bool IsPrivateLanAddress(string value)
+        {
+            if (!System.Net.IPAddress.TryParse(value, out var address) ||
+                address.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork) return false;
+            byte[] b = address.GetAddressBytes();
+            return b[0] == 10 || (b[0] == 172 && b[1] >= 16 && b[1] <= 31) ||
+                (b[0] == 192 && b[1] == 168);
+        }
+
         private void Connect(bool host)
         {
             var transport=net.GetComponent<UnityTransport>();
-            transport.SetConnectionData(address,gamePort,"0.0.0.0");
+            string listen = Dedicated ? System.Environment.GetEnvironmentVariable("ISLAND39_BIND_IPV4") : "0.0.0.0";
+            if (Dedicated && !IsPrivateLanAddress(listen))
+            {
+                FailSessionStartup(true, "Укажите локальный IPv4-адрес Mac в ISLAND39_BIND_IPV4.");
+                return;
+            }
+            transport.SetConnectionData(Dedicated ? listen : (resolvedGameAddress ?? address),gamePort,listen);
             if (!host && RequireSecureGameTransport)
             {
+                net.NetworkConfig.ConnectionApproval = true;
                 if (!NetworkTransportSecurity.TryConfigureClient(transport, out string securityError))
                 {
                     Debug.LogWarning(securityError);
@@ -3894,7 +3965,12 @@ namespace IslandSurvival.Player
             // Every retry gets a complete admission and initial-sync window.
             if(!host)
                 clientStartupDeadline=ClientStartupDeadline(Time.unscaledTime);
-            bool started = host ? net.StartHost() : net.StartClient();
+            if (Dedicated && (!host || !net.NetworkConfig.ConnectionApproval || !transport.UseEncryption))
+            {
+                FailSessionStartup(true, "Обязательная защита сервера не включена.");
+                return;
+            }
+            bool started = Dedicated ? net.StartServer() : host ? net.StartHost() : net.StartClient();
             if (!started)
             {
                 FailSessionStartup(host, host
@@ -3909,7 +3985,8 @@ namespace IslandSurvival.Player
                 {
                     net.CustomMessagingManager.RegisterNamedMessageHandler(name, (sender, reader) =>
                     {
-                        if (!host || CanProcessHostMessages) receive(sender, reader);
+                        if (!host || (CanProcessHostMessages &&
+                            (!RequiresTicketAdmission || IsWorldChangeSender(sender)))) receive(sender, reader);
                     });
                 }
                 Register("sandbox.pose",Receive);
@@ -3965,6 +4042,7 @@ namespace IslandSurvival.Player
                 Register("sandbox.pickupAck3",ReceivePickupAck);
                 net.OnClientConnectedCallback+=ClientJoined;
                 registered=true;
+                if (Dedicated) Debug.Log("Island 39: запущен локальный сервер, UDP " + gamePort + ", допуск по билету.");
             }
         }
 
@@ -4037,6 +4115,8 @@ namespace IslandSurvival.Player
             string configuredUrl = System.Environment.GetEnvironmentVariable(AdmissionApiEnvironmentVariable);
             string secret = System.Environment.GetEnvironmentVariable(AdmissionServerKeyEnvironmentVariable);
             if (!TryNormalizeAdmissionApi(configuredUrl, out admissionApiBase) ||
+                (Dedicated && !string.Equals(admissionApiBase, "https://" + NetworkTransportSecurity.ServerCommonName + ":8010",
+                    System.StringComparison.OrdinalIgnoreCase)) ||
                 string.IsNullOrEmpty(secret) || secret.Length < 32)
             {
                 error = "не заданы безопасный HTTPS API URL и ключ игрового сервера (минимум 32 символа)";
@@ -4086,7 +4166,8 @@ namespace IslandSurvival.Player
             NetworkManager.ConnectionApprovalResponse response)
         {
             response.Pending = true;
-            if (request.Payload.Length <= 0 || request.Payload.Length > MaxAdmissionPayloadBytes)
+            if (!net || !net.IsListening || !registered || !CanProcessHostMessages ||
+                authenticatedPlayers.Count >= 64 || request.Payload == null || request.Payload.Length <= 0 || request.Payload.Length > MaxAdmissionPayloadBytes)
             {
                 FinishGameApproval(response, false, "Не удалось подтвердить допуск к острову.");
                 return;
@@ -4131,7 +4212,8 @@ namespace IslandSurvival.Player
                 }
                 bool approved = request.result == UnityWebRequest.Result.Success && result != null &&
                     System.Guid.TryParse(result.player_id, out _) && result.world_id == "Island 39";
-                if (approved && !TryBindAuthenticatedPlayer(clientId, result.player_id))
+                if (approved && (!net || !net.IsListening || !registered || !CanProcessHostMessages ||
+                    authenticatedPlayers.Count >= 64 || !TryBindAuthenticatedPlayer(clientId, result.player_id)))
                     approved = false;
                 if (!approved && request.result == UnityWebRequest.Result.ConnectionError)
                     Debug.LogWarning("API проверки игрового допуска недоступен: " + request.error);
@@ -4874,7 +4956,7 @@ namespace IslandSurvival.Player
         }
         private void Update()
         {
-            RevealMap();
+            if (!Dedicated) RevealMap();
             if(RequestedMode==2 && clientStartupFailure==null && clientStartupDeadline>0f)
             {
                 if(InitialSyncReady)clientStartupDeadline=0f;
@@ -4888,6 +4970,7 @@ namespace IslandSurvival.Player
                 hostLoadFailure = HostLoadFailure;
                 registered = false;
                 net.Shutdown();
+                if (Dedicated) Application.Quit(74);
                 return;
             }
             if (registered) TickServerHeartbeat();
@@ -4925,7 +5008,7 @@ namespace IslandSurvival.Player
                 // Forward only the latest valid sample per sender since the previous tick.
                 foreach (var pair in pendingPoses) Broadcast(pair.Key, pair.Value);
                 pendingPoses.Clear();
-                if (local.Validate()) Broadcast(net.LocalClientId, local);
+                if (net.IsHost && local.Validate()) Broadcast(net.LocalClientId, local);
             }
             else if (local.Validate())
             {
@@ -4939,7 +5022,7 @@ namespace IslandSurvival.Player
 
         private void OnGUI()
         {
-            if (RequestedMode == 0) return;
+            if (Dedicated || RequestedMode == 0) return;
             using var theme = IslandTheme.UseGuiSkin();
             var safe = IslandSafeArea.GuiArea;
             if(clientStartupFailure!=null)
@@ -5003,7 +5086,7 @@ namespace IslandSurvival.Player
                     if (!mapTexture) BuildMap();
                     if (mapTexture && terrain)
                     {
-                        RevealMap();
+                        if (!Dedicated) RevealMap();
                         var local = transform.position - terrain.transform.position;
                         var size = terrain.terrainData.size;
                         var layout = new GameplayHudLayout(safe);

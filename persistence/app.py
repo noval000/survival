@@ -9,6 +9,8 @@ from typing import Annotated, Literal
 import psycopg
 from psycopg.types.json import Jsonb
 from fastapi import FastAPI, Header, HTTPException, Depends, Response, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, StrictInt
 from admission import (GAME_TICKET_TTL_SECONDS, GAME_WORLD_ID, create_ticket,
                        hash_ticket, is_server_key_valid)
@@ -112,6 +114,12 @@ class LegacyWorldMigration(BaseModel):
 
 class WorldSnapshotBundle(BaseModel):
     snapshots: dict[SharedWorldKind, Snapshot]
+
+@app.exception_handler(RequestValidationError)
+async def invalid_input(request: Request, exc: RequestValidationError):
+    # FastAPI validation errors may include the raw password or ticket.
+    return JSONResponse({"detail": "Invalid request"}, status_code=422)
+
 
 @app.get("/health")
 def health():
@@ -350,7 +358,7 @@ def migrate_legacy_world(world_id: str, body: LegacyWorldMigration, request: Req
         raise HTTPException(409, "World already exists or migration is incomplete")
 
 @app.get("/v2/game-server/island-39/status")
-def game_server_status(response: Response):
+def game_server_status(response: Response, _owner=Depends(authenticated)):
     """Report only a fresh heartbeat from the Island 39 gameplay process."""
     response.headers["Cache-Control"] = "no-store"
     try:

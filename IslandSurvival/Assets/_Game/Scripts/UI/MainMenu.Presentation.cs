@@ -228,10 +228,15 @@ namespace IslandSurvival.UI
             ApplyPasswordChangeEntryUi(active, changePasswordEntryButton.gameObject, authDescription.gameObject);
             logoutButton.gameObject.SetActive(active);
             accountNetworkButton.gameObject.SetActive(active);
-            authTitle.text = active ? "Профиль" : "Вход и регистрация";
-            authDescription.text = active
-                ? "Защищённое подключение к острову 39."
-                : "Логин: латиница, цифры, дефис или подчёркивание. Пароль: от 10 до 128 символов.";
+            if (active) creatingAccount = false;
+            authTitle.text = active ? "МОЙ ПРОФИЛЬ" : "ОСТРОВ 39";
+            authDescription.text = creatingAccount ? "Создание аккаунта" : "Вход в сетевую игру";
+            submitAccount.gameObject.SetActive(!active);
+            submitCaption.text = creatingAccount ? "Создать аккаунт" : "Войти";
+            loginMarker.enabled = !creatingAccount;
+            registerMarker.enabled = creatingAccount;
+            loginHint.gameObject.SetActive(!active && !creatingAccount);
+            confirmPassword.transform.parent.gameObject.SetActive(!active && creatingAccount);
             RefreshActionAvailability();
         }
 
@@ -248,6 +253,7 @@ namespace IslandSurvival.UI
             foreach (var button in passwordActions) button.interactable = !AuthBusy;
             if (username) username.interactable = !AuthBusy;
             if (password) password.interactable = !AuthBusy;
+            if (confirmPassword) confirmPassword.interactable = !AuthBusy;
             if (currentPassword) currentPassword.interactable = !AuthBusy;
             if (newPassword) newPassword.interactable = !AuthBusy;
             if (connectToIslandButton)
@@ -418,6 +424,22 @@ namespace IslandSurvival.UI
                 SetRect(loadingFill, R(0f, 0f, loadingMeter.Sample(loadingTarget, Time.unscaledTime, true), 1f));
                 loadingRing.rectTransform.localRotation = Quaternion.Euler(0f, 0f, -Mathf.Repeat(Time.unscaledTime * 180f, 360f));
             }
+            var keyboard = UnityEngine.InputSystem.Keyboard.current;
+            if (auth && auth.activeSelf && !AuthBusy && keyboard != null)
+            {
+                if (keyboard.escapeKey.wasPressedThisFrame) CloseAccess();
+                else if (!LocalSession.Active)
+                {
+                    bool next = keyboard.tabKey.wasPressedThisFrame;
+                    bool submit = keyboard.enterKey.wasPressedThisFrame || keyboard.numpadEnterKey.wasPressedThisFrame;
+                    if ((next || submit) && username.isFocused) password.ActivateInputField();
+                    else if ((next || submit) && password.isFocused && creatingAccount) confirmPassword.ActivateInputField();
+                    else if (next) username.ActivateInputField();
+                    else if (submit && !string.IsNullOrEmpty(password.text) &&
+                        UnityEngine.EventSystems.EventSystem.current?.currentSelectedGameObject?.GetComponent<Button>() == null)
+                        StartCoroutine(Authenticate(creatingAccount));
+                }
+            }
             if (safe && (lastScreenSize != new Vector2Int(Screen.width, Screen.height) || lastSafe != Screen.safeArea))
                 UpdateLayout();
         }
@@ -452,7 +474,15 @@ namespace IslandSurvival.UI
             foreach (var element in elements)
             {
                 Rect frame = wide ? element.Wide : element.Narrow;
-                if (home && element.Transform.parent == home.transform)
+                if (wide && auth && element.Transform.parent == auth.transform)
+                {
+                    float w = Mathf.Min(area.width, Mathf.Max(520f, 784f * scale));
+                    float h = Mathf.Min(area.height, Mathf.Max(240f, 346f * scale));
+                    frame = new Rect(.5f + (frame.x - .5f) * w / area.width,
+                        .5f + (frame.y - .5f) * h / area.height,
+                        frame.width * w / area.width, frame.height * h / area.height);
+                }
+                else if (home && element.Transform.parent == home.transform)
                 {
                     if (element.TouchTarget)
                     {
@@ -628,6 +658,13 @@ namespace IslandSurvival.UI
                         new Rect(0, 0, 320, 568), new Rect(0, 30, 390, 844) })
                         menu.CheckLayout(area);
                 }
+                menu.creatingAccount = true;
+                menu.SetAccountSessionUi(false);
+                if (!menu.confirmPassword.transform.parent.gameObject.activeSelf || !menu.submitAccount.gameObject.activeSelf ||
+                    menu.loginHint.gameObject.activeSelf || !menu.registerMarker.enabled)
+                    throw new System.InvalidOperationException("Неверное состояние регистрации");
+                menu.CheckLayout(new Rect(0,0,480,240));
+                menu.CheckLayout(new Rect(0,0,320,568));
                 menu.AuthBusy = true;
                 if (menu.username.interactable || menu.password.interactable || menu.connectToIslandButton.interactable)
                     throw new System.InvalidOperationException("Во время запроса поля и подключение должны быть недоступны");
@@ -656,7 +693,7 @@ namespace IslandSurvival.UI
             if (!fit || fit.aspectMode != AspectRatioFitter.AspectMode.EnvelopeParent || !mark.GetComponent<Text>().resizeTextForBestFit)
                 throw new System.InvalidOperationException("Проверьте масштабирование панорамы и заголовка");
             var buttons = home.GetComponentsInChildren<IslandButton>(true);
-            string[] glyphs = { "play", "network", "lan", "settings", "person" };
+            string[] glyphs = { "play", "map", "lan", "settings", "person" };
             if (buttons.Length != glyphs.Length)
                 throw new System.InvalidOperationException("Изменилось количество действий главного меню");
             for (int i = 0; i < buttons.Length; i++)
@@ -666,7 +703,7 @@ namespace IslandSurvival.UI
                 var art = button.targetGraphic as Image;
                 var icon = button.transform.Find("Artwork/Icon").GetComponent<Image>();
                 if (!art || art.sprite != IslandArt.Sprite(surface) || art.raycastTarget ||
-                    !button.GetComponent<Image>().raycastTarget || icon.sprite != MenuSprite("icon_" + glyphs[i]) || icon.raycastTarget ||
+                    !button.GetComponent<Image>().raycastTarget || icon.sprite != (glyphs[i] == "map" ? IslandArt.NavigationGlyph("map") : MenuSprite("icon_" + glyphs[i])) || icon.raycastTarget ||
                     button.spriteState.pressedSprite != IslandArt.Sprite(surface, ArtState.Pressed) ||
                     button.spriteState.highlightedSprite != IslandArt.Sprite(surface, ArtState.Active) ||
                     button.spriteState.disabledSprite != IslandArt.Sprite(surface, ArtState.Disabled))

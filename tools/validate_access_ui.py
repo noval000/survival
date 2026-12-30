@@ -74,7 +74,7 @@ def overlap(a,b):
 
 def verify_layout():
     source=(UI/'MainMenu.Access.cs').read_text()
-    auth=source.split('private void BuildAuth()',1)[1].split('private void BuildServers()',1)[0]
+    auth=source.split('private void BuildAuth()',1)[1].split('private void BuildPassword()',1)[0]
     servers=source.split('private void BuildServers()',1)[1].split('#if UNITY_EDITOR',1)[0]
     for layout,body in ((access.AUTH,auth),(access.SERVERS,servers)):
         found = {tuple(float(value.strip().removesuffix('f')) for value in match.split(','))
@@ -83,22 +83,27 @@ def verify_layout():
             assert all(rect in found for rect in rects),rects
     sizes=((480,240),(520,280),(764,390),(2140,1060),(960,432),(876,416),
            (1280,720),(1024,768),(480,360),(320,568),(390,844),(366,645))
+    basic = ('seal','title','description','notice','username','password','login','register','back','submit')
+    buttons = ('username','password','login','register','back','submit')
     forms=[
-        (access.AUTH,('seal','title','description','notice','username','password','login','register','back'),
-         ('username','password','login','register','back')),
-        (access.AUTH,('seal','title','description','notice','session','network','back','logout'),
-         ('network','back','logout')),
-        (access.SERVERS,('title','illustration','name','details','notice','connect','refresh','back'),
-         ('connect','refresh','back')),
+        (access.AUTH,basic+('hint',),buttons),
+        (access.AUTH,basic+('confirm',),buttons+('confirm',)),
+        (access.AUTH,('seal','title','notice','session','network','back','logout','change'),
+         ('network','back','logout','change')),
+        (access.SERVERS,('title','illustration','name','details','notice','connect','lan','refresh','back'),
+         ('connect','lan','refresh','back')),
     ]
     for w,h in sizes:
         index=0 if w>=h else 1
         for layout,keys,touch in forms:
             rects={key: layout[key][index] for key in keys}
+            scale=max(.64,min(w/1280,h/720))
+            fw,fh=(max(520,784*scale),max(240,346*scale)) if layout is access.AUTH else (max(540,940*scale),max(256,414*scale))
+            width,height=(min(w,fw),min(h,fh)) if index==0 else (w,h)
             for key, (l,b,r,t) in rects.items():
                 assert 0<=l<r<=1 and 0<=b<t<=1
                 if key in touch:
-                    assert min((r-l)*w,(t-b)*h)>=48-1e-5,(w,h,key)
+                    assert min((r-l)*width,(t-b)*height)>=48-1e-5,(w,h,key)
             for a,b in itertools.combinations(rects,2):
                 assert not overlap(rects[a],rects[b]),(w,h,a,b)
         card=access.SERVERS['card'][index]
@@ -126,7 +131,7 @@ def verify_integration():
     presentation=(UI/'MainMenu.Presentation.cs').read_text()
     menu=(UI/'MainMenu.cs').read_text()
     network=(UI.parent/'Player/SandboxNetwork.cs').read_text()
-    for call in ('Authenticate(false)','Authenticate(true)','Logout()','OpenNetworkServers','ConnectToIsland','RefreshServerList'):
+    for call in ('SelectAccessMode(false)','SelectAccessMode(true)','Authenticate(creatingAccount)','Logout()','OpenNetworkServers','ConnectToIsland','RefreshServerList'):
         assert call in source
     for call in ('BuildAuth();','BuildServers();','AnimateNotice(authNotice);','AnimateNotice(serverNotice);','menu.CheckAccessArtwork();'):
         assert call in presentation

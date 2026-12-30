@@ -56,6 +56,9 @@ def main(argv):
         return 0
 
     try:
+        if os.environ.get("ISLAND39_STAGE_WORLD") == "1":
+            from stage_world import prepare_world
+            os.environ["ISLAND39_DATA_DIR"] = str(prepare_world(Path(argv[1])))
         # Keep the open descriptor and flock while the supervised process runs.
         # The OS releases it on normal exit, crash, or termination.
         return subprocess.call(argv[2:], close_fds=False)

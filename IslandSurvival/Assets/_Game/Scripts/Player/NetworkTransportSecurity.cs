@@ -11,8 +11,20 @@ namespace IslandSurvival.Player
 {
     internal static class NetworkTransportSecurity
     {
-        internal const string ServerCommonName = "island39.local";
-        private const string ClientCaResource = "Island39ServerCA";
+        // The build supplies the pair. A catalog response never changes the trust root.
+        private static string configuredName;
+        internal static string ServerCommonName
+        {
+            get
+            {
+                if (configuredName != null) return configuredName;
+                var pinned = Resources.Load<TextAsset>("Island39OnlineHost");
+                configuredName = pinned ? pinned.text.Trim().ToLowerInvariant() : "island39.local";
+                return configuredName;
+            }
+        }
+        private static string ClientCaResource => Resources.Load<TextAsset>("Island39OnlineHost")
+            ? "Island39OnlineCA" : "Island39ServerCA";
         private const string CertificateBegin = "-----BEGIN CERTIFICATE-----";
         private const string CertificateEnd = "-----END CERTIFICATE-----";
         private const string PrivateKeyBegin = "-----BEGIN PRIVATE KEY-----";
@@ -20,12 +32,13 @@ namespace IslandSurvival.Player
 
         private sealed class ApiCertificateHandler : CertificateHandler
         {
-            private readonly string expectedHost;
+            private readonly string expectedHost, leafPin;
             private readonly byte[] trustedRootData;
 
-            internal ApiCertificateHandler(string expectedHost, byte[] trustedRootData)
+            internal ApiCertificateHandler(string expectedHost, byte[] trustedRootData, string leafPin)
             {
                 this.expectedHost = expectedHost;
+                this.leafPin = leafPin;
                 this.trustedRootData = trustedRootData;
             }
 
@@ -41,6 +54,15 @@ namespace IslandSurvival.Player
                     {
                         if (!HasExactDnsSubjectAlternativeName(leaf, expectedHost)) return false;
 
+                        if (leafPin != null)
+                        {
+                            using var sha = SHA256.Create();
+                            var fingerprint = BitConverter.ToString(sha.ComputeHash(leaf.RawData)).Replace("-", "");
+                            if (!string.Equals(fingerprint, leafPin, StringComparison.OrdinalIgnoreCase)) return false;
+                            // The offline LAN CA has no OCSP or CRL service. Require
+                            // this exact deployed leaf as well as the CA and DNS SAN.
+                            chain.ChainPolicy.RevocationMode = X509RevocationMode.NoCheck;
+                        }
                         chain.ChainPolicy.ExtraStore.Add(trustedRoot);
                         chain.ChainPolicy.VerificationFlags = X509VerificationFlags.AllowUnknownCertificateAuthority;
                         if (!chain.Build(leaf))
@@ -91,7 +113,14 @@ namespace IslandSurvival.Player
                 {
                     rootData = root.RawData;
                 }
-                return new ApiCertificateHandler(uri.IdnHost.TrimEnd('.'), rootData);
+                string pin = null;
+                if (Resources.Load<TextAsset>("Island39OnlineHost"))
+                {
+                    var leaf = Resources.Load<TextAsset>("Island39OnlineLeaf");
+                    if (!leaf || leaf.text.Trim().Length != 64) return new RejectApiCertificateHandler();
+                    pin = leaf.text.Trim();
+                }
+                return new ApiCertificateHandler(uri.IdnHost.TrimEnd('.'), rootData, pin);
             }
             catch (Exception)
             {
@@ -119,6 +148,7 @@ namespace IslandSurvival.Player
             {
                 using (root)
                 {
+                    transport.UseEncryption = true;
                     transport.SetClientSecrets(ServerCommonName, PemEncode(root.RawData));
                 }
                 return true;
@@ -158,6 +188,7 @@ namespace IslandSurvival.Player
                     return false;
                 }
 
+                transport.UseEncryption = true;
                 transport.SetServerSecrets(certificate, privateKey);
                 return true;
             }

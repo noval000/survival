@@ -68,6 +68,7 @@ namespace IslandSurvival.Player
         public string WeatherLabel { get; private set; } = "Ясно";
         private void Start()
         {
+            if (SandboxNetwork.Dedicated) return;
             if (!GetComponent<CoastGround>()) gameObject.AddComponent<CoastGround>();
             view=GetComponentInChildren<Camera>();
             var shader=Shader.Find("IslandSurvival/IslandSky");
@@ -94,6 +95,11 @@ namespace IslandSurvival.Player
         }
         private void Update()
         {
+            if (SandboxNetwork.Dedicated)
+            {
+                worldHours += Time.unscaledDeltaTime * 24f / 3600f;
+                return;
+            }
             if(!initialized)return;
             if(SandboxNetwork.RequestedMode==0)worldHours+=Time.deltaTime*24f/3600f;
             else if(SandboxNetwork.RequestedMode==1||networkClockReady)worldHours+=Time.unscaledDeltaTime*24f/3600f;

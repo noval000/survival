@@ -77,7 +77,7 @@ def is_complete_bundle(payload):
     return True
 
 
-def fetch_world_bundle(api_base, server_key, ca_file, opener=None):
+def fetch_world_bundle(api_base, server_key, ca_file, opener=None, *, include_data=False):
     request = build_request(api_base, server_key)
     context = ssl.create_default_context(cafile=ca_file)
     # urllib's default opener follows redirects. This request carries the
@@ -104,7 +104,10 @@ def fetch_world_bundle(api_base, server_key, ca_file, opener=None):
     if len(body) > MAX_BUNDLE_BYTES:
         return False
     try:
-        return is_complete_bundle(json.loads(body.decode("utf-8")))
+        bundle = json.loads(body.decode("utf-8"))
+        if not is_complete_bundle(bundle):
+            return False
+        return bundle if include_data else True
     except (UnicodeDecodeError, json.JSONDecodeError):
         return False
 

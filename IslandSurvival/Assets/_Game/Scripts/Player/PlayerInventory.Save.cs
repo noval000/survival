@@ -840,6 +840,15 @@ namespace IslandSurvival.Player
                 EnsureTestSupplies();
                 return;
             }
+            if (SandboxNetwork.Dedicated)
+            {
+                string seed = Path.Combine(PersistencePaths.RootDirectory, "stations-seed.json");
+                var state = JsonUtility.FromJson<StationWorld>(File.ReadAllText(seed));
+                if (state?.stations == null || !RestoreStations(state.stations)) return;
+                saveReady = true;
+                if (!SaveNow()) saveReady = false;
+                return;
+            }
             GrantStarterTool();
             EnsureTestSupplies();
             saveReady = true;
@@ -848,7 +857,7 @@ namespace IslandSurvival.Player
 
         private void EnsureTestSupplies()
         {
-            if (!testStarterResources) return;
+            if (!testStarterResources || SandboxNetwork.Dedicated || SandboxNetwork.RequireSecureGameTransport) return;
             GrantStarterTool();
             Add(ResourceKind.Wood, Mathf.Max(0, 1000 - Count(ResourceKind.Wood)));
             Add(ResourceKind.Stone, Mathf.Max(0, 1000 - Count(ResourceKind.Stone)));
@@ -1340,6 +1349,7 @@ namespace IslandSurvival.Player
 
         private void InitializeSave()
         {
+            if (!SandboxNetwork.ServerPrepared) return;
             ConfigureProfileStorage();
             // Doors share the profile journal in solo play and LAN. Replay before either load.
             pendingProfile = SavePath;

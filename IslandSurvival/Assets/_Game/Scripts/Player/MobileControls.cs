@@ -399,6 +399,7 @@ namespace IslandSurvival.Player
 
         private void Update()
         {
+            if (SandboxNetwork.Dedicated) return;
             if (!active) return;
             blockedThisFrame = false;
             if (!inventory) inventory = GetComponent<PlayerInventory>();

@@ -1,6 +1,5 @@
 """Short-lived public status for the authoritative Island 39 game process."""
 
-import ipaddress
 import os
 
 from admission import GAME_WORLD_ID, SERVER_WORLD_OWNER, SHARED_WORLD_KINDS
@@ -88,21 +87,18 @@ def configured_endpoint(host=DEFAULT_GAME_HOST, port=DEFAULT_GAME_PORT):
     """Validate the public gameplay endpoint advertised to authenticated clients."""
     if not isinstance(host, str) or not host or len(host) > 253:
         raise InvalidGameServerStatusScope()
-    # Unity pins the gameplay transport certificate to this exact Bonjour
-    # identity. Advertising another syntactically valid host would make the
-    # catalog report a usable endpoint that every current mobile client rejects.
-    if host.rstrip(".").casefold() != DEFAULT_GAME_HOST.casefold():
+    # Only the operator's deployment name can be advertised, never a heartbeat value.
+    pinned = os.environ.get("ISLAND39_GAME_HOST", DEFAULT_GAME_HOST).rstrip(".").casefold()
+    name = host.rstrip(".").casefold()
+    if name != pinned or not name.endswith(".local") or name.count(".") != 1:
         raise InvalidGameServerStatusScope()
     labels = host.rstrip(".").split(".")
     if any(not label or len(label) > 63 or label[0] == "-" or label[-1] == "-" or
            any(not (character.isascii() and (character.isalnum() or character == "-"))
                for character in label) for label in labels):
         raise InvalidGameServerStatusScope()
-    if all(character.isdigit() or character == "." for character in host):
-        try:
-            ipaddress.ip_address(host)
-        except ValueError:
-            raise InvalidGameServerStatusScope() from None
+    if not labels[-1].isalpha() or len(labels[-1]) < 2:
+        raise InvalidGameServerStatusScope()
     if not isinstance(port, int) or isinstance(port, bool) or not 1 <= port <= 65535:
         raise InvalidGameServerStatusScope()
     return {"host": host.rstrip("."), "port": port}

@@ -23,6 +23,7 @@ namespace IslandSurvival.Player
 
         private void Start()
         {
+            if (SandboxNetwork.Dedicated) { enabled = false; return; }
             inventory = GetComponent<PlayerInventory>();
             network = GetComponent<SandboxNetwork>();
             builder = GetComponent<HouseBuilder>();

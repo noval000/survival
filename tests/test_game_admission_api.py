@@ -108,7 +108,7 @@ class _AdmissionDatabase:
                                  for (row_world, row_owner, kind), (revision, payload) in self.snapshots.items()
                                  if row_world == world and row_owner == owner and kind in kinds])
         if normalized.startswith("SELECT revision, payload FROM game_snapshots"):
-            world, owner, kind = parameters
+            world, owner, kind = (*parameters, "player") if len(parameters) == 2 else parameters
             return _Result(self.snapshots.get((world, owner, kind)))
         if normalized.startswith("INSERT INTO game_snapshots") and "SELECT %s,%s,'player',revision,payload" in normalized:
             target_world, owner, source_world, source_owner = parameters
@@ -185,6 +185,8 @@ class GameAdmissionApiTests(unittest.TestCase):
                 os.environ[key] = value
 
     def request(self, method, path, body=None, headers=(), scheme="https"):
+        if body is not None:
+            headers = [*headers, (b"content-type", b"application/json")]
         payload = b"" if body is None else json.dumps(body).encode()
         sent = []
         delivered = False
@@ -207,8 +209,21 @@ class GameAdmissionApiTests(unittest.TestCase):
         }
         asyncio.run(persistence_app.app(scope, receive, send))
         response = sent[0]
+        if scheme == "https":
+            self.assertIn((b"cache-control", b"no-store"), response["headers"])
         response_body = next(item["body"] for item in sent if item["type"] == "http.response.body")
         return response["status"], json.loads(response_body or b"{}")
+
+    def test_account_privacy_and_guest_access(self):
+        for path in ("/v2/register", "/v2/login"):
+            body = {"username": "abc", "password": "short"}
+            status, response = self.request("POST", path, body)
+            self.assertEqual(status, 422)
+            self.assertNotIn("short", str(response))
+            self.assertEqual(self.request("POST", path, body, scheme="http")[0], 426)
+        for method, path in (("GET", "/v2/game-server/island-39/status"), ("POST", "/v2/game-ticket")):
+            for headers in ([], [(b"authorization", b"Bearer expired")]):
+                self.assertEqual(self.request(method, path, headers=headers)[0], 401)
 
     def test_authenticated_profile_migration_is_https_account_scoped_and_non_destructive(self):
         source_key = ("sandbox-01", self.owner, "player")
@@ -240,7 +255,7 @@ class GameAdmissionApiTests(unittest.TestCase):
         credentials = {"username": "survivor_01", "password": "correct-horse-battery"}
         status, registered = self.request("POST", "/v2/register", credentials)
         self.assertEqual(status, 201)
-        self.assertEqual(registered["player_id"], self.db.accounts["survivor_01"][0])
+        self.assertEqual(registered["player_id"], str(self.db.accounts["survivor_01"][0]))
         self.assertTrue(registered["token"])
 
         auth = [(b"authorization", ("Bearer " + registered["token"]).encode())]
@@ -397,7 +412,7 @@ class GameAdmissionApiTests(unittest.TestCase):
 
     def test_single_world_snapshot_endpoint_rejects_invalid_stored_payload(self):
         path = "/internal/v2/world/Island 39/resources"
-        owner = "server"
+        owner = "__server_world__"
         self.db.snapshots[(GAME_WORLD_ID, owner, "resources")] = (
             1, {"scene": "SampleScene", "nodes": []})
         status, response = self.request("GET", path, headers=[
@@ -501,6 +516,8 @@ class GameAdmissionApiTests(unittest.TestCase):
         self.assertEqual(status, 503)
         self.assertIsNone(self.db.game_status)
         self.db.shared_snapshot_kinds.update(SHARED_WORLD_KINDS)
+        self.db.snapshots = {(GAME_WORLD_ID, "__server_world__", kind): (1, payload)
+                             for kind, payload in self.world_payloads().items()}
 
         status, accepted = self.request("PUT", "/internal/v2/game-server/island-39/heartbeat",
                                         {"player_count": 2, "server_mode": "dedicated", "game_port": 7788}, headers=[
@@ -508,7 +525,8 @@ class GameAdmissionApiTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(accepted, {"accepted": True, "world_id": GAME_WORLD_ID})
 
-        status, public = self.request("GET", "/v2/game-server/island-39/status")
+        status, public = self.request("GET", "/v2/game-server/island-39/status",
+                                     headers=[(b"authorization", ("Bearer " + self.token).encode())])
         self.assertEqual(status, 200)
         self.assertEqual(public, {"world_id": GAME_WORLD_ID, "online": True, "players": 2,
                                   "players_known": True,
@@ -521,11 +539,13 @@ class GameAdmissionApiTests(unittest.TestCase):
         try:
             os.environ["ISLAND39_GAME_HOST"] = "bad..local"
             os.environ["ISLAND39_GAME_PORT"] = "7777"
-            status, _ = self.request("GET", "/v2/game-server/island-39/status")
+            status, _ = self.request("GET", "/v2/game-server/island-39/status",
+                                     headers=[(b"authorization", ("Bearer " + self.token).encode())])
             self.assertEqual(status, 503)
             os.environ["ISLAND39_GAME_HOST"] = "island39.local"
             os.environ["ISLAND39_GAME_PORT"] = "7777;invalid"
-            status, _ = self.request("GET", "/v2/game-server/island-39/status")
+            status, _ = self.request("GET", "/v2/game-server/island-39/status",
+                                     headers=[(b"authorization", ("Bearer " + self.token).encode())])
             self.assertEqual(status, 503)
         finally:
             if original_host is None:

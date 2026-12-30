@@ -60,7 +60,7 @@ namespace IslandSurvival.UI
             var caption = Label(image.transform, title, 23, true, TextAnchor.MiddleLeft);
             caption.color = IslandTheme.MutedText;
             SetRect(caption.rectTransform, R(.22f, .65f, .95f, .94f));
-            var text = Label(image.transform, "", 32, false, TextAnchor.MiddleLeft);
+            var text = Label(image.transform, "", 19, false, TextAnchor.MiddleLeft);
             text.resizeTextForBestFit = false;
             text.supportRichText = false;
             SetRect(text.rectTransform, R(.22f, .08f, .95f, .64f));
@@ -71,6 +71,11 @@ namespace IslandSurvival.UI
             field.placeholder = placeholder;
             field.contentType = secret ? InputField.ContentType.Password : InputField.ContentType.Standard;
             field.lineType = InputField.LineType.SingleLine;
+            field.characterLimit = secret ? 128 : 40;
+            field.asteriskChar = '•';
+            field.caretColor = IslandTheme.Accent;
+            field.customCaretColor = true;
+            field.selectionColor = new Color32(255,154,74,85);
             return field;
         }
 
@@ -114,45 +119,99 @@ namespace IslandSurvival.UI
             if (notice.Icon.color != tint) notice.Icon.color = tint;
         }
 
+        private InputField confirmPassword;
+        private Button submitAccount;
+        private Text submitCaption, loginHint, connectCaption;
+        private Image loginMarker, registerMarker;
+        private bool creatingAccount;
+
+        private void SelectAccessMode(bool create)
+        {
+            if (AuthBusy || LocalSession.Active || creatingAccount == create) return;
+            creatingAccount = create;
+            password.text = confirmPassword.text = "";
+            SetAccountSessionUi(false);
+            SetAuthNotice(create ? "Используйте латиницу, цифры, дефис или подчёркивание."
+                : "Войдите, чтобы выбрать сервер.", NoticeTone.Info);
+        }
+
+        private void CloseAccess()
+        {
+            if (AuthBusy) return;
+            creatingAccount = false;
+            username.text = password.text = confirmPassword.text = "";
+            SetScreen(auth, false);
+            SetScreen(home, true);
+        }
+
         private void BuildAuth()
         {
             auth = ScreenPanel("Account");
-            AccessBackplates(auth.transform, .50f);
-            var seal = AccessImage(auth.transform, "Account seal", "account_seal", false);
-            Place(seal.rectTransform, R(.055f, .75f, .18f, .95f), R(.06f, .87f, .20f, .97f));
-            authTitle = MenuText(auth.transform, "Вход и регистрация", 42, true,
-                R(.19f, .75f, .45f, .95f), R(.22f, .87f, .94f, .97f));
-            authDescription = MenuText(auth.transform, "Защищённая учётная запись острова 39.", 29, false,
-                R(.06f, .46f, .44f, .72f), R(.06f, .71f, .94f, .86f));
+            var root = auth.transform;
+            // Cut the form out of the panorama with a dark solid panel and a copper rail.
+            var shade = Panel(root, "Coast shadow", new Color32(10,16,20,218));
+            shade.raycastTarget = false;
+            Place(shade.rectTransform, R(.022f,.024f,.49f,.976f), R(.03f,.603f,.97f,.983f));
+            var card = Panel(root, "Account form", new Color32(19,25,30,251));
+            card.raycastTarget = false;
+            Place(card.rectTransform, R(.49f,.024f,.978f,.976f), R(.03f,.016f,.97f,.603f));
+            var rail = Panel(card.transform, "Copper", IslandTheme.Accent);
+            rail.raycastTarget = false;
+            SetRect(rail.rectTransform, R(.06f,.985f,.25f,1f));
+            var seal = AccessImage(root, "Account seal", "account_seal", false);
+            Place(seal.rectTransform,R(.055f,.79f,.126f,.928f),R(.07f,.912f,.176f,.967f));
+            authTitle = MenuText(root, "ОСТРОВ 39", 29, true,
+                R(.144f,.79f,.466f,.93f),R(.20f,.905f,.93f,.968f));
+            authDescription = MenuText(root, "Личный профиль", 17, false,
+                R(.061f,.656f,.451f,.774f),R(.07f,.85f,.93f,.901f));
             authDescription.color = IslandTheme.MutedText;
-            changePasswordEntryButton = AccessButton(auth.transform, "Сменить пароль", "unlock", false, OpenPassword,
-                R(.06f, .46f, .44f, .66f), R(.06f, .71f, .94f, .86f), 27);
+            loginButton = MenuButton(root, "Вход", false, () => SelectAccessMode(false),
+                R(.06f,.428f,.22f,.632f),R(.07f,.745f,.42f,.835f),18);
+            registerButton = MenuButton(root, "Регистрация", false, () => SelectAccessMode(true),
+                R(.23f,.428f,.452f,.632f),R(.435f,.745f,.93f,.835f),18);
+            Image Marker(Button button)
+            {
+                var bar = Panel(button.transform, "Selected tab", IslandTheme.Accent);
+                bar.raycastTarget = false;
+                SetRect(bar.rectTransform,R(.08f,.015f,.92f,.065f));
+                return bar;
+            }
+            loginMarker = Marker(loginButton);
+            registerMarker = Marker(registerButton);
             authNotice = BuildNotice(auth.transform, "Account status",
-                R(.05f, .07f, .45f, .43f), R(.05f, .51f, .95f, .70f), system: true);
-            SetAuthNotice("Войдите или зарегистрируйтесь для сетевой игры", NoticeTone.Info);
-            username = AccountField(auth.transform, "Логин", "3–40 символов", "person", false,
-                R(.51f, .74f, .95f, .95f), R(.06f, .36f, .94f, .48f));
-            password = AccountField(auth.transform, "Пароль", "10–128 символов", "lock", true,
-                R(.51f, .51f, .95f, .72f), R(.06f, .23f, .94f, .35f));
-            loginButton = AccessButton(auth.transform, "Войти", "unlock", true, () => StartCoroutine(Authenticate(false)),
-                R(.51f, .28f, .72f, .49f), R(.06f, .12f, .49f, .22f));
-            registerButton = AccessButton(auth.transform, "Регистрация", "plus", false, () => StartCoroutine(Authenticate(true)),
-                R(.74f, .28f, .95f, .49f), R(.51f, .12f, .94f, .22f), 29);
-            var session = AccessImage(auth.transform, "Account session", "panel", true);
-            Place(session.rectTransform, R(.51f, .51f, .95f, .95f), R(.06f, .23f, .94f, .48f));
+                R(.06f,.078f,.452f,.385f),R(.07f,.618f,.93f,.73f),system: true);
+            SetAuthNotice("Войдите, чтобы выбрать сервер.", NoticeTone.Info);
+
+            username = AccountField(root, "Логин", "3–40 символов", "person", false,
+                R(.52f,.737f,.948f,.94f),R(.07f,.453f,.93f,.574f));
+            password = AccountField(root, "Пароль", "10–128 символов", "lock", true,
+                R(.52f,.511f,.948f,.714f),R(.07f,.319f,.93f,.44f));
+            confirmPassword = AccountField(root, "Повторите пароль", "Ещё раз", "lock", true,
+                R(.52f,.285f,.948f,.488f),R(.07f,.185f,.93f,.306f));
+            loginHint = MenuText(root, "Нет аккаунта? Выберите «Регистрация».", 16, false,
+                R(.53f,.301f,.94f,.46f),R(.08f,.185f,.92f,.30f));
+            loginHint.color = IslandTheme.MutedText;
+            submitAccount = MenuButton(root, "Войти", true, () => StartCoroutine(Authenticate(creatingAccount)),
+                R(.655f,.057f,.948f,.261f),R(.34f,.045f,.93f,.161f),20);
+            submitCaption = submitAccount.GetComponentInChildren<Text>(true);
+            accountActions.Add(MenuButton(root, "Назад", false, CloseAccess,
+                R(.52f,.057f,.644f,.261f),R(.07f,.045f,.325f,.161f),17));
+
+            var session = AccessImage(root, "Account session", "panel", true);
+            Place(session.rectTransform,R(.52f,.511f,.948f,.94f),R(.07f,.319f,.93f,.574f));
             var sessionSeal = AccessImage(session.transform, "Account symbol", "account_seal", false);
-            SetRect(sessionSeal.rectTransform, R(.05f, .20f, .34f, .80f));
-            var sessionText = Label(session.transform, "Вы вошли в учётную запись. Можно открыть список серверов.", 30, true, TextAnchor.MiddleLeft);
-            SetRect(sessionText.rectTransform, R(.38f, .10f, .94f, .90f));
+            SetRect(sessionSeal.rectTransform,R(.06f,.20f,.29f,.80f));
+            var caption = Label(session.transform, "Вы вошли в игру. Выберите сервер для подключения.", 19, true, TextAnchor.MiddleLeft);
+            SetRect(caption.rectTransform,R(.34f,.09f,.95f,.91f));
             authSessionState = session.gameObject;
-            accountNetworkButton = AccessButton(auth.transform, "Сетевая игра", "network", true, OpenNetworkServers,
-                R(.51f, .28f, .95f, .49f), R(.06f, .12f, .94f, .22f));
-            accountActions.Add(AccessButton(auth.transform, "Назад", "back", false, () => { if (!AuthBusy) { SetScreen(auth, false); SetScreen(home, true); } },
-                R(.51f, .05f, .72f, .26f), R(.06f, .01f, .49f, .11f)));
-            logoutButton = AccessButton(auth.transform, "Выйти из аккаунта", "logout", false, () => StartCoroutine(Logout()),
-                R(.74f, .05f, .95f, .26f), R(.51f, .01f, .94f, .11f), 27);
-            accountActions.AddRange(new[] { loginButton, registerButton, logoutButton, accountNetworkButton,
-                changePasswordEntryButton });
+            changePasswordEntryButton = AccessButton(root,"Сменить пароль","unlock",false,OpenPassword,
+                R(.06f,.428f,.452f,.632f),R(.07f,.745f,.93f,.835f));
+            accountNetworkButton = MenuButton(root,"К серверам",true,OpenNetworkServers,
+                R(.655f,.057f,.948f,.261f),R(.34f,.045f,.93f,.161f));
+            logoutButton = AccessButton(root,"Выйти из аккаунта","logout",false,() => StartCoroutine(Logout()),
+                R(.52f,.285f,.948f,.488f),R(.07f,.185f,.93f,.306f),18);
+            accountActions.AddRange(new[] { loginButton, registerButton, submitAccount, logoutButton,
+                accountNetworkButton, changePasswordEntryButton });
             SetAccountSessionUi(LocalSession.Active);
             auth.SetActive(false);
         }
@@ -164,7 +223,7 @@ namespace IslandSurvival.UI
             MenuText(passwordScreen.transform, "Смена пароля", 42, true,
                 R(.055f, .84f, .445f, .96f), R(.06f, .87f, .94f, .97f));
             var description = MenuText(passwordScreen.transform,
-                "Укажите текущий и новый пароль, чтобы восстановить доступ к учётной записи.", 29, false,
+                "После смены пароля войдите снова на всех устройствах.", 29, false,
                 R(.055f, .68f, .445f, .82f), R(.06f, .74f, .94f, .86f));
             description.color = IslandTheme.MutedText;
             currentPassword = AccountField(passwordScreen.transform, "Текущий пароль", "10–128 символов", "lock", true,
@@ -204,23 +263,24 @@ namespace IslandSurvival.UI
                 R(.055f, .08f, .445f, .37f), R(.06f, .475f, .94f, .61f), system: true);
             SetServerNotice(ServerListLoadingStatus, NoticeTone.Waiting);
             connectToIslandButton = AccessButton(servers.transform, "Подключиться", "network", true, ConnectToIsland,
-                R(.51f, .71f, .95f, .90f), R(.06f, .34f, .94f, .44f));
+                R(.51f, .733f, .95f, .94f), R(.06f, .34f, .94f, .44f));
+            connectCaption = connectToIslandButton.GetComponentInChildren<Text>(true);
             connectToIslandButton.interactable = false;
             serverActions.Add(connectToIslandButton);
             serverActions.Add(AccessButton(servers.transform, "Локальная сеть", "lan", false,
                 () => { if (!AuthBusy) { SetScreen(servers, false); SetScreen(lan, true); } },
-                R(.51f, .50f, .95f, .69f), R(.06f, .23f, .94f, .33f)));
+                R(.51f, .508f, .95f, .715f), R(.06f, .23f, .94f, .33f)));
             serverActions.Add(AccessButton(servers.transform, "Обновить список", "refresh", false, RefreshServerList,
-                R(.51f, .29f, .95f, .48f), R(.06f, .12f, .94f, .22f)));
+                R(.51f, .283f, .95f, .49f), R(.06f, .12f, .94f, .22f)));
             serverActions.Add(AccessButton(servers.transform, "Назад", "back", false, () => { if (!AuthBusy) { SetScreen(servers, false); SetScreen(home, true); } },
-                R(.51f, .08f, .95f, .27f), R(.06f, .01f, .94f, .11f)));
+                R(.51f, .058f, .95f, .265f), R(.06f, .01f, .94f, .11f)));
             servers.SetActive(false);
         }
 
 #if UNITY_EDITOR
         private void CheckAccessArtwork()
         {
-            foreach (var field in new[] { username, password, currentPassword, newPassword })
+            foreach (var field in new[] { username, password, confirmPassword, currentPassword, newPassword })
             {
                 var image = field.targetGraphic as Image;
                 if (!image || image.sprite != IslandArt.Sprite(ArtSurface.AccountField) ||
@@ -229,7 +289,7 @@ namespace IslandSurvival.UI
                     field.spriteState.disabledSprite != IslandArt.Sprite(ArtSurface.AccountField, ArtState.Disabled))
                     throw new System.InvalidOperationException("Не подключены состояния поля учётной записи");
             }
-            foreach (var secretField in new[] { password, currentPassword, newPassword })
+            foreach (var secretField in new[] { password, confirmPassword, currentPassword, newPassword })
                 if (secretField.contentType != InputField.ContentType.Password)
                     throw new System.InvalidOperationException("Пароль должен быть скрыт");
             foreach (var notice in new[] { authNotice, serverNotice, passwordNotice })

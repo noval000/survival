@@ -36,3 +36,7 @@ dist/
 # Locally generated island scenes and assets
 /IslandSurvival/Assets/_Game/Generated/
 /IslandSurvival/Assets/_Game/Generated.meta
+
+# Local LAN address and trust material for this Mac only
+/IslandSurvival/Assets/Resources/Island39Online*.txt
+/IslandSurvival/Assets/Resources/Island39Online*.txt.meta

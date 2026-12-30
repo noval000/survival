@@ -157,6 +157,12 @@ namespace IslandSurvival.Player
         private void Awake()
         {
             motor = GetComponent<CharacterController>();
+            if (SandboxNetwork.Dedicated)
+            {
+                if (motor) motor.enabled = false;
+                enabled = false;
+                return;
+            }
             if(!GetComponent<SandboxNetwork>())gameObject.AddComponent<SandboxNetwork>();
             if(!GetComponent<IslandAudio>())gameObject.AddComponent<IslandAudio>();
             initialSpawn=transform.position;initialRotation=transform.rotation;
@@ -293,6 +299,7 @@ namespace IslandSurvival.Player
 
         private void Update()
         {
+            if (SandboxNetwork.Dedicated) return;
             if(SandboxNetwork.RequestedMode==2 && (!GetComponent<SandboxNetwork>() || !GetComponent<SandboxNetwork>().InitialSyncReady))return;
             if(GamePause.Paused)return;
             if (SurvivalVitals.Waiting) return;

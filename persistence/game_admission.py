@@ -33,6 +33,7 @@ def consume_game_ticket(db, ticket_digest, world_id):
            WHERE ticket_hash=%s AND world_id=%s AND expires_at>now()
              AND EXISTS (SELECT 1 FROM sessions s
                          WHERE s.token_hash=game_admission_tickets.session_hash
+                           AND s.account_id=game_admission_tickets.account_id
                            AND s.expires_at>now())
            RETURNING account_id, world_id""",
         (ticket_digest, world_id),

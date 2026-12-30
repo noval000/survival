@@ -33,7 +33,7 @@ if [[ "${ISLAND39_DEDICATED_SERVER_READY:-}" != "1" ]]; then
   exit 78
 fi
 
-# A future dedicated build must never inherit the old host path's opt-in
+# A dedicated build must never inherit the old host path's opt-in
 # admission default. Refuse startup if any part of ticket admission is absent.
 admission_secret="${ISLAND39_GAME_SERVER_SHARED_SECRET:-}"
 certificate_file="${ISLAND39_SERVER_CERTIFICATE_FILE:-}"
@@ -92,17 +92,26 @@ if ! command -v openssl >/dev/null 2>&1; then
   echo "OpenSSL is required to validate the game server certificate." >&2
   exit 78
 fi
+game_host="${ISLAND39_GAME_HOST:-island39.local}"
+if [[ ! "$game_host" =~ ^[a-z0-9][a-z0-9.-]*[.][a-z]{2,}$ || "$game_host" == *..* ]]; then
+  echo "Invalid game DNS name." >&2
+  exit 78
+fi
+if [[ "$game_host" != island39.local && "$ISLAND39_API_BASE_URL" != "https://$game_host:8010" ]]; then
+  echo "API and game DNS names must match." >&2
+  exit 78
+fi
 certificate_check_dir="$(mktemp -d "${TMPDIR:-/tmp}/island39-certificate-check.XXXXXX")"
 if ! openssl x509 -in "$certificate_file" -noout -checkend 0 >/dev/null 2>&1 ||
    ! openssl x509 -in "$certificate_file" -noout -ext subjectAltName 2>/dev/null |
-     grep -Eo 'DNS:[^,[:space:]]+' | grep -Fxq 'DNS:island39.local' ||
-   ! openssl verify -purpose sslserver -verify_hostname island39.local \
+     grep -Eo 'DNS:[^,[:space:]]+' | grep -Fxq "DNS:$game_host" ||
+   ! openssl verify -purpose sslserver -verify_hostname "$game_host" \
       -CAfile "$ca_file" "$certificate_file" >/dev/null 2>&1 ||
    ! openssl x509 -in "$certificate_file" -pubkey -noout >"$certificate_check_dir/certificate.pub" 2>/dev/null ||
    ! openssl pkey -in "$private_key_file" -pubout >"$certificate_check_dir/private-key.pub" 2>/dev/null ||
    ! cmp -s "$certificate_check_dir/certificate.pub" "$certificate_check_dir/private-key.pub"; then
   rm -rf -- "$certificate_check_dir"
-  echo "Game server certificate must be current, identify island39.local, and match its private key." >&2
+  echo "Game server certificate must be current, identify $game_host, and match its private key." >&2
   exit 78
 fi
 rm -rf -- "$certificate_check_dir"
@@ -110,8 +119,8 @@ rm -rf -- "$certificate_check_dir"
 # The public game catalog advertises this Bonjour name. On macOS, fail closed
 # if the machine itself does not publish the matching LocalHostName; otherwise
 # a healthy heartbeat could advertise an address that LAN clients cannot find.
-if ! python3 "$script_dir/check-bonjour-host.py" island39.local; then
-  echo "Configure this Mac's Bonjour LocalHostName as island39 before starting the game server." >&2
+if ! ISLAND39_GAME_HOST="$game_host" python3 "$script_dir/check-bonjour-host.py" "$game_host"; then
+  echo "Bonjour must match $game_host before starting the game server." >&2
   exit 78
 fi
 
@@ -165,6 +174,11 @@ fi
 # The config file uses ordinary assignments. Export only the settings consumed
 # by the Unity process; without this, sourcing server.env does not pass them on.
 export ISLAND39_DATA_DIR="${ISLAND39_DATA_DIR:-}"
+export ISLAND39_STAGE_WORLD=1
+if [[ -z "${ISLAND39_BIND_IPV4:-}" ]]; then
+  ISLAND39_BIND_IPV4="$(python3 -c 'import socket, sys; print(socket.gethostbyname(sys.argv[1]))' "$game_host")"
+fi
+export ISLAND39_BIND_IPV4
 export ISLAND39_SERVER_PORT="$server_port"
 export ISLAND39_API_STARTUP_TIMEOUT_SECONDS="$api_startup_timeout"
 export ISLAND39_REQUIRE_GAME_TICKET="1"

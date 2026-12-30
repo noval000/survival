@@ -649,20 +649,23 @@ namespace IslandSurvival.Player
         {
             inventory = GetComponent<PlayerInventory>();
             view = GetComponentInChildren<Camera>();
-            var shader = Shader.Find("Universal Render Pipeline/Lit");
-            timber = new Material(shader) { color = new Color(.48f,.29f,.13f) };
-            trim = new Material(shader) { color = new Color(.27f,.15f,.07f) };
-            ghost = new Material(shader);
-            twig = new Material(shader) { color = new Color(.65f,.47f,.25f) };
-            stone = new Material(shader) { color = new Color(.48f,.49f,.50f) };
-            metal = new Material(shader) { color = new Color(.28f,.34f,.39f) };
-            concrete = new Material(shader) { color = new Color(.68f,.66f,.61f) };
-            BuildingMaterials.Apply(twig,0);
-            BuildingMaterials.Apply(timber,1);
-            BuildingMaterials.Apply(trim,1);
-            BuildingMaterials.Apply(stone,2);
-            BuildingMaterials.Apply(metal,3);
-            BuildingMaterials.Apply(concrete,4);
+            if (!SandboxNetwork.Dedicated)
+            {
+                var shader = Shader.Find("Universal Render Pipeline/Lit");
+                timber = new Material(shader) { color = new Color(.48f,.29f,.13f) };
+                trim = new Material(shader) { color = new Color(.27f,.15f,.07f) };
+                ghost = new Material(shader);
+                twig = new Material(shader) { color = new Color(.65f,.47f,.25f) };
+                stone = new Material(shader) { color = new Color(.48f,.49f,.50f) };
+                metal = new Material(shader) { color = new Color(.28f,.34f,.39f) };
+                concrete = new Material(shader) { color = new Color(.68f,.66f,.61f) };
+                BuildingMaterials.Apply(twig,0);
+                BuildingMaterials.Apply(timber,1);
+                BuildingMaterials.Apply(trim,1);
+                BuildingMaterials.Apply(stone,2);
+                BuildingMaterials.Apply(metal,3);
+                BuildingMaterials.Apply(concrete,4);
+            }
             if (!inventory || inventory.RecoveryBlocked) return;
             if (SandboxNetwork.RequestedMode == 1) StartCoroutine(LoadHostBuildings(inventory, BuildingPath));
             else if (SandboxNetwork.RequestedMode == 2) buildingsReady = true;
@@ -754,7 +757,7 @@ namespace IslandSurvival.Player
         }
         private void Update()
         {
-            if (SurvivalVitals.Waiting) return;
+            if (SandboxNetwork.Dedicated || SurvivalVitals.Waiting) return;
             if (!CanEdit)
             {
                 if (Active) Toggle();

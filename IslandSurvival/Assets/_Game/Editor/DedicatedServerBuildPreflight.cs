@@ -58,6 +58,23 @@ namespace IslandSurvival.Editor
                 "ОК");
         }
 
+        // Batch entry point uses exactly the same scene audit as the interactive build.
+        public static void BuildOnlineMac()
+        {
+            string target = Environment.GetEnvironmentVariable("ISLAND39_BUILD_OUTPUT");
+            if (!Application.isBatchMode || string.IsNullOrEmpty(target) || !Path.IsPathRooted(target) ||
+                Path.GetFileName(target) != DedicatedBuildName || File.Exists(target) || Directory.Exists(target))
+                throw new InvalidOperationException("Требуется новый абсолютный путь к Island39Server.app");
+            CheckDedicatedBuildOptionsContract();
+            var scenes = EditorBuildSettings.scenes;
+            if (!TryValidateBuildScenes(scenes, out string error) ||
+                !TryValidateSceneComponents(scenes, out error, out _))
+                throw new InvalidOperationException(error);
+            var report = BuildPipeline.BuildPlayer(CreateDedicatedBuildOptions(GetEnabledIslandScenePath(scenes), target));
+            if (report == null || report.summary.result != BuildResult.Succeeded)
+                throw new InvalidOperationException("Ошибка сборки сервера Island 39");
+        }
+
         [MenuItem("Island Survival/Build Mac Dedicated Server")]
         public static void BuildMacDedicatedServer()
         {
@@ -326,50 +343,33 @@ namespace IslandSurvival.Editor
                 if (openedForValidation)
                     loaded = EditorSceneManager.OpenScene(path, OpenSceneMode.Additive);
                 GameObject[] roots = loaded.GetRootGameObjects();
-                var networkObjects = new System.Collections.Generic.List<GameObject>();
-                foreach (var root in roots)
+                var profiles = roots.SelectMany(root => root.GetComponentsInChildren<PlayerInventory>(true)).ToArray();
+                if (profiles.Length != 1 || !profiles[0].enabled || !profiles[0].gameObject.activeInHierarchy)
                 {
-                    foreach (var network in root.GetComponentsInChildren<SandboxNetwork>(true))
-                        if (network) networkObjects.Add(network.gameObject);
-                }
-
-                if (networkObjects.Count == 0)
-                {
-                    error = "В Island 39 не найден SandboxNetwork. Сцена не соответствует текущему LAN lifecycle.";
+                    error = "Для сервера требуется ровно один активный объект PlayerInventory в Island 39.";
                     return false;
                 }
-                if (networkObjects.Count != 1)
+                // WorldSetupEditor serializes the inventory. The original controller
+                // and gatherer add network/save components only in Awake. Validate
+                // their expected runtime placement without editing the user's scene.
+                GameObject rig = profiles[0].gameObject;
+                bool ValidRuntimeSlot<T>() where T : MonoBehaviour
                 {
-                    error = "В Island 39 найдено несколько компонентов SandboxNetwork (" + networkObjects.Count +
-                            "). Оставьте один сетевой координатор: каждый экземпляр создаёт собственный NetworkManager.";
+                    int count = CountComponents<T>(roots);
+                    if (count == 0) return true;
+                    T component = rig.GetComponent<T>();
+                    return count == 1 && component != null && component.enabled;
+                }
+                if (!ValidRuntimeSlot<SandboxNetwork>() || !ValidRuntimeSlot<HouseBuilder>() ||
+                    !ValidRuntimeSlot<ResourcePersistence>() || !ValidRuntimeSlot<DropPersistence>())
+                {
+                    error = "Сетевые компоненты дублируются, отключены или находятся вне объекта PlayerInventory.";
                     return false;
                 }
-
-                GameObject networkObject = networkObjects[0];
-
-                if (!TryValidateUniqueRuntimeComponents(CountComponents<PlayerInventory>(roots),
-                        CountComponents<HouseBuilder>(roots), CountComponents<ResourcePersistence>(roots),
-                        CountComponents<DropPersistence>(roots), out error))
+                if (!TryValidateRuntimeNetworkManagerSelection(CountSceneNetworkManagers(roots), out error))
                     return false;
-
-                var missing = new System.Collections.Generic.List<string>();
-                if (!networkObject.GetComponent<PlayerInventory>()) missing.Add(nameof(PlayerInventory));
-                if (!networkObject.GetComponent<HouseBuilder>()) missing.Add(nameof(HouseBuilder));
-                if (!networkObject.GetComponent<ResourcePersistence>()) missing.Add(nameof(ResourcePersistence));
-                if (!networkObject.GetComponent<DropPersistence>()) missing.Add(nameof(DropPersistence));
-                if (missing.Count == 0)
-                {
-                    int networkManagerCount = CountSceneNetworkManagers(roots);
-                    if (!TryValidateRuntimeNetworkManagerSelection(networkManagerCount, out error))
-                        return false;
-
-                    audit = BuildSceneAudit(path, roots, networkObject);
-                    return true;
-                }
-
-                error = "На объекте SandboxNetwork сцены Island 39 отсутствуют компоненты: " +
-                        string.Join(", ", missing) + ". Текущие сетевые загрузчики получают их через GetComponent().";
-                return false;
+                audit = BuildSceneAudit(path, roots, rig);
+                return true;
             }
             catch (Exception exception)
             {
@@ -475,7 +475,7 @@ namespace IslandSurvival.Editor
             var report = new StringBuilder();
             report.AppendLine("Scene: " + scenePath);
             report.AppendLine("SandboxNetwork: " + HierarchyPath(networkObject.transform));
-            report.AppendLine("SandboxNetwork instances: 1");
+            report.AppendLine("SandboxNetwork in scene: " + CountComponents<SandboxNetwork>(roots) + " (one at runtime)");
             report.AppendLine("Runtime component counts: PlayerInventory=" + CountComponents<PlayerInventory>(roots) +
                 ", HouseBuilder=" + CountComponents<HouseBuilder>(roots) +
                 ", ResourcePersistence=" + CountComponents<ResourcePersistence>(roots) +

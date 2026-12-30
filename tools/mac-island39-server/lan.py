@@ -1,0 +1,214 @@
+#!/usr/bin/env python3
+"""Build and run an authenticated, private Mac server. No router changes."""
+import argparse
+import hashlib
+import ssl
+import ipaddress
+import json
+import os
+from pathlib import Path
+import plistlib
+import re
+import secrets
+import shlex
+import shutil
+import socket
+import subprocess as sp
+import sys
+import tempfile
+import time
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parents[1]
+PROJECT = REPO / "IslandSurvival"
+HOME = Path.home() / "Library/Application Support/IslandSurvivalLAN"
+PKI = HOME / "pki"
+COMPOSE = ["docker", "compose", "-p", "island39lan", "-f", str(REPO / "persistence/compose.yaml")]
+PRIVATE = tuple(map(ipaddress.ip_network, ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")))
+
+
+def output(*args):
+    return sp.check_output(args, text=True).strip()
+
+
+def lan_address():
+    route = output("/sbin/route", "-n", "get", "default")
+    interface = re.search(r"interface:\s*(en\d+)", route)
+    if not interface:
+        raise SystemExit("Нет маршрута Wi-Fi или Ethernet. Проверьте подключение и VPN.")
+    ip = ipaddress.ip_address(output("/usr/sbin/ipconfig", "getifaddr", interface[1]))
+    host = output("/usr/sbin/scutil", "--get", "LocalHostName").lower() + ".local"
+    if not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.local", host):
+        raise SystemExit("Проверьте имя Mac в настройках общего доступа.")
+    if not any(ip in net for net in PRIVATE) or str(ip) not in socket.gethostbyname_ex(host)[2]:
+        raise SystemExit("Имя Bonjour не указывает на частный адрес Mac. Запуск отменён.")
+    return host, str(ip)
+
+
+def private_config(host):
+    path = HOME / "keys.json"
+    if path.exists():
+        sp.run([sys.executable, HERE / "check-private-file.py", path], check=True)
+        config = json.loads(path.read_text())
+        if config["ISLAND39_GAME_HOST"] != host:
+            raise SystemExit("Имя Mac изменилось. Верните прежнее имя для существующих сертификатов.")
+        return config
+    config = {name: secrets.token_hex(32) for name in
+              ("ISLAND39_POSTGRES_PASSWORD", "ISLAND39_DEV_TOKEN", "GAME_SERVER_SHARED_SECRET")}
+    config["ISLAND39_GAME_HOST"] = host
+    with os.fdopen(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "w") as stream:
+        json.dump(config, stream)
+    return config
+
+
+def provision(host, ip, keys):
+    ca = PKI / "island39-root-ca.crt.pem"
+    cert = PKI / "island39-server.crt.pem"
+    key = PKI / "island39-server.key.pem"
+    if not PKI.exists():
+        sp.run(["bash", HERE / "create-transport-certificates.sh", PKI],
+               env=dict(os.environ, ISLAND39_GAME_HOST=host), check=True)
+    sp.run(["openssl", "verify", "-purpose", "sslserver", "-verify_hostname", host,
+            "-CAfile", ca, cert], check=True)
+    target = PROJECT / "Assets/Resources"
+    target.mkdir(parents=True, exist_ok=True)
+    # Only public information is packaged. Never replace another deployment.
+    fingerprint = hashlib.sha256(ssl.PEM_cert_to_DER_cert(cert.read_text())).hexdigest().encode()
+    for name, value in (("Island39OnlineCA.txt", ca.read_bytes()),
+                        ("Island39OnlineLeaf.txt", fingerprint),
+                        ("Island39OnlineHost.txt", (host + "\n").encode())):
+        dest = target / name
+        if dest.is_symlink() or (dest.exists() and dest.read_bytes() != value):
+            raise SystemExit(f"В проекте уже есть другая конфигурация {dest}")
+        if not dest.exists():
+            with dest.open("xb") as stream:
+                stream.write(value)
+    return dict(keys, ISLAND39_SERVER_CERTIFICATE_FILE=str(cert),
+                ISLAND39_SERVER_PRIVATE_KEY_FILE=str(key), ISLAND39_SERVER_CA_FILE=str(ca),
+                SURVIVAL_BIND_IP=ip, ISLAND39_GAME_PORT="7777")
+
+
+def build():
+    if (PROJECT / "Temp/UnityLockfile").exists():
+        raise SystemExit("Закройте проект в Unity и повторите запуск.")
+    version = (PROJECT / "ProjectSettings/ProjectVersion.txt").read_text().splitlines()[0].split()[-1]
+    editor = Path("/Applications/Unity/Hub/Editor") / version / "Unity.app/Contents/MacOS/Unity"
+    if not editor.is_file():
+        raise SystemExit(f"Не найден Unity {version} в Unity Hub.")
+    folder = Path(tempfile.mkdtemp(prefix="build-", dir=HOME))
+    bundle = folder / "Island39Server.app"
+    log = folder / "build.log"
+    print("Сборка сервера. Журнал", log, flush=True)
+    sp.run([editor, "-batchmode", "-quit", "-projectPath", PROJECT, "-buildTarget", "StandaloneOSX",
+            "-standaloneBuildSubtarget", "Server", "-executeMethod",
+            "IslandSurvival.Editor.DedicatedServerBuildPreflight.BuildOnlineMac", "-logFile", log],
+           env=dict(os.environ, ISLAND39_BUILD_OUTPUT=str(bundle)), check=True)
+    with (bundle / "Contents/Info.plist").open("rb") as stream:
+        exe = bundle / "Contents/MacOS" / plistlib.load(stream)["CFBundleExecutable"]
+    if not os.access(exe, os.X_OK):
+        raise SystemExit(f"Не найден исполняемый файл. Проверьте {log}")
+    (HOME / "last-build.txt").write_text(str(exe))
+    return exe
+
+
+# This only runs inside the LAN project's private API container. There is no
+# public world-creation endpoint. Legacy migration retains its populated-world rules.
+INIT = """
+from app import connect, Jsonb
+from world_snapshots import (GAME_WORLD_ID, SERVER_WORLD_OWNER, STATION_CAPABILITY_FLAGS,
+                             validate_server_world_payload, load_server_world_bundle)
+with connect() as db:
+    db.execute("LOCK TABLE game_snapshots IN SHARE ROW EXCLUSIVE MODE")
+    rows = db.execute("SELECT COUNT(*) FROM game_snapshots").fetchone()[0]
+    if not rows:
+        if db.execute("SELECT COUNT(*) FROM accounts").fetchone()[0]:
+            raise RuntimeError("Not a new database")
+        world = {"buildings": {"version":2, "pieces":[]},
+                 "resources":{"scene":GAME_WORLD_ID,"nodes":[]},
+                 "drops":{"scene":GAME_WORLD_ID,"drops":[]},
+                 "stations":{"stations":[], **dict.fromkeys(STATION_CAPABILITY_FLAGS, True)}}
+        for kind, value in world.items():
+            validate_server_world_payload(GAME_WORLD_ID, kind, value)
+            db.execute("INSERT INTO game_snapshots(world_id,owner_id,kind,payload) VALUES (%s,%s,%s,%s)",
+                       (GAME_WORLD_ID,SERVER_WORLD_OWNER,kind,Jsonb(value)))
+load_server_world_bundle(connect, GAME_WORLD_ID)
+"""
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("action", choices=("start", "resume", "stop", "status"), default="start", nargs="?")
+    action = parser.parse_args().action
+    if sys.platform != "darwin" or os.getuid() == 0:
+        raise SystemExit("Запускайте от обычного пользователя на Mac.")
+    os.umask(0o077)
+    for path in ("/usr/local/opt/openssl@3/bin", "/opt/homebrew/opt/openssl@3/bin"):
+        if (Path(path) / "openssl").exists():
+            os.environ["PATH"] = path + ":" + os.environ["PATH"]
+    if not shutil.which("docker"):
+        raise SystemExit("Нужен Docker Desktop с Docker Compose.")
+    sp.run(["docker", "info", "--format", "{{.ServerVersion}}"], check=True)
+    HOME.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if HOME.is_symlink() or HOME.stat().st_uid != os.getuid() or HOME.stat().st_mode & 0o077:
+        raise SystemExit(f"Требуется личный каталог с правами 700. Проверьте {HOME}")
+    if action == "status":
+        command = ("from app import connect; from game_server_status import read_status,configured_endpoint_from_environment; "
+                   "s=read_status(connect,'Island 39',configured_endpoint_from_environment()); "
+                   "print('Сервер доступен' if s['online'] else 'Нет свежего подтверждения от Unity',s); "
+                   "raise SystemExit(0 if s['online'] else 1)")
+        raise SystemExit(sp.run(["docker", "exec", "island39lan-api-1", "python", "-c", command]).returncode)
+    if action == "stop":
+        sp.run(["docker", "stop", "island39lan-https-1", "island39lan-api-1", "island39lan-db-1"], check=True)
+        return
+    if not output("openssl", "version").startswith("OpenSSL "):
+        raise SystemExit("Нужен OpenSSL 3. Установите через brew install openssl@3.")
+    host, ip = lan_address()
+    print(f"Локальная сеть  {host}  {ip}  HTTPS 8010  UDP 7777", flush=True)
+    if action == "resume" and not (HOME / "last-build.txt").exists():
+        raise SystemExit("Сначала выполните start для сборки сервера.")
+    # Do not let two terminal sessions replace each other's containers or game process.
+    import fcntl
+    guard = os.open(HOME / "launch.lock", os.O_CREAT | os.O_RDWR, 0o600)
+    try:
+        fcntl.flock(guard, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        raise SystemExit("Этот сервер уже запущен.")
+    os.set_inheritable(guard, True)
+    env = provision(host, ip, private_config(host))
+    exe = build() if action == "start" else Path((HOME / "last-build.txt").read_text())
+    config = dict(ISLAND39_SERVER_EXECUTABLE=str(exe), ISLAND39_BIND_IPV4=ip,
+                  ISLAND39_SERVER_LOG_DIR=str(HOME / "logs"), ISLAND39_DATA_DIR=str(HOME / "data"),
+                  ISLAND39_GAME_HOST=host, ISLAND39_API_BASE_URL="https://" + host + ":8010",
+                  ISLAND39_REQUIRE_GAME_TICKET="1", ISLAND39_DEDICATED_SERVER_READY="1",
+                  ISLAND39_GAME_SERVER_SHARED_SECRET=env["GAME_SERVER_SHARED_SECRET"])
+    for name in ("ISLAND39_SERVER_CA_FILE", "ISLAND39_SERVER_CERTIFICATE_FILE","ISLAND39_SERVER_PRIVATE_KEY_FILE"):
+        config[name] = env[name]
+    fd, filename = tempfile.mkstemp(dir=HOME, prefix="launch-")
+    with os.fdopen(fd, "w") as stream:
+        for name, value in config.items():
+            stream.write(name + "=" + shlex.quote(value) + "\n")
+    private = HOME / "server.env"
+    os.replace(filename, private)
+    runner = ["bash", str(HERE / "run.sh")]
+    launch = dict(os.environ, ISLAND39_SERVER_ENV_FILE=str(private))
+    sp.run(runner + ["--validate"], env=launch, check=True)
+    compose_env = dict(os.environ, **env)
+    sp.run(COMPOSE + ["up", "-d", "--build"], env=compose_env, check=True)
+    for _ in range(45):
+        if sp.run(COMPOSE + ["exec", "-T", "api", "python", "-c",
+                "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8010/health',timeout=2)"],
+                env=compose_env, stderr=sp.DEVNULL).returncode == 0:
+            break
+        time.sleep(2)
+    else:
+        raise SystemExit("API не запустился. Проверьте Docker Desktop.")
+    sp.run(COMPOSE + ["exec", "-T", "api", "python", "-"], input=INIT, text=True, env=compose_env, check=True)
+    print("Запускаю мир. Журнал", HOME / "logs/dedicated-server.log", flush=True)
+    os.execvpe("bash", runner, launch)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, sp.CalledProcessError) as error:
+        raise SystemExit(f"Запуск не завершён. {error}") from None

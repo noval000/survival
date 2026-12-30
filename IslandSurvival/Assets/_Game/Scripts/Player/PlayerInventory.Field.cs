@@ -104,7 +104,15 @@ namespace IslandSurvival.Player
             bool lockVisible = pickingTarget || Time.unscaledTime < lockNoticeUntil ||
                 (builder && !builder.Active && AccessTarget(builder,out _,out _));
             if (!lockVisible)
-                return new Rect(r.x+r.width*.787f, r.y+r.height*(.329f+.084f*slot),r.width*.202f,r.height*.079f);
+            {
+                // Compact the stack around a fixed thumb target. The interaction
+                // handlers and repaint both use these same safe-area coordinates.
+                bool station = slot == 0 && (NearStation(researchStations) || NearStation(forgeStations));
+                int row = slot == 0 && !station ? 1 : slot;
+                float y = row < 0 ? .216f : .303f + row * .096f;
+                return new Rect(r.x + r.width * .79f, r.y + r.height * y,
+                    r.width * .198f, r.height * (row < 0 ? .078f : .09f));
+            }
             // Preserve a clear sight line while a lock panel is open. Leave room for
             // the storage shortcut in the bottom row and for placement controls above.
             Rect Row(float y, float x=.61f, float w=.174f) =>

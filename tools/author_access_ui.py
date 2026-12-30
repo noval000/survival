@@ -170,18 +170,22 @@ def export(output):
 # Bottom-origin rectangles from MainMenu.Access.cs. The preview shares the actual
 # field, status and button child proportions. Text uses the imported game fonts.
 AUTH = {
-    'seal': ((.055,.75,.18,.95),(.06,.87,.20,.97)),
-    'title': ((.19,.75,.45,.95),(.22,.87,.94,.97)),
-    'description': ((.06,.46,.44,.72),(.06,.71,.94,.86)),
-    'notice': ((.05,.07,.45,.43),(.05,.51,.95,.70)),
-    'username': ((.51,.74,.95,.95),(.06,.36,.94,.48)),
-    'password': ((.51,.51,.95,.72),(.06,.23,.94,.35)),
-    'login': ((.51,.28,.72,.49),(.06,.12,.49,.22)),
-    'register': ((.74,.28,.95,.49),(.51,.12,.94,.22)),
-    'back': ((.51,.05,.72,.26),(.06,.01,.49,.11)),
-    'logout': ((.74,.05,.95,.26),(.51,.01,.94,.11)),
-    'session': ((.51,.51,.95,.95),(.06,.23,.94,.48)),
-    'network': ((.51,.28,.95,.49),(.06,.12,.94,.22)),
+    'seal': ((.055,.79,.126,.928),(.07,.912,.176,.967)),
+    'title': ((.144,.79,.466,.93),(.20,.905,.93,.968)),
+    'description': ((.061,.656,.451,.774),(.07,.85,.93,.901)),
+    'notice': ((.06,.078,.452,.385),(.07,.618,.93,.73)),
+    'username': ((.52,.737,.948,.94),(.07,.453,.93,.574)),
+    'password': ((.52,.511,.948,.714),(.07,.319,.93,.44)),
+    'login': ((.06,.428,.22,.632),(.07,.745,.42,.835)),
+    'register': ((.23,.428,.452,.632),(.435,.745,.93,.835)),
+    'back': ((.52,.057,.644,.261),(.07,.045,.325,.161)),
+    'confirm': ((.52,.285,.948,.488),(.07,.185,.93,.306)),
+    'hint': ((.53,.301,.94,.46),(.08,.185,.92,.30)),
+    'submit': ((.655,.057,.948,.261),(.34,.045,.93,.161)),
+    'logout': ((.52,.285,.948,.488),(.07,.185,.93,.306)),
+    'session': ((.52,.511,.948,.94),(.07,.319,.93,.574)),
+    'change': ((.06,.428,.452,.632),(.07,.745,.93,.835)),
+    'network': ((.655,.057,.948,.261),(.34,.045,.93,.161)),
 }
 SERVERS = {
     'title': ((.055,.84,.445,.96),(.06,.87,.94,.97)),
@@ -190,9 +194,10 @@ SERVERS = {
     'name': ((.065,.48,.435,.60),(.075,.68,.925,.74)),
     'details': ((.065,.38,.435,.48),(.075,.61,.925,.68)),
     'notice': ((.055,.08,.445,.37),(.06,.475,.94,.61)),
-    'connect': ((.51,.66,.95,.92),(.06,.32,.94,.43)),
-    'refresh': ((.51,.37,.95,.63),(.06,.19,.94,.30)),
-    'back': ((.51,.08,.95,.34),(.06,.06,.94,.17)),
+    'connect': ((.51,.733,.95,.94),(.06,.34,.94,.44)),
+    'lan': ((.51,.508,.95,.715),(.06,.23,.94,.33)),
+    'refresh': ((.51,.283,.95,.49),(.06,.12,.94,.22)),
+    'back': ((.51,.058,.95,.265),(.06,.01,.94,.11)),
 }
 
 
@@ -281,9 +286,8 @@ def preview(art, size, screen, tone, message, safe=None, signed_in=False):
     normal = 'disabled' if busy else 'normal'
     if screen == 'auth':
         menu.fit(im,art['account_seal'],r('seal'))
-        text(im,r('title'),'Профиль' if signed_in else 'Вход и регистрация',round(42*scale),bold=True)
-        description = 'Защищённое подключение к острову 39.' if signed_in else 'Логин: латиница, цифры, дефис или подчёркивание. Пароль: от 10 до 128 символов.'
-        text(im,r('description'),description,round(29*scale),concept.MUTED)
+        text(im,r('title'),'МОЙ ПРОФИЛЬ' if signed_in else 'ОСТРОВ 39',round(42*scale),bold=True)
+        if not signed_in: text(im,r('description'),'Вход в сетевую игру',round(17*scale),concept.MUTED)
         drawn_notice(im,art,r('notice'),tone,message,scale)
         if signed_in:
             surface(im,art['panel'],r('session'))
@@ -294,7 +298,9 @@ def preview(art, size, screen, tone, message, safe=None, signed_in=False):
         else:
             field(im,art,r('username'),'Логин','3–40 символов','person','disabled' if busy else 'active',scale)
             field(im,art,r('password'),'Пароль','10–128 символов','lock',normal,scale)
-            button(im,art,r('login'),'Войти','unlock',True,normal,scale)
+            button(im,art,r('login'),'Вход','unlock',False,'active',scale)
+            button(im,art,r('submit'),'Войти','unlock',True,normal,scale)
+            text(im,r('hint'),'Нет аккаунта? Выберите «Регистрация».',round(16*scale),concept.MUTED)
             button(im,art,r('register'),'Регистрация','plus',False,normal,scale,29)
         button(im,art,r('back'),'Назад','back',False,normal,scale)
     else:

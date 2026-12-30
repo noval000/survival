@@ -2424,7 +2424,27 @@ namespace IslandSurvival.Player
                 throw new System.InvalidOperationException("Проверка поиска рецептов крафта");
         }
 #endif
-        private void Awake() => InitializeSave();
+        private void Awake()
+        {
+            if (SandboxNetwork.Dedicated)
+            {
+                if (!SandboxNetwork.ServerPrepared)
+                {
+                    Debug.LogError("Не настроено отдельное хранилище сервера или обязательный допуск.");
+                    enabled = false;
+                    Application.Quit(78);
+                    return;
+                }
+                // A headless game has no controller or gatherer to create these services.
+                if (!GetComponent<SandboxNetwork>()) gameObject.AddComponent<SandboxNetwork>();
+                if (!GetComponent<HouseBuilder>()) gameObject.AddComponent<HouseBuilder>();
+                if (!GetComponent<DropPersistence>()) gameObject.AddComponent<DropPersistence>();
+                if (!GetComponent<ResourcePersistence>()) gameObject.AddComponent<ResourcePersistence>();
+                if (!GetComponent<IslandAtmosphere>()) gameObject.AddComponent<IslandAtmosphere>();
+                if (!GetComponent<SurvivalVitals>()) gameObject.AddComponent<SurvivalVitals>();
+            }
+            InitializeSave();
+        }
         public void GrantStarterTool() { if (Count(ResourceKind.StoneAxe) == 0) Add(ResourceKind.StoneAxe, 1); }
         public bool IsOpen => expanded;
         public ResourceKind? Equipped => counts[selected] > 0 ? kinds[selected] : (ResourceKind?)null;
@@ -3582,7 +3602,11 @@ namespace IslandSurvival.Player
                     return true;
             }
             if (worldContext && ConsumableSelected && ConsumeRect.Contains(point)) { ConsumeSelected(); return true; }
-            if (worldContext && !StationSelected && RestRect.Contains(point)) { RestSelected(); return true; }
+            if (worldContext && !StationSelected && RestRect.Contains(point))
+            {
+                var rest = GetComponent<SurvivalVitals>();
+                if (rest && (rest.Resting || rest.CanRestHere())) { RestSelected(); return true; }
+            }
             if (worldContext && StorageOpenRect.Contains(point)) { var storage = FindStorage(); if (storage) { OpenStorage(storage); return true; } }
             if (worldContext && StationSelected)
             {
@@ -3603,6 +3627,16 @@ namespace IslandSurvival.Player
         }
         private void Update()
         {
+            if (SandboxNetwork.Dedicated)
+            {
+                if (HostProfileReady)
+                {
+                    TickSmelt(Time.deltaTime, Time.unscaledTime);
+                    TickUpkeep();
+                    TickSave();
+                }
+                return;
+            }
             if (SurvivalVitals.Waiting) return;
             UpdateInventoryKeyboard();
             UpdateCraftSearch();
@@ -3981,7 +4015,7 @@ namespace IslandSurvival.Player
                 Rect researchEntry = ResearchEntry;
                 Rect forgeEntry = ForgeEntry;
                 if (nearResearch)
-                    StationArtwork.Command(researchEntry, nearForge ? "Исследования" : "Исследовательский стол",
+                    StationArtwork.Command(researchEntry, "Исследовать",
                         "research", StationArtwork.State(researchEntry));
                 if (nearForge)
                     StationArtwork.Command(forgeEntry, "Кузница", "forge", StationArtwork.State(forgeEntry));

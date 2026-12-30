@@ -12,6 +12,11 @@ if ! command -v openssl >/dev/null 2>&1; then
   exit 69
 fi
 
+game_host="${ISLAND39_GAME_HOST:-island39.local}"
+if [[ ! "$game_host" =~ ^[a-z0-9][a-z0-9.-]*[.][a-z]{2,}$ || "$game_host" == *..* ]]; then
+  echo "Invalid game DNS name" >&2
+  exit 64
+fi
 output_dir="$1"
 mkdir -p "$output_dir"
 output_dir="$(cd -- "$output_dir" && pwd -P)"
@@ -35,13 +40,13 @@ cleanup() {
 }
 trap cleanup EXIT
 
-cat > "$config_file" <<'OPENSSL_CONFIG'
+cat > "$config_file" <<OPENSSL_CONFIG
 [req]
 distinguished_name = distinguished_name
 prompt = no
 
 [distinguished_name]
-CN = island39.local
+CN = $game_host
 
 [root_ca]
 basicConstraints = critical,CA:TRUE
@@ -58,7 +63,7 @@ subjectKeyIdentifier = hash
 authorityKeyIdentifier = keyid,issuer
 
 [server_names]
-DNS.1 = island39.local
+DNS.1 = $game_host
 OPENSSL_CONFIG
 
 openssl req -x509 -newkey rsa:2048 -sha256 -nodes \
@@ -69,7 +74,7 @@ chmod 644 "$ca_certificate"
 
 openssl req -new -newkey rsa:2048 -sha256 -nodes \
   -keyout "$server_key" -out "$server_csr" \
-  -subj "/CN=island39.local" -config "$config_file"
+  -subj "/CN=$game_host" -config "$config_file"
 chmod 600 "$server_key"
 
 openssl rand -hex 16 > "$serial_file"
@@ -79,9 +84,9 @@ openssl x509 -req -sha256 -days 825 \
 chmod 644 "$server_certificate"
 chmod 600 "$serial_file"
 
-openssl verify -CAfile "$ca_certificate" -verify_hostname island39.local "$server_certificate"
-if ! openssl x509 -in "$server_certificate" -noout -checkhost island39.local >/dev/null; then
-  echo "Generated server certificate does not cover island39.local." >&2
+openssl verify -CAfile "$ca_certificate" -verify_hostname "$game_host" "$server_certificate"
+if ! openssl x509 -in "$server_certificate" -noout -checkhost "$game_host" >/dev/null; then
+  echo "Generated server certificate does not cover $game_host." >&2
   exit 1
 fi
 

@@ -67,7 +67,7 @@ def verify_contrast(art):
 def verify_layout():
     source = (concept.ROOT/'IslandSurvival/Assets/_Game/Scripts/UI/MainMenu.Presentation.cs').read_text()
     body = source.split('private void BuildHome()', 1)[1].split('private void AnimateBackdrop()', 1)[0]
-    for index, key in enumerate(("play", "network", "lan", "settings", "person")):
+    for index, key in enumerate(("play", "map", "lan", "settings", "person")):
         row = max(0, 3 - index)
         assert f'HomeButton({row},' in body and f'"{key}"' in body
     assert 'right: .5f' in body and 'left: .5f' in body
@@ -82,12 +82,12 @@ def verify_layout():
         wide = width >= height
         scale = max(.64, min(width/(1280 if wide else 720), height/(720 if wide else 1280)))
         gap = min(10 * scale, height * .025)
-        row = min(max(48, 58 * scale), (height * .88 - gap * 3) / 4)
-        w = min(width * (.45 if wide else .87), max(234, (346 if wide else 558) * scale))
+        row = min(max(48, 54 * scale), (height * .88 - gap * 3) / 4)
+        w = min(width * (.45 if wide else .87), max(234, (322 if wide else 558) * scale))
         left = width * .945 - w if wide else (width - w) * .5
         if not wide:
             row = min(row * 1.5, (height * .50 - gap * 3) * .25)
-        base = height * (.50 if wide else .41) - 2 * row - 1.5 * gap
+        base = max(.06 * height, height * (.40 if wide else .41) - 2 * row - 1.5 * gap)
         rectangles = fixed[0 if wide else 1::2]
         for j, a, b in ((3,0,1), (2,0,1), (1,0,1), (0,0,.5), (0,.5,1)):
             y = base + j * (row + gap)
@@ -99,7 +99,7 @@ def verify_layout():
             assert 0<=l<r<=1 and 0<=b<t<=1
         for a,b in itertools.combinations(rectangles,2):
             assert min(a[2],b[2])<=max(a[0],b[0]) or min(a[3],b[3])<=max(a[1],b[1]), (width,height,a,b)
-    for call in ('() => LaunchIsland(0)', 'OpenNetworkServers', 'SetScreen(lan, true)', '() => ShowSettings(true)', 'OpenAuth'):
+    for call in ('() => LaunchIsland(0)', 'OpenMatchBrowser', 'LaunchIsland(0, offlineSandbox: true)', '() => ShowSettings(true)', 'OpenAuth'):
         assert call in body, call
     assert 'BuildMenuBackdrop(root.transform)' in source and 'AnimateBackdrop();' in source
     # Drift stays within the overscan gutters at all phases.

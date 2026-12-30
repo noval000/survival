@@ -8,7 +8,7 @@ namespace IslandSurvival.UI
 {
     public sealed partial class MainMenu : MonoBehaviour
     {
-        private const string DefaultApiBaseUrl = "https://island39.local:8010";
+        private static string DefaultApiBaseUrl => "https://" + IslandSurvival.Player.NetworkTransportSecurity.ServerCommonName + ":8010";
         private const string ServerListLoadingDetails = "Проверяем адрес игрового сервера…";
         private const string ServerListLoadingStatus = "Проверяем учётную запись…";
         private const string ServerListSessionError = "Не удалось проверить учётную запись. Проверьте сеть и снова нажмите «Сетевая игра».";
@@ -189,7 +189,7 @@ namespace IslandSurvival.UI
             SetScreen(auth, false);
             currentPassword.text = "";
             newPassword.text = "";
-            SetNotice(passwordNotice, "Укажите текущий и новый пароль, чтобы восстановить доступ.", NoticeTone.Info);
+            SetNotice(passwordNotice, "После смены пароля войдите снова на всех устройствах.", NoticeTone.Info);
             SetScreen(passwordScreen, true);
         }
 
@@ -321,8 +321,9 @@ namespace IslandSurvival.UI
             ClearServerEndpointState(ref island39Online, ref island39Host, ref island39Port);
             SetScreen(home, false);
             SetScreen(servers, true);
-            serverDetails.text = "Общий сервер";
-            SetServerNotice("Войдите для подключения к острову или выберите локальную сеть.", NoticeTone.Info);
+            connectCaption.text = "Войти";
+            serverDetails.text = "Домашний сервер  •  Wi-Fi";
+            SetServerNotice("Войдите в аккаунт для игры на сервере Mac. Песочница доступна без входа.", NoticeTone.Info);
             connectToIslandButton.interactable = true;
         }
 
@@ -342,6 +343,7 @@ namespace IslandSurvival.UI
         }
         private void ShowServerListLoading()
         {
+            if (connectCaption) connectCaption.text = "Подключиться";
             ServerListLoadingState state=CreateServerListLoadingState();
             island39Online=false;
             island39Host=null;
@@ -391,8 +393,16 @@ namespace IslandSurvival.UI
                         using (var statusRequest = UnityWebRequest.Get(apiBase+"/v2/game-server/island-39/status"))
                         {
                             LocalSession.PreventRedirects(statusRequest);
+                            statusRequest.SetRequestHeader("Authorization", "Bearer " + LocalSession.Token);
                             statusRequest.timeout=8;
                             yield return statusRequest.SendWebRequest();
+                            if (statusRequest.responseCode == 401)
+                            {
+                                LocalSession.Clear();
+                                AuthBusy = false;
+                                ReturnToAuthentication("Сессия истекла. Войдите снова.");
+                                yield break;
+                            }
                             if (statusRequest.result==UnityWebRequest.Result.Success)
                             {
                                 GameServerStatusResponse gameStatus=null;
@@ -541,8 +551,16 @@ namespace IslandSurvival.UI
             using (var statusRequest=UnityWebRequest.Get(apiBase+"/v2/game-server/island-39/status"))
             {
                 LocalSession.PreventRedirects(statusRequest);
+                statusRequest.SetRequestHeader("Authorization", "Bearer " + LocalSession.Token);
                 statusRequest.timeout=8;
                 yield return statusRequest.SendWebRequest();
+                if (statusRequest.responseCode == 401)
+                {
+                    LocalSession.Clear();
+                    AuthBusy = false;
+                    ReturnToAuthentication("Сессия истекла. Войдите снова.");
+                    yield break;
+                }
                 GameServerStatusResponse live=null;
                 if(statusRequest.result==UnityWebRequest.Result.Success)
                 {
@@ -691,6 +709,8 @@ namespace IslandSurvival.UI
             if(!System.Text.RegularExpressions.Regex.IsMatch(login,@"\A[a-zA-Z0-9_-]{3,40}\z"))
             {SetAuthNotice("Логин: 3–40 символов, латиница, цифры, дефис или подчёркивание", NoticeTone.Error);yield break;}
             string secret=password.text;
+            if(register && !string.Equals(secret,confirmPassword.text,System.StringComparison.Ordinal))
+            {SetAuthNotice("Пароли не совпадают. Повторите пароль.", NoticeTone.Error);yield break;}
             if(secret.Length<10||secret.Length>128)
             {SetAuthNotice("Пароль должен содержать от 10 до 128 символов", NoticeTone.Error);yield break;}
             bool sessionCreated=false;
@@ -706,10 +726,11 @@ namespace IslandSurvival.UI
                     SessionResponse session=null;
                     try{session=JsonUtility.FromJson<SessionResponse>(req.downloadHandler.text);}
                     catch(System.Exception exception){Debug.LogWarning("Не удалось прочитать ответ входа: "+exception.GetType().Name);}
-                    if(session!=null&&System.Guid.TryParse(session.player_id,out _)&&!string.IsNullOrEmpty(session.token))
+                    if(session!=null && System.Guid.TryParse(session.player_id,out var id) && id != System.Guid.Empty &&
+                       System.Text.RegularExpressions.Regex.IsMatch(session.token ?? "", @"\A[A-Za-z0-9_-]{43}\z"))
                     {
                         LocalSession.Set(url,session.player_id,session.token);
-                        password.text="";SetAuthNotice("Вход выполнен. Проверка сессии…", NoticeTone.Waiting);sessionCreated=true;
+                        password.text=confirmPassword.text="";creatingAccount=false;SetAuthNotice("Вход выполнен. Проверка сессии…", NoticeTone.Waiting);sessionCreated=true;
                     }
                     else SetAuthNotice("Некорректный ответ сервера", NoticeTone.Error);
                 }
@@ -728,9 +749,10 @@ namespace IslandSurvival.UI
 
         internal static string AuthenticationError(UnityWebRequest request)
         {
+            if (request != null && request.responseCode == 429) return "Слишком много попыток. Подождите минуту.";
             if (request == null) return "Не удалось выполнить запрос. Повторите попытку.";
             if (request.responseCode == 0)
-                return "Не удалось связаться с сервером. Проверьте адрес и подключение к сети.";
+                return "Не удалось связаться с сервером. Подключитесь к той же сети Wi-Fi, что и Mac.";
             if (request.responseCode == 400)
                 return "Сервер не принял запрос. Проверьте введённые данные.";
             if (request.responseCode == 401)
@@ -886,7 +908,7 @@ namespace IslandSurvival.UI
 
             if(!TryNormalizeSecureApiBase(DefaultApiBaseUrl,out var defaultApi,out _) ||
                defaultApi!=DefaultApiBaseUrl ||
-               !TryNormalizeSecureApiBase("HTTPS://ISLAND39.LOCAL:8010/",out var accepted,out _) ||
+               !TryNormalizeSecureApiBase(DefaultApiBaseUrl.ToUpperInvariant()+"/",out var accepted,out _) ||
                accepted!=DefaultApiBaseUrl ||
                TryNormalizeSecureApiBase("https://api.example.test:8443/persistence/",out _,out _) ||
                TryNormalizeSecureApiBase("https://192.168.0.121:8010",out _,out _) ||
@@ -901,10 +923,10 @@ namespace IslandSurvival.UI
         internal static void CheckGameHostConfiguration()
         {
             if (!TryNormalizeGameHost(IslandSurvival.Player.NetworkTransportSecurity.ServerCommonName, out string host, out _) ||
-                host != "island39.local" ||
-                !TryNormalizeLaunchHost("island39.local", true, out string authenticatedHost, out _) ||
-                authenticatedHost != "island39.local" ||
-                TryNormalizeLaunchHost("island39.local", false, out _, out _) ||
+                host != IslandSurvival.Player.NetworkTransportSecurity.ServerCommonName ||
+                !TryNormalizeLaunchHost(IslandSurvival.Player.NetworkTransportSecurity.ServerCommonName, true, out string authenticatedHost, out _) ||
+                authenticatedHost != IslandSurvival.Player.NetworkTransportSecurity.ServerCommonName ||
+                TryNormalizeLaunchHost(IslandSurvival.Player.NetworkTransportSecurity.ServerCommonName, false, out _, out _) ||
                 !TryNormalizeLaunchHost(" 192.168.0.121 ", false, out string lanHost, out _) ||
                 lanHost != "192.168.0.121" ||
                 !TryNormalizeGameHost(" 192.168.0.121 ", out string ipv4, out _) || ipv4 != "192.168.0.121" ||
@@ -920,36 +942,36 @@ namespace IslandSurvival.UI
                 throw new System.InvalidOperationException("Проверка адреса игрового сервера");
 
             if(!TryReadGameServerEndpoint(new GameServerStatusResponse
-                {world_id="Island 39",host="island39.local",port=7777,online=true,players_known=true,players=0},out string advertisedHost,out ushort advertisedPort) ||
-                advertisedHost!="island39.local" || advertisedPort!=7777 ||
+                {world_id="Island 39",host=IslandSurvival.Player.NetworkTransportSecurity.ServerCommonName,port=7777,online=true,players_known=true,players=0},out string advertisedHost,out ushort advertisedPort) ||
+                advertisedHost!=IslandSurvival.Player.NetworkTransportSecurity.ServerCommonName || advertisedPort!=7777 ||
                 !TryReadGameServerEndpoint(new GameServerStatusResponse
-                    {world_id="Island 39",host="island39.local",port=7777,online=true,players_known=false,players=-1},out _,out _) ||
+                    {world_id="Island 39",host=IslandSurvival.Player.NetworkTransportSecurity.ServerCommonName,port=7777,online=true,players_known=false,players=-1},out _,out _) ||
                 !TryReadGameServerEndpoint(new GameServerStatusResponse
-                    {world_id="Island 39",host="island39.local",port=7777,online=true,players_known=false,players=0},out _,out _) ||
+                    {world_id="Island 39",host=IslandSurvival.Player.NetworkTransportSecurity.ServerCommonName,port=7777,online=true,players_known=false,players=0},out _,out _) ||
                 !TryReadGameServerEndpoint(new GameServerStatusResponse
-                    {world_id="Island 39",host="ISLAND39.LOCAL.",port=7777,online=true,players_known=true,players=1},out string normalizedHost,out _) ||
-                normalizedHost!="ISLAND39.LOCAL" ||
+                    {world_id="Island 39",host=IslandSurvival.Player.NetworkTransportSecurity.ServerCommonName.ToUpperInvariant()+".",port=7777,online=true,players_known=true,players=1},out string normalizedHost,out _) ||
+                normalizedHost!=IslandSurvival.Player.NetworkTransportSecurity.ServerCommonName.ToUpperInvariant() ||
                 !TryReadGameServerEndpoint(new GameServerStatusResponse
-                    {world_id="Island 39",host="island39.local",port=7777,online=true,players_known=true,players=64},out _,out _) ||
+                    {world_id="Island 39",host=IslandSurvival.Player.NetworkTransportSecurity.ServerCommonName,port=7777,online=true,players_known=true,players=64},out _,out _) ||
                 TryReadGameServerEndpoint(null,out _,out _) ||
                 TryReadGameServerEndpoint(new GameServerStatusResponse
-                    {world_id="Other",host="island39.local",port=7777},out _,out _) ||
+                    {world_id="Other",host=IslandSurvival.Player.NetworkTransportSecurity.ServerCommonName,port=7777},out _,out _) ||
                 TryReadGameServerEndpoint(new GameServerStatusResponse
                     {world_id="Island 39",host="bad..local",port=7777},out _,out _) ||
                 TryReadGameServerEndpoint(new GameServerStatusResponse
-                    {world_id="Island 39",host="island39.local",port=7777,online=true,players_known=true,players=-1},out _,out _) ||
+                    {world_id="Island 39",host=IslandSurvival.Player.NetworkTransportSecurity.ServerCommonName,port=7777,online=true,players_known=true,players=-1},out _,out _) ||
                 TryReadGameServerEndpoint(new GameServerStatusResponse
-                    {world_id="Island 39",host="island39.local",port=7777,online=true,players_known=true,players=65},out _,out _) ||
+                    {world_id="Island 39",host=IslandSurvival.Player.NetworkTransportSecurity.ServerCommonName,port=7777,online=true,players_known=true,players=65},out _,out _) ||
                 !TryReadGameServerEndpoint(new GameServerStatusResponse
-                    {world_id="Island 39",host="island39.local",port=7777,online=false,players=-1},out _,out _) ||
+                    {world_id="Island 39",host=IslandSurvival.Player.NetworkTransportSecurity.ServerCommonName,port=7777,online=false,players=-1},out _,out _) ||
                 TryReadGameServerEndpoint(new GameServerStatusResponse
-                    {world_id="Island 39",host="island39.local",port=7777,online=false,players=65},out _,out _) ||
+                    {world_id="Island 39",host=IslandSurvival.Player.NetworkTransportSecurity.ServerCommonName,port=7777,online=false,players=65},out _,out _) ||
                 TryReadGameServerEndpoint(new GameServerStatusResponse
                     {world_id="Island 39",host="192.168.0.121",port=7777,online=true},out _,out _) ||
                 TryReadGameServerEndpoint(new GameServerStatusResponse
                     {world_id="Island 39",host="another-island39.local",port=7777,online=true},out _,out _) ||
                 TryReadGameServerEndpoint(new GameServerStatusResponse
-                    {world_id="Island 39",host="island39.local",port=0},out _,out _) ||
+                    {world_id="Island 39",host=IslandSurvival.Player.NetworkTransportSecurity.ServerCommonName,port=0},out _,out _) ||
                 CanConnectToIsland(false,false,7777) || CanConnectToIsland(true,true,7777) ||
                 CanConnectToIsland(true,false,0) || !CanConnectToIsland(true,false,7777) ||
                 FormatGameServerDetails(7777)!="Игровой порт: 7777" ||
@@ -1016,9 +1038,10 @@ namespace IslandSurvival.UI
 
         internal static void CheckServerListLoadingState()
         {
+            if (connectCaption) connectCaption.text = "Подключиться";
             ServerListLoadingState state=CreateServerListLoadingState();
             bool online=true;
-            string host="island39.local";
+            string host=IslandSurvival.Player.NetworkTransportSecurity.ServerCommonName;
             ushort port=7788;
             ClearServerEndpointState(ref online,ref host,ref port);
             if(!state.ShowCatalog || state.ShowAuthentication || state.CanConnect ||

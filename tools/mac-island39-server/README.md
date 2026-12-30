@@ -1,4 +1,20 @@
-# Mac launchd wrapper for Island 39
+# Сервер Island 39 для одной домашней сети
+
+Используйте обычную учётную запись macOS. Нужны запущенный Docker Desktop с Compose, Python 3, OpenSSL 3 и Unity из Hub версии проекта с модулем Mac Dedicated Server. Сначала создайте сцену `IslandSurvival/Assets/_Game/Generated/Island 39.unity` на Mac, если её ещё нет. Закройте проект в Unity. Отключите VPN, если он перехватывает локальный маршрут. Не открывайте порты на роутере.
+
+Из корня репозитория выполните `python3 tools/mac-island39-server/lan.py start`. Команда собирает приложение сервера, запускает отдельные контейнеры проекта island39lan и держит сервер в текущем терминале. В соседнем терминале выполните `python3 tools/mac-island39-server/lan.py status` и дождитесь подтверждения от Unity. Журнал находится в `~/Library/Application Support/IslandSurvivalLAN/logs/dedicated-server.log`.
+
+- Скрипт использует текущее имя Bonjour Mac и частный IPv4. Нужны локальные соединения по TCP 8010 и UDP 7777. Разрешите локальную сеть в macOS и на телефонах. Гостевая сеть с изоляцией устройств не подойдёт.
+- После первого запуска заново соберите клиенты из этой же копии проекта. В них должны попасть созданные файлы Island39OnlineHost, Island39OnlineCA и Island39OnlineLeaf из Assets/Resources. Закрытые ключи остаются на Mac. Не передавайте каталог IslandSurvivalLAN другим игрокам.
+- Проверьте «Новый матч» с гостевой сессией. До входа подключение должно быть недоступно. На двух устройствах зарегистрируйте разные аккаунты, подключитесь к одному острову и проверьте число игроков через status. После выхода повторное подключение должно требовать входа. Режим локальной песочницы не проверяет этот сценарий.
+- Остановите игровой процесс через Ctrl+C. Затем `python3 tools/mac-island39-server/lan.py stop` остановит контейнеры без удаления данных. При смене адреса Mac перезапустите сервер. Для неизменённого кода можно использовать `resume` вместо `start`. После обновления игры пересоберите сервер и клиентов.
+- Для первого запуска нужен новый том базы island39lan. Аккаунты и исходное состояние хранятся в PostgreSQL. Изменения мира после инициализации живут в `~/Library/Application Support/IslandSurvivalLAN/data/island39-live` и не синхронизируются обратно в PostgreSQL. Для резервной копии сохраните и базу, и каталог Mac при остановленном сервере.
+
+## Альтернативный ручной запуск через launchd
+
+Следующие шаги относятся к отдельной конфигурации с фиксированным именем. Не запускайте её одновременно с lan.py. Можно задать частный адрес Mac в ISLAND39_BIND_IPV4 или оставить определение адреса по имени.
+
+### Mac launchd wrapper for Island 39
 
 These per-user launchd files provide deployment scaffolding for the Unity Dedicated Server. The Unity Editor command `Island Survival > Build Mac Dedicated Server` builds the validated Mac server player; the shell tools do not build Unity, migrate saves, or implement the playerless server bootstrap. `run.sh` intentionally refuses to start unless the trusted local environment file sets `ISLAND39_DEDICATED_SERVER_READY=1`; do not set it until the dedicated Unity lifecycle and its scene have passed their checks. `launch-agent.sh install` runs the same full configuration preflight as `run.sh --validate` before writing or loading a LaunchAgent, so missing admission/TLS settings or a legacy data path are rejected before launchd can enter a restart loop.
 

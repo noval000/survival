@@ -130,6 +130,7 @@ namespace IslandSurvival.Player
         }
         private void Update()
         {
+            if (SandboxNetwork.Dedicated) return;
             if(SandboxNetwork.RequestedMode==2 && (!GetComponent<SandboxNetwork>() || !GetComponent<SandboxNetwork>().InitialSyncReady))return;
             if(GamePause.Paused||!GetComponent<PlayerInventory>().SaveReady)return;
             UpdateShelterExposure();

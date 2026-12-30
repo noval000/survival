@@ -66,4 +66,10 @@ class TrustedHttpsProxyMiddleware:
             await send({"type": "http.response.body", "body": body})
             return
 
-        await self.app(request_scope, receive, send)
+        async def send_private(message):
+            if message["type"] == "http.response.start":
+                headers = [(k, v) for k, v in message.get("headers", ()) if k.lower() != b"cache-control"]
+                message = dict(message, headers=headers + [(b"cache-control", b"no-store")])
+            await send(message)
+
+        await self.app(request_scope, receive, send_private if path.startswith(PROTECTED_PREFIXES) else send)
