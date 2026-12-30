@@ -569,6 +569,19 @@ namespace IslandSurvival.Player
                 SandboxNetwork.RequestedMode = previousMode;
             }
         }
+#else
+        internal System.Func<bool> mapSaveOverride;
+        private System.Func<StationRecord[], bool> claimSaveOverride;
+        internal System.Func<bool> upkeepSaveOverride;
+        internal System.Func<bool> buildingSaveOverride;
+        private bool SaveUpkeepState() => upkeepSaveOverride != null ? upkeepSaveOverride() : SaveNow();
+        private bool SaveClaimState(GameObject removed = null)
+        {
+            var snapshot = removed ? CaptureStationsWithout(removed) : CaptureStations();
+            if (claimSaveOverride != null) return claimSaveOverride(snapshot);
+            return removed ? SaveNow(null, snapshot) : SaveNow();
+        }
+        private bool PersistBuildingInventory() => buildingSaveOverride != null ? buildingSaveOverride() : SaveNow();
 #endif
         private bool PersistInventory()
         {
@@ -3524,19 +3537,6 @@ namespace IslandSurvival.Player
                 if(oldBag.HasBag)controller.RestoreBag(oldBag.BagPosition,oldBag.BagReadyAt);else controller.RemoveSpawnBag();
             }
         }
-        private bool CommitSleepingBagPlacement(PlayerController controller)
-        {
-            if(!controller||controller.HasBag||counts[selected]<=0)return false;
-            var previousBag=(controller.HasBag,controller.BagPosition,controller.BagReadyAt);
-            if(!controller.PlaceSpawnBag())return false;
-            counts[selected]--;
-            if(SaveConsumableInventory())return true;
-            counts[selected]++;
-            if(previousBag.HasBag)controller.RestoreBag(previousBag.BagPosition,previousBag.BagReadyAt);
-            else controller.RemoveSpawnBag();
-            inventoryMessage="Не удалось сохранить размещение спального мешка";
-            return false;
-        }
         internal void CheckDropInventoryCommit()
         {
             var oldKinds=(ResourceKind[])kinds.Clone(); var oldCounts=(int[])counts.Clone();
@@ -3559,6 +3559,19 @@ namespace IslandSurvival.Player
             }
         }
 #endif
+        private bool CommitSleepingBagPlacement(PlayerController controller)
+        {
+            if(!controller||controller.HasBag||counts[selected]<=0)return false;
+            var previousBag=(controller.HasBag,controller.BagPosition,controller.BagReadyAt);
+            if(!controller.PlaceSpawnBag())return false;
+            counts[selected]--;
+            if(SaveConsumableInventory())return true;
+            counts[selected]++;
+            if(previousBag.HasBag)controller.RestoreBag(previousBag.BagPosition,previousBag.BagReadyAt);
+            else controller.RemoveSpawnBag();
+            inventoryMessage="Не удалось сохранить размещение спального мешка";
+            return false;
+        }
         public bool HandleTouch(Vector2 point)
         {
             if(SandboxNetwork.RequestedMode==2 && (!GetComponent<SandboxNetwork>() || !GetComponent<SandboxNetwork>().InitialSyncReady))return true;
