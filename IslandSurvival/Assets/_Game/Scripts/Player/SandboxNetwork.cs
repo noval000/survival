@@ -630,6 +630,9 @@ namespace IslandSurvival.Player
         }
         internal static bool IsNewCombatHealth(float current,float authoritative) =>
             IsExpectedCombatHealth(current, authoritative) && authoritative < current;
+#else
+        internal static bool IsExpectedCombatHealth(float current,float authoritative) =>
+            FiniteVital(current) && FiniteVital(authoritative) && authoritative <= current + .01f;
 #endif
         private void ReceiveRaidDamage(ulong sender,FastBufferReader reader)
         {
