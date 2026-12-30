@@ -421,6 +421,14 @@ namespace IslandSurvival.Player
                 Physics.SyncTransforms();
             }
         }
+#else
+        internal static float CalculateShelterHumidity(float humidity,float overcast,float shelter)
+        {
+            if(float.IsNaN(humidity)||float.IsInfinity(humidity)||float.IsNaN(overcast)||float.IsInfinity(overcast)||
+                float.IsNaN(shelter)||float.IsInfinity(shelter))return 50f;
+            float exposure=Mathf.Lerp(1f,Mathf.Clamp01(shelter),Mathf.Clamp01(overcast));
+            return Mathf.Lerp(50f,Mathf.Clamp(humidity,0f,100f),exposure);
+        }
 #endif
         private static SurvivalVitals dead;
         internal static bool Waiting => dead && dead.Health<=0;
