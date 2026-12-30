@@ -1037,7 +1037,6 @@ namespace IslandSurvival.UI
 
         internal static void CheckServerListLoadingState()
         {
-            if (connectCaption) connectCaption.text = "Подключиться";
             ServerListLoadingState state=CreateServerListLoadingState();
             bool online=true;
             string host=IslandSurvival.Player.NetworkTransportSecurity.ServerCommonName;
