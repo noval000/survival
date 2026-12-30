@@ -121,8 +121,26 @@ def provision(host, ip, keys):
 
 
 def build():
-    if (PROJECT / "Temp/UnityLockfile").exists():
-        raise SystemExit("Закройте проект в Unity и повторите запуск.")
+    lockfile = PROJECT / "Temp/UnityLockfile"
+    if lockfile.exists():
+        # VS Code's Unity tooling may create Temp/UnityLockfile while the
+        # editor itself is closed. Remove it only when no Unity process points
+        # at this exact project, leaving unrelated Unity projects untouched.
+        try:
+            processes = output("/usr/bin/pgrep", "-alf", "Unity")
+        except sp.CalledProcessError:
+            processes = ""
+        project = str(PROJECT)
+        active = []
+        for line in processes.splitlines():
+            executable = line.split(maxsplit=1)[-1]
+            if ("Unity.app/Contents/MacOS/Unity" in executable
+                    and ("-projectPath " + project in executable
+                         or "-projectPath=\\" + project in executable)):
+                active.append(line)
+        if active:
+            raise SystemExit("Unity Editor ещё использует этот проект:\\n" + "\\n".join(active))
+        lockfile.unlink()
     version = (PROJECT / "ProjectSettings/ProjectVersion.txt").read_text().splitlines()[0].split()[-1]
     editor = Path("/Applications/Unity/Hub/Editor") / version / "Unity.app/Contents/MacOS/Unity"
     if not editor.is_file():
