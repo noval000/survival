@@ -153,10 +153,22 @@ def build():
             "-standaloneBuildSubtarget", "Server", "-executeMethod",
             "IslandSurvival.Editor.DedicatedServerBuildPreflight.BuildOnlineMac", "-logFile", log],
            env=dict(os.environ, ISLAND39_BUILD_OUTPUT=str(bundle)), check=True)
-    with (bundle / "Contents/Info.plist").open("rb") as stream:
-        exe = bundle / "Contents/MacOS" / plistlib.load(stream)["CFBundleExecutable"]
-    if not os.access(exe, os.X_OK):
-        raise SystemExit(f"Не найден исполняемый файл. Проверьте {log}")
+    # Unity Dedicated Server may emit either a regular macOS app bundle
+    # (Contents/Info.plist + Contents/MacOS/<name>) or a flat server app
+    # (Island39Server.app/<name>) depending on the selected subtarget.
+    plist = bundle / "Contents/Info.plist"
+    if plist.is_file():
+        with plist.open("rb") as stream:
+            executable_name = plistlib.load(stream).get("CFBundleExecutable")
+        candidates = [bundle / "Contents/MacOS" / executable_name] if executable_name else []
+    else:
+        candidates = [bundle / "IslandSurvival", bundle / "Island39Server"]
+    exe = next((candidate for candidate in candidates if candidate.is_file() and os.access(candidate, os.X_OK)), None)
+    if exe is None:
+        found = [str(candidate.relative_to(folder)) for candidate in folder.rglob("*")
+                 if candidate.is_file() and os.access(candidate, os.X_OK)
+                 and candidate.name in ("IslandSurvival", "Island39Server")]
+        raise SystemExit(f"Не найден исполняемый файл сервера. Найдены кандидаты: {found}. Проверьте {log}")
     (HOME / "last-build.txt").write_text(str(exe))
     return exe
 
