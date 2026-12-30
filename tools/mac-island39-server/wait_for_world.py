@@ -8,7 +8,7 @@ import sys
 import time
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
-from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_opener
+from urllib.request import HTTPRedirectHandler, HTTPSHandler, ProxyHandler, Request, build_opener
 
 
 WORLD_BUNDLE_PATH = "/internal/v2/world/Island%2039"
@@ -87,7 +87,7 @@ def fetch_world_bundle(api_base, server_key, ca_file, opener=None, *, include_da
         # OpenerDirector.open() accepts timeout but not an SSL context. Attach
         # the configured trust context to the HTTPS handler when constructing
         # the opener, so the real runner uses the same CA validation as tests.
-        opener = build_opener(RejectRedirects(), HTTPSHandler(context=context)).open
+        opener = build_opener(ProxyHandler({}), RejectRedirects(), HTTPSHandler(context=context)).open
         response_context = None
     else:
         # Keep the injectable callable useful for isolated unit tests and
