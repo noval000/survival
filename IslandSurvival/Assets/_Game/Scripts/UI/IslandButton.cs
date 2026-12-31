@@ -16,6 +16,11 @@ namespace IslandSurvival.UI
         private bool selected;
         private IslandMotion.Tween scale;
 
+        internal void SetGlyph(Sprite sprite)
+        {
+            if (icon && sprite) icon.sprite = sprite;
+        }
+
         internal void ApplyArt(Text text, ArtSurface family, bool active = false, Image glyph = null)
         {
             label = text;
@@ -43,8 +48,8 @@ namespace IslandSurvival.UI
                 sheen = light.GetComponent<Image>();
                 sheen.sprite = IslandArt.FeedbackSprite();
                 sheen.raycastTarget = false;
-                sheen.rectTransform.anchorMin = new Vector2(.12f, .71f);
-                sheen.rectTransform.anchorMax = new Vector2(.88f, .88f);
+                sheen.rectTransform.anchorMin = new Vector2(.09f, .94f);
+                sheen.rectTransform.anchorMax = new Vector2(.9f, .98f);
                 sheen.rectTransform.offsetMin = sheen.rectTransform.offsetMax = Vector2.zero;
                 sheen.color = Color.clear;
                 scale.Reset(1f);
@@ -76,7 +81,8 @@ namespace IslandSurvival.UI
             lastVisual = visual;
             label.color = IslandArt.Foreground(surface, visual);
             artwork.color = Color.white;
-            if (icon) icon.color = label.color;
+            if (icon) icon.color = surface == ArtSurface.MenuSecondary && visual == ArtState.Normal
+                ? (Color)new Color32(229, 199, 161, 255) : label.color;
             float target = visual == ArtState.Pressed ? IslandMotion.PressScale : 1f;
             if (instant || !Application.isPlaying || visual == ArtState.Disabled) scale.Reset(target);
             else scale.To(target, Time.unscaledTime,

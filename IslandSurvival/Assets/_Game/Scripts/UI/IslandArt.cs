@@ -193,7 +193,7 @@ namespace IslandSurvival.UI
                 case ArtSurface.CraftPanel: case ArtSurface.BuildPanel: case ArtSurface.SystemPanel:
                 case ArtSurface.StationPanel: case ArtSurface.InventoryDetail: return IslandTheme.Panel;
                 case ArtSurface.HudPanel: case ArtSurface.HudHint: case ArtSurface.HudNav:
-                case ArtSurface.MenuSecondary: return new Color32(19, 24, 29, 229);
+                case ArtSurface.MenuSecondary: return new Color32(14, 21, 26, 237);
                 case ArtSurface.Field: case ArtSurface.AccountField: case ArtSurface.InventoryBadge:
                     return new Color32(10, 14, 18, 252);
                 case ArtSurface.CraftPicture: case ArtSurface.CraftUnused: case ArtSurface.CraftEmpty:
@@ -215,16 +215,58 @@ namespace IslandSurvival.UI
         }
 
         private static readonly Sprite[] Confirmation = new Sprite[2];
+        private static readonly Sprite[] Strike = new Sprite[4];
+
+        internal static void DrawStrike(Rect rect, ArtState state)
+        {
+            if (Event.current.type != EventType.Repaint || rect.width <= 0f || rect.height <= 0f) return;
+            int index = (int)state;
+            if (!Strike[index]) Strike[index] = MakeSurface(ArtSurface.HudAction, state, strike: true);
+            GUI.DrawTexture(rect, Strike[index].texture, ScaleMode.ScaleToFit, true);
+        }
 
         internal static void DrawConfirmation(Rect rect, bool pressed)
         {
+            if (Event.current.type != EventType.Repaint || rect.width <= 0f || rect.height <= 0f) return;
             int index = pressed ? 1 : 0;
             if (!Confirmation[index])
                 Confirmation[index] = MakeSurface(ArtSurface.HudAction, pressed ? ArtState.Pressed : ArtState.Normal, true);
             GUI.DrawTexture(rect, Confirmation[index].texture, ScaleMode.ScaleToFit, true);
         }
 
-        private static Sprite MakeSurface(ArtSurface surface, ArtState state, bool confirm = false)
+        private static Sprite coastShade;
+
+        internal static Sprite CoastShade()
+        {
+            if (coastShade) return coastShade;
+            // Keep the horizon bright between the wordmark and the game modes.
+            const int w = 96, h = 54;
+            var pixels = new Color32[w * h];
+            for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+            {
+                float u = (float)x / (w - 1), v = (float)y / (h - 1);
+                float left = Mathf.SmoothStep(0f, .55f, 1f - u * 2f);
+                float right = Mathf.SmoothStep(0f, .45f, (u - .61f) / .39f);
+                float bottom = Mathf.SmoothStep(0f, .6f, 1f - v * 3f);
+                float top = Mathf.SmoothStep(0f, .37f, (v - .62f) / .38f);
+                float alpha = 1f - (1f - left - right) * (1f - bottom - top);
+                pixels[y * w + x] = new Color32(5, 12, 17, (byte)(255f * alpha));
+            }
+            var image = new Texture2D(w, h, TextureFormat.RGBA32, false)
+            {
+                hideFlags = HideFlags.HideAndDontSave, wrapMode = TextureWrapMode.Clamp,
+                filterMode = FilterMode.Bilinear, name = "Coastal light"
+            };
+            image.SetPixels32(pixels);
+            image.Apply(false, true);
+            coastShade = UnityEngine.Sprite.Create(image, new Rect(0, 0, w, h), Vector2.one * .5f,
+                100f, 0, SpriteMeshType.FullRect);
+            coastShade.hideFlags = HideFlags.HideAndDontSave;
+            return coastShade;
+        }
+
+        private static Sprite MakeSurface(ArtSurface surface, ArtState state, bool confirm = false, bool strike = false)
         {
             bool round = IsRound(surface);
             bool line = Families[(int)surface].StartsWith("Progress/", System.StringComparison.Ordinal)
@@ -232,7 +274,16 @@ namespace IslandSurvival.UI
                 || Families[(int)surface].EndsWith("fill", System.StringComparison.Ordinal)
                 || ((int)surface >= (int)ArtSurface.HudHealth && (int)surface <= (int)ArtSurface.HudEnergy);
             bool thumb = surface == ArtSurface.HudAction || surface == ArtSurface.HudStickTrack || surface == ArtSurface.HudStickKnob;
-            int size = thumb ? 128 : round ? 80 : line ? 4 : 16;
+            bool menu = surface == ArtSurface.MenuPrimary || surface == ArtSurface.MenuSecondary ||
+                surface == ArtSurface.Primary;
+            bool slot = surface == ArtSurface.HudSlot || surface == ArtSurface.InventorySlot ||
+                surface == ArtSurface.InventoryEquipment || surface == ArtSurface.Slot;
+            bool card = surface == ArtSurface.CraftCard || surface == ArtSurface.BuildCard ||
+                surface == ArtSurface.StationCard || surface == ArtSurface.SystemCommand ||
+                surface == ArtSurface.InventoryAction || surface == ArtSurface.CraftCommand ||
+                surface == ArtSurface.BuildCommand || surface == ArtSurface.StationCommand ||
+                surface == ArtSurface.HudNav || surface == ArtSurface.Tab;
+            int size = thumb ? 128 : round ? 80 : line ? 4 : menu ? 40 : 16;
             Color32 fill = MaterialColor(surface, state);
             bool selected = state == ArtState.Active && surface != ArtSurface.MenuPrimary && surface != ArtSurface.Primary;
             var pixels = new Color32[size * size];
@@ -260,20 +311,60 @@ namespace IslandSurvival.UI
                         Color32 ink = (pressed || selected) && !cap
                             ? (Color32)IslandTheme.Accent : new Color32(245, 248, 248, (byte)(disabled ? 85 : baseRing ? 119 : 192));
                         if (confirm) ink = new Color32(194, 255, 222, 243);
+                        if (strike && !disabled)
+                        {
+                            // Two short index marks distinguish the primary action by shape.
+                            bool marked = radial < 11f && Mathf.Abs(y + .5f - size * .5f) > size * .33f;
+                            rim = marked ? 7f : 2.45f;
+                            ink = marked || pressed ? (Color32)IslandTheme.Accent : new Color32(245, 242, 229, 220);
+                            pixel = pressed ? new Color32(159, 73, 29, 229) : new Color32(14, 19, 23, 185);
+                        }
                         if (d < rim + .5f) pixel = Color32.Lerp(pixel, ink, Mathf.Clamp01(rim + .5f - d));
+                        if (baseRing && !disabled && y > size * .82f && radial < 14f && d < 4f)
+                            pixel = IslandTheme.Accent;
                     }
                     else if (d < 2f) pixel = selected ? (Color32)IslandTheme.Accent : new Color32(198, 208, 211, 132);
                     pixel.a = (byte)(pixel.a * Mathf.Clamp01(d));
                 }
                 else if (!line)
                 {
-                    // A single copper registration line marks the selection. Empty slots have no trim.
-                    if (selected && y < 2) pixel = IslandTheme.Accent;
+                    int top = size - 1 - y, right = size - 1 - x;
+                    int edge = Mathf.Min(Mathf.Min(x, right), Mathf.Min(y, top));
+                    if (menu)
+                    {
+                        // A matte face with two clipped corners. The cuts sit entirely
+                        // inside fixed nine-slice margins, even on a wide phone.
+                        bool play = surface != ArtSurface.MenuSecondary;
+                        bool pressed = state == ArtState.Pressed;
+                        float gloss = (pressed ? top : y) / (size - 1f);
+                        pixel = Color32.Lerp(fill, new Color32(255, 242, 210, 255), gloss * (play ? .14f : .048f));
+                        int bevel = Mathf.Min(right + top, x + y);
+                        if (edge == 0 || bevel == 7)
+                            pixel = Color32.Lerp(pixel, new Color32(235, 243, 244, 255), top == 0 ? .27f : .12f);
+                        if (y <= 1 && !pressed) pixel = Color32.Lerp(pixel, new Color32(6, 12, 15, 255), .23f);
+                        if (selected && x < 3) pixel = IslandTheme.Accent;
+                        if (bevel < 7) pixel.a = 0;
+                    }
+                    else if (slot || card)
+                    {
+                        if (selected)
+                        {
+                            pixel = new Color32(75, 52, 36, 250);
+                            if (slot ? y < 2 || edge == 0 : x < 3) pixel = IslandTheme.Accent;
+                        }
+                        else if (state == ArtState.Pressed)
+                            pixel = edge == 0 ? (Color32)IslandTheme.Primary : new Color32(88, 62, 42, 249);
+                        else if (edge == 0 && state == ArtState.Normal)
+                            pixel = Color32.Lerp(fill, new Color32(176, 199, 205, 255), top == 0 ? .26f : .097f);
+                        if (right + top < 2 || x + y < 2) pixel.a = 0;
+                    }
                     else if (surface == ArtSurface.Field || surface == ArtSurface.AccountField)
                     {
-                        if (y == 0) pixel = IslandTheme.Border;
+                        if (selected) pixel = new Color32(17, 26, 31, 255);
+                        if (y < 2) pixel = selected ? IslandTheme.Accent : IslandTheme.Border;
                     }
-                    else if (x + (size - 1 - y) < 2 || y + (size - 1 - x) < 2) pixel.a = 0;
+                    else if (selected && y < 2) pixel = IslandTheme.Accent;
+                    else if (x + top < 2 || y + right < 2) pixel.a = 0;
                 }
                 pixels[y * size + x] = pixel;
             }
@@ -285,7 +376,7 @@ namespace IslandSurvival.UI
             texture.SetPixels32(pixels);
             texture.Apply(false, true);
             var sprite = UnityEngine.Sprite.Create(texture, new Rect(0, 0, size, size), Vector2.one * .5f,
-                100f, 0, SpriteMeshType.FullRect, round ? Vector4.zero : Vector4.one * (line ? 1f : 3f));
+                100f, 0, SpriteMeshType.FullRect, round ? Vector4.zero : Vector4.one * (line ? 1f : menu ? 9f : 3f));
             sprite.name = texture.name;
             sprite.hideFlags = HideFlags.HideAndDontSave;
             return sprite;
@@ -325,6 +416,15 @@ namespace IslandSurvival.UI
             }
             switch (name)
             {
+                case "ridge":
+                    Stroke(1.7f, 1, 17, 8, 8, 11, 12, 15, 5, 23, 17);
+                    Stroke(1.5f, 11, 12, 8, 16); Stroke(1.5f, 5, 20, 19, 20);
+                    Stroke(1.3f, 13, 9, 15, 10.5f, 17, 9); break;
+                case "advance":
+                    Stroke(2.4f, 4, 5, 11, 12, 4, 19);
+                    Stroke(2.4f, 12, 5, 19, 12, 12, 19); break;
+                case "chevron":
+                    Stroke(2, 9, 6, 15, 12, 9, 18); break;
                 case "thumb_hit":
                     Stroke(2.4f, 9, 4, 6, 6, 4, 9); Stroke(2.4f, 15, 4, 18, 6, 20, 9);
                     Stroke(2.4f, 4, 15, 6, 18, 9, 20); Stroke(2.4f, 15, 20, 18, 18, 20, 15);

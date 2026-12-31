@@ -20,6 +20,7 @@ namespace IslandSurvival.UI
         private Image loadingCompass, loadingRing;
         private GameObject authSessionState;
         private InputField lanAddress, username, password, currentPassword, newPassword;
+        private IslandButton refreshServersButton;
         private Button connectToIslandButton, loginButton, registerButton, logoutButton, accountNetworkButton,
             changePasswordButton, changePasswordEntryButton;
         private readonly List<Button> accountActions = new List<Button>();
@@ -96,6 +97,10 @@ namespace IslandSurvival.UI
             else screen.SetActive(visible);
         }
 
+        // A fading-out panel is still active, but must not receive Enter or Back.
+        private static bool IsInteractive(GameObject screen) =>
+            screen && screen.activeInHierarchy && screen.TryGetComponent<CanvasGroup>(out var group) && group.interactable;
+
         private GameObject ScreenPanel(string name)
         {
             var panel = Panel(safe, name, Color.clear);
@@ -147,7 +152,10 @@ namespace IslandSurvival.UI
             var scrim = MenuSprite("scrim");
             var shade = Panel(parent, "Shade", scrim ? Color.white : IslandTheme.WithAlpha(IslandTheme.Overlay, .48f));
             shade.sprite = scrim;
-            shade.color = new Color(1f, 1f, 1f, .72f);
+            shade.color = scrim ? new Color(1f, 1f, 1f, .52f) : IslandTheme.WithAlpha(IslandTheme.Overlay, .35f);
+            var vignette = Panel(parent, "Coast vignette", Color.white);
+            vignette.sprite = IslandArt.CoastShade();
+            vignette.raycastTarget = false;
             shade.raycastTarget = false;
         }
 
@@ -155,24 +163,22 @@ namespace IslandSurvival.UI
         {
             home = ScreenPanel("Home");
 
-            var title = MenuText(home.transform, "ОСТРОВ\u00a0<color=#FF9952>39</color>", 72, true,
-                R(.055f, .676f, .49f, .84f), R(.08f, .759f, .92f, .89f));
+            var title = MenuText(home.transform, "ОСТРОВ\u00a0<color=#FF9249>39</color>", 82, true,
+                R(.052f, .692f, .481f, .883f), R(.068f, .65f, .932f, .779f));
             title.name = "Island Survival wordmark";
             title.supportRichText = true;
-            // Keep the title on one line even on split screens.
-            title.horizontalOverflow = HorizontalWrapMode.Wrap;
-            var caption = MenuText(home.transform, "В Ы Ж И В А Н И Е", 17, true,
-                R(.106f, .615f, .47f, .676f), R(.16f, .705f, .9f, .759f));
-            caption.color = IslandTheme.TextColor;
-            var rule = Panel(home.transform, "Copper line", IslandTheme.Primary);
-            rule.raycastTarget = false;
-            Place(rule.rectTransform, R(.06f, .643f, .094f, .648f), R(.09f, .73f, .14f, .734f));
+            title.resizeTextMinSize = 16;
+            var caption = MenuText(home.transform, "В Ы Ж И В А Н И Е", 18, true,
+                R(.12f, .629f, .46f, .692f), R(.193f, .592f, .927f, .65f));
+            caption.color = new Color32(231, 228, 213, 255);
+            var coast = Panel(home.transform, "Ridge", Color.white);
+            IslandArt.StyleIcon(coast, "ridge", IslandTheme.Accent);
+            Place(coast.rectTransform, R(.054f, .617f, .106f, .692f), R(.07f, .584f, .158f, .65f));
 
             homeNotice = BuildNotice(home.transform, "Home status",
-                R(.055f, .05f, .455f, .21f), R(.06f, .012f, .94f, .126f), system: true);
+                R(.052f, .069f, .467f, .21f), R(.065f, .018f, .935f, .128f), system: true);
             SetNotice(homeNotice, "", NoticeTone.Info);
 
-            // Rows in the launch stack are independent of device dimensions.
             HomeButton(3, "Новый матч", "play", OpenMatchBrowser, primary: true);
             HomeButton(2, "Одиночная игра", "map", () => LaunchIsland(0));
             HomeButton(1, "Песочница", "lan", () => LaunchIsland(0, offlineSandbox: true));
@@ -184,8 +190,20 @@ namespace IslandSurvival.UI
             bool primary = false, float left = 0f, float right = 1f)
         {
             var frame = R(left, row * .25f, right, (row + 1) * .25f);
-            MenuButton(home.transform, label, primary, action, frame, frame, row == 0 ? 16 : 21,
-                icon, primary ? ArtSurface.MenuPrimary : ArtSurface.MenuSecondary);
+            var button = MenuButton(home.transform, label, primary, action, frame, frame,
+                row == 0 ? 16 : primary ? 27 : 21, icon, primary ? ArtSurface.MenuPrimary : ArtSurface.MenuSecondary);
+            if (row == 0) return;
+            // Keep decoration inside the animated face, outside the label and hit testing.
+            Transform face = button.targetGraphic.transform;
+            var next = Panel(face, "Direction", Color.white);
+            IslandArt.StyleIcon(next, primary ? "advance" : "chevron",
+                primary ? new Color32(62, 33, 14, 224) : new Color32(183, 197, 197, 210));
+            SetRect(next.rectTransform, R(.856f, .33f, .953f, .67f));
+            if (!primary) return;
+            var hint = Label(face, "Выбрать сервер", 16, false, TextAnchor.MiddleLeft);
+            hint.color = new Color32(71, 37, 15, 255);
+            hint.resizeTextMinSize = 12;
+            SetRect(hint.rectTransform, R(.203f, .105f, .846f, .41f));
         }
 
         private void AnimateBackdrop()
@@ -216,9 +234,16 @@ namespace IslandSurvival.UI
                 R(.51f, .51f, .95f, .72f), R(.06f, .23f, .94f, .35f));
             MenuButton(lan.transform, "Подключиться", false, () => LaunchIsland(2, lanAddress.text.Trim()),
                 R(.51f, .28f, .95f, .49f), R(.06f, .12f, .94f, .22f));
-            MenuButton(lan.transform, "Назад", false, () => { SetScreen(lan, false); SetScreen(home, true); },
+            MenuButton(lan.transform, "Назад", false, CloseLan,
                 R(.51f, .05f, .95f, .26f), R(.06f, .01f, .94f, .11f));
             lan.SetActive(false);
+        }
+
+        private void CloseLan()
+        {
+            if (launchBusy || AuthBusy) return;
+            SetScreen(lan, false);
+            OpenMatchBrowser();
         }
 
         private void SetAccountSessionUi(bool active)
@@ -257,7 +282,16 @@ namespace IslandSurvival.UI
             if (currentPassword) currentPassword.interactable = !AuthBusy;
             if (newPassword) newPassword.interactable = !AuthBusy;
             if (connectToIslandButton)
-                connectToIslandButton.interactable = !AuthBusy && (!LocalSession.Active || CanConnectToIsland(island39Online, AuthBusy, island39Port));
+            {
+                connectCaption.text = LocalSession.Active ? "Подключиться" : "Войти";
+                connectToIslandButton.interactable = !AuthBusy && (!LocalSession.Active ||
+                    CanConnectToIsland(island39Online, AuthBusy, island39Port));
+            }
+            if (refreshServersButton)
+            {
+                refreshCaption.text = LocalSession.Active ? "Обновить" : "Регистрация";
+                refreshServersButton.SetGlyph(LocalSession.Active ? AccessSprite("icon_refresh") : IslandArt.NavigationGlyph("person"));
+            }
         }
 
         private void BuildSettings()
@@ -320,7 +354,7 @@ namespace IslandSurvival.UI
             {
                 var button = buttons[i];
                 var text = button.GetComponentInChildren<Text>(true);
-                text.text = (i == selected ? "✓ " : "") + titles[i];
+                text.text = titles[i];
                 button.ApplyArt(text, ArtSurface.SystemCommand, i == selected);
             }
         }
@@ -425,7 +459,7 @@ namespace IslandSurvival.UI
                 loadingRing.rectTransform.localRotation = Quaternion.Euler(0f, 0f, -Mathf.Repeat(Time.unscaledTime * 180f, 360f));
             }
             var keyboard = UnityEngine.InputSystem.Keyboard.current;
-            if (auth && auth.activeSelf && !AuthBusy && keyboard != null)
+            if (keyboard != null && !AuthBusy && !launchBusy && IsInteractive(auth))
             {
                 if (keyboard.escapeKey.wasPressedThisFrame) CloseAccess();
                 else if (!LocalSession.Active)
@@ -439,6 +473,13 @@ namespace IslandSurvival.UI
                         UnityEngine.EventSystems.EventSystem.current?.currentSelectedGameObject?.GetComponent<Button>() == null)
                         StartCoroutine(Authenticate(creatingAccount));
                 }
+            }
+            else if (!AuthBusy && !launchBusy && keyboard != null && keyboard.escapeKey.wasPressedThisFrame)
+            {
+                if (IsInteractive(passwordScreen)) ClosePassword();
+                else if (IsInteractive(settings)) { PlayerPrefs.Save(); ShowSettings(false); }
+                else if (IsInteractive(lan)) CloseLan();
+                else if (IsInteractive(servers)) CloseServers();
             }
             if (safe && (lastScreenSize != new Vector2Int(Screen.width, Screen.height) || lastSafe != Screen.safeArea))
                 UpdateLayout();
@@ -462,13 +503,18 @@ namespace IslandSurvival.UI
         private void ApplyLayout(bool wide, Rect area)
         {
             float scale = Mathf.Max(.64f, IslandSafeArea.MenuScale(area, wide));
+            // Profile and settings live in the header. Only game modes share
+            // the lower thumb zone. On short screens reserve every tap target first.
             float gap = Mathf.Min(10f * scale, area.height * .025f);
-            float row = Mathf.Min(Mathf.Max(48f, 54f * scale), (area.height * .88f - 3f * gap) / 4f);
             float stackWidth = Mathf.Min(area.width * (wide ? .45f : .87f),
-                Mathf.Max(234f, (wide ? 322f : 558f) * scale));
-            float stackLeft = wide ? area.width * .945f - stackWidth : (area.width - stackWidth) * .5f;
-            if (!wide) row = Mathf.Min(row * 1.5f, (area.height * .50f - gap * 3f) * .25f);
-            float stackBase = Mathf.Max(.06f * area.height, area.height * (wide ? .40f : .41f) - 2f * row - 1.5f * gap);
+                Mathf.Max(248f, (wide ? 346f : 558f) * scale));
+            float stackLeft = wide ? area.width * .948f - stackWidth : (area.width - stackWidth) * .5f;
+            float utility = Mathf.Max(48f, (wide ? 50f : 82f) * scale);
+            float bottom = area.height * (wide ? .066f : .151f);
+            float top = area.height * (wide ? .95f : .956f) - utility;
+            float room = (wide ? top - gap : area.height * .55f) - bottom - 2f * gap;
+            float row = Mathf.Clamp((wide ? 62f : 102f) * scale, 48f, Mathf.Max(48f, room / 3.32f));
+            float play = Mathf.Min(row * 1.32f, room - 2f * row);
             float formWidth = wide ? Mathf.Min(area.width, Mathf.Max(540f, 940f * scale)) : area.width;
             float formHeight = wide ? Mathf.Min(area.height, Mathf.Max(256f, 414f * scale)) : area.height;
             foreach (var element in elements)
@@ -486,10 +532,12 @@ namespace IslandSurvival.UI
                 {
                     if (element.TouchTarget)
                     {
-                        float y = stackBase + frame.yMin * 4f * (row + gap);
+                        int lane = Mathf.RoundToInt(frame.yMin * 4f);
+                        float y = lane == 0 ? top : bottom + (lane - 1) * (row + gap);
+                        float height = lane == 0 ? utility : lane == 3 ? play : row;
                         float left = stackLeft + frame.xMin * stackWidth + (frame.xMin > 0f ? gap * .5f : 0f);
                         float right = stackLeft + frame.xMax * stackWidth - (frame.xMax < 1f ? gap * .5f : 0f);
-                        frame = R(left / area.width, y / area.height, right / area.width, (y + row) / area.height);
+                        frame = R(left / area.width, y / area.height, right / area.width, (y + height) / area.height);
                     }
                 }
                 else if (wide)
@@ -573,21 +621,29 @@ namespace IslandSurvival.UI
                     glyph.color = IslandTheme.TextColor;
                 }
                 else IslandArt.StyleIcon(glyph, icon, IslandTheme.TextColor);
-                if (!customIcon && (surface == ArtSurface.MenuPrimary || surface == ArtSurface.MenuSecondary))
+                if (!homeAction && !customIcon && (surface == ArtSurface.MenuPrimary || surface == ArtSurface.MenuSecondary))
                 {
                     var menuGlyph = MenuSprite("icon_" + icon);
                     if (menuGlyph) glyph.sprite = menuGlyph;
                 }
                 SetRect(text.rectTransform, stackedIcon ? R(.06f, .08f, .94f, .42f) : R(.25f, .02f, .95f, .98f));
             }
+            if (glyph && !homeAction && !stackedIcon)
+            {
+                SetRect(glyph.rectTransform, R(.05f, .285f, .195f, .715f));
+                SetRect(text.rectTransform, R(.219f, .055f, .962f, .945f));
+                text.resizeTextMinSize = 12;
+            }
             if (homeAction)
             {
                 text.alignment = TextAnchor.MiddleLeft;
                 bool utility = wide.width < .75f;
-                text.resizeTextMinSize = utility ? 13 : 16;
-                text.horizontalOverflow = HorizontalWrapMode.Wrap;
-                SetRect(text.rectTransform, utility ? R(.247f, .06f, .978f, .94f) : R(.175f, .06f, .95f, .94f));
-                if (glyph) SetRect(glyph.rectTransform, utility ? R(.067f, .315f, .195f, .685f) : R(.05f, .275f, .126f, .725f));
+                text.resizeTextMinSize = utility ? 12 : 14;
+                text.verticalOverflow = VerticalWrapMode.Truncate;
+                SetRect(text.rectTransform, utility ? R(.265f, .06f, .978f, .94f)
+                    : primary ? R(.2f, .398f, .852f, .942f) : R(.2f, .06f, .857f, .94f));
+                if (glyph) SetRect(glyph.rectTransform, utility ? R(.072f, .27f, .213f, .73f)
+                    : R(.054f, .247f, .146f, .753f));
             }
             button.ApplyArt(text, surface ?? (primary ? ArtSurface.Primary : ArtSurface.Secondary), glyph: glyph);
             button.onClick.AddListener(action);
@@ -636,6 +692,7 @@ namespace IslandSurvival.UI
                 menu.CheckAccessArtwork();
                 menu.CheckSystemArtwork();
                 menu.CheckWorldConnectionFlow();
+                if (!Application.isPlaying && !LocalSession.Active) menu.CheckGuestNavigation();
                 foreach (var screen in new[] { menu.home, menu.lan, menu.servers, menu.auth, menu.passwordScreen, menu.settings, menu.loadingPanel })
                     screen.SetActive(true);
                 foreach (bool activeSession in new[] { false, true })
@@ -654,7 +711,8 @@ namespace IslandSurvival.UI
                     foreach (var area in new[] { new Rect(0, 0, 480, 240), new Rect(24, 12, 520, 280),
                         new Rect(40, 0, 764, 390), new Rect(80, 20, 2140, 1060),
                         new Rect(62, 28, 1092, 504), new Rect(12, 28, 1114, 504),
-                        new Rect(12, 22, 1000, 734),
+                        new Rect(12, 22, 1000, 734), new Rect(0, 0, 896, 414),
+                        new Rect(0, 0, 480, 480), new Rect(62, 21, 2336, 1059),
                         new Rect(0, 0, 320, 568), new Rect(0, 30, 390, 844) })
                         menu.CheckLayout(area);
                 }
@@ -673,7 +731,7 @@ namespace IslandSurvival.UI
                 foreach (var button in menu.serverActions)
                     if (button.interactable) throw new System.InvalidOperationException("Кнопка списка серверов активна во время запроса");
                 menu.AuthBusy = false;
-                if (!menu.username.interactable || !menu.password.interactable || !menu.serverActions[1].interactable)
+                if (!menu.username.interactable || !menu.password.interactable || !menu.refreshServersButton.interactable)
                     throw new System.InvalidOperationException("После запроса поля и обновление списка должны быть доступны");
             }
             finally { DestroyImmediate(root); }
@@ -703,7 +761,7 @@ namespace IslandSurvival.UI
                 var art = button.targetGraphic as Image;
                 var icon = button.transform.Find("Artwork/Icon").GetComponent<Image>();
                 if (!art || art.sprite != IslandArt.Sprite(surface) || art.raycastTarget ||
-                    !button.GetComponent<Image>().raycastTarget || icon.sprite != (glyphs[i] == "map" ? IslandArt.NavigationGlyph("map") : MenuSprite("icon_" + glyphs[i])) || icon.raycastTarget ||
+                    !button.GetComponent<Image>().raycastTarget || icon.sprite != IslandArt.NavigationGlyph(glyphs[i]) || icon.raycastTarget ||
                     button.spriteState.pressedSprite != IslandArt.Sprite(surface, ArtState.Pressed) ||
                     button.spriteState.highlightedSprite != IslandArt.Sprite(surface, ArtState.Active) ||
                     button.spriteState.disabledSprite != IslandArt.Sprite(surface, ArtState.Disabled))
@@ -740,6 +798,32 @@ namespace IslandSurvival.UI
             }
         }
 
+        // Exercise the listeners on the actual menu hierarchy without an API call.
+        private void CheckGuestNavigation()
+        {
+            home.transform.Find("Новый матч").GetComponent<IslandButton>().onClick.Invoke();
+            if (home.activeSelf || !servers.activeSelf || auth.activeSelf || island39Online ||
+                !connectToIslandButton.interactable || connectCaption.text != "Войти" ||
+                refreshCaption.text != "Регистрация")
+                throw new System.InvalidOperationException("Гостю нужен список серверов с выбором входа или регистрации.");
+
+            connectToIslandButton.onClick.Invoke();
+            if (servers.activeSelf || !auth.activeSelf || creatingAccount || !loginMarker.enabled)
+                throw new System.InvalidOperationException("Перед подключением гостю требуется вход.");
+            CloseAccess();
+            if (!servers.activeSelf || auth.activeSelf || home.activeSelf)
+                throw new System.InvalidOperationException("Из формы входа нужно вернуться к выбору сервера.");
+
+            refreshServersButton.onClick.Invoke();
+            if (servers.activeSelf || !auth.activeSelf || !creatingAccount ||
+                !confirmPassword.transform.parent.gameObject.activeSelf || !registerMarker.enabled)
+                throw new System.InvalidOperationException("Из списка серверов должна открываться регистрация.");
+            CloseAccess();
+            CloseServers();
+            if (!home.activeSelf || servers.activeSelf || auth.activeSelf)
+                throw new System.InvalidOperationException("Из списка серверов нужно вернуться в главное меню.");
+        }
+
         private void CheckWorldConnectionFlow()
         {
             // The free LAN sandbox must offer both world creation (host) and
@@ -759,8 +843,8 @@ namespace IslandSurvival.UI
             var serverButtons = servers ? servers.GetComponentsInChildren<IslandButton>(true) : new IslandButton[0];
             if (!System.Array.Exists(serverButtons, button => button != null && button.name == "Подключиться"))
                 throw new System.InvalidOperationException("Список серверов должен содержать кнопку «Подключиться»");
-            if (!System.Array.Exists(serverButtons, button => button != null && button.name == "Обновить список"))
-                throw new System.InvalidOperationException("Список серверов должен содержать кнопку «Обновить список»");
+            if (!System.Array.Exists(serverButtons, button => button != null && button.name == "Обновить"))
+                throw new System.InvalidOperationException("Список серверов должен содержать кнопку «Обновить»");
         }
 
         private void CheckLayout(Rect area)

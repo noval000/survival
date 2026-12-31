@@ -32,16 +32,13 @@ namespace IslandSurvival.UI
             // Leave the touch area generous and inset only the visible tile.
             float inset = rect.height * .055f;
             rect = Rect.MinMaxRect(rect.xMin + inset, rect.yMin + inset, rect.xMax - inset, rect.yMax - inset);
-            bool round = rect.width < rect.height * 1.6f;
-            IslandArt.DrawStill(rect, round ? ArtSurface.HudAction : ArtSurface.HudNav, state);
-            if (round)
+            bool square = rect.width < rect.height * 1.6f;
+            IslandArt.DrawStill(rect, ArtSurface.HudNav, state);
+            if (square)
             {
-                float side = Mathf.Min(rect.width, rect.height) * .59f;
+                float side = Mathf.Min(rect.width, rect.height) * (icon == "pause" ? .47f : .574f);
                 IslandArt.DrawIcon(new Rect(rect.center - Vector2.one * side * .5f, Vector2.one * side), icon,
                     IslandArt.Foreground(ArtSurface.HudNav, state));
-                if (state == ArtState.Active || state == ArtState.Pressed)
-                    GameplayHud.Fill(new Rect(rect.x + rect.width * .33f, rect.yMax - rect.height * .075f,
-                        rect.width * .34f, Mathf.Max(2f, rect.height * .052f)), IslandTheme.Accent);
                 IslandArt.FeedbackSheen(rect, flash);
                 return;
             }
@@ -74,6 +71,7 @@ namespace IslandSurvival.UI
                 IslandArt.DrawConfirmation(rect, state == ArtState.Pressed);
                 color = Color.white;
             }
+            else if (icon == "attack") IslandArt.DrawStrike(rect, state);
             else IslandArt.DrawStill(rect, ArtSurface.HudAction, state);
             string glyph = icon == "attack" ? "thumb_hit" : icon == "jump" ? "thumb_jump" :
                 icon == "run" ? "thumb_run" : confirm ? "thumb_place" : "thumb_turn";
@@ -160,8 +158,23 @@ namespace IslandSurvival.UI
             return rect;
         }
 
-        internal static void ContextAction(Rect rect, string icon, string title, bool enabled = true, bool active = false) =>
-            Navigation(rect, icon, title, IslandArt.State(enabled, active, PointerPressed(rect)));
+        internal static void ContextAction(Rect rect, string icon, string title, bool enabled = true, bool active = false)
+        {
+            if (Event.current.type != EventType.Repaint) return;
+            var state = IslandArt.State(enabled, active, PointerPressed(rect));
+            var face = IslandMotion.Animate(rect, ArtSurface.HudNav, state, out float flash);
+            IslandArt.DrawStill(face, ArtSurface.HudNav, state);
+            float size = Mathf.Min(face.height * .53f, face.width * .164f);
+            float gap = Mathf.Min(face.height * .18f, face.width * .053f);
+            Color tint = enabled ? IslandTheme.Accent : IslandTheme.MutedText;
+            var symbol = new Rect(face.x + gap, face.center.y - size * .5f, size, size);
+            IslandArt.DrawIcon(symbol, icon, tint);
+            var label = Rect.MinMaxRect(symbol.xMax + gap, face.y + gap * .22f,
+                face.xMax - gap, face.yMax - gap * .22f);
+            GameplayHud.Label(label, title, face.height * .34f, IslandArt.Foreground(ArtSurface.HudNav, state),
+                TextAnchor.MiddleLeft, true);
+            IslandArt.FeedbackSheen(face, flash);
+        }
 
         internal static void Reticle(Rect rect, bool target) =>
             IslandArt.DrawHudIcon(rect, "reticle", target ? IslandTheme.Accent : IslandTheme.TextColor);

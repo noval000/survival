@@ -88,7 +88,9 @@ namespace IslandSurvival.UI
             {
                 var amount = new Rect(rect.x + pad, rect.y + rect.height * .675f,
                     rect.width - pad * 1.45f, rect.height * .27f);
-                Amount(amount, count.ToString(), rect.height * .207f);
+                amount.xMin = Mathf.Max(amount.xMin, amount.xMax - rect.height * .79f);
+                GameplayHud.Fill(amount, new Color32(6, 11, 15, 194));
+                Amount(amount, count.ToString(), rect.height * .218f);
             }
             if (tool)
             {

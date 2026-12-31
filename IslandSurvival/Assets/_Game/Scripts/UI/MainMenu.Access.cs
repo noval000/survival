@@ -55,21 +55,22 @@ namespace IslandSurvival.UI
             IslandTheme.StyleField(field, image, ArtSurface.AccountField);
 
             var glyph = AccessImage(image.transform, "Field icon", "icon_" + icon, false);
-            SetRect(glyph.rectTransform, R(.045f, .20f, .18f, .80f));
+            SetRect(glyph.rectTransform, R(.037f, .29f, .131f, .71f));
             glyph.color = IslandTheme.Accent;
-            var caption = Label(image.transform, title, 23, true, TextAnchor.MiddleLeft);
+            var caption = Label(image.transform, title, 16, true, TextAnchor.MiddleLeft);
             caption.color = IslandTheme.MutedText;
-            SetRect(caption.rectTransform, R(.22f, .65f, .95f, .94f));
+            SetRect(caption.rectTransform, R(.167f, .57f, .966f, .935f));
             var text = Label(image.transform, "", 19, false, TextAnchor.MiddleLeft);
             text.resizeTextForBestFit = false;
             text.supportRichText = false;
-            SetRect(text.rectTransform, R(.22f, .08f, .95f, .64f));
-            var placeholder = Label(image.transform, hint, 28, false, TextAnchor.MiddleLeft);
+            SetRect(text.rectTransform, R(.167f, .065f, .966f, .564f));
+            var placeholder = Label(image.transform, hint, 18, false, TextAnchor.MiddleLeft);
             placeholder.color = IslandTheme.MutedText;
-            SetRect(placeholder.rectTransform, R(.22f, .08f, .95f, .64f));
+            SetRect(placeholder.rectTransform, R(.167f, .065f, .966f, .564f));
             field.textComponent = text;
             field.placeholder = placeholder;
             field.contentType = secret ? InputField.ContentType.Password : InputField.ContentType.Standard;
+            if (!secret) field.keyboardType = TouchScreenKeyboardType.ASCIICapable;
             field.lineType = InputField.LineType.SingleLine;
             field.characterLimit = secret ? 128 : 40;
             field.asteriskChar = '•';
@@ -121,7 +122,7 @@ namespace IslandSurvival.UI
 
         private InputField confirmPassword;
         private Button submitAccount;
-        private Text submitCaption, loginHint, connectCaption;
+        private Text submitCaption, loginHint, connectCaption, refreshCaption;
         private Image loginMarker, registerMarker;
         private bool creatingAccount;
 
@@ -141,7 +142,17 @@ namespace IslandSurvival.UI
             creatingAccount = false;
             username.text = password.text = confirmPassword.text = "";
             SetScreen(auth, false);
-            SetScreen(home, true);
+            if (accountFromBrowser) OpenMatchBrowser();
+            else SetScreen(home, true);
+        }
+
+        private void ClosePassword()
+        {
+            if (AuthBusy) return;
+            currentPassword.text = newPassword.text = "";
+            SetScreen(passwordScreen, false);
+            SetScreen(auth, true);
+            SetAccountSessionUi(LocalSession.Active);
         }
 
         private void BuildAuth()
@@ -238,7 +249,7 @@ namespace IslandSurvival.UI
                 R(.51f, .28f, .95f, .49f), R(.06f, .30f, .94f, .42f));
             passwordActions.Add(changePasswordButton);
             passwordActions.Add(AccessButton(passwordScreen.transform, "Назад", "back", false,
-                () => { if (!AuthBusy) { SetScreen(passwordScreen, false); SetScreen(auth, true); SetAccountSessionUi(LocalSession.Active); } },
+                ClosePassword,
                 R(.055f, .05f, .445f, .26f), R(.06f, .01f, .49f, .11f)));
             passwordScreen.SetActive(false);
         }
@@ -246,34 +257,40 @@ namespace IslandSurvival.UI
         private void BuildServers()
         {
             servers = ScreenPanel("Servers");
-            AccessBackplates(servers.transform, .45f);
-            MenuText(servers.transform, "Список серверов", 42, true,
-                R(.055f, .84f, .445f, .96f), R(.06f, .87f, .94f, .97f));
-            var card = AccessImage(servers.transform, "Island card", "panel", true);
-            Place(card.rectTransform, R(.045f, .065f, .455f, .83f), R(.05f, .465f, .95f, .86f));
-            var illustration = AccessImage(servers.transform, "Island illustration", "island_card", false);
-            Place(illustration.rectTransform, R(.055f, .60f, .445f, .82f), R(.06f, .74f, .94f, .85f));
-            var name = MenuText(servers.transform, "Остров 39", 44, true,
-                R(.065f, .48f, .435f, .60f), R(.075f, .68f, .925f, .74f));
+            var root = servers.transform;
+            var backdrop = Panel(root, "Server browser", new Color32(10, 15, 20, 244));
+            backdrop.raycastTarget = false;
+            Place(backdrop.rectTransform, R(.022f,.021f,.978f,.979f), R(.03f,.025f,.97f,.975f));
+            MenuText(root, "Список серверов", 30, true,
+                R(.055f,.736f,.47f,.94f), R(.07f,.862f,.93f,.96f));
+            var card = Panel(root, "Island card", new Color32(28, 38, 44, 255));
+            card.raycastTarget = false;
+            Place(card.rectTransform, R(.055f,.314f,.945f,.71f), R(.07f,.326f,.93f,.738f));
+            var illustration = AccessImage(root, "Island illustration", "island_card", false);
+            Place(illustration.rectTransform, R(.065f,.342f,.404f,.683f), R(.09f,.58f,.91f,.721f));
+            var name = MenuText(root, "Остров 39", 28, true,
+                R(.429f,.59f,.925f,.694f), R(.101f,.508f,.899f,.578f));
             name.color = IslandTheme.Accent;
-            serverDetails = MenuText(servers.transform, ServerListLoadingDetails, 26, false,
-                R(.065f, .38f, .435f, .48f), R(.075f, .61f, .925f, .68f));
+            serverDetails = MenuText(root, ServerListLoadingDetails, 17, false,
+                R(.429f,.504f,.925f,.59f), R(.101f,.453f,.899f,.507f));
             serverDetails.color = IslandTheme.MutedText;
             serverNotice = BuildNotice(servers.transform, "Server status",
-                R(.055f, .08f, .445f, .37f), R(.06f, .475f, .94f, .61f), system: true);
+                R(.429f,.333f,.925f,.49f), R(.092f,.344f,.908f,.444f), system: true);
             SetServerNotice(ServerListLoadingStatus, NoticeTone.Waiting);
             connectToIslandButton = AccessButton(servers.transform, "Подключиться", "network", true, ConnectToIsland,
-                R(.51f, .733f, .95f, .94f), R(.06f, .34f, .94f, .44f));
+                R(.517f,.065f,.945f,.282f), R(.07f,.193f,.93f,.304f));
             connectCaption = connectToIslandButton.GetComponentInChildren<Text>(true);
             connectToIslandButton.interactable = false;
             serverActions.Add(connectToIslandButton);
             serverActions.Add(AccessButton(servers.transform, "Локальная сеть", "lan", false,
                 () => { if (!AuthBusy) { SetScreen(servers, false); SetScreen(lan, true); } },
-                R(.51f, .508f, .95f, .715f), R(.06f, .23f, .94f, .33f)));
-            serverActions.Add(AccessButton(servers.transform, "Обновить список", "refresh", false, RefreshServerList,
-                R(.51f, .283f, .95f, .49f), R(.06f, .12f, .94f, .22f)));
-            serverActions.Add(AccessButton(servers.transform, "Назад", "back", false, () => { if (!AuthBusy) { SetScreen(servers, false); SetScreen(home, true); } },
-                R(.51f, .058f, .95f, .265f), R(.06f, .01f, .94f, .11f)));
+                R(.055f,.065f,.5f,.282f), R(.07f,.06f,.93f,.171f)));
+            refreshServersButton = AccessButton(servers.transform, "Обновить", "refresh", false, RefreshServerList,
+                R(.494f,.736f,.763f,.94f), R(.07f,.754f,.597f,.846f), 18);
+            refreshCaption = refreshServersButton.GetComponentInChildren<Text>(true);
+            serverActions.Add(refreshServersButton);
+            serverActions.Add(AccessButton(servers.transform, "Назад", "back", false, CloseServers,
+                R(.779f,.736f,.945f,.94f), R(.616f,.754f,.93f,.846f), 17));
             servers.SetActive(false);
         }
 

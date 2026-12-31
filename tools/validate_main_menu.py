@@ -66,35 +66,41 @@ def verify_contrast(art):
 
 def verify_layout():
     source = (concept.ROOT/'IslandSurvival/Assets/_Game/Scripts/UI/MainMenu.Presentation.cs').read_text()
-    body = source.split('private void BuildHome()', 1)[1].split('private void AnimateBackdrop()', 1)[0]
+    body = source.split('private void BuildHome()', 1)[1].split('private void HomeButton(', 1)[0]
     for index, key in enumerate(("play", "map", "lan", "settings", "person")):
         row = max(0, 3 - index)
         assert f'HomeButton({row},' in body and f'"{key}"' in body
     assert 'right: .5f' in body and 'left: .5f' in body
-    assert 'float y = stackBase + frame.yMin * 4f * (row + gap);' in source
+    assert 'float y = lane == 0 ? top : bottom + (lane - 1) * (row + gap);' in source
+    assert 'float height = lane == 0 ? utility : lane == 3 ? play : row;' in source
     assert 'SetRect(element.Transform, frame);' in source
     fixed = [tuple(float(value.strip().removesuffix('f')) for value in match.split(','))
              for match in re.findall(r'R\(([.0-9f, ]+)\)', body)]
     assert len(fixed) == 8
     sizes = ((480,240), (520,280), (764,390), (2140,1060), (960,432), (876,416),
-             (1280,720), (1024,768), (480,360), (320,568), (390,844), (366,645), (944,555))
+             (1280,720), (1024,768), (480,360), (320,568), (390,844), (366,645), (944,555),
+             (480,480), (896,414), (2336,1059), (1366,1024), (740,360), (1024,1366))
     for width,height in sizes:
         wide = width >= height
         scale = max(.64, min(width/(1280 if wide else 720), height/(720 if wide else 1280)))
         gap = min(10 * scale, height * .025)
-        row = min(max(48, 54 * scale), (height * .88 - gap * 3) / 4)
-        w = min(width * (.45 if wide else .87), max(234, (322 if wide else 558) * scale))
-        left = width * .945 - w if wide else (width - w) * .5
-        if not wide:
-            row = min(row * 1.5, (height * .50 - gap * 3) * .25)
-        base = max(.06 * height, height * (.40 if wide else .41) - 2 * row - 1.5 * gap)
+        w = min(width * (.45 if wide else .87), max(248, (346 if wide else 558) * scale))
+        left = width * .948 - w if wide else (width - w) * .5
+        utility = max(48, (50 if wide else 82) * scale)
+        bottom = height * (.066 if wide else .151)
+        top = height * (.95 if wide else .956) - utility
+        room = (top - gap if wide else height * .55) - bottom - 2 * gap
+        row = max(48, min((62 if wide else 102) * scale, room / 3.32))
+        play = min(row * 1.32, room - 2 * row)
+        assert play >= row and top > bottom + play + 2 * row + 2 * gap
         rectangles = fixed[0 if wide else 1::2]
         for j, a, b in ((3,0,1), (2,0,1), (1,0,1), (0,0,.5), (0,.5,1)):
-            y = base + j * (row + gap)
+            y = top if not j else bottom + (j-1) * (row + gap)
+            target = utility if not j else play if j == 3 else row
             x0 = left + a * w + (gap/2 if a else 0)
             x1 = left + b * w - (gap/2 if b < 1 else 0)
-            assert min(x1 - x0, row) >= 48, (width,height,j)
-            rectangles.append((x0/width, y/height, x1/width, (y + row)/height))
+            assert min(x1 - x0, target) >= 48, (width,height,j)
+            rectangles.append((x0/width, y/height, x1/width, (y + target)/height))
         for l,b,r,t in rectangles:
             assert 0<=l<r<=1 and 0<=b<t<=1
         for a,b in itertools.combinations(rectangles,2):

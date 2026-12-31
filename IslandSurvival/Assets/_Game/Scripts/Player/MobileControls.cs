@@ -117,22 +117,22 @@ namespace IslandSurvival.Player
                 float unit = Mathf.Min(safe.height, safe.width * .75f);
                 float envelope = LayoutRadius(safe, 1.4f) + unit * .014f;
                 Home = new Vector2(mirrored ? safe.xMax - unit * .23f : safe.xMin + unit * .23f,
-                    safe.yMin + envelope + unit * .018f);
+                    safe.yMin + envelope + unit * .025f);
                 MoveZone = Around(Home, envelope);
 
                 // The primary thumb rests above the two lower actions. Keep its
                 // centre stationary across size changes, handedness and tool swaps.
                 float primary = Mathf.Min(unit * .166f, IslandTheme.Compact.MinPrimaryAction);
                 float small = Mathf.Min(unit * .138f, IslandTheme.Compact.MinTouchTarget);
-                float attackSize = Mathf.Max(primary, unit * .135f * Scale);
+                float attackSize = Mathf.Max(primary, unit * .144f * Scale);
                 float jumpSize = Mathf.Max(primary, unit * .106f * Scale);
                 float utilitySize = Mathf.Max(small, unit * .097f * Scale);
                 float edge = mirrored ? safe.xMin : safe.xMax;
                 float inward = mirrored ? unit : -unit;
-                Attack = Around(new Vector2(edge + inward * .14f, safe.yMin + unit * .274f), attackSize * .5f);
-                Rotate = Around(new Vector2(edge + inward * .33f, safe.yMin + unit * .274f), utilitySize * .5f);
-                Jump = Around(new Vector2(edge + inward * .101f, safe.yMin + unit * .096f), jumpSize * .5f);
-                Sprint = Around(new Vector2(edge + inward * .274f, safe.yMin + unit * .096f), utilitySize * .5f);
+                Attack = Around(new Vector2(edge + inward * .15f, safe.yMin + unit * .279f), attackSize * .5f);
+                Rotate = Around(new Vector2(edge + inward * .341f, safe.yMin + unit * .257f), utilitySize * .5f);
+                Jump = Around(new Vector2(edge + inward * .104f, safe.yMin + unit * .1f), jumpSize * .5f);
+                Sprint = Around(new Vector2(edge + inward * .282f, safe.yMin + unit * .092f), utilitySize * .5f);
             }
 
             internal Vector2 FloatingCenter(Vector2 start) => ClampJoystickCenter(start, MoveZone, Radius);

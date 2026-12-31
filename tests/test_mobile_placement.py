@@ -57,14 +57,24 @@ class MobilePlacementTests(unittest.TestCase):
         devices = self.hud.split('private static Rect[] ControlSafeAreas() => new[]', 1)[1].split('};', 1)[0]
         areas = [tuple(map(float, s.replace('f', '').split(','))) for s in re.findall(r'new Rect\(([^)]+)\)', devices)]
         self.assertGreaterEqual(len(areas), 23)
+        factors = {name: float(f) for name, f in re.findall(
+            r'float (\w+)Size = Mathf.Max\(\w+, unit \* (\.\d+)f \* Scale\);', self.controls)}
+        self.assertEqual(set(factors), {"attack", "jump", "utility"})
+        slot = float(re.search(r'cell = Mathf.Min\(Unit \* (\.\d+)f', self.hud)[1])
         for (x, y, w, h), scale, mirror in itertools.product(areas, (.75, 1, 1.4), (False, True)):
             unit = min(h, w * .75)
-            size = {'attack': max(min(52, .166 * unit), .135 * scale * unit),
-                    'utility': max(min(44, .138 * unit), .097 * scale * unit),
-                    'jump': max(min(52, .166 * unit), .106 * scale * unit)}
+            size = {'attack': max(min(52, .166 * unit), factors['attack'] * scale * unit),
+                    'utility': max(min(44, .138 * unit), factors['utility'] * scale * unit),
+                    'jump': max(min(52, .166 * unit), factors['jump'] * scale * unit)}
             # Use the entire maximum belt region, including label and queue.
-            belt = min(unit * (.097 * 6 + .012 * 5), w - 2 * unit * .416)
-            rects = [(x + (w - belt) / 2, y, x + (w + belt) / 2, y + unit * .232)]
+            belt = min(unit * (slot * 6 + .012 * 5), w - 2 * unit * .416)
+            rects = [(x + (w - belt) / 2, y, x + (w + belt) / 2, y + unit * (slot + .135))]
+            # The right-hand piece picker ends at .617 of GUI height and must
+            # never cover a tap, even with left-handed controls or maximum scale.
+            rects.append((x + w * .789, y + h * .383, x + w * .99, y + h * .797))
+            joystick = x + w - unit * .23 if mirror else x + unit * .23
+            rects.append((joystick - unit * .175, y + unit * .025, joystick + unit * .175, y + unit * .375))
+            self.assertLessEqual(rects[-1][3], rects[1][1])
             for name, dx, dy, key in anchors:
                 cx = x + (float(dx) * unit if mirror else w - float(dx) * unit)
                 cy = y + float(dy) * unit

@@ -46,14 +46,19 @@ namespace IslandSurvival.UI
             Rect visual = IslandMotion.Animate(rect, ArtSurface.CraftCommand, state, out float flash);
             if (state != ArtState.Normal) IslandArt.DrawStill(visual, ArtSurface.CraftCommand, state);
             Color tint = state == ArtState.Normal ? IslandTheme.MutedText : IslandArt.Foreground(ArtSurface.CraftCommand, state);
-            bool symbolOnly = visual.width < 121f || visual.width < visual.height * 2.62f;
-            float size = Mathf.Min(visual.height * .45f, visual.width * .32f);
-            float pad = visual.width * .052f;
-            float x = symbolOnly ? visual.center.x - size * .5f : visual.x + pad;
-            IslandArt.DrawIcon(new Rect(x, visual.center.y - size * .5f, size, size), icon, tint);
-            if (!symbolOnly)
-                GameplayHud.Label(Rect.MinMaxRect(x + size + pad, visual.y, visual.xMax - pad, visual.yMax), title,
-                    visual.height * .296f, tint, TextAnchor.MiddleLeft, state == ArtState.Active);
+            // Keep a readable category name on compact screens. Drop only
+            // the redundant icon when the caption needs the whole column.
+            bool showIcon = visual.width >= 114f && visual.width >= visual.height * 2.5f;
+            float pad = visual.width * .065f;
+            var text = Rect.MinMaxRect(visual.x + pad, visual.y, visual.xMax - pad, visual.yMax);
+            if (showIcon)
+            {
+                float size = Mathf.Min(visual.height * .44f, visual.width * .17f);
+                IslandArt.DrawIcon(new Rect(text.x, visual.center.y - size * .5f, size, size), icon, tint);
+                text.xMin += size + pad;
+            }
+            GameplayHud.Label(text, title, visual.height * .325f, tint,
+                showIcon ? TextAnchor.MiddleLeft : TextAnchor.MiddleCenter, state == ArtState.Active);
             IslandArt.FeedbackSheen(visual, flash);
         }
 
@@ -120,15 +125,21 @@ namespace IslandSurvival.UI
                 else IslandArt.DrawCraftIcon(IslandMotion.Scale(picture, .67f), "blueprint", IslandTheme.MutedText);
             }
             Rect label = compact ? Region(rect, .025f, .55f, .95f, .41f) :
-                Rect.MinMaxRect(picture.xMax + rect.width * .035f, rect.y + rect.height * .08f,
-                    rect.xMax - rect.width * .045f, rect.yMax - rect.height * .08f);
+                Rect.MinMaxRect(picture.xMax + rect.width * .035f, rect.y + rect.height * .055f,
+                    rect.xMax - rect.width * .045f, rect.y + rect.height * .596f);
             // The full requirement and blocking reason are in the selected item's inspector.
             string shortName = title == "Исследовательский стол" ? "Стол науки" :
                 title == "Деревянный ящик" ? "Ящик" : title == "Спальный мешок" ? "Спальник" : title;
             GameplayHud.Label(label, shortName, rect.height * (compact ? .178f : .216f),
                 state == ArtState.Disabled ? IslandTheme.MutedText : IslandArt.Foreground(ArtSurface.CraftCard, state),
                 compact ? TextAnchor.MiddleCenter : TextAnchor.MiddleLeft, true);
-            if (glyph != "ready" || status == "Надето")
+            if (!compact)
+            {
+                var detail = Rect.MinMaxRect(label.xMin, rect.y + rect.height * .612f, label.xMax,
+                    rect.yMax - rect.height * .073f);
+                GameplayHud.Label(detail, status, rect.height * .167f, statusColor, TextAnchor.MiddleLeft);
+            }
+            else if (glyph != "ready" || status == "Надето")
             {
                 float badge = Mathf.Min(rect.width * .15f, rect.height * .19f);
                 IslandArt.DrawCraftIcon(new Rect(rect.xMax - badge * 1.3f, rect.y + badge * .22f, badge, badge),

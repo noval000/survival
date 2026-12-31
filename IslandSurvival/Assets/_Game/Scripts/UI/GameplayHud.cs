@@ -15,7 +15,10 @@ namespace IslandSurvival.UI
         internal float Unit => Mathf.Min(Safe.height, Safe.width * .75f);
         internal float Gap => Unit * .012f;
         internal Rect CoastMap => new Rect(Vitals.x, Vitals.yMax + Gap, Unit * .155f, Unit * .155f);
-        private float TabHeight => Mathf.Min(Unit * .09f, Safe.width * .067f);
+        // Tighter on 4:3 tablets to preserve the compass. On phones keep a
+        // full touch target, even when the visible icon is much smaller.
+        private float TabHeight => Mathf.Min(Safe.width * .061f,
+            Mathf.Max(Mathf.Min(44f, Unit * .094f), Unit * .087f));
         internal Rect Tab(HudTab tab)
         {
             // Keep the backpack and crafting within the outer thumb's reach.
@@ -23,7 +26,7 @@ namespace IslandSurvival.UI
             int index = tab == HudTab.Pause ? 1 : tab == HudTab.Inventory ? 2 :
                 tab == HudTab.Craft ? 3 : tab == HudTab.Build ? 4 : tab == HudTab.Map ? 5 : 6;
             // Isolate pause from the backpack so a thumb can switch items in motion.
-            float separation = index > 1 ? Gap * 1.15f : 0f;
+            float separation = index > 1 ? Gap * 1.45f : 0f;
             return new Rect(Safe.xMax - index * (TabHeight + Gap) - separation, Safe.yMin + Gap, TabHeight, TabHeight);
         }
 
@@ -47,7 +50,7 @@ namespace IslandSurvival.UI
             get
             {
                 float free = Tab(HudTab.Maintenance).xMin - Gap - Safe.center.x;
-                float half = Mathf.Max(Unit * .024f, Mathf.Min(Unit * .295f, free));
+                float half = Mathf.Max(Unit * .044f, Mathf.Min(Unit * .295f, free));
                 return new Rect(Safe.center.x - half, Safe.yMin + Gap, half * 2f, Unit * .067f);
             }
         }
@@ -889,7 +892,7 @@ namespace IslandSurvival.UI
             float h = rect.height;
             float step = Mathf.Max(h * 1.28f, rect.width / 6f);
             float mid = rect.center.x;
-            float half = h * .64f;
+            float half = Mathf.Min(h * .64f, rect.width * .5f);
             // Keep ticks moving continuously across north. Reuse the 360 cached labels.
             int near = Mathf.RoundToInt(bearing / 5f);
             for (int i = near - 10; i <= near + 10; ++i)
