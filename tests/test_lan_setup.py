@@ -1,5 +1,10 @@
 """Mac launch wiring, independent of Unity and a live network."""
+import contextlib
+import http.server
+import io
 import json
+import ssl
+import threading
 import os
 from pathlib import Path
 import subprocess
@@ -13,6 +18,7 @@ sys.path.insert(0, str(ROOT / "tools/mac-island39-server"))
 sys.path.insert(0, str(ROOT / "persistence"))
 import lan
 import stage_world
+import wait_for_world
 from game_server_status import configured_endpoint_from_environment, InvalidGameServerStatusScope
 from world_snapshots import STATION_CAPABILITY_FLAGS, validate_server_world_payload
 
@@ -29,6 +35,62 @@ def seed():
 
 
 class LocalSetupTests(unittest.TestCase):
+    def test_loopback_https_keeps_bonjour_identity_and_checks_key_and_seed(self):
+        host = "island39.local"
+        key = "a" * 64
+        requests, names = [], []
+        data = seed()
+
+        class Api(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_GET(self):
+                requests.append((self.headers.get("Host"), self.path))
+                if self.headers.get("X-Game-Server-Key") != key:
+                    self.send_error(401)
+                    return
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(json.dumps(data).encode())
+
+        with tempfile.TemporaryDirectory() as tmp, http.server.HTTPServer(("127.0.0.1", 0), Api) as server:
+            pki = Path(tmp) / "pki"
+            subprocess.run(["bash", lan.HERE / "create-transport-certificates.sh", pki],
+                           env=dict(os.environ, ISLAND39_GAME_HOST=host), capture_output=True, check=True)
+            ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            ctx.load_cert_chain(pki / "island39-server.crt.pem", pki / "island39-server.key.pem")
+            ctx.set_servername_callback(lambda sock, name, ctx: names.append(name))
+            server.socket = ctx.wrap_socket(server.socket, server_side=True)
+            worker = threading.Thread(target=server.serve_forever, daemon=True)
+            worker.start()
+            url, ca = "https://" + host + ":8010", str(pki / "island39-root-ca.crt.pem")
+            overrides = dict(ISLAND39_LOCAL_HTTPS="1", HTTPS_PROXY="http://127.0.0.1:1",
+                             ISLAND39_API_BASE_URL=url, ISLAND39_GAME_SERVER_SHARED_SECRET=key,
+                             ISLAND39_SERVER_CA_FILE=ca)
+            self.assertIn(f'"127.0.0.1:{wait_for_world.LOCAL_HTTPS_PORT}:8443"',
+                          (lan.HERE / "lan.compose.yaml").read_text())
+            with patch.dict(os.environ, overrides), patch.object(wait_for_world, "LOCAL_HTTPS_PORT", server.server_port):
+                try:
+                    self.assertTrue(wait_for_world.fetch_world_bundle(url, key, ca))
+                    self.assertTrue((stage_world.prepare_world(Path(tmp)) / "stations-seed.json").is_file())
+                    self.assertEqual(names, [host, host])
+                    self.assertEqual(requests, [(host + ":8010", "/internal/v2/world/Island%2039")] * 2)
+                    with self.assertRaises(ssl.SSLCertVerificationError):
+                        wait_for_world.fetch_world_bundle("https://other.local:8010", key, ca)
+                    self.assertEqual(len(requests), 2)
+                    error = io.StringIO()
+                    with contextlib.redirect_stderr(error):
+                        self.assertFalse(wait_for_world.wait_for_world(
+                            url, "b" * 64, ca, sleep=lambda _: self.fail("401 must stop immediately")))
+                    self.assertIn("401", error.getvalue())
+                    self.assertNotIn("b" * 64, error.getvalue())
+                    del data["snapshots"]["drops"]
+                    self.assertFalse(wait_for_world.fetch_world_bundle(url, key, ca))
+                finally:
+                    server.shutdown()
+                    worker.join(2)
+
     def test_seed_does_not_replace_a_live_world(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -52,10 +114,10 @@ class LocalSetupTests(unittest.TestCase):
                 stage_world.stage(root, data)
 
     def test_only_mac_bonjour_name_with_lan_address(self):
-        with patch.object(lan, "output", side_effect=["interface: en0", "192.168.3.4", "Noval"]), \
+        with patch.object(lan, "output", side_effect=["Hardware Port: Wi-Fi\nDevice: en0", "192.168.3.4", "Noval"]), \
              patch.object(lan.socket, "gethostbyname_ex", return_value=("noval.local", [], ["192.168.3.4"])):
             self.assertEqual(lan.lan_address(), ("noval.local", "192.168.3.4"))
-        with patch.object(lan, "output", side_effect=["interface: en0", "203.0.113.1", "Noval"]):
+        with patch.object(lan, "output", side_effect=["Hardware Port: Wi-Fi\nDevice: en0", "203.0.113.1", "Noval"]):
             with self.assertRaises(SystemExit):
                 lan.lan_address()
         for host in ("noval.local", "example.com", "10.0.1.1", "bad..local"):

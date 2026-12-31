@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Wait for the HTTPS API and its complete, validated Island 39 world bundle."""
 
+import http.client
 import json
+import socket
 import os
 import ssl
 import sys
@@ -20,6 +22,7 @@ STATION_CAPABILITY_FLAGS = {
 MAX_BUNDLE_BYTES = 40 * 1024 * 1024
 REQUEST_TIMEOUT_SECONDS = 5
 RETRY_INTERVAL_SECONDS = 5
+LOCAL_HTTPS_PORT = 18010
 
 
 class RejectRedirects(HTTPRedirectHandler):
@@ -77,30 +80,43 @@ def is_complete_bundle(payload):
     return True
 
 
+def local_bundle_bytes(request, context):
+    """Connect only to our Mac's Docker port, verifying the original DNS SAN."""
+    url = urlsplit(request.full_url)
+    if not url.hostname.endswith(".local") or url.port != 8010 or url.path != WORLD_BUNDLE_PATH:
+        raise ValueError("Unexpected local Island 39 API origin")
+    # Use the logical origin for Host and SNI. No proxy lookup or redirects.
+    connection = http.client.HTTPConnection(url.hostname, url.port, timeout=REQUEST_TIMEOUT_SECONDS)
+    with socket.create_connection(("127.0.0.1", LOCAL_HTTPS_PORT),
+                                  timeout=REQUEST_TIMEOUT_SECONDS) as raw:
+        with context.wrap_socket(raw, server_hostname=url.hostname) as tls:
+            connection.sock = tls
+            connection.auto_open = False
+            try:
+                connection.request("GET", url.path, headers=dict(request.header_items()))
+                with connection.getresponse() as response:
+                    if response.status != 200:
+                        raise HTTPError(request.full_url, response.status, "Island 39", response.headers, None)
+                    return response.read(MAX_BUNDLE_BYTES + 1)
+            finally:
+                connection.close()
+
+
 def fetch_world_bundle(api_base, server_key, ca_file, opener=None, *, include_data=False):
     request = build_request(api_base, server_key)
     context = ssl.create_default_context(cafile=ca_file)
-    # urllib's default opener follows redirects. This request carries the
-    # private game-server key, so never allow a response to redirect it to a
-    # different origin (or to a different endpoint on the same origin).
-    if opener is None:
-        # OpenerDirector.open() accepts timeout but not an SSL context. Attach
-        # the configured trust context to the HTTPS handler when constructing
-        # the opener, so the real runner uses the same CA validation as tests.
-        opener = build_opener(ProxyHandler({}), RejectRedirects(), HTTPSHandler(context=context)).open
-        response_context = None
+    if opener is None and os.environ.get("ISLAND39_LOCAL_HTTPS") == "1":
+        body = local_bundle_bytes(request, context)
     else:
-        # Keep the injectable callable useful for isolated unit tests and
-        # callers that provide their own context-aware transport.
-        response_context = context
-    if response_context is None:
-        response = opener(request, timeout=REQUEST_TIMEOUT_SECONDS)
-    else:
-        response = opener(request, context=response_context, timeout=REQUEST_TIMEOUT_SECONDS)
-    with response as response:
-        if response.status != 200:
-            return False
-        body = response.read(MAX_BUNDLE_BYTES + 1)
+        if opener is None:
+            transport = build_opener(RejectRedirects(), HTTPSHandler(context=context), ProxyHandler({}))
+            response = transport.open(request, timeout=REQUEST_TIMEOUT_SECONDS)
+        else:
+            response = opener(request, context=context, timeout=REQUEST_TIMEOUT_SECONDS)
+        with response:
+            if response.status != 200:
+                return False
+            body = response.read(MAX_BUNDLE_BYTES + 1)
     if len(body) > MAX_BUNDLE_BYTES:
         return False
     try:
@@ -115,20 +131,28 @@ def fetch_world_bundle(api_base, server_key, ca_file, opener=None, *, include_da
 def wait_for_world(api_base, server_key, ca_file, timeout_seconds=120,
                    fetch=fetch_world_bundle, monotonic=time.monotonic, sleep=time.sleep):
     deadline = monotonic() + timeout_seconds
-    last_issue = "API returned an incomplete or invalid snapshot bundle"
     while True:
         try:
             if fetch(api_base, server_key, ca_file):
                 return True
+            last_issue = "Нужны корректные снимки buildings, drops, resources и stations для Island 39."
         except HTTPError as error:
-            last_issue = "API returned HTTP " + str(error.code)
-        except URLError as error:
-            last_issue = "API connection failed: " + str(error.reason)
-        except (OSError, ssl.SSLError, ValueError) as error:
-            last_issue = type(error).__name__ + ": " + str(error)
+            error.close()
+            last_issue = "HTTP " + str(error.code)
+            if error.code in (401, 403, 426) or 300 <= error.code < 400:
+                hint = ("API отклонил ключ игрового сервера." if error.code in (401, 403)
+                        else "Проверьте HTTPS и конфигурацию nginx.")
+                print("Island 39 —", last_issue, hint, file=sys.stderr)
+                return False
+        except ssl.SSLCertVerificationError:
+            print("Island 39 — сертификат API не подходит для этого Mac или недействителен.", file=sys.stderr)
+            return False
+        except (URLError, OSError, http.client.HTTPException, ValueError) as error:
+            # Never include headers, secret values or response bodies in logs.
+            last_issue = type(getattr(error, "reason", error)).__name__
         remaining = deadline - monotonic()
         if remaining <= 0:
-            print("Island 39 readiness check: " + last_issue, file=sys.stderr)
+            print("Island 39 — проверка мира не пройдена.", last_issue, file=sys.stderr)
             return False
         sleep(min(RETRY_INTERVAL_SECONDS, remaining))
 

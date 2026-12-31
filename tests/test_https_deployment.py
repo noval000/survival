@@ -14,19 +14,19 @@ class HttpsDeploymentTests(unittest.TestCase):
         api_section = re.search(r"(?ms)^  api:\n(.*?)(?=^  https:)", compose)
         self.assertIsNotNone(api_section)
         self.assertNotRegex(api_section.group(1), r"(?m)^    ports:")
-        self.assertIn("TRUSTED_HTTPS_PROXY_IPS: 172.30.39.3/32", api_section.group(1))
-        self.assertIn("ipv4_address: 172.30.39.2", api_section.group(1))
+        self.assertIn("TRUSTED_HTTPS_PROXY_IPS: 192.168.240.3/32", api_section.group(1))
+        self.assertIn("ipv4_address: 192.168.240.2", api_section.group(1))
 
         proxy_section = re.search(r"(?ms)^  https:\n(.*?)(?=^networks:)", compose)
         self.assertIsNotNone(proxy_section)
         self.assertIn('"${SURVIVAL_BIND_IP:-0.0.0.0}:8010:8443"', proxy_section.group(1))
-        self.assertIn("ipv4_address: 172.30.39.3", proxy_section.group(1))
+        self.assertIn("ipv4_address: 192.168.240.3", proxy_section.group(1))
         self.assertIn("ISLAND39_SERVER_CERTIFICATE_FILE", proxy_section.group(1))
         self.assertIn("ISLAND39_SERVER_PRIVATE_KEY_FILE", proxy_section.group(1))
 
         network = re.search(r"(?ms)^networks:\n(.*?)(?=^volumes:)", compose)
         self.assertIsNotNone(network)
-        self.assertIn("subnet: 172.30.39.0/24", network.group(1))
+        self.assertIn("subnet: 192.168.240.0/24", network.group(1))
 
     def test_proxy_terminates_tls_and_overwrites_forwarded_scheme(self):
         config = NGINX.read_text(encoding="utf-8")
@@ -35,6 +35,7 @@ class HttpsDeploymentTests(unittest.TestCase):
         self.assertIn("ssl_protocols TLSv1.2 TLSv1.3;", config)
         self.assertIn("proxy_pass http://api:8010;", config)
         self.assertIn("proxy_set_header X-Forwarded-Proto https;", config)
+        self.assertIn("proxy_set_header X-Game-Server-Key $http_x_game_server_key;", config)
         self.assertNotIn("$http_x_forwarded_proto", config)
 
     def test_compose_requires_private_database_and_legacy_api_secrets(self):

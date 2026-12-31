@@ -4125,6 +4125,8 @@ namespace IslandSurvival.Player
                 error = "не заданы безопасный HTTPS API URL и ключ игрового сервера (минимум 32 символа)";
                 return false;
             }
+            if (Dedicated && System.Environment.GetEnvironmentVariable("ISLAND39_LOCAL_HTTPS") == "1")
+                admissionApiBase = LocalSession.MacServerOrigin;
             admissionServerKey = secret;
             return true;
         }

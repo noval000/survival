@@ -23,7 +23,8 @@ REPO = HERE.parents[1]
 PROJECT = REPO / "IslandSurvival"
 HOME = Path.home() / "Library/Application Support/IslandSurvivalLAN"
 PKI = HOME / "pki"
-COMPOSE = ["docker", "compose", "-p", "island39lan", "-f", str(REPO / "persistence/compose.yaml")]
+COMPOSE = ["docker", "compose", "-p", "island39lan", "-f", str(REPO / "persistence/compose.yaml"),
+           "-f", str(HERE / "lan.compose.yaml")]
 PRIVATE = tuple(map(ipaddress.ip_network, ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")))
 
 
@@ -252,7 +253,12 @@ def main():
     private = HOME / "server.env"
     os.replace(filename, private)
     runner = ["bash", str(HERE / "run.sh")]
-    launch = dict(os.environ, ISLAND39_SERVER_ENV_FILE=str(private))
+    # Local server traffic goes straight to our own nginx listener. Keep the
+    # advertised Bonjour name for phones and for TLS identity verification.
+    bypass = ",".join(filter(None, (os.environ.get("no_proxy"), os.environ.get("NO_PROXY"),
+                                    "127.0.0.1", "localhost", host)))
+    launch = dict(os.environ, ISLAND39_SERVER_ENV_FILE=str(private), ISLAND39_LOCAL_HTTPS="1",
+                  no_proxy=bypass, NO_PROXY=bypass)
     sp.run(runner + ["--validate"], env=launch, check=True)
     compose_env = dict(os.environ, **env)
     sp.run(COMPOSE + ["up", "-d", "--build"], env=compose_env, check=True)
@@ -265,7 +271,8 @@ def main():
     else:
         raise SystemExit("API не запустился. Проверьте Docker Desktop.")
     sp.run(COMPOSE + ["exec", "-T", "api", "python", "-"], input=INIT, text=True, env=compose_env, check=True)
-    print("Запускаю мир. Журнал", HOME / "logs/dedicated-server.log", flush=True)
+    print("Проверяю мир через 127.0.0.1:18010 с сертификатом", host, flush=True)
+    print("Журнал Unity", HOME / "logs/dedicated-server.log", flush=True)
     os.execvpe("bash", runner, launch)
 
 

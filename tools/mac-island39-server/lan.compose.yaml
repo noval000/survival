@@ -1,0 +1,5 @@
+# Only used by lan.py. Phones still use the Wi-Fi address on port 8010.
+services:
+  https:
+    ports:
+      - "127.0.0.1:18010:8443"

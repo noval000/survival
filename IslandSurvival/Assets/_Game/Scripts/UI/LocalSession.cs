@@ -17,10 +17,21 @@ namespace IslandSurvival.UI
             TrustApiRequest(request);
         }
 
+        internal const string MacServerOrigin = "https://127.0.0.1:18010";
+
         public static void TrustApiRequest(UnityWebRequest request)
         {
             if (request == null) throw new ArgumentNullException(nameof(request));
             request.redirectLimit = 0;
+            // This loopback listener serves the same pinned certificate as
+            // Wi-Fi. Only the dedicated process uses it for private API calls.
+            if (IslandSurvival.Player.SandboxNetwork.Dedicated &&
+                request.url.StartsWith(MacServerOrigin + "/internal/v2/", StringComparison.Ordinal))
+            {
+                string origin = "https://" + IslandSurvival.Player.NetworkTransportSecurity.ServerCommonName + ":8010";
+                request.certificateHandler = IslandSurvival.Player.NetworkTransportSecurity.CreateApiCertificateHandler(origin);
+                return;
+            }
             if (Uri.TryCreate(request.url, UriKind.Absolute, out var uri) &&
                 uri.Scheme == Uri.UriSchemeHttps &&
                 string.Equals(uri.IdnHost.TrimEnd('.'), IslandSurvival.Player.NetworkTransportSecurity.ServerCommonName,
