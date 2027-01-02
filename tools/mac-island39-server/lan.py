@@ -121,6 +121,36 @@ def provision(host, ip, keys):
                 SURVIVAL_BIND_IP=ip, ISLAND39_GAME_PORT="7777")
 
 
+def unity_build_error(log, code):
+    """Report the cause without copying authentication data from the Editor log."""
+    location = f"Журнал Unity — {log}"
+    try:
+        with log.open("rb") as stream:
+            stream.seek(max(0, os.fstat(stream.fileno()).st_size - 1024 * 1024))
+            tail = stream.read().decode("utf-8", errors="replace")
+    except OSError:
+        tail = ""
+    # A transient Licensing::Client warning alone can occur on a successful login.
+    if code == 198 or "No valid Unity Editor license found" in tail or "EDITOR_LICENSING_FAILURE" in tail:
+        if (sys.platform == "darwin" and sys.stdin and sys.stdin.isatty()
+                and "SSH_CONNECTION" not in os.environ):
+            try:
+                sp.run(["/usr/bin/open", "-a", "Unity Hub"], check=True, capture_output=True)
+            except (OSError, sp.CalledProcessError):
+                pass  # The instructions below also work if Hub must be opened manually.
+        return (f"Unity не смогла подтвердить лицензию редактора (код {code}).\n"
+                "Откройте Unity Hub и войдите в аккаунт заново. "
+                "В Settings → Licenses нажмите Refresh и проверьте, что лицензия активна.\n"
+                "Оставьте Hub открытым, закройте проект в редакторе и повторите из корня проекта\n"
+                "python3 tools/mac-island39-server/lan.py start\n" + location)
+    # Do not echo arbitrary log lines or command arguments. Show distinct compiler locations.
+    errors = re.findall(r"^((?:Assets|Packages)/[\w ./()-]+\.cs\(\d+,\d+\): error CS\d+)",
+                        tail, re.MULTILINE)
+    if errors:
+        return "Unity не смогла скомпилировать C#\n" + "\n".join(list(dict.fromkeys(errors))[:8]) + "\n" + location
+    return f"Сборка Unity остановлена (код {code}). {location}"
+
+
 def build():
     lockfile = PROJECT / "Temp/UnityLockfile"
     if lockfile.exists():
@@ -150,10 +180,13 @@ def build():
     bundle = folder / "Island39Server.app"
     log = folder / "build.log"
     print("Сборка сервера. Журнал", log, flush=True)
-    sp.run([editor, "-batchmode", "-quit", "-projectPath", PROJECT, "-buildTarget", "StandaloneOSX",
-            "-standaloneBuildSubtarget", "Server", "-executeMethod",
-            "IslandSurvival.Editor.DedicatedServerBuildPreflight.BuildOnlineMac", "-logFile", log],
-           env=dict(os.environ, ISLAND39_BUILD_OUTPUT=str(bundle)), check=True)
+    result = sp.run([editor, "-batchmode", "-quit", "-projectPath", PROJECT, "-buildTarget", "StandaloneOSX",
+                     "-standaloneBuildSubtarget", "Server", "-executeMethod",
+                     "IslandSurvival.Editor.DedicatedServerBuildPreflight.BuildOnlineMac", "-logFile", log],
+                    env=dict(os.environ, ISLAND39_BUILD_OUTPUT=str(bundle)))
+    if result.returncode:
+        print(unity_build_error(log, result.returncode), file=sys.stderr)
+        raise SystemExit(result.returncode)
     # Unity Dedicated Server may emit either a regular macOS app bundle
     # (Contents/Info.plist + Contents/MacOS/<name>) or a flat server app
     # (Island39Server.app/<name>) depending on the selected subtarget.

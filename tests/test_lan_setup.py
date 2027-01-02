@@ -35,6 +35,64 @@ def seed():
 
 
 class LocalSetupTests(unittest.TestCase):
+    def test_license_failure_stops_before_server_and_keeps_previous_build(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            settings = root / "ProjectSettings"
+            settings.mkdir()
+            (settings / "ProjectVersion.txt").write_text("m_EditorVersion: 6000.3.29f1\n")
+            previous = root / "last-build.txt"
+            previous.write_text("previous-server")
+            stderr = io.StringIO()
+
+            def editor(args, **kwargs):
+                args[-1].write_text("[Licensing::Module] Error: Access token is unavailable\n"
+                                    "[Licensing::Client] Error: Code 404\n"
+                                    "No valid Unity Editor license found. Please activate your license.\n"
+                                    "access_token=must-not-be-printed\n")
+                return subprocess.CompletedProcess(args, 198)
+
+            with patch.multiple(lan, HOME=root, PROJECT=root), patch.object(Path, "is_file", return_value=True), \
+                    patch.object(lan.sp, "run", side_effect=editor) as run, \
+                    patch.object(lan.sys, "stdin", io.StringIO()), contextlib.redirect_stderr(stderr):
+                with self.assertRaises(SystemExit) as stopped:
+                    lan.build()
+            self.assertEqual(stopped.exception.code, 198)
+            run.assert_called_once()
+            self.assertEqual(previous.read_text(), "previous-server")
+            for clue in ("Unity Hub", "Licenses", "Refresh", "lan.py start", "build.log"):
+                self.assertIn(clue, stderr.getvalue())
+            self.assertNotIn("must-not-be-printed", stderr.getvalue())
+            self.assertNotIn("-executeMethod", stderr.getvalue())
+
+    def test_hub_opens_only_on_interactive_local_license_failure(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(lan.sys, "platform", "darwin"), \
+                patch.object(lan.sys, "stdin") as stdin, patch.dict(os.environ, {}, clear=True), \
+                patch.object(lan.sp, "run", side_effect=OSError("Hub missing")) as launch:
+            log = Path(tmp) / "build.log"
+            stdin.isatty.return_value = True
+            self.assertIn("Unity Hub", lan.unity_build_error(log, 198))
+            launch.assert_called_once_with(["/usr/bin/open", "-a", "Unity Hub"], check=True, capture_output=True)
+            launch.reset_mock()
+            log.write_text("No valid Unity Editor license found.\n")
+            stdin.isatty.return_value = False
+            self.assertIn("Licenses", lan.unity_build_error(log, 1))
+            stdin.isatty.return_value = True
+            os.environ["SSH_CONNECTION"] = "remote"
+            self.assertIn("Licenses", lan.unity_build_error(log, 198))
+            launch.assert_not_called()
+
+    def test_licensing_warning_does_not_hide_compiler_failure(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "build.log"
+            self.assertIn("код 1", lan.unity_build_error(log, 1))
+            cs_error = "Assets/_Game/Scripts/UI/MainMenu.cs(1040,17): error CS0120"
+            log.write_text("[Licensing::Client] Error: Code 404\n" + (cs_error + ": sensitive-text\n") * 3)
+            message = lan.unity_build_error(log, 1)
+            self.assertEqual(message.count(cs_error), 1)
+            self.assertNotIn("sensitive-text", message)
+            self.assertNotIn("Unity Hub", message)
+
     def test_loopback_https_keeps_bonjour_identity_and_checks_key_and_seed(self):
         host = "island39.local"
         key = "a" * 64
